@@ -5,7 +5,7 @@ import type { DocumentRow } from "@/components/documents-sort";
 import { HashRedirect } from "@/components/home/hash-redirect";
 import { COLLECTIONS } from "@/docs";
 import { documentSummaries, type DocumentSummary } from "@/lib/documents";
-import { viewerUrl } from "@/lib/review";
+import { inspectUrl, viewerUrl } from "@/lib/urls";
 
 export const metadata = { title: "Documents" };
 
@@ -21,7 +21,7 @@ export default async function Home() {
     pages: d.pages,
     errors: d.errors,
     warnings: d.warnings,
-    inspectHref: d.firstIssueHref ?? `/inspect/${d.slug}`,
+    inspectHref: d.firstIssueHref ?? inspectUrl({ slug: d.slug }),
   });
   // One section per collection, in COLLECTIONS order; each in the sample list's order.
   const sections: DocumentSection[] = COLLECTIONS.map((c) => ({

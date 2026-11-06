@@ -15,8 +15,9 @@ import { DecisionsSection } from "@/components/builds/controls";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { readDocument } from "@/lib/docs-data";
 import { summarize } from "@/lib/documents";
-import { count, inspectUrl, viewerUrl } from "@/lib/review";
+import { count } from "@/lib/review";
 import { cn } from "@/lib/utils";
+import { inspectUrl, viewerUrl } from "@/lib/urls";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));

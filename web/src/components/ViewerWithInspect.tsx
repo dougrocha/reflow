@@ -5,9 +5,10 @@ import { useEffect, useState } from "react";
 // for the about page), which would bring its dialog code into this page's first load.
 import { DocumentViewer } from "@/reflow/react/DocumentViewer";
 import { WorkspaceHeader } from "@/components/app/workspace-header";
-import { inspectUrl, viewerUrl } from "@/lib/review";
+
 import type { BuildInfo } from "@/lib/build-info";
-import type { VariantTab } from "@/components/app/variant-tabs";
+import type { VariantTab } from "@/lib/variants/view";
+import { inspectUrl, viewerUrl } from "@/lib/urls";
 
 // The /view page: the workspace header (whose view switch follows the page being read) and the viewer.
 export function ViewerWithInspect({ slug, title, base, initialPage, askReady, build, variants }: {

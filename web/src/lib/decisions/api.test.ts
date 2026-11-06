@@ -9,7 +9,7 @@ import { BuildStore } from "../builds/store";
 import { FakeProcs, fakeSpawn } from "../builds/testkit";
 import { makeBuilds, setBuildsForTests } from "../builds/system";
 import { append, readStore } from "./store";
-import { storePath } from "./paths";
+import { storePath } from "../paths";
 import {
   alt, correct, emptyLedger, FINDING, keep, ocrItem, PDF, publications, removeRoot, REV, SUGGESTION_ID, tempRoot,
   textAnchor, writePublished,

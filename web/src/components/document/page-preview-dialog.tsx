@@ -4,11 +4,12 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SeverityBadge } from "@/components/app/severity-badge";
-import { issueType, itemUrl, reviewBoxes, viewerUrl, type ReviewItem } from "@/lib/review";
+import { issueType, reviewBoxes, type ReviewItem } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 import { pageImageSet } from "@/reflow/core";
 import type { PageImages } from "@/lib/docs-data";
 import { cn } from "@/lib/utils";
+import { docBase, itemUrl, pageImagePath, viewerUrl } from "@/lib/urls";
 
 // The dialog is at most 56rem wide (sm:max-w-4xl) and 2rem narrower than the window, minus padding.
 const DIALOG_IMAGE_SIZES = "min(52rem, calc(100vw - 4rem))";
@@ -38,7 +39,7 @@ export function PagePreviewDialog({
   const page = item.page ?? 1;
   const [width, height] = item.pageSize ?? [];
   const samePage = items.filter((i) => i.page === item.page);
-  const image = pageImageSet(`/docs/${slug}/`, `pages/${String(page).padStart(4, "0")}.webp`, images.widths, images.version);
+  const image = pageImageSet(docBase(slug), pageImagePath(page), images.widths, images.version);
   const excerpt = item.description || item.alt || item.text;
 
   return (

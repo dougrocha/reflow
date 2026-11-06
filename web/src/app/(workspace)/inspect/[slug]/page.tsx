@@ -7,13 +7,14 @@ import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { SAMPLE_DOCS, pdfHref } from "@/docs";
-import { variantBase, variantOf } from "@/pipelines";
+import { SAMPLE_DOCS } from "@/docs";
+import { variantOf } from "@/pipelines";
 import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
-import { builtVariants } from "@/lib/variants";
-import { inspectUrl, issueType, itemFor, itemUrl, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
+import { builtVariants } from "@/lib/variants/built";
+import { issueType, itemFor, reviewNodeIds, suggestionText } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
+import { docBase, inspectUrl, itemUrl, pageImagePath, pdfHref, viewerUrl } from "@/lib/urls";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
@@ -60,7 +61,7 @@ async function Inspector({
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
           <div className="mx-auto max-w-2xl">
             <h2 className="sr-only">Not converted yet</h2>
-            <NotConvertedNotice slug={slug} pdfHref={pdfHref(doc)} title={doc.title} />
+            <NotConvertedNotice slug={slug} pdfHref={pdfHref(doc.slug)} title={doc.title} />
           </div>
         </main>
       </>
@@ -131,13 +132,13 @@ async function Inspector({
         variants={variants}
         slug={slug}
         title={shownTitle(data, doc)}
-        base={variantBase(slug)}
+        base={docBase(slug)}
         page={requested}
         pageCount={pageCount}
         pageText={pageText(requested, labelOf(requested))}
         width={layout.width}
         height={layout.height}
-        image={pageImageSet(variantBase(slug), `pages/${String(requested).padStart(4, "0")}.webp`, images.widths, images.version)}
+        image={pageImageSet(docBase(slug), pageImagePath(requested), images.widths, images.version)}
         nodes={layout.nodes}
         trace={pageData.trace}
         selectedId={itemId && layout.nodes.some((n) => n.id === itemId) ? itemId : null}

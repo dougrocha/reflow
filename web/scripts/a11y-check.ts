@@ -37,7 +37,8 @@ import { existsSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
-import { SAMPLE_DOCS, docBase, type SampleDoc } from "../src/docs";
+import { SAMPLE_DOCS, type SampleDoc } from "../src/docs";
+import { docBase } from "../src/lib/urls";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
@@ -162,7 +163,7 @@ async function preflight(base: string): Promise<string | null> {
 }
 
 async function manifestOf(base: string, doc: SampleDoc): Promise<{ title: string } | null> {
-  const res = await fetch(`${base}${docBase(doc)}manifest.json`);
+  const res = await fetch(`${base}${docBase(doc.slug)}manifest.json`);
   if (!res.ok) return null;
   const m = (await res.json()) as { title?: string };
   return { title: m.title ?? doc.title };
@@ -264,7 +265,7 @@ function wireBytes(url: string): Promise<number> {
 }
 
 async function budgetOf(base: string, doc: SampleDoc) {
-  const root = `${base}${docBase(doc)}`;
+  const root = `${base}${docBase(doc.slug)}`;
   const shellBytes = await wireBytes(`${root}index.html`);
   const manifest = (await (await fetch(`${root}manifest.json`)).json()) as {
     chunks: { href: string }[];
@@ -314,7 +315,7 @@ async function main() {
       }
       const pages: PageResult[] = [];
       const transcript = await scanPage(
-        browser, args.base, `/view/${doc.slug}`, READY_SELECTOR, countsTowardsFirstLoad(`${args.base}${docBase(doc)}`),
+        browser, args.base, `/view/${doc.slug}`, READY_SELECTOR, countsTowardsFirstLoad(`${args.base}${docBase(doc.slug)}`),
       );
       pages.push(transcript.result);
       const docPage = await scanPage(browser, args.base, `/docs/${doc.slug}`);

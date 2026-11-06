@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { dataRoot } from "../builds/paths";
 import { transaction } from "../builds/lock";
 import { parseSnapshot } from "./parse";
-import { decisionsDir, storePath } from "./paths";
+import { dataRoot, decisionsDir, storePath } from "../paths";
 import { MAX_LINE, NO_HEADER, toWire, VERSION, type Snapshot, type StoreRecord } from "./types";
 
 // The store file: the write protocol and the read protocol of docs/review-decisions.md. The same

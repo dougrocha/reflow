@@ -197,15 +197,6 @@ export function compareColsFrom(active: string, built: string[]): string[] {
   return [...new Set([...(built.includes(DEFAULT_PIPELINE) ? [DEFAULT_PIPELINE] : []), ...(other ? [other] : [])])];
 }
 
-/** The compare screen's URL: its columns (pipeline names) and its page. */
-export function compareUrl(slug: string, cols: string[], page?: number | null): string {
-  const q = new URLSearchParams();
-  if (cols.length) q.set("cols", cols.join(","));
-  if (page && page > 1) q.set("page", String(page));
-  const s = q.toString().replace(/%2C/g, ",");
-  return `/docs/${slug}/compare${s ? `?${s}` : ""}`;
-}
-
 /** `cols` with `name` moved to `index`. */
 export function moveCol(cols: string[], name: string, index: number): string[] {
   const rest = cols.filter((c) => c !== name);

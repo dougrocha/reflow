@@ -16,8 +16,17 @@ export type Pipeline = {
   options: ConvertOptions;
 };
 
+/** The Claude models the API pipelines run on. */
+export const HAIKU = "claude-haiku-5-5";
+const SONNET = "claude-sonnet-5-5";
+const OPUS = "claude-opus-5-5";
+
 export const DEFAULT_PIPELINE = "default";
 export const KEY_SEPARATOR = "~";
+
+/** The shape of a storage key. The last guard before a key is used in a file name, so it can never
+ *  hold a separator or a dot. Whether it names a document is variantOf's to say. */
+export const SLUG_RE = new RegExp(`^[a-z0-9][a-z0-9-]{0,79}(${KEY_SEPARATOR}[a-z0-9][a-z0-9._-]{0,79})?$`);
 
 /** Every assist step and the alt text, on one model through the Anthropic API. */
 const anthropic = (model: string): ConvertOptions => ({
@@ -35,18 +44,18 @@ export const PIPELINES: Pipeline[] = [
   { name: DEFAULT_PIPELINE, label: "Default", where: "local", options: {} },
   { name: "docling", label: "Docling", where: "local", options: { engine: "docling" } },
   { name: "hybrid", label: "Hybrid", where: "local", options: { engine: "hybrid" } },
-  { name: "haiku", label: "Haiku", where: "api", options: anthropic("claude-haiku-5-5") },
-  { name: "sonnet", label: "Sonnet", where: "api", options: anthropic("claude-sonnet-5-5") },
-  { name: "opus", label: "Opus", where: "api", options: anthropic("claude-opus-5-5") },
-  { name: "direct-haiku", label: "Haiku, direct", where: "api", options: direct("claude-haiku-5-5") },
-  { name: "direct-sonnet", label: "Sonnet, direct", where: "api", options: direct("claude-sonnet-5-5") },
-  { name: "direct-opus", label: "Opus, direct", where: "api", options: direct("claude-opus-5-5") },
+  { name: "haiku", label: "Haiku", where: "api", options: anthropic(HAIKU) },
+  { name: "sonnet", label: "Sonnet", where: "api", options: anthropic(SONNET) },
+  { name: "opus", label: "Opus", where: "api", options: anthropic(OPUS) },
+  { name: "direct-haiku", label: "Haiku, direct", where: "api", options: direct(HAIKU) },
+  { name: "direct-sonnet", label: "Sonnet, direct", where: "api", options: direct(SONNET) },
+  { name: "direct-opus", label: "Opus, direct", where: "api", options: direct(OPUS) },
   { name: "direct-glm-ocr", label: "GLM-OCR, direct", where: "local", options: direct("glm-ocr") },
   // #280: the heuristics with a Haiku polish pass, and Haiku direct with each prompt variant.
-  { name: "polish-haiku", label: "Heuristics + Haiku polish", where: "api", options: { polish: true, polish_model: "claude-haiku-5-5" } },
-  { name: "direct-haiku-complete", label: "Haiku, direct (every entry)", where: "api", options: direct("claude-haiku-5-5", "complete") },
-  { name: "direct-haiku-forms", label: "Haiku, direct (form rules)", where: "api", options: direct("claude-haiku-5-5", "forms") },
-  { name: "direct-haiku-example", label: "Haiku, direct (example)", where: "api", options: direct("claude-haiku-5-5", "example") },
+  { name: "polish-haiku", label: "Heuristics + Haiku polish", where: "api", options: { polish: true, polish_model: HAIKU } },
+  { name: "direct-haiku-complete", label: "Haiku, direct (every entry)", where: "api", options: direct(HAIKU, "complete") },
+  { name: "direct-haiku-forms", label: "Haiku, direct (form rules)", where: "api", options: direct(HAIKU, "forms") },
+  { name: "direct-haiku-example", label: "Haiku, direct (example)", where: "api", options: direct(HAIKU, "example") },
 ];
 
 const OLLAMA = "ollama-";
@@ -94,9 +103,6 @@ export function variantOf(key: string): Variant | null {
 }
 
 export const isVariantKey = (key: string) => variantOf(key) !== null;
-
-/** Where a variant's published files are served: /docs/<key>/. */
-export const variantBase = (key: string) => `/docs/${key}/`;
 
 /** "Dental Claim Form (Haiku)" for a variant's key; the title alone for the default; null for no variant. */
 export function variantTitle(key: string): string | null {
