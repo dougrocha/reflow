@@ -34,6 +34,7 @@ from reflow.extract.drawings import Fill
 from reflow.extract.lines import Line
 from reflow.extract.tables.cells import TableData, TableFact, TableMethod
 from reflow.model import BBox
+from reflow.text_quality import squash
 
 MONTHS = ("JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
           "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER")
@@ -516,11 +517,11 @@ def _dates(m: re.Match, years: dict[int, int]) -> tuple[date, ...] | None:
 
 
 def _entry(text: str, years: dict[int, int]) -> tuple[tuple[date, ...], str | None] | None:
-    plain = re.sub(r"\s*-\s*", "-", " ".join(text.translate(DASHES).split()))
+    plain = re.sub(r"\s*-\s*", "-", squash(text.translate(DASHES)))
     m = ENTRY.fullmatch(plain)
     if not m or (dates := _dates(m, years)) is None:
         return None
-    note = " ".join(text.split(":", 1)[1].split()) if m[5] is not None else None
+    note = squash(text.split(":", 1)[1]) if m[5] is not None else None
     return (dates, note) if note != "" else None
 
 

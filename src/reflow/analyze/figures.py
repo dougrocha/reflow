@@ -21,6 +21,7 @@ from reflow.extract.scan import TILE, InkRegion
 from reflow.extract.tables.cells import TableData
 from reflow.ingest.ocr_trust import PEN_UNREAD, Grade
 from reflow.model import BBox, Node, Role, Source
+from reflow.text_quality import squash
 
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
@@ -565,7 +566,7 @@ def find_legend(pages: list[PageContent]) -> dict[str, str]:
             label = _label_after(icon, page.lines)
             if label is not None:
                 labelled[icon.key] += 1
-                text = " ".join(label.text.split())
+                text = squash(label.text)
                 pairs.setdefault(icon.key, {}).setdefault(text, set()).add(page.number)
     legend = {}
     for key, labels in pairs.items():
@@ -589,7 +590,7 @@ def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str
         if meaning is None:
             continue
         label = _label_after(icon, page.lines)
-        if label is not None and " ".join(label.text.split()) == meaning:
+        if label is not None and squash(label.text) == meaning:
             legend_lines.add(id(label))  # the legend entry itself
             continue
         reach = ICON_REACH * icon.width

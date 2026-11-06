@@ -52,13 +52,14 @@ from PIL import Image, ImageDraw
 
 from reflow import geometry
 from reflow.analyze import ask, scan_rules
-from reflow.analyze.ask import ChoiceProvider, norm
+from reflow.analyze.ask import ChoiceProvider
 from reflow.analyze.scan_rules import DOUBT_TEXT, Candidate, Doubt, Shape
 from reflow.extract.forms import FF_COMB, FF_MULTILINE, Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.ingest.classify import OCR_LAYER_MIN_COVERAGE, SCANNED_MIN_COVERAGE
 from reflow.model import FACT_OCR_PAGE, FACT_SCAN_FIELDS, BBox, Fact, PageInfo, Source
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -173,7 +174,7 @@ def has_widgets(pages: Sequence[PageContent]) -> bool:
 def nearby(candidate: Candidate, lines: Sequence[Line]) -> tuple[Near, ...]:
     found = []
     for line in lines:
-        text = norm(line.text)
+        text = squash(line.text)
         gap = geometry.edge_distance(candidate.bbox, line.bbox)
         if text and gap <= NEAR_RADIUS:
             found.append((gap, line.bbox[1], line.bbox[0], text, line.bbox))

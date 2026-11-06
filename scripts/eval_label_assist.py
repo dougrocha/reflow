@@ -28,13 +28,14 @@ from reflow.convert import convert  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402
 from reflow import checkout, providers  # noqa: E402
 from reflow.names import ASSIST_CACHE  # noqa: E402
+from reflow.text_quality import squash  # noqa: E402
 
 LABELS = REPO / "tests/label_assist/labels.json"
 CACHE = REPO / "tests/label_assist/answers-cache.json"
 
 
 def norm(text: str) -> str:
-    return " ".join(re.sub(r"[^0-9a-z]+", " ", text.lower().replace("'", "").replace("’", "")).split())
+    return squash(re.sub(r"[^0-9a-z]+", " ", text.lower().replace("'", "").replace("’", "")))
 
 
 def accessible_name(node: Node) -> str:

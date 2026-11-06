@@ -56,6 +56,7 @@ from reflow.analyze import form_regions as fr
 from reflow.analyze.form_regions import Region, Task
 from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage, loads_unique
 from reflow.model import Document, Fact, Source
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -180,14 +181,14 @@ def parse(task: Task, raw: str) -> Reading:
                 widget = Widget(item["widget"])
             except ValueError:
                 raise Rejected(f"no such widget: {item['widget']!r}") from None
-            out.append(Field(item["id"].strip().rstrip("."), " ".join(item["label"].split()),
+            out.append(Field(item["id"].strip().rstrip("."), squash(item["label"]),
                              widget))
         return Reading(fields=tuple(out))
     lines = data.get("lines")
     if set(data) != {"lines"} or not isinstance(lines, list) or \
             not all(isinstance(line, str) for line in lines):
         raise Rejected("needs exactly {lines: [strings]}")
-    return Reading(lines=tuple(" ".join(line.split()) for line in lines if line.strip()))
+    return Reading(lines=tuple(squash(line) for line in lines if line.strip()))
 
 
 # -- the checks -------------------------------------------------------------------------------

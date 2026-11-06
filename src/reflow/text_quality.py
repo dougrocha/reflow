@@ -1,4 +1,5 @@
-"""Conservative checks for OCR text used as navigation or a document title."""
+"""Conservative checks for OCR text used as navigation or a document title, and the whitespace
+normaliser the passes compare text with."""
 
 from __future__ import annotations
 
@@ -11,6 +12,11 @@ from reflow.model import Node, Source
 if TYPE_CHECKING:
     from reflow.extract.lines import Line
     from reflow.extract.ocrwords import GradedWord
+
+
+def squash(text: str) -> str:
+    """The text with each run of whitespace made one space, and no space at either end."""
+    return " ".join(text.split())
 
 
 def ocr_noise_reason(text: str, unicode_errors: int = 0) -> str | None:

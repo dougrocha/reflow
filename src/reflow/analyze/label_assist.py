@@ -48,10 +48,11 @@ from typing import TYPE_CHECKING
 
 from reflow import geometry
 from reflow.analyze import ask
-from reflow.analyze.ask import ChoiceProvider, norm
+from reflow.analyze.ask import ChoiceProvider
 from reflow.analyze.forms import starts_lower
 from reflow.model import BBox, Document, HEADING_ROLES, LabelSource, Node, Role, Source
 from reflow.providers import ASSIST_MODELS, DEFAULT_ASSIST_PROVIDER, LABEL_MAX_CALLS
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -136,7 +137,7 @@ def is_fragment(node: Node) -> bool:
     it starts in lower case ("code (if any)"; a list marker such as "a Qualified tips" does not
     count) or closes a bracket it never opened ("entity's name on line 2.)"). Option labels of
     checkboxes and radios are exempt."""
-    text = norm(node.text or "")
+    text = squash(node.text or "")
     if node.attrs.get("label") != LabelSource.PRINTED or not text or node.attrs.get("kind") in (
             "checkbox", "radio") or node.attrs.get("aria"):
         return False
@@ -144,7 +145,7 @@ def is_fragment(node: Node) -> bool:
 
 
 def _guess_text(node: Node) -> str:
-    return norm(str(node.attrs.get("aria") or node.text or ""))
+    return squash(str(node.attrs.get("aria") or node.text or ""))
 
 
 def _is_guess(node: Node) -> bool:
@@ -166,7 +167,7 @@ def candidates_for(node: Node, texts: list[Node]) -> tuple[Candidate, ...]:
     for t in texts:
         if t.page != node.page or t is node:
             continue
-        text = norm(t.text or "")
+        text = squash(t.text or "")
         gap = geometry.edge_distance(node.bbox, t.bbox)
         if text and len(text) <= MAX_CANDIDATE_CHARS and gap <= OFFER_RADIUS:
             near.append((gap, t.bbox[1], t.bbox[0], t.id, text, t.bbox))
