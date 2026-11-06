@@ -115,7 +115,7 @@ def test_february_in_a_leap_and_a_common_year(year, month):
     assert sum(1 for w in grid.weeks for l in w if l) == calendar.monthrange(year, month)[1]
 
 
-# --- the colour key and the days it marks (#96) ---
+# --- the colour key and the days it marks ---
 
 RED, GREY, GREEN, YELLOW, TEAL = (255, 22, 22), (162, 170, 173), (126, 217, 87), (255, 222, 89), (0, 194, 203)
 PINK = (255, 102, 196)
@@ -243,7 +243,7 @@ def test_a_star_beside_the_numeral_marks_its_day():
     assert found[next(k for k in found if grid.cell_text(*k) == "24")][0].evidence == mark.bbox
 
 
-# --- the dated list (#96) ---
+# --- the dated list ---
 
 SCHOOL_YEAR = [(2024, m) for m in range(7, 13)] + [(2025, m) for m in range(1, 7)]
 

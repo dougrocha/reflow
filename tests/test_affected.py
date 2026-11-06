@@ -51,7 +51,6 @@ def test_every_rule_matches_a_tracked_file():
         for glob in area.globs:
             pattern = affected.glob_re(glob)
             assert any(pattern.match(f) for f in files), f"{area.label}: {glob} matches nothing"
-            assert area.label
 
 
 def test_named_files_kinds_and_checks_exist():

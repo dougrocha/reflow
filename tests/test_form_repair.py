@@ -1,4 +1,4 @@
-"""Typed proposals for the regions the form repair pass reads (#253): the parse, the checks
+"""Typed proposals for the regions the form repair pass reads: the parse, the checks
 against the page's evidence, the bounded reread and the cache, with fake readers only."""
 
 import io

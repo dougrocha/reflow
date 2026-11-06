@@ -506,6 +506,16 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: GlyphNames | None = No
     """The page's lines. `omit`: the textpage indices of the characters of the words of the
     page's own OCR layer that its grades leave out (unreadable_layer): they are not read, as
     reflow's own OCR never writes such a word into its layer."""
+    chars = _visible_chars(list(read_chars(page, glyphs, number)))
+    if omit:
+        chars = [c for c in chars if c is None or c.index not in omit]
+    logical_order(chars)
+    return lines_from_chars(chars, number)
+
+
+def lines_from_chars(chars: list[Char | None], number: int) -> list[Line]:
+    """The lines of a page's characters, in logical order, `None` marking where pdfium inserted
+    a line break: the part of page_lines that reads no PDF."""
     made: list[list[Char]] = []  # the characters of each line, in order
     cur: list[Char] = []
     top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it
@@ -518,10 +528,6 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: GlyphNames | None = No
             made.append(cur)
             cur = []
 
-    chars = _visible_chars(list(read_chars(page, glyphs, number)))
-    if omit:
-        chars = [c for c in chars if c is None or c.index not in omit]
-    logical_order(chars)
     wide = _wide_f(chars)
     for i, c in enumerate(chars):
         if c is None:

@@ -1,4 +1,4 @@
-"""Paper blanks (analyze.blanks, #281 F7): a run of underscores in a text layer becomes a text field."""
+"""Paper blanks (analyze.blanks): a run of underscores in a text layer becomes a text field."""
 
 from reflow.analyze import blanks
 from reflow.analyze.forms import plan_forms
@@ -126,19 +126,16 @@ def test_a_converted_form_has_inputs_named_by_captions_and_no_pdf_field_to_fill(
 
 
 def test_a_blank_a_sentence_runs_on_through_stays_text():
-    from reflow.analyze.blanks import _captioning, _runs
     for text in ("I ____ agree.", "I ____ agree to the terms", "We ____ hereby swear."):
-        ln = line(text)
-        assert _captioning(ln, _runs(ln)) == [], text
-    ln = line("Birth Weight: ______ grams Gestational Age: ______")
-    assert len(_captioning(ln, _runs(ln))) == 2
+        p = page(line(text))
+        assert blanks.detect(p, []) == 0 and texts(p) == [text], text
+    assert blanks.detect(page(line("Birth Weight: ______ grams Gestational Age: ______")), []) == 2
 
 
 def test_a_blank_in_quotation_marks_is_a_placeholder_not_a_field():
-    from reflow.analyze.blanks import _runs
     for text in ('Enter "____" when unknown.', "Use “____” for missing values."):
-        assert _runs(line(text)) == [], text
-
+        p = page(line(text))
+        assert blanks.detect(p, []) == 0 and texts(p) == [text], text
 
 
 def test_a_right_column_field_stays_in_its_column():

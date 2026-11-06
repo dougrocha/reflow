@@ -1,4 +1,4 @@
-"""Region routing for the form repair pass (#253): which gaps in a page's text are worth reading
+"""Region routing for the form repair pass: which gaps in a page's text are worth reading
 again, found from the page's rules and unread ink, never from fixed coordinates."""
 
 from pathlib import Path

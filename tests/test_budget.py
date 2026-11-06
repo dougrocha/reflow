@@ -130,10 +130,15 @@ def holder(folder, holders, whole=False):
 
 
 def wait_until_held(path, timeout=10.0):
+    import fcntl
     import time
     end = time.monotonic() + timeout
-    while (fd := budget._try_flock(path)) is not None:   # free: not taken yet
-        os.close(fd)
+    while True:
+        with open(path, "a") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
         assert time.monotonic() < end, f"nobody took {path}"
         time.sleep(0.02)
 
@@ -225,17 +230,20 @@ def test_off_holds_nothing(tmp_path, monkeypatch):
 
 
 def test_a_step_reports_the_time_it_waited_for_the_gpu(tmp_path):
-    from types import SimpleNamespace
-
-    from reflow.run import Run
-    run = SimpleNamespace(progress=lambda *a: None, seconds={}, gpu_wait={})
+    from reflow.ingest.ocr import OcrResult
+    from reflow.model import Document, Node, Role
+    from reflow.run import Options, Run, Workers
+    pdf = tmp_path / "x.pdf"
+    run = Run(pdf=pdf, stage=tmp_path, options=Options(), workers=Workers.serial(),
+              progress=lambda *_: None, doc=Document(root=Node(Role.DOC)), working=pdf,
+              ocr=OcrResult())
     blocker = budget.hold_gpu(folder=tmp_path, holders=1)
     import threading
     threading.Timer(0.4, blocker.release).start()
-    with Run.step(run, "outer"), Run.step(run, "docling"):
+    with run.step("outer"), run.step("docling"):
         with budget.gpu(folder=tmp_path, holders=1):
             pass
-    with Run.step(run, "review"):
+    with run.step("review"):
         pass
     assert run.gpu_wait["docling"] >= 0.3 and run.gpu_wait["outer"] == run.gpu_wait["docling"]
     assert run.seconds["docling"] >= run.gpu_wait["docling"] and "review" not in run.gpu_wait
@@ -271,16 +279,33 @@ def test_alt_text_threads_report_their_wait_to_the_step(tmp_path):
     assert waited == [0.25] * 3
 
 
-def test_closing_the_local_model_gives_the_whole_lease_back(tmp_path):
-    from reflow.analyze import local_model
-    provider = object.__new__(local_model.LocalModel)
-    local_model._USERS.add(provider)
-    local_model._GPU.append(budget.hold_gpu(folder=tmp_path, holders=2, whole=True))
-    thread, got = take_in_thread(tmp_path, 2)
+def test_the_last_local_model_to_close_gives_the_whole_lease_back(tmp_path, monkeypatch):
+    import torch
+    import transformers
+
+    class Loaded:
+        def to(self, device):
+            return self
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(transformers.AutoProcessor, "from_pretrained", lambda *a, **k: Loaded())
+    monkeypatch.setattr(transformers.AutoModelForImageTextToText, "from_pretrained",
+                        lambda *a, **k: Loaded())
+    monkeypatch.setattr("reflow.analyze.local_model.unload_ollama", lambda: None)
+    monkeypatch.setenv("REFLOW_WORKER_DIR", str(tmp_path))
+    monkeypatch.setenv("REFLOW_GPU_HOLDERS", "2")   # the suite turns the lease off
+    from reflow.analyze.local_model import LocalModel
+    first, second = LocalModel(device="cuda"), LocalModel(device="cuda")
+    first.load()
+    second.load()
+    thread, got = take_in_thread(budget.root() / "gpu", 2)
     thread.join(0.3)
     assert not got
-    provider.close()
-    provider.close()   # idempotent
+    first.close()
+    thread.join(0.3)
+    assert not got   # a model is still loaded
+    second.close()
+    second.close()   # idempotent
     thread.join(5)
-    assert got and not local_model._GPU and not local_model._USERS
+    assert got
     got[0].release()
