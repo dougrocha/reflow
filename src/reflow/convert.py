@@ -18,9 +18,9 @@ from reflow import budget, output, pipeline, saved
 from reflow.analyze import ask, direct, page_vision, prefetch, review
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
+from reflow.model import Document, Role
 from reflow.pageimages import PAGE_WIDTH
 from reflow.prepare import prepare
-from reflow.model import Role
 from reflow.run import Options, Progress, Run, workers_for
 from reflow.steps import STEPS
 
@@ -161,10 +161,10 @@ class Summary:
             base_width=run.options.page_widths[0], model=reused, **device_report(run.options))
 
 
-def _decisions_counts(doc) -> dict[str, int]:
+def _decisions_counts(doc: Document) -> dict[str, int]:
     """How many of a reviewer's decisions applied, were dismissed or no longer match, from the
     ledger (analyze.decisions); empty when the conversion was given no decisions file."""
-    ledger = (doc.meta.get("decisions") or {}).get("ledger")
+    ledger = doc.decisions_ledger
     if ledger is None:
         return {}
     return {"applied": len(ledger["applied"]), "dismissed": len(ledger["dismissed"]),
