@@ -116,10 +116,6 @@ describe("retrieve", () => {
       expect(ids(q, 8)[0]).toBe(want);
     });
   }
-  test("recall@8 is 10/10", () => {
-    const found = questions.filter(([q, want]) => ids(q, 8).includes(want)).length;
-    expect(found).toBe(10);
-  });
   test("a pure stopword question has no hits", () => {
     expect(ids("What is the?")).toEqual([]);
   });

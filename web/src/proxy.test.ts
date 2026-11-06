@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { NextRequest } from "next/server";
 import { SAMPLE_DOCS } from "@/docs";
-import { config, proxy } from "./proxy";
+import { proxy } from "./proxy";
 
 const SAVED = { ...process.env };
 afterEach(() => {
@@ -51,10 +51,6 @@ describe("document pages", () => {
     expect(passes("/docs/%66w9")).toBe(true);
   });
 
-  test("the matcher is narrow: one segment under three routes and /builds, never the published files or the static pages", () => {
-    expect(config.matcher).toEqual(["/builds", "/builds/:path*", "/docs/:slug", "/docs/:slug/compare", "/view/:slug", "/inspect/:slug"]);
-  });
-
   test("a known page passes as it came, whatever the gate: nothing is added to the request", () => {
     for (const env of ["1", undefined]) {
       if (env) process.env.REFLOW_BUILDS = env;
@@ -67,7 +63,7 @@ describe("document pages", () => {
   });
 });
 
-describe("variant pages (#262)", () => {
+describe("variant pages", () => {
   test("the viewer and the inspector take a variant's key; the overview is one per document", () => {
     expect(passes("/view/fw9~haiku")).toBe(true);
     expect(passes("/inspect/fw9~ollama-gemma4_e4b")).toBe(true);

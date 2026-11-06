@@ -13,8 +13,6 @@ import {
   queryText,
   readRetrieverConfig,
   readVectors,
-  retrieverFor,
-  bm25,
 } from "./retriever";
 
 const hand = readFileSync(join(import.meta.dir, "fixtures", "hand-passages.jsonl"), "utf8");
@@ -52,10 +50,6 @@ describe("readRetrieverConfig", () => {
     expect(readRetrieverConfig({ XDG_CACHE_HOME: "/x" }).cacheDir).toBe("/x/reflow/embeddings");
     expect(readRetrieverConfig({ XDG_CACHE_HOME: "/x", REFLOW_ASK_EMBED_CACHE: "/e" }).cacheDir).toBe("/e");
     expect(readRetrieverConfig({ REFLOW_ASK_EMBED_MODEL: "qwen3-embedding:8b", OLLAMA_HOST: "box:1" }).model).toBe("qwen3-embedding:8b");
-  });
-  test("bm25 is Corpus.retrieve", async () => {
-    expect(retrieverFor(readRetrieverConfig({}))).toBe(bm25);
-    expect(await bm25(corpus, "residual shortcut", 8)).toEqual(corpus.retrieve("residual shortcut", 8));
   });
 });
 

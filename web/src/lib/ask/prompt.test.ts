@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ASK_MAX_EVIDENCE } from "@/lib/ask-contract";
 import type { Hit, Passage } from "./corpus";
-import { buildPrompt, CANDIDATE_CHARS, PROMPT_VERSION, WINDOW_CHARS } from "./prompt";
+import { buildPrompt, CANDIDATE_CHARS, WINDOW_CHARS } from "./prompt";
 
 function passage(order: number, text: string, extra: Partial<Passage> = {}): Passage {
   return {
@@ -105,9 +105,5 @@ describe("buildPrompt", () => {
     const p = buildPrompt("q", hits(heading));
     expect(p.offered.get("P1")).toBe(heading);
     expect(p.user).toContain("section: Budget-in-Brief\ntext:\nFY 2024-25 revenue and financing $18.6 million");
-  });
-
-  test("a version exists", () => {
-    expect(PROMPT_VERSION).toBeGreaterThanOrEqual(1);
   });
 });

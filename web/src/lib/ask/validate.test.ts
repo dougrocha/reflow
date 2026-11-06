@@ -284,7 +284,7 @@ describe("validateReply", () => {
 });
 
 describe("a calendar day's status, from the converter", () => {
-  // The September table of the school calendar (#96): the cell of the 2nd carries the colour
+  // The September table of the school calendar: the cell of the 2nd carries the colour
   // key's label and the dated list's note, so Ask can quote them against the table.
   const text = readFileSync(join(import.meta.dir, "fixtures", "calendar-passages.jsonl"), "utf8");
   const corpus = parseCorpus("docaccess-calendar", text);

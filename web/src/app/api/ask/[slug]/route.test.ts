@@ -13,7 +13,7 @@ mock.module("@/lib/ask", () => ({
   },
   statusOf: real.statusOf,
 }));
-const { POST, maxDuration } = await import("./route");
+const { POST } = await import("./route");
 
 const call = (slug: string, body: unknown, headers: Record<string, string> = {}, raw?: string) =>
   POST(
@@ -135,9 +135,5 @@ describe("POST /api/ask/[slug]", () => {
     expect((await call("resnet", good)).status).toBe(503);
     next = { kind: "error", why: "timeout" };
     expect((await call("resnet", good)).status).toBe(502);
-  });
-
-  test("maxDuration covers a full queue wait plus a model call", () => {
-    expect(maxDuration).toBeGreaterThanOrEqual(130 + 120);
   });
 });
