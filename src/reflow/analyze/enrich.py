@@ -6,7 +6,7 @@ without alt text is reported in review.json for a person to write it.
 Optionally, `--alt-text` drafts suggestions with a vision model: `ollama` through a local
 Ollama server (providers.ALT_TEXT_MODELS; documents never leave the machine), `anthropic` through the
 Anthropic API with the user's own key (the crops leave the machine), or `local` in this process
-(Qwen3-VL-8B through torch/transformers, the docling extra, ~17 GB of VRAM). Suggestions are a
+(Qwen3-VL-8B through torch/transformers, the docling extra, ~17 GB of VRAM; analyze.local_model). Suggestions are a
 starting point for manual review, not a finished result: every suggested figure is still listed
 in review.json as a warning to check.
 
@@ -22,7 +22,6 @@ import hashlib
 import io
 import json
 import re
-import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
@@ -30,24 +29,22 @@ from pathlib import Path
 from typing import Protocol
 
 from reflow import geometry
-from reflow import budget
 from reflow.analyze.anchors import crop_sha
-from reflow.analyze.assist import TRANSCRIPTION_PROMPT, Transcription, parse_transcription
-from reflow.analyze.docling_layout import free_cuda
+from reflow.analyze.assist import Transcription, transcribe_with
+from reflow.analyze.local_model import LocalModel
 from reflow.analyze.vision import (
     AnthropicVision,
     OllamaVision,
     ProviderError,
-    ProviderUnavailable,
     VisionImage,
     first_json_object,
-    unload_ollama,
 )
 from reflow.extract.crops import render_figures
-from reflow.model import Document, HEADING_ROLES, Node, PageInfo, Role, Source, figure_role
+from reflow.model import (Document, HEADING_ROLES, Node, PageInfo, Role, Source, figure_role,
+                          is_model_text, mark_ai_draft)
 from reflow.names import ALT_CACHE, FIGURES_DIR
 from reflow.providers import ALT_TEXT_MODELS, ALT_TEXT_PROVIDERS
-from reflow.run import Run, resolve_device
+from reflow.run import Run
 
 # node id → (file name under names.FIGURES_DIR, width, height)
 type Figures = dict[str, tuple[str, int, int]]
@@ -61,8 +58,7 @@ MAX_ALT = 150
 MAX_NEW_TOKENS = 1024  # a full answer is a few hundred tokens; generation stops at end-of-turn
 CONTEXT_CHARS = 600
 
-CONF_LOCAL = 0.5
-CONF_MODEL = 0.5   # a draft through Ollama or the Anthropic API: the same check as a local one
+CONF_MODEL = 0.5   # a draft through a model: it is still checked against the document
 
 SYSTEM_PROMPT = """You write alternative text for images taken from PDF documents, for people \
 using screen readers (WCAG 2.1 success criterion 1.1.1).
@@ -266,140 +262,12 @@ class NoneProvider:
         raise ProviderError("no provider")
 
 
-MAX_IMAGE_SIDE = 1280  # px: figure crops are scaled down to this before the model sees them
-_LOADED: dict[tuple[str, str], tuple] = {}  # (model id, device) -> (model, processor)
-_MODEL_LOCK = threading.RLock()
-_USERS: set[LocalProvider] = set()   # the providers that loaded the model and have not closed
-_GPU: list[budget.GpuHold] = []      # the whole GPU lease, while a model is loaded on cuda
-
-
-class LocalProvider:
-    """Qwen3-VL-8B through transformers on cuda, mps or cpu (cpu works but is slow). Loads lazily
-    (14 s from the page cache, longer from disk; ~17 GB VRAM), then a median of 4.7 s per figure
-    on an RTX 3090 (docs/research/2026-11-alt-text-models.md)."""
-    name = "local"
-    confidence = CONF_LOCAL
-    workers = 1  # one GPU
-
-    def __init__(self, model: str = ALT_TEXT_MODELS["local"], device: str = "auto"):
-        try:
-            import torch  # noqa: F401
-            import transformers  # noqa: F401
-        except ImportError as e:
-            raise ProviderUnavailable("local AI needs torch and transformers: " + str(e)) from e
-        self.model_id, self.device = model, resolve_device(device)
-        self.cache_id = f"local:{model}"
-        self._model = self._processor = None
-
-    def _load(self):
-        # One copy per process, shared by every document (convert_many makes a provider per
-        # document): a second 17 GB copy would not fit beside the first on a 24 GB card. On
-        # cuda it holds the whole GPU lease (reflow.budget) until the last provider closes, and
-        # asks Ollama to unload first: its qwen3-vl:8b (7.5 GB) and this model do not fit together.
-        _USERS.add(self)
-        key = (self.model_id, self.device)
-        if key not in _LOADED:
-            if self.device == "cuda" and not _GPU:
-                _GPU.append(budget.hold_gpu(whole=True))
-                unload_ollama()
-            import torch
-            from transformers import AutoModelForImageTextToText, AutoProcessor
-            processor = AutoProcessor.from_pretrained(self.model_id)
-            model = AutoModelForImageTextToText.from_pretrained(
-                self.model_id, dtype=torch.bfloat16).to(self.device)
-            _LOADED[key] = (model, processor)
-        return _LOADED[key]
-
-    def close(self) -> None:
-        """Done with the model. The last provider to close unloads it and gives the GPU lease
-        back. Safe to call twice, or without a load."""
-        with _MODEL_LOCK:
-            _USERS.discard(self)
-            if _USERS:
-                return
-            _LOADED.clear()
-            if _GPU:
-                free_cuda()
-                _GPU.pop().release()
-
-    def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
-        text, truncated = self.generate(image, SYSTEM_PROMPT,
-                                        ctx.as_text() + "\n\nAnswer with the JSON object only.",
-                                        MAX_NEW_TOKENS)
-        return parse_answer(text, truncated)
-
-    def transcribe(self, image: bytes, media_type: str) -> Transcription:
-
-        text, truncated = self.generate(image, TRANSCRIPTION_PROMPT,
-                                        "Transcribe this image.", 4096)
-        if truncated:
-            raise ProviderError("transcription reached the 4096-token limit; draft discarded")
-        return parse_transcription(text)
-
-    def generate(self, image: bytes, system: str, prompt: str,
-                 max_tokens: int) -> tuple[str, bool]:
-        # convert_many shares one GPU model across documents. Loading and generation must
-        # hold the same lock to avoid duplicate model copies or simultaneous allocations.
-        with _MODEL_LOCK:
-            return self._generate(image, system, prompt, max_tokens)
-
-    def _generate(self, image: bytes, system: str, prompt: str,
-                  max_tokens: int) -> tuple[str, bool]:
-        import torch
-        from PIL import Image
-        try:
-            model, processor = self._load()
-        except Exception as e:
-            hint = (" (too little memory for this model on the CPU; use a GPU)"
-                    if self.device == "cpu" and isinstance(e, MemoryError | RuntimeError) else "")
-            raise ProviderUnavailable(f"could not load {self.model_id}: {e}{hint}") from e
-        picture = Image.open(io.BytesIO(image)).convert("RGB")
-        # A wide crop (a page-width banner) becomes thousands of image tokens; past this size
-        # the model reads no more detail, only uses more GPU memory.
-        picture.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
-        conversation = [
-            {"role": "system", "content": [{"type": "text", "text": system}]},
-            {"role": "user", "content": [
-                {"type": "image", "image": picture},
-                {"type": "text", "text": prompt},
-            ]},
-        ]
-        inputs = None
-        try:
-            inputs = processor.apply_chat_template(
-                conversation, add_generation_prompt=True, tokenize=True, return_dict=True,
-                return_tensors="pt").to(self.device)
-            with torch.inference_mode():
-                output = model.generate(**inputs, max_new_tokens=max_tokens, do_sample=False)
-        except (MemoryError, RuntimeError) as e:
-            # One figure too big for what is free: it keeps its placeholder, the rest go on.
-            # CUDA raises OutOfMemoryError (a RuntimeError); CPU and MPS raise a plain
-            # RuntimeError or MemoryError. Any other RuntimeError is a real bug and propagates.
-            if not _is_oom(e):
-                raise
-            del inputs
-            if self.device == "cuda":
-                torch.cuda.empty_cache()
-            raise ProviderError(f"out of memory on {self.device} for this image") from e
-        generated = output[0][inputs["input_ids"].shape[1]:]
-        text = processor.decode(generated, skip_special_tokens=True)
-        eos = model.generation_config.eos_token_id
-        eos_ids = set(eos) if isinstance(eos, list) else {eos}
-        truncated = len(generated) >= max_tokens and int(generated[-1]) not in eos_ids
-        return text, truncated
-
-
-def _is_oom(error: BaseException) -> bool:
-    if isinstance(error, MemoryError):
-        return True
-    text = str(error).lower()
-    return any(m in text for m in ("out of memory", "can't allocate memory", "cannot allocate memory"))
-
-
 class ModelProvider:
-    """Figure description through a vision transport (analyze.vision): OllamaVision or
-    AnthropicVision. No I/O on construction: the server, the SDK and the key are touched on the
-    first uncached figure, so a fully cached run needs none of them."""
+    """Figure description and transcription through a vision client (anything with
+    `ask(system, prompt, image, schema, max_tokens) -> Reply`: analyze.vision's OllamaVision and
+    AnthropicVision, or analyze.local_model.LocalModel). No I/O on construction: the server, the
+    SDK and the key are touched on the first uncached figure, so a fully cached run needs none
+    of them."""
     confidence = CONF_MODEL
     workers = 1   # one model server; the Anthropic route is opt-in and small
 
@@ -408,17 +276,24 @@ class ModelProvider:
         self.cache_id = f"{name}:{client.cache_id}"
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
-
-        reply = self.client.ask_json(SYSTEM_PROMPT,
-                                     ctx.as_text() + "\n\nAnswer with the JSON object only.",
-                                     VisionImage(image, media_type), SCHEMA, self.max_tokens)
+        reply = self.client.ask(SYSTEM_PROMPT,
+                                ctx.as_text() + "\n\nAnswer with the JSON object only.",
+                                VisionImage(image, media_type), SCHEMA, self.max_tokens)
         return parse_answer(reply.text, reply.truncated)
+
+    def transcribe(self, image: bytes, media_type: str) -> Transcription:
+        return transcribe_with(self.client, image, media_type)
+
+    def close(self) -> None:
+        """Unload the model when the client holds one in this process (LocalModel)."""
+        if (close := getattr(self.client, "close", None)) is not None:
+            close()
 
 
 def make_provider(name: str, model: str | None = None, **kw) -> Provider:
     """The alt-text provider `name` (providers.ALT_TEXT_PROVIDERS), with `model` instead of its default."""
     if name == "local":
-        return LocalProvider(**({"model": model} if model else {}), **kw)
+        return ModelProvider("local", LocalModel(**({"model": model} if model else {}), **kw))
     if name == "none":
         return NoneProvider()
     if name == "ollama":
@@ -426,8 +301,7 @@ def make_provider(name: str, model: str | None = None, **kw) -> Provider:
     if name == "anthropic":
         # thinking tokens count against max_tokens: leave room for a 120-word description
         return ModelProvider("anthropic", AnthropicVision(
-            model or ALT_TEXT_MODELS["anthropic"], flag="--alt-text anthropic", off="rerun without --alt-text",
-            fallback="--alt-text ollama"), max_tokens=4096)
+            model or ALT_TEXT_MODELS["anthropic"], flag="--alt-text anthropic"), max_tokens=4096)
     raise ValueError(f"unknown alt-text provider: {name!r} (use {', '.join(ALT_TEXT_PROVIDERS)})")
 
 
@@ -438,7 +312,7 @@ TEXT_ROLES = HEADING_ROLES | {Role.P, Role.LI, Role.TD, Role.TH, Role.CAPTION, R
 
 def printed(node: Node) -> bool:
     """Whether the node's text is the document's own, not a model's transcription (assist.py)."""
-    return node.attrs.get("provenance") != "ai-drafted" and node.attrs.get("reviewed") is not False
+    return not is_model_text(node)
 
 
 NEARBY_PT = 40.0   # printed text this close to a figure is part of its context
@@ -584,10 +458,8 @@ def apply_result(node: Node, result: AltResult, confidence: float) -> None:
     node.attrs.pop("needs", None)
     node.attrs.pop("warn", None)
     node.attrs.update(alt=result.alt, decorative=result.decorative, kind=result.kind)
-    node.attrs.update(provenance="ai-drafted", reviewed=False)
+    mark_ai_draft(node)
     node.facts = [f for f in node.facts if f.code != "alt-missing"]
-    if not any(f.code == "ai-drafted" for f in node.facts):
-        node.fact("ai-drafted", Source.LLM)
     if result.description and not result.decorative:
         node.attrs["description"] = result.description
     else:
