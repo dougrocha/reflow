@@ -109,7 +109,7 @@ def main() -> int:
     summary: dict[str, dict] = {}
     for spec in args.doc:
         name, pdf = spec.split("=", 1)
-        if name in refs and (n := ocr_paras(Path(refs[name]))) == 0:
+        if name in refs and ocr_paras(Path(refs[name])) == 0:
             summary[name] = {"ocr_paragraphs": 0, "converted": False}
             print(f"{name}: no OCR paragraph, nothing eligible", flush=True)
             continue

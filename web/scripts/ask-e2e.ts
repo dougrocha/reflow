@@ -23,7 +23,7 @@ import { join, resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 import { boxPercent } from "../src/lib/source-region";
-import { launchChromium } from "./lib/browser";
+import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
 import type { AskResult } from "../src/lib/ask-contract";
 
 const web = resolve(import.meta.dir, "..");
@@ -187,7 +187,7 @@ async function openViewer(page: Page, slug = "resnet", keepState = false): Promi
   await page.waitForTimeout(500);
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   try {
-    await page.waitForSelector("[data-page] [data-transcript]", { timeout: 20_000 });
+    await page.waitForSelector(TRANSCRIPT_READY, { timeout: 20_000 });
   } catch (e) {
     const file = join(out, `stuck-${Date.now()}.png`);
     await page.screenshot({ path: file });
@@ -620,7 +620,7 @@ async function main(): Promise<void> {
     await fresh.goto(`${base}/about`, { waitUntil: "domcontentloaded" });
     await fresh.evaluate(() => sessionStorage.clear());
     await fresh.goto(`${base}/view/resnet`, { waitUntil: "load" });
-    await fresh.waitForSelector("[data-page] [data-transcript]");
+    await fresh.waitForSelector(TRANSCRIPT_READY);
     await fresh.locator("button[aria-controls$='-ask-panel']:visible").waitFor({ timeout: 30_000 });
     await fresh.waitForTimeout(1500);
     const holdsAsk = async (urls: Iterable<string>): Promise<number> => {
@@ -883,7 +883,7 @@ async function main(): Promise<void> {
     await askHeader(page).click();
     await severe("original pages, Ask closed");
     await page.locator("button[aria-label='Accessible transcript']").click();
-    await page.waitForSelector("[data-page] [data-transcript]", { timeout: 15_000 });
+    await page.waitForSelector(TRANSCRIPT_READY, { timeout: 15_000 });
     await severe("transcript, Ask closed");
   });
 
@@ -988,7 +988,7 @@ async function main(): Promise<void> {
   // 21 ----------------------------------------------------------------------------------------
   await scenario(21, "A viewer with no askUrl (the dialog on /about) has no Ask item", async () => {
     await page.goto(`${base}/about#reflow=${encodeURIComponent("/pdfs/resnet.pdf")}`, { waitUntil: "load" });
-    await page.waitForSelector("[role=dialog] [data-page] [data-transcript]", { timeout: 60_000 });
+    await page.waitForSelector(`[role=dialog] ${TRANSCRIPT_READY}`, { timeout: 60_000 });
     check((await page.locator("[role=dialog] aside[aria-label] h2 > button").count()) === 1, "one accordion item");
     check((await page.locator("[role=dialog] aside[aria-label] h2 > button").innerText()).trim() === "Table of contents", "the table of contents");
     check((await page.locator("[role=dialog] button[aria-controls$='-ask-panel']").count()) === 0, "no Ask item");

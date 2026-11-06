@@ -27,3 +27,11 @@ def test_the_sampler_keeps_each_reading_with_its_time_and_skips_junk():
     assert [r[1:] for r in readings] == [(12.5, 300.0), (13.0, 310.0)]
     assert sampler.window(0, 1) == []
     sampler.close()
+
+
+def test_the_ollama_host_is_the_one_the_product_uses(monkeypatch):
+    monkeypatch.setenv("OLLAMA_HOST", "10.0.0.5")
+    assert benchlib.ollama_host() == "http://10.0.0.5:11434"
+    assert benchlib.ollama_host("box:9") == "http://box:9"
+    monkeypatch.delenv("OLLAMA_HOST")
+    assert benchlib.ollama_host() == "http://localhost:11434"

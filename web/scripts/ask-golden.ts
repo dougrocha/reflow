@@ -21,22 +21,6 @@ export type GoldenSet = "tune" | "hold" | "new" | "confirm";
 
 export type TaggedGolden = Golden & { set: GoldenSet };
 
-/** Documents the golden questions read: `bun run docs:build <these>` before running the eval. */
-export const GOLDEN_SLUGS = [
-  "resnet",
-  "fw9",
-  "p17",
-  "frcp-2025",
-  "scotus-mahmoud-v-taylor",
-  "irs-w4-2026",
-  "uscis-i9",
-  "cdc-firstline-slides-es",
-  "cdc-antibiotics-trifold",
-  "census-p60-273",
-  "nasa-se-handbook",
-  "epa-ghg-inventory-2024",
-] as const;
-
 const ORIGINAL: Golden[] = [
 
   // resnet: prose, an equation and tables
@@ -185,3 +169,6 @@ export const GOLDEN: TaggedGolden[] = [
   ...NEW.map((g): TaggedGolden => ({ ...g, set: "new" })),
   ...CONFIRM.map((g): TaggedGolden => ({ ...g, set: "confirm" })),
 ];
+
+/** Documents the golden questions read: `bun run docs:build <these>` before running the eval. */
+export const GOLDEN_SLUGS = [...new Set(GOLDEN.map((g) => g.slug))];
