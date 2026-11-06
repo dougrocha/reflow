@@ -65,7 +65,6 @@ def test_suggestions_are_applied_and_every_one_is_flagged_for_checking(tmp_path)
     assert chart.attrs["description"] == CHART.description
     assert chart.attrs["warn"] == "suggested-description"
     assert decor.attrs["decorative"] is True and decor.attrs["alt"] == ""
-    # context passed to the model
     assert provider.calls[0].heading == "Results" and provider.calls[0].paragraph == "Error drops from 56 to 20 layers."
 
     review = {r["id"]: r["severity"] for r in review_items(doc)}
@@ -99,7 +98,7 @@ def test_render_uses_alt_description_and_decorative(tmp_path):
     render_html(doc, "T", tmp_path, figures=figs, page_widths=(800,))
     index = (tmp_path / "index.html").read_text()
     assert f'alt="{PHOTO.alt}"' in index
-    assert 'alt=""' in index  # decorative
+    assert 'alt=""' in index
     assert "<details data-generated><summary>Image description</summary><p>Two lines;" in index
     items = review_items(doc)
     assert (sum(i["severity"] == "error" for i in items),
@@ -237,13 +236,6 @@ def test_complete_answer_is_used_even_when_generation_hit_the_limit():
     assert r.alt == "A doctor examining a child." and r.uncertain is False
 
 
-def test_prompt_version_is_part_of_the_cache_key(monkeypatch):
-    ctx = FigureContext(1, "Caption", "", "")
-    before = cache_key(b"image", ctx, FakeProvider({}))
-    monkeypatch.setattr(enrich, "PROMPT_VERSION", enrich.PROMPT_VERSION + 1)
-    assert cache_key(b"image", ctx, FakeProvider({})) != before
-
-
 def test_first_json_object_from_free_text():
     assert first_json_object('Sure!\n```json\n{"a": 1}\n```')["a"] == 1
     with pytest.raises(ProviderError):
@@ -265,7 +257,7 @@ def test_none_provider_leaves_figures_flagged(tmp_path):
     assert review_items(doc)[0]["severity"] == "error"
 
 
-# --- #87: the guard, the model route, grounding and the figures that need no description ----
+# --- the guard, the model route, grounding and the figures that need no description ----
 
 def _png(path, size=(40, 30), noisy=True):
     from PIL import Image
@@ -339,9 +331,9 @@ def test_the_prompt_version_and_the_printed_words_are_part_of_the_cache_key(monk
     provider = FakeProvider({})
     ctx = FigureContext(1, "c", "h", "p", "Q1 2024")
     key = cache_key(b"x", ctx, provider)
-    assert enrich.PROMPT_VERSION == 3 and "Printed near the image: Q1 2024" in ctx.as_text()
+    assert "Printed near the image: Q1 2024" in ctx.as_text()
     assert cache_key(b"x", FigureContext(1, "c", "h", "p", "Q2 2024"), provider) != key
-    monkeypatch.setattr(enrich, "PROMPT_VERSION", 2)
+    monkeypatch.setattr(enrich, "PROMPT_VERSION", enrich.PROMPT_VERSION + 1)
     assert cache_key(b"x", ctx, provider) != key
 
 
@@ -465,7 +457,7 @@ def test_a_models_transcription_is_never_the_context_a_draft_is_checked_against(
 
 
 def test_a_band_printed_across_the_page_edge_with_no_words_is_decorative(tmp_path):
-    # az-accident-insurance-flyer p1: a blue banner across the top of the page (#169).
+    # az-accident-insurance-flyer p1: a blue banner across the top of the page.
     def fig(bbox, *children):
         return Node(Role.FIGURE, page=1, bbox=bbox, attrs={"needs": "alt"}, children=list(children))
     banner = fig((0, 0, 612, 94))
