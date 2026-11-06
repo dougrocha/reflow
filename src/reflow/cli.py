@@ -45,8 +45,9 @@ from reflow.providers import (
     STRUCTURE_MAX_CALLS,
 )
 from reflow.render.pagenames import page_count_text
-from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
-from reflow.run import DEVICES, ENGINES
+from reflow.device import DEVICES
+from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
+from reflow.run import ENGINES
 import json
 from reflow.checks.doctor import probes
 from reflow.checks.source import audit as run_audit

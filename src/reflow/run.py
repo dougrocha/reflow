@@ -58,8 +58,25 @@ PDFIUM_LOCK = threading.RLock()
 RENDER = "render"
 PAGES_CARRIED = "pages_carried"   # run.cache key: the stage holds the previous output's page images (reflow.saved)
 
-ENGINES = ("heuristic", "docling", "hybrid", "direct")
-DIRECT_PROMPTS = ("base", "complete", "forms", "example")   # analyze.direct.PROMPTS asserts it matches   # analyze.engine asserts its dispatch table matches
+
+@dataclass(frozen=True)
+class Engine:
+    """What a layout engine needs and yields; the one place that says (analyze.engine holds its
+    builders and asserts it has one for each)."""
+    has_lines: bool     # yields pdfium page text and lines, which the scan-field pass reads
+    needs_ocr: bool     # the pages are read from the text layer, so image-only ones are OCR'd
+    loads_model: bool   # runs a model in this process (device, GPU lease)
+    provable: bool      # its output is fixed by the code and the inputs a key can name
+
+
+ENGINES = {
+    "heuristic": Engine(has_lines=True, needs_ocr=True, loads_model=False, provable=True),
+    "docling": Engine(has_lines=False, needs_ocr=True, loads_model=True, provable=False),
+    "hybrid": Engine(has_lines=True, needs_ocr=True, loads_model=True, provable=False),
+    # a model reads each page's picture itself
+    "direct": Engine(has_lines=False, needs_ocr=False, loads_model=False, provable=True),
+}
+DIRECT_PROMPTS = ("base", "complete", "forms", "example")   # analyze.direct.PROMPTS asserts it matches
 
 @dataclass(frozen=True)
 class Options:
@@ -174,9 +191,10 @@ class Options:
             raise ValueError("assist_form_repair_model must not be blank")
         if self.engine not in ENGINES:
             raise ValueError(f"unknown engine: {self.engine!r} (use {', '.join(ENGINES)})")
-        if self.detect_scan_fields and self.engine == "docling":
+        if self.detect_scan_fields and not self.engine_info.has_lines:
             raise ValueError("--scan-fields and --assist-scan-fields need page text and "
-                             "lines, which --engine docling does not produce; use heuristic or hybrid.")
+                             f"lines, which --engine {self.engine} does not produce; use "
+                             "heuristic or hybrid.")
         if not self.direct_model.strip():
             raise ValueError("direct_model must not be blank")
         if self.direct_prompt not in DIRECT_PROMPTS:
@@ -193,9 +211,6 @@ class Options:
                              "a model write them")
         if self.direct_jobs < 1:
             raise ValueError("direct_jobs must be >= 1")
-        if self.engine == "direct" and self.detect_scan_fields:
-            raise ValueError("--scan-fields and --assist-scan-fields read page lines, which "
-                             "--engine direct does not produce")
         if self.device not in DEVICES:
             raise ValueError(f"unknown device: {self.device!r} (use {', '.join(DEVICES)})")
         if self.ocr not in OCR_MODES:
@@ -215,8 +230,13 @@ class Options:
         return self.scan_fields or self.assist_scan_fields
 
     @property
+    def engine_info(self) -> Engine:
+        return ENGINES[self.engine]
+
+    @property
     def uses_model(self) -> bool:
-        return self.engine not in ("heuristic", "direct") or "local" in (self.alt_text, self.assist)
+        """Whether a model runs in this process, on a device."""
+        return self.engine_info.loads_model or "local" in (self.alt_text, self.assist)
 
 
 @dataclass(frozen=True)

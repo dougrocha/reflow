@@ -51,8 +51,8 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     Invariant: after prepare returns, nothing writes `working` again."""
     report: Progress = progress or (lambda *_: None)
     # The direct engine's model reads every page's picture itself: no OCR, and no OCR facts.
-    direct = options.engine == "direct"
-    runner = None if direct else make_runner(options.ocr)
+    ocr = options.engine_info.needs_ocr
+    runner = make_runner(options.ocr) if ocr else None
     if runner is not None and options.stage_cache is not None:
         runner = stagecache.CachedRunner(runner, options.stage_cache, pdf)
     start = time.monotonic()
@@ -87,7 +87,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
 
     start = time.monotonic()
     with workers.pdfium:
-        plan = OcrPlan() if direct else needs_ocr(doc, working)
+        plan = needs_ocr(doc, working) if ocr else OcrPlan()
     if (plan.pages or plan.keep) and runner is not None:
         report("Recognizing text", 0, None)
     result = ocr_pages(working, plan, runner)
