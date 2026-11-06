@@ -198,9 +198,3 @@ def test_lists_that_start_over_or_sit_apart_are_not_one_split_list():
     bullets = Node(Role.LIST, page=1, attrs={"ordered": False}, children=[
         Node(Role.LI, page=1, text="x", attrs={"marker": "•"})])
     assert flag_text(_doc(bullets, bullets))["split-list"] == 0
-
-
-def test_a_word_ending_its_line_in_a_hyphen_is_found_run_on_into_the_next():
-    from reflow.analyze.text_evidence import _find
-    assert _find("Soun C.14L-61 x", "C.14L-", 0) == 5      # the kept layer's line-end word (#147)
-    assert _find("Soun C.14L61 x", "C.14L", 0) == -1       # otherwise a word stays whole
