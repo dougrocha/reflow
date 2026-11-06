@@ -1,7 +1,7 @@
-"""The decision store (#103): its snapshot, and the fold that picks the active decisions.
+"""The decision store: its snapshot, and the fold that picks the active decisions.
 
 The `tests/fixtures/decisions/<case>.jsonl` files and their `.expected.json` are shared with the
-TypeScript fold of the web app (#104), so the expected JSON is a plain rendering of the fold.
+TypeScript fold of the web app, so the expected JSON is a plain rendering of the fold.
 """
 
 from __future__ import annotations

@@ -170,7 +170,7 @@ def test_convert_many_accepts_ocr(tmp_path):
 
 
 def test_convert_many_passes_the_assist_options_to_every_document(tmp_path, monkeypatch):
-    """docs:build's variants (#261) convert through convert-many with the assists on."""
+    """docs:build's variants convert through convert-many with the assists on."""
     import reflow.cli as cli
     seen = {}
     monkeypatch.setattr(cli, "convert_many", lambda docs, **kw: seen.update(kw) or [])

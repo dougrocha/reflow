@@ -1,4 +1,4 @@
-"""scripts/eval_direct.py (#276): the spec sample, the scoring by check family, and the table."""
+"""scripts/eval_direct.py: the spec sample, the scoring by check family, and the table."""
 
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def test_the_assist_tally_counts_each_request_and_refuses_one_past_the_cap(monke
         return vision.Reply("{}", False, vision.Usage(1_000_000, 0))   # $0.10 on Haiku
     monkeypatch.setattr(vision.AnthropicVision, "ask", fake)
     tally = ev.Tally()
-    tally.cap, tally.on = 0.201, True   # room for two tally.cap, tally.on = 0.25, True.10 answers, not a third request
+    tally.cap, tally.on = 0.201, True   # room for two $0.10 answers, not a third request
     client = vision.AnthropicVision("claude-haiku-5-5", client=object())
     image = vision.VisionImage(b"x", "image/png")
     client.ask("s", "p", image, {})

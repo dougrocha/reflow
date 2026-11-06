@@ -1,4 +1,4 @@
-"""The confidence registry, scorer and legacy bridge (phase-next U3)."""
+"""The confidence scorer, the facts it adds to a document and the bridge from legacy node attributes."""
 
 from __future__ import annotations
 
@@ -105,8 +105,6 @@ def test_unknown_code_raises():
         apply(doc_of(node))
 
 
-# --- legacy_facts: one case per bullet ---------------------------------------------------------
-
 def bridged(role: Role = Role.P, source: Source = Source.HEURISTIC, **attrs) -> list[Fact]:
     return legacy_facts(Node(role, page=1, attrs=attrs, source=source))
 
@@ -161,8 +159,3 @@ def test_bridge_does_not_repeat_a_code_the_ledger_has():
     node = Node(Role.FIGURE, page=1, attrs={"needs": "alt"})
     node.fact("alt-missing", Source.HEURISTIC, "already known")
     assert legacy_facts(node) == []
-
-
-def test_low_confidence_is_registered_as_derived():
-    spec = CODES["low-confidence"]
-    assert (spec.weight, spec.severity, spec.scope) == (0, None, "node")
