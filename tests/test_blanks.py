@@ -107,7 +107,7 @@ def test_a_signature_line_is_a_text_input_named_by_its_caption():
 def test_a_converted_form_has_inputs_named_by_captions_and_no_pdf_field_to_fill(tmp_path):
     from conftest import make_text_pdf
     from reflow.convert import convert
-    from reflow.render.html import BLANK_FORM_NOTE, FORM_NOTE, SCAN_FORM_NOTE
+    from reflow.render.chunks import BLANK_FORM_NOTE, FORM_NOTE, SCAN_FORM_NOTE
 
     pdf = make_text_pdf(tmp_path / "form.pdf", [[
         (54, 72, 12, "Patient Information", "B"),

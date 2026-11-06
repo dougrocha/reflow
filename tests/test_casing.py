@@ -1,5 +1,6 @@
 from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing
-from reflow.render.html import _cased
+from reflow.model import Node, Role
+from reflow.render.html import NodeRenderer
 
 BODY = ["Send the assessment to the County of San Luis Obispo before the hearing.",
         "Applicants must attach a copy of the notice."]
@@ -34,6 +35,9 @@ def test_text_not_wholly_in_capitals_or_too_long_is_left_alone():
 
 
 def test_the_markup_keeps_the_printed_words_and_carries_the_display_form():
-    html = str(_cased("MAIL TO", "Mail to"))
-    assert html == '<span class="sc" data-sc="Mail to"><span>MAIL TO</span></span>'
-    assert str(_cased("W-4", None)) == "W-4"
+    def paragraph(text):
+        return NodeRenderer({}, {}, casing=Casing(BODY)).render(Node(Role.P, text=text, page=1))
+
+    assert ('<span class="sc" data-sc="Mail to"><span>MAIL TO</span></span>'
+            in paragraph("MAIL TO"))
+    assert "<span>W-4</span>" not in paragraph("W-4") and ">W-4</p>" in paragraph("W-4")

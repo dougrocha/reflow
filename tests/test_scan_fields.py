@@ -28,7 +28,7 @@ from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.forms import Detection, Widget
 from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
-from reflow.render.html import FORM_NOTE, SCAN_FORM_NOTE
+from reflow.render.chunks import FORM_NOTE, SCAN_FORM_NOTE
 from reflow.run import Options, Workers
 from reflow.names import ASSIST_CACHE
 

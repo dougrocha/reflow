@@ -12,6 +12,7 @@ from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 from reflow.render import html as render
+from reflow.render.chunks import ocr_note
 from reflow.render.passages import passages
 from reflow.render.site import render_html
 
@@ -161,15 +162,15 @@ def test_the_page_note_says_what_ocr_did():
     band = Fact("ocr-page", Source.OCR, "", {"reason": "textless-band"})
     omitted = Fact("ocr-words-omitted", Source.OCR, "", {"count": 3, "region_boxes": []})
     one = Fact("ocr-words-omitted", Source.OCR, "", {"count": 1, "region_boxes": []})
-    note = render.ocr_note(PageInfo(1, 1, 1, facts=[ocr_page, omitted]), True)
+    note = ocr_note(PageInfo(1, 1, 1, facts=[ocr_page, omitted]), True)
     assert note == ('<p class="ocr-note" role="note" data-generated>Text on this page was read '
                     'by OCR. 3 words it could not read are not shown; see the original page.</p>')
-    assert "1 word it could not read is not shown" in render.ocr_note(
+    assert "1 word it could not read is not shown" in ocr_note(
         PageInfo(1, 1, 1, facts=[ocr_page, one]), True)
-    assert "Part of the text" in render.ocr_note(PageInfo(1, 1, 1, facts=[band]), True)
-    assert "comes from an OCR layer in the PDF and was not checked" in render.ocr_note(
+    assert "Part of the text" in ocr_note(PageInfo(1, 1, 1, facts=[band]), True)
+    assert "comes from an OCR layer in the PDF and was not checked" in ocr_note(
         PageInfo(1, 1, 1), True)
-    assert render.ocr_note(PageInfo(1, 1, 1), False) == ""
+    assert ocr_note(PageInfo(1, 1, 1), False) == ""
 
 
 def test_the_note_follows_the_page_label(tmp_path):

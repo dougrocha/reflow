@@ -9,7 +9,7 @@ import warnings
 
 from markupsafe import Markup, escape
 
-from reflow.model import Span
+from reflow.model import Node, Span
 
 
 def attribute(name: str, *parts: object) -> str:
@@ -77,13 +77,33 @@ def linkify(text: str) -> str:
 SAFE_LINK = re.compile(r"^(https?://|mailto:|tel:|ftp://|#)", re.I)
 
 
+# A link to a page, or to an element on it, is written as a placeholder until the chunks exist:
+# the chunk a page lands in is only known after rendering (chunks.resolve_links fills them in).
+# "\x00p12\x00" points at page 12; "\x00p12:n-ab\x00" at the element n-ab, which is on page 12.
+PAGE_LINK = re.compile("\x00p(\\d+)(?::([^\x00]*))?\x00")
+
+
+def page_link(page: int | str, fragment: str | None = None) -> str:
+    return f"\x00p{page}" + (f":{fragment}" if fragment else "") + "\x00"
+
+
+def anchor(node: Node) -> str:
+    """Stable HTML id from the node id ("12:ab12cd" → "n12-ab12cd")."""
+    return "n" + re.sub(r"[^0-9a-zA-Z_-]", "-", node.id)
+
+
 def _href(target: str) -> str | None:
     """The href a link span's target becomes, or None when the target is not one a page may
     link to. "#p12" is a page: a placeholder resolve_links points at the chunk file holding it."""
     page = re.fullmatch(r"#p(\d+)", target)
     if page:
-        return f"\x00p{page.group(1)}\x00"
+        return page_link(page.group(1))
     return target if SAFE_LINK.match(target) else None
+
+
+def note_id(note: str) -> str:
+    """The id of a footnote: "n-<note>"."""
+    return f"n-{note}"
 
 
 def ref_id(note: str, count: str | int = "") -> str:
@@ -91,7 +111,7 @@ def ref_id(note: str, count: str | int = "") -> str:
     return f"r-{note}" + (f"-{count}" if count and str(count) != "1" else "")
 
 
-def _anchor_tags(span: Span, page: int | None) -> tuple[str, str]:
+def anchor_tags(span: Span, page: int | None) -> tuple[str, str]:
     """The opening and closing tags of a span's anchor; none for a link target a page may not
     link to (its text stays plain)."""
     if span.kind == "noteref":
@@ -99,8 +119,8 @@ def _anchor_tags(span: Span, page: int | None) -> tuple[str, str]:
         # <base href="../">, so it goes through the page placeholder like a page link. The
         # marker is raised, as the page sets it (notes.find_references reads only raised runs).
         note, _, count = span.target.partition("#")
-        frag = f"n-{note}"
-        href = f"\x00p{page}:{frag}\x00" if page is not None else f"#{frag}"
+        frag = note_id(note)
+        href = page_link(page, frag) if page is not None else f"#{frag}"
         return (f"""<sup><a role="doc-noteref" {attribute('href', href)} {attribute('id', ref_id(note, count))}>""",
                 "</a></sup>")
     href = _href(span.target)

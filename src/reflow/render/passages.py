@@ -19,6 +19,7 @@ from reflow.model import BBox, Document, HEADING_ROLES, Node, Role
 from reflow.names import PASSAGES_JSONL
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import annotated_text
+from reflow.render.tables import header_rows
 
 PASSAGES_SCHEMA = 1
 TABLE_GROUP_CHARS = 900
@@ -143,16 +144,11 @@ def _table_passages(table: Node, trail: str, lead: str) -> Iterator[Passage]:
 
 
 def table_groups(table: Node) -> Iterator[tuple[int, str]]:
-    """(k, text) per row group of a TABLE node. Leading TH-only rows (render.html._table's rule)
+    """(k, text) per row group of a TABLE node. Leading TH-only rows (render.tables.header_rows)
     repeat at the top of every group. Cells joined by " | ", rows by "\\n", up to
     TABLE_GROUP_CHARS per group; a single longer row is its own group, never cut."""
     rows = [c for c in table.children if c.role == Role.TR]
-    n_header = 0
-    for tr in rows:
-        if not tr.children or not all(c.role == Role.TH and "scope" not in c.attrs
-                                      for c in tr.children):
-            break
-        n_header += 1
+    n_header = len(header_rows(rows))
     lines = [_row_text(tr) for tr in rows]
     header = [line for line in lines[:n_header] if line]
     body = [line for line in lines[n_header:] if line]
