@@ -61,10 +61,8 @@ class Providers:
     polish: direct.Reader | None = None       # replaces the polish model (tests)
 
     @classmethod
-    def make(cls, opts: Options, label: ask.ChoiceProvider | None = None,
-             page_vision: page_vision.PageProvider | None = None,
-             direct: direct.Reader | None = None,
-             polish: direct.Reader | None = None) -> Providers:
+    def make(cls, opts: Options, **replacements) -> Providers:
+        """The providers `opts` asks for; `replacements` are the optional fields above."""
         transcriber = make_provider("local", device=opts.device) if opts.assist == "local" else None
         model = {"model": opts.alt_text_model} if opts.alt_text_model else {}
         if opts.alt_text == "local" and transcriber is not None and not model:
@@ -73,7 +71,7 @@ class Providers:
             alt = make_provider("local", device=opts.device, **model)
         else:
             alt = make_provider(opts.alt_text, **model)
-        return cls(transcriber, alt, opts, label, page_vision, direct, polish)
+        return cls(transcriber, alt, opts, **replacements)
 
     def ask(self) -> ask.ChoiceProvider:
         return self.label or ask.make_provider(self.options.assist_provider,
