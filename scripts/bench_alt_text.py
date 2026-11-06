@@ -40,8 +40,9 @@ sys.path.insert(0, str(REPO / "scripts"))
 from benchlib import (  # noqa: E402
     GpuSampler,
     gpu_processes,
-    ollama_api,
+    idle_mib,
     ollama_host,
+    ollama_load,
     ollama_loaded,
     ollama_stop,
     percentile,
@@ -124,18 +125,10 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
     rp.make_provider = make_provider
     sampler = GpuSampler("memory.used", 250)
     try:
-        time.sleep(1.0)
-        if kind == "ollama":
-            ollama_stop(host, tag)
-            time.sleep(1.0)
-        t_idle = time.time()
-        time.sleep(3.0)
-        record["idle_mib"] = statistics.fmean(sampler.values(t_idle, time.time()))
+        record["idle_mib"] = idle_mib(sampler, host, tag if kind == "ollama" else None)
         t_load = time.time()
         if kind == "ollama":
-            reply = ollama_api(host, "/api/generate", {"model": tag, "keep_alive": "30m"},
-                               timeout=900)
-            record["ollama_load_s"] = reply.get("load_duration", 0) / 1e9
+            record["ollama_load_s"] = ollama_load(host, tag)
         else:
             enrich.make_provider("local").client.load()
         record["first_load_s"] = time.time() - t_load

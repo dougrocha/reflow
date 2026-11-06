@@ -26,7 +26,6 @@ import math
 import pickle
 import random
 import statistics
-import subprocess
 import sys
 import tempfile
 import time
@@ -117,26 +116,12 @@ def load_questions(work: Path) -> dict:
 # -- measuring -------------------------------------------------------------------------------
 
 
-def ollama(*args: str) -> str:
-    return subprocess.run(["ollama", *args], capture_output=True, text=True, timeout=120).stdout
-
-
 def api(path: str, body: dict | None = None) -> dict:
     return benchlib.ollama_api(benchlib.ollama_host(), path, body)
 
 
-def loaded_models() -> list[str]:
-    return [m["name"] for m in api("/api/ps").get("models", [])]
-
-
 def unload_all() -> None:
-    for name in loaded_models():
-        ollama("stop", name)
-    for _ in range(60):
-        if not loaded_models():
-            return
-        time.sleep(0.5)
-    raise RuntimeError("models are still loaded after ollama stop")
+    benchlib.ollama_stop(benchlib.ollama_host())
 
 
 def served_requests() -> int:
