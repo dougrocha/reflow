@@ -24,8 +24,7 @@ import re
 from collections.abc import Sequence
 from enum import StrEnum
 
-from reflow.analyze.constants import HEADING_ROLES
-from reflow.model import Node, Role
+from reflow.model import HEADING_ROLES, Node, Role
 
 
 class Gate(StrEnum):

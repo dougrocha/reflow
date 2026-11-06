@@ -19,13 +19,12 @@ from reflow.analyze.language import (
 )
 from reflow.analyze.input_purpose import input_purpose
 from reflow.analyze.sections import heading_of
-from reflow.model import ACCENTS, MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
+from reflow.model import ACCENTS, HEADING_LEVEL, MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing
 from reflow.render.links import _anchor_tags, attribute, auto_links, linkify, ref_id
 
-HEADINGS = {Role.H1: 1, Role.H2: 2, Role.H3: 3, Role.H4: 4, Role.H5: 5, Role.H6: 6}
 
 
 # Roman numerals up to 39 (the list markers the layout reads: "i" to "xxxix").
@@ -318,7 +317,7 @@ class NodeRenderer:
 
     def _render(self, node: Node) -> str:
         role = node.role
-        if role in HEADINGS:
+        if role in HEADING_LEVEL:
             text = (inline(node, auto=False) if node.spans or node.marks
                     else self._heading_text(node.text or ""))
             shown = self._display(node.text, LABEL_MAX_WORDS)
@@ -330,7 +329,7 @@ class NodeRenderer:
                 return (f'<p {attribute("class", "title caps" if caps else "title")}'
                         f'{self._lang_dir(node.text or "", node.page)} '
                         f'{node_attrs(node)}>{text}</p>')
-            n = HEADINGS[role]
+            n = HEADING_LEVEL[role]
             css = f' {attribute("class", "caps")}' if caps else ""
             return (f'<h{n} {attribute("id", anchor(node))}{css}'
                     f'{self._lang_dir(node.text or "", node.page)} '
@@ -461,7 +460,7 @@ class NodeRenderer:
                 cell_id = f" {attribute('id', c.attrs['id'])}" if c.attrs.get("id") else ""
                 headers = (f" {attribute('headers', ' '.join(c.attrs['headers']))}"
                            if c.attrs.get("headers") else "")
-                bar = "".join(self.render(h) for h in c.children if h.role in HEADINGS)
+                bar = "".join(self.render(h) for h in c.children if h.role in HEADING_LEVEL)
                 fields = bar + self._cell_fields([f for f in c.children
                                                   if f.role in (Role.FIELD, Role.GROUP)])
                 trace = f' {node_attrs(c)}' if c.bbox else ""

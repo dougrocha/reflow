@@ -37,9 +37,8 @@ from reflow.extract.forms import Widget
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
-from reflow.model import BBox, Node, Role, Source
+from reflow.model import BBox, HEADING_ROLES, Node, Role, Source
 
-HEADINGS = frozenset({Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6})
 
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
 DRAWN_LABEL_GAP = 4.0  # pt: text this near the right of a drawn box is its own label
@@ -1470,7 +1469,7 @@ def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node
             in_column = [i for i, n in enumerate(nodes) if n.bbox
                          and min(n.bbox[2], item.bbox[2]) > max(n.bbox[0], item.bbox[0])]
             above = [i for i in in_column if nodes[i].bbox[3] <= item.bbox[1] + (
-                PLACE_SLACK if nodes[i].role in HEADINGS else 1)]
+                PLACE_SLACK if nodes[i].role in HEADING_ROLES else 1)]
             below = [i for i in in_column if nodes[i].bbox[1] >= item.bbox[1]]
             # Controls already placed above (or on the row of) this one come before it.
             above += [nodes.index(n) for n in placed if n.bbox[1] <= item.bbox[1] + 4]

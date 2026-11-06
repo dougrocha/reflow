@@ -35,7 +35,7 @@ import pikepdf
 from reflow import geometry
 from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.pagecontent import PageContent, PageReader, reader_for
-from reflow.model import BBox, Fact, Role, Source
+from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, Role, Source
 
 TRUSTED_SHARE = 0.8
 # Standard structure types → model roles. Anything else maps to None (order only).
@@ -86,7 +86,6 @@ class Bookmark:
 _NOT_COUNTED = {"/Div", "/Span", "/NonStruct", "/Artifact", "/Document", "/Part", "/Sect",
                 "/Art"}
 STANDARD = frozenset(ROLE_OF_TAG) - _NOT_COUNTED
-_HEADING_ROLES = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
 _SCOPE = {"/Row": "row", "/Column": "col", "/Both": "both"}
 _MAX_DEPTH = 200
 _DEFAULT_WIDTH = 612.0
@@ -393,7 +392,7 @@ def _key(text: str) -> str:
 
 
 def _heading_role(level: int) -> Role:
-    return _HEADING_ROLES[min(max(level, 1), 6) - 1]
+    return HEADING_BY_LEVEL[min(max(level, 1), 6) - 1]
 
 
 # Documents longer than this skip the tag-tree read (a page costs about 0.07 s of CPU to parse).
@@ -472,8 +471,8 @@ class TagWitness:
             if element.tag == "/H":
                 level = min(max(sects, 1), 6)
                 role = _heading_role(level)
-            elif role in _HEADING_ROLES:
-                level = _HEADING_ROLES.index(role) + 1
+            elif role in HEADING_LEVEL:
+                level = HEADING_LEVEL[role]
             own = role is not None or (
                 not claimed and not element.children and bool(element.text))
             if own:

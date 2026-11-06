@@ -50,6 +50,12 @@ class Role(StrEnum):
     ARTIFACT = "artifact"  # headers, footers, page numbers: not part of the content
 
 
+HEADING_BY_LEVEL = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)  # index = level - 1
+HEADING_ROLES = frozenset(HEADING_BY_LEVEL)
+HEADING_LEVEL = {role: level for level, role in enumerate(HEADING_BY_LEVEL, 1)}
+SUBHEADING_ROLES = HEADING_ROLES - {Role.H1}  # the title (h1) is not a section heading
+
+
 class Source(StrEnum):
     HEURISTIC = "heuristic"
     TAGS = "tags"  # the PDF's own tag tree, bookmarks and link annotations

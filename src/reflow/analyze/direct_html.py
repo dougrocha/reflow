@@ -17,11 +17,10 @@ import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
-from reflow.model import BBox, Mark, Node, Role, Source, Span, make_id, mark_order
+from reflow.model import BBox, HEADING_BY_LEVEL, Mark, Node, Role, Source, Span, make_id, mark_order
 
 CONFIDENCE = 0.85   # one value for every node the model wrote, like Docling's
-HEADINGS = {f"h{n}": role for n, role in
-            enumerate((Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6), 1)}
+HEADINGS = {role.value: role for role in HEADING_BY_LEVEL}
 INLINE_MARKS = {"strong": "strong", "b": "strong", "em": "em", "i": "em", "sup": "sup"}
 # Elements whose content is not page text: dropped whole.
 DROPPED = {"script", "style", "svg", "math", "iframe", "object", "embed", "noscript", "template",

@@ -37,7 +37,7 @@ from reflow.analyze.constants import CALLOUT_LABEL
 from reflow.analyze.headings import demote, is_numbered_heading, is_section_heading
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
-from reflow.model import BBox, Fact, Node, Role, Source
+from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_ROLES, Node, Role, SUBHEADING_ROLES, Source
 from reflow.text_quality import node_gate, ocr_gate, ocr_noise_reason
 
 MIN_LETTER_SHARE = 0.6
@@ -100,7 +100,6 @@ CENTRE = 0.05              # a centred head: line centre within this share of th
 SAME_LINE = 0.5            # a line is the same printed line as a node when this much is inside
 AGREEMENT = 0.3
 DOCLING_FONT = 1000.0  # Docling's marker for a title (docling_layout.py)
-HEADING_ROLES = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
 
 
 @dataclass(frozen=True)
@@ -204,7 +203,7 @@ def lead_node(nodes: list[Node], top: Node) -> Node | None:
     if idx is None:
         return None
     prev = next((n for n in reversed(nodes[:idx]) if n.role not in LEAD_SKIP), None)
-    if prev is None or prev.page != top.page or prev.role not in (Role.P, *HEADING_ROLES):
+    if prev is None or prev.page != top.page or prev.role not in (Role.P, *HEADING_BY_LEVEL):
         return None
     lead, text = (prev.text or "").strip(), (top.text or "").strip()
     words = lead.split()
@@ -583,7 +582,7 @@ def demote_title_page(nodes: list[Node], choice: TitleChoice) -> bool:
         if number <= min(pages) or number in pages:
             continue
         on_page = [n for n in nodes if n.page == number and n.text and n.role != Role.ARTIFACT]
-        heads = [n for n in on_page if n.role in HEADING_ROLES and n.role != Role.H1]
+        heads = [n for n in on_page if n.role in SUBHEADING_ROLES]
         if (any(_plain_words(n.text) == words for n in heads)
                 and all(len(n.text.split()) <= TITLE_PAGE_WORDS for n in on_page)):
             for n in heads:

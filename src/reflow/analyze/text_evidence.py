@@ -29,7 +29,7 @@ from reflow import geometry
 from reflow.analyze.blocks import follows, marker_of
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
-from reflow.model import BBox, Document, Fact, Mark, Node, Role, Source, mark_order
+from reflow.model import BBox, Document, Fact, HEADING_ROLES, Mark, Node, Role, Source, mark_order
 
 BLOCKS = (Role.P, Role.LI)
 # Words that cannot end a sentence: articles, prepositions, conjunctions, auxiliaries.
@@ -651,7 +651,6 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
         placed.
 
     Idempotent. Returns the count of each fact code added."""
-    from reflow.analyze.constants import HEADING_ROLES
     from reflow.analyze.headings import demote
     from reflow.text_quality import node_gate
 

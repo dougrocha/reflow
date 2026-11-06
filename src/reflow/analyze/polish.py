@@ -36,14 +36,12 @@ import threading
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from reflow.analyze import direct
-from reflow.analyze.constants import HEADING_ROLES
-from reflow.analyze.vision import AnthropicVision, ProviderError, VisionImage
-from reflow.model import Node, Role, Source
+from reflow.analyze.vision import AnthropicVision, VisionImage
+from reflow.model import HEADING_BY_LEVEL, Node, Role, Source
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -55,7 +53,7 @@ MAX_TOKENS = 4000
 CLIP = 300                  # characters of a block's text the model reads
 LIST_PREVIEW = 4            # items of a list the model reads
 OPS = ("heading", "paragraph", "list", "table_header", "move", "group")
-TEXT_ROLES = (Role.P, *HEADING_ROLES)
+TEXT_ROLES = (Role.P, *HEADING_BY_LEVEL)
 
 SYSTEM_PROMPT = """You review the structure of one page of an accessible transcript of a PDF.
 You get a picture of the page and the transcript's blocks for that page, in reading order, as
@@ -252,7 +250,7 @@ def apply_edit(blocks: list[Node], ids: dict[str, Node], edit: Edit, model: str)
         node.role = role
         _draft(node, f"{role.value}: AI polish", model)
     elif op == "paragraph":
-        node = one(edit.block, tuple(HEADING_ROLES))
+        node = one(edit.block, HEADING_BY_LEVEL)
         node.role = Role.P
         _draft(node, "paragraph: AI polish, not a heading", model)
     elif op == "list":

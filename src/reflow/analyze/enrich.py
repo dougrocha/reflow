@@ -43,7 +43,7 @@ from reflow.analyze.vision import (
     unload_ollama,
 )
 from reflow.extract.crops import render_figures
-from reflow.model import Document, Node, PageInfo, Role, Source, figure_role
+from reflow.model import Document, HEADING_ROLES, Node, PageInfo, Role, Source, figure_role
 from reflow.names import ALT_CACHE, FIGURES_DIR
 from reflow.providers import ALT_TEXT_PROVIDERS, ANTHROPIC_MODEL
 from reflow.run import Run, resolve_device
@@ -436,8 +436,7 @@ def make_provider(name: str, model: str | None = None, **kw) -> Provider:
 
 # --- applying results -------------------------------------------------------------------
 
-HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
-TEXT_ROLES = HEADINGS | {Role.P, Role.LI, Role.TD, Role.TH, Role.CAPTION, Role.NOTE}
+TEXT_ROLES = HEADING_ROLES | {Role.P, Role.LI, Role.TD, Role.TH, Role.CAPTION, Role.NOTE}
 
 
 def printed(node: Node) -> bool:
@@ -472,7 +471,7 @@ def figure_contexts(doc: Document) -> dict[str, FigureContext]:
     for node in doc.flow():
         if node.role != Role.FIGURE and not printed(node):
             continue    # a model's transcription is not the page's words
-        if node.role in HEADINGS:
+        if node.role in HEADING_ROLES:
             heading = node.text or ""
         elif node.role == Role.P and node.text:
             paragraph = node.text
