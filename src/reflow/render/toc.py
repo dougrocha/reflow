@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from reflow.analyze.sections import heading_of
 from reflow.model import HEADING_LEVEL, Document, Node, Role
 from reflow.render.chunks import Chunk
-from reflow.render.html import anchor
+from reflow.render.links import anchor
 
 
 def drop_repeats(entries: list[dict]) -> list[dict]:

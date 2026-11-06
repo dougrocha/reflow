@@ -3,7 +3,7 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { BookOpenText, FileText, Keyboard, ListTree, X } from "lucide-react";
-import { chunkFor, resolve } from "../core";
+import { chunkFor, resolve, type Manifest } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
 import { Button } from "@/components/ui/native-button";
 import { pageText } from "@/lib/pages";
@@ -95,12 +95,12 @@ const READ_AHEAD_DELAY_MS = 2000;
 
 
 /** Whether page 1 already opens with the title: a title the converter found on the page
- *  (render.html sets it as p.title, which no contents entry lists), or a first heading that reads
- *  the same. The large title above it would only say it twice. */
-export function opensWithTitle(toc: { text: string; page: number }[], firstPage: string, title: string): boolean {
-  if (/<p [^>]*class="title[ "]/.test(firstPage)) return true;
+ *  (the manifest's titleOnPage), or a first heading that reads the same. The large title above
+ *  it would only say it twice. */
+export function opensWithTitle(manifest: Pick<Manifest, "toc" | "titleOnPage">, title: string): boolean {
+  if (manifest.titleOnPage) return true;
   const same = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase();
-  const first = toc[0];
+  const first = manifest.toc[0];
   return !!first && first.page === 1 && same(first.text) === same(title);
 }
 
@@ -948,7 +948,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {/* The title, set large at the head of the transcript (#281) as the standalone HTML sets
               its h1. The page's h1 is the header's, so this copy is hidden from screen readers. */}
-          {manifest && mode !== "original" && !manifest.titleFromFileName && pages[1] !== undefined && !opensWithTitle(manifest.toc, pages[1], documentTitle || manifest.title) ? (
+          {manifest && mode !== "original" && !manifest.titleFromFileName && pages[1] !== undefined && !opensWithTitle(manifest, documentTitle || manifest.title) ? (
             <p aria-hidden="true" lang={manifest.lang} dir={manifest.dir} data-doc-title
                className="mx-auto -mb-4 w-full max-w-[48rem] text-[1.5rem] leading-tight sm:text-[1.875rem] font-bold text-balance">
               {documentTitle || manifest.title}

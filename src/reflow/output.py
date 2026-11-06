@@ -149,9 +149,8 @@ def publish(run: Run, model: Model) -> SiteStats:
         run.progress("Writing HTML", 0, None)
         site = render_html(doc, doc.root.attrs["title"], stage, figures=model.figures,
                            labels={p.number: p.label for p in doc.pages},
-                           has_page_images=run.options.page_images,
-                           page_widths=widths,
-                           original_pdf=ORIGINAL_PDF, version=VERSION_SLOT)
+                           page_widths=widths if run.options.page_images else (),
+                           version=VERSION_SLOT)
         digest = stamp_version(stage, model.body)
         write_passages(doc, stage, digest)
     return SiteStats(**site)

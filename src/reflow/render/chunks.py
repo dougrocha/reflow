@@ -1,30 +1,19 @@
-"""The chunks of the transcript: whole pages, sized for the viewer's first load (make_chunks),
-and the links between them (resolve_links)."""
+"""The chunks of the transcript: the pages with their wrapper, label and notes, in chunks sized
+for the viewer's first load (make_chunks), and the links between them (resolve_links)."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from markupsafe import escape
 
 from reflow.analyze.sections import heading_of
-from reflow.model import HEADING_LEVEL, Document, Node, Role
-from reflow.names import CHUNKS_DIR
-from reflow.render.html import (
-    BLANK_FORM_NOTE,
-    DRAWN_FORM_NOTE,
-    FORM_NOTE,
-    SCAN_FORM_NOTE,
-    NodeRenderer,
-    Slice,
-    is_ocr,
-    leaves,
-    ocr_note,
-    review_note,
-    split_by_page,
-)
-from reflow.render.links import attribute
+from reflow.model import HEADING_LEVEL, Document, Node, PageInfo, Role
+from reflow.names import CHUNKS_DIR, PAGES_DIR
+from reflow.render.html import NodeRenderer, field_source, is_ocr
+from reflow.render.links import PAGE_LINK, attribute
 from reflow.render.pagenames import page_text
 from reflow.render.pages import page_filename
 
@@ -61,10 +50,118 @@ class Chunk:
                 else f"{self.pages[0]}–{self.pages[-1]}")
 
 
-# A contents page number links to its page with a placeholder, filled in by resolve_links once
-# the chunks exist (the chunk a page lands in is only known after rendering).
-# "\x00p12\x00" points at page 12; "\x00p12:n-ab\x00" at the element n-ab, which is on page 12.
-PAGE_LINK = re.compile("\x00p(\\d+)(?::([^\x00]*))?\x00")
+@dataclass
+class Slice:
+    """The part of a SECTION that falls on one page."""
+    section: Node
+    items: list[Node | Slice]
+
+
+def split_by_page(children: list[Node], out: dict[int, list[Node | Slice]]) -> None:
+    """Distribute reading-order nodes over pages, keeping each SECTION as a Slice on every
+    page it touches. Artifacts are dropped; nodes on pages outside `out` are dropped."""
+    for node in children:
+        if node.role == Role.SECTION:
+            heading_of(node)  # Validate even sections whose children have no page.
+            inner: dict[int, list[Node | Slice]] = {number: [] for number in out}
+            split_by_page(node.children, inner)
+            for number, items in inner.items():
+                if items:
+                    out[number].append(Slice(node, items))
+        elif node.role != Role.ARTIFACT and node.page in out:
+            out[node.page].append(node)
+
+
+def leaves(items: list[Node | Slice]) -> Iterator[Node]:
+    for item in items:
+        if isinstance(item, Slice):
+            yield from leaves(item.items)
+        else:
+            yield item
+
+
+FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields. They are '
+             'here for reading and typing along: what you type stays in your '
+             'browser and is not sent anywhere. You can download or print it from the '
+             'contents.</p>')
+
+
+DRAWN_FORM_NOTE = ('<p class="form-note" role="note">This form draws its check boxes on the page and '
+                   'has no fillable fields of its own, so the check boxes here were found by reading '
+                   'the page and some may be missing or in the wrong place. Typing is for reading '
+                   'along: what you type stays in your browser and is not sent anywhere. You can '
+                   'download or print the transcript with what you typed from the contents.</p>')
+
+
+SCAN_FORM_NOTE = ('<p class="form-note" role="note">The fields in this document were found by '
+                  'reading the scanned page, so some may be missing or in the wrong place. '
+                  'Typing is for reading along: what you type stays in your browser and is not '
+                  'sent anywhere. You can download or print the transcript with what you typed '
+                  'from the contents.</p>')
+
+
+BLANK_FORM_NOTE = ('<p class="form-note" role="note">Some fields in this document were made from the '
+                   'blank lines printed on the page, so they are not in the PDF itself. Typing is '
+                   'for reading along: what you type stays in your browser and is not sent '
+                   'anywhere. You can download or print the transcript with what you typed from '
+                   'the contents.</p>')
+
+
+FIELD_NOTES = {"scan": SCAN_FORM_NOTE, "drawn": DRAWN_FORM_NOTE, "blank": BLANK_FORM_NOTE}
+
+
+def form_note(doc: Document) -> str:
+    """The note that opens a document with form fields, or "": it says how the fields were
+    found when some are not in the PDF (render.html.field_source), the scan's note first."""
+    fields = [n for n in doc.root.walk() if n.role == Role.FIELD]
+    if not fields:
+        return ""
+    found = {field_source(n.attrs["detected"]) for n in fields if n.attrs.get("detected")}
+    return next((note for source, note in FIELD_NOTES.items() if source in found), FORM_NOTE)
+
+
+def ocr_note(page: PageInfo, has_ocr_text: bool) -> str:
+    """The note that says OCR read the page (#83), or "": for a page reflow OCR'd, how many
+    words it left out; for OCR text the PDF brought with it, that nobody checked it. Marked
+    `data-generated`: the reader's Find skips text reflow wrote itself."""
+    facts = {f.code: f for f in page.facts}
+    if "ocr-page" in facts:
+        part = (facts["ocr-page"].data or {}).get("reason") == "textless-band"
+        text = "Part of the text on this page was read by OCR." if part else \
+            "Text on this page was read by OCR."
+        if omitted := facts.get("ocr-words-omitted"):
+            n = int(omitted.data.get("count", 0))
+            text += (f" {n} words it could not read are not shown; see the original page." if n != 1
+                     else " 1 word it could not read is not shown; see the original page.")
+    elif has_ocr_text:
+        text = "Text on this page comes from an OCR layer in the PDF and was not checked."
+    else:
+        return ""
+    return f'<p class="ocr-note" role="note" data-generated>{escape(text)}</p>'
+
+
+REVIEW_NOTE_WORDS = 5   # words a page note names before it counts the rest
+
+
+def review_note(items: list[Node | Slice]) -> str:
+    """The note that says a reviewer corrected words on the page (docs/review-decisions.md), or
+    "": what OCR read and what the page shows, at most REVIEW_NOTE_WORDS words and then a count.
+    Marked `data-generated`: the reader's Find skips it; the corrected word itself is page text."""
+    fixes = [(m.alt, m.text) for item in leaves(items) for n in item.walk() for m in n.marks
+             if m.kind == "fix"]
+    if not fixes:
+        return ""
+
+    def listed(words: list[str]) -> str:
+        shown = ", ".join(f"‘{w}’" for w in words[:REVIEW_NOTE_WORDS])
+        more = len(words) - REVIEW_NOTE_WORDS
+        return f"{shown} and {more} more" if more > 0 else shown
+
+    n = len(fixes)
+    text = (f"A reviewer corrected {n} word{'s' if n != 1 else ''} on this page. "
+            f"OCR read {listed([w for w, _ in fixes])}; "
+            f"the page shows {listed([w for _, w in fixes])}.")
+    return f'<p class="review-note" role="note" data-generated>{escape(text)}</p>'
 
 
 def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
@@ -74,13 +171,13 @@ def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
             return r.section(heading, r.section_items(heading, item.items, lambda items: _items_html(items, r), item.section))
         return r.render(item)
 
-    return r._cell_fields(items, one)
+    return r.cell_fields(items, one)
 
 
 def _page_html(number: int, label: str, items: list[Node | Slice], r: NodeRenderer,
                has_image: bool, note: str = "") -> str:
     name = page_text(number, label)
-    view = (f" <a {attribute('href', 'pages/', page_filename(number), r.version_query)}>View original page {escape(name)}</a>"
+    view = (f" <a {attribute('href', f'{PAGES_DIR}/', page_filename(number), r.version_query)}>View original page {escape(name)}</a>"
             if has_image else "")
     return (f'<div class="pg" {attribute("id", "p", number)} {attribute("data-page", number)}>'
             f'<p class="pg-label"><span>Page {escape(name)}</span>{view}</p>{note}'
@@ -116,12 +213,7 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
 
     chunks = [Chunk(1)]
     size = 0
-    fields = [n for n in doc.root.walk() if n.role == Role.FIELD]
-    note = ""
-    if fields:
-        sources = {n.attrs["detected"] for n in fields if n.attrs.get("detected")}
-        note = (SCAN_FORM_NOTE if sources - {"text", "drawn"} else DRAWN_FORM_NOTE if "drawn" in sources
-                else BLANK_FORM_NOTE if sources else FORM_NOTE)
+    note = form_note(doc)
     infos = {p.number: p for p in doc.pages}
     for number, items in by_page.items():
         opens_section = opens_top_section(items)

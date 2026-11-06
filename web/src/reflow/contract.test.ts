@@ -1,16 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { generated } from "../../scripts/schema-gen";
-import { normalizeManifest, type ManifestPage } from "./core";
+import { normalizeManifest } from "./core";
+import { contract } from "./contract-fixture";
 import { MANIFEST_SCHEMA } from "./manifest.gen";
 import { transcriptAnchor } from "./react/transcript-style";
 import { generateTypes, validate, type Schema } from "./schema";
 
 // The other half of tests/test_viewer_contract.py: schema/viewer-contract.json holds what Python
 // publishes for a small document, and the viewer's own code must read the same pages and anchors.
-type Contract = { manifest: Record<string, unknown>; pages: ManifestPage[]; anchors: [string, string][] };
-const contract = JSON.parse(readFileSync(join(import.meta.dir, "../../../schema/viewer-contract.json"), "utf8")) as Contract;
 // A copy to break: loosely typed, so a test can put the wrong thing anywhere.
 type Loose = { chunks: Record<string, unknown>[]; pages: Record<string, unknown>; [key: string]: unknown };
 const copy = () => structuredClone(contract.manifest) as Loose;

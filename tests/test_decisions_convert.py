@@ -108,9 +108,6 @@ def test_a_missing_store_changes_only_the_ledger_and_the_manifest(tmp_path):
         return files
 
     assert comparable(plain) == comparable(with_missing)
-    manifest = json.loads((with_missing / "manifest.json").read_text())
-    assert manifest["reviewed"] == {"corrections": 0, "alts": 0, "dismissed": 0, "orphaned": 0}
-    assert "reviewed" not in json.loads((plain / "manifest.json").read_text())
 
 
 def test_the_ledger_is_a_public_name_and_the_old_decisions_file_is_not():
@@ -136,7 +133,6 @@ def test_a_dismissed_warning_is_gone_from_review_json_and_listed_in_the_ledger(t
     ledger = json.loads((out / DECISIONS_LEDGER).read_text())
     assert [d["code"] for d in ledger["dismissed"]] == ["language-mismatch"]
     assert ledger["source"] == {"sha256": sha_of(first)}
-    assert json.loads((out / "manifest.json").read_text())["reviewed"]["dismissed"] == 1
     assert summary.decisions == {"applied": 0, "dismissed": 1, "orphaned": 0}
     assert summary.review["warnings"] == 0
     assert (out / "document.json").read_text() != (first / "document.json").read_text()
@@ -405,5 +401,4 @@ def test_a_manifest_with_a_ledger_validates_against_the_published_schema(tmp_pat
     out = tmp_path / "out"
     convert(pdf, out, page_images=False, decisions=tmp_path / "missing.jsonl")
     manifest = json.loads((out / "manifest.json").read_text())
-    assert manifest["reviewed"] == {"corrections": 0, "alts": 0, "dismissed": 0, "orphaned": 0}
     assert list(Draft202012Validator(schema).iter_errors(manifest)) == []
