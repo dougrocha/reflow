@@ -23,7 +23,7 @@ from rich.table import Table
 
 from reflow import budget
 from reflow.analyze.vision import ProviderUnavailable
-from reflow.convert import DocResult, Summary, convert_many, default_jobs
+from reflow.convert import DocResult, Summary, convert_many
 from reflow.convert import convert as run_convert
 from reflow.ingest.pages import ingest
 from reflow.prepare import RestrictedPdf
@@ -351,7 +351,7 @@ def convert(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     output: Annotated[Path, typer.Option("-o", "--output", help="Output directory.")] = Path("out"),
     password: PasswordOpt = "",
-    jobs: JobsOpt = default_jobs(),
+    jobs: JobsOpt = budget.cpu_slots(),
     **options,
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
@@ -395,7 +395,7 @@ def rerender(
     progress_json: Annotated[bool, typer.Option(
         "--progress-json", help="Print `start`, then `ok` or `FAILED`, and progress as JSON "
         "lines on stdout, as convert-many does.")] = False,
-    jobs: JobsOpt = default_jobs(),
+    jobs: JobsOpt = budget.cpu_slots(),
 ) -> None:
     """Apply a decisions file to a conversion without converting it again.
 
@@ -499,7 +499,7 @@ def convert_many_cmd(
     pairs: Annotated[list[Path], typer.Argument(
         help="PDF and output directory, alternating: <pdf> <out> [<pdf> <out> ...].")],
     password: PasswordOpt = "",
-    jobs: JobsOpt = default_jobs(),
+    jobs: JobsOpt = budget.cpu_slots(),
     max_docs: Annotated[int, typer.Option(
         min=1, help="Documents converted at the same time.")] = 2,
     decisions_dir: DecisionsDirOpt = None,
@@ -595,7 +595,7 @@ def audit(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     password: PasswordOpt = "",
     as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
-    jobs: AuditJobsOpt = default_jobs(),
+    jobs: AuditJobsOpt = budget.cpu_slots(),
 ) -> None:
     """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails."""
     report = run_audit(pdf, password, jobs=jobs)   # within the machine's worker budget

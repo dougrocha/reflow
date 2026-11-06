@@ -1,14 +1,14 @@
-"""`reflow audit`: the SRC-* checks on the original PDF (phase-next U13; #64, SPEC §7).
+"""`reflow audit`: the SRC-* checks on the original PDF (#64, SPEC §7).
 
-Each check reads what ingest already collects (read_meta, page classification) plus the
-counts U4/U5 add (tag coverage, link annotations, widget tooltips). The report is JSON or a
+Each check reads what ingest already collects (read_meta, page classification) plus tag
+coverage, link annotations and widget tooltips. The report is JSON or a
 table; the exit code is 1 when any check fails, so a CI job can gate a document library.
 
     reflow audit file.pdf [--json] [--password ...]
 
 The audit reads the file the user gave, never a normalized copy, so it describes the
 document as it will be published. The review queue's "not converted" rows link to this
-report (U31).
+report.
 """
 
 from __future__ import annotations

@@ -77,7 +77,7 @@ class Engine:
     has_lines: bool     # yields pdfium page text and lines, which the scan-field pass reads
     needs_ocr: bool     # the pages are read from the text layer, so image-only ones are OCR'd
     loads_model: bool   # runs a model in this process (device, GPU lease)
-    provable: bool      # its output is fixed by the code and the inputs a key can name
+    provable: bool      # no weights outside any key (a model's answers are an AI step's: reflow.steps)
 
 
 ENGINES = {

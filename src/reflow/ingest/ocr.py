@@ -1,6 +1,5 @@
-"""OCR as a stage of ingest (phase-next U6; #41).
-
-Today an image-only PDF converts to blank pages and an empty review queue. After U6:
+"""OCR as a stage of ingest (#41): an image-only PDF would otherwise convert to blank pages and
+an empty review queue.
 
   1. `needs_ocr(doc, working)` lists the SCANNED pages (and MIXED ones whose text layer is
      poor: an alphabetic share under MIN_LETTER_SHARE, measured from the working copy).
@@ -9,7 +8,7 @@ Today an image-only PDF converts to blank pages and an empty review queue. After
      later stage reads the working copy, so extraction sees the new text with no change.
   3. Each page OCR'd gets PageInfo.facts += Fact("ocr-page", Source.OCR); nodes on such a
      page get source=Source.OCR in confidence.apply (page facts apply to the page's nodes).
-  4. A SCANNED page that was not OCR'd (no runner, runner failed, --no-ocr) gets
+  4. A SCANNED page that was not OCR'd (no runner, runner failed, --ocr none) gets
      Fact("ocr-missing", ...) with severity error, and the document Fact("ocr-doc").
 
 The binary is optional: `reflow doctor` (reflow.checks.doctor) reports whether it is there.
