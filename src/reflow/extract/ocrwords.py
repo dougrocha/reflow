@@ -158,10 +158,11 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
     for i, (w, box) in enumerate(placed):
         at = (_centre_line(box, _fold(w.layer_text or w.text), lines)
               if lines is not None and i in matched else None)
-        words.append(GradedWord(box, w.text, w.layer_text, w.conf, w.grade, w.pen, w.tall,
-                                w.struck, w.underlined, at, w.line,
-                                w.grade is not Grade.UNREAD and w.line in remnant, w.under,
-                                w.closes, w.unconfirmed, w.contradicted))
+        words.append(GradedWord(
+            bbox=box, text=w.text, layer_text=w.layer_text, conf=w.conf, grade=w.grade, pen=w.pen,
+            tall=w.tall, struck=w.struck, underlined=w.underlined, line=at, ocr_line=w.line,
+            remnant=w.grade is not Grade.UNREAD and w.line in remnant, under=w.under,
+            closes=w.closes, unconfirmed=w.unconfirmed, contradicted=w.contradicted))
     reads = [b[3] - b[1] for w, b in placed if w.grade is Grade.READ]
     out = PageWords(status, tuple(words), round(statistics.median(reads), 2) if reads else None,
                     tuple(unmatched), grade.tracked, frozenset(matched))

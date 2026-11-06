@@ -2,6 +2,7 @@
 give; summary joins the pieces of a page's MCIDs and must give what the chars one by one give."""
 
 import random
+from collections import defaultdict
 from pathlib import Path
 
 import pdfplumber
@@ -11,9 +12,26 @@ from conftest import make_tagged_pdf
 from pikepdf import Dictionary, Name
 
 from reflow import geometry
-from reflow.extract.pagecontent import PlumberPage
+from reflow.extract.pagecontent import GRAPHIC_KINDS, PlumberPage
 
 FW9 = Path(__file__).resolve().parent.parent / "samples" / "fw9.pdf"
+
+
+def from_dicts(page, words: bool) -> PlumberPage:
+    """What pdfplumber's own dicts give for the page: the reference for from_page."""
+    chars: dict[int, list[tuple]] = defaultdict(list)
+    graphics: dict[int, list] = defaultdict(list)
+    for char in page.chars:
+        if char.get("mcid") is not None:
+            chars[char["mcid"]].append((char["text"], char["x0"], char["top"],
+                                        char["x1"], char["bottom"], char["size"] or 0.0))
+    for kind in GRAPHIC_KINDS:
+        for obj in page.objects.get(kind, ()):
+            if obj.get("mcid") is not None:
+                graphics[obj["mcid"]].append((obj["x0"], obj["top"], obj["x1"], obj["bottom"]))
+    found = ([(w["text"], w["x0"], w["x1"], w["top"], w["bottom"])
+              for w in page.extract_words(keep_blank_chars=False)] if words else None)
+    return PlumberPage(len(page.chars), dict(chars), dict(graphics), found)
 
 
 def same_content(path: Path, pages: range) -> list[PlumberPage]:
@@ -22,7 +40,7 @@ def same_content(path: Path, pages: range) -> list[PlumberPage]:
         for n in pages:
             page = plumber.pages[n - 1]
             lean = PlumberPage.from_page(page, words=True)
-            dicts = PlumberPage._from_objects(page, True)
+            dicts = from_dicts(page, True)
             assert lean.chars, f"page {n} has no tagged chars to compare"
             assert (lean.total, lean.chars, lean.graphics, lean.words) == \
                    (dicts.total, dicts.chars, dicts.graphics, dicts.words)

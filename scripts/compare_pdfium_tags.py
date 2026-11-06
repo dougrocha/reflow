@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from compare_tag_reads import sample_pdfs, spaced  # noqa: E402
 
-from reflow.extract.pagecontent import PlumberPage, _join  # noqa: E402
+from reflow.extract.pagecontent import PlumberPage  # noqa: E402
 from reflow.extract.tags import TagWitness, read_tags, walk_tags  # noqa: E402
 
 
@@ -135,7 +135,7 @@ def main() -> None:
                     row["mcid on one side only"] += 1
                     continue
                 row["mcids"] += 1
-                row["mcid text differs"] += _join(a[n].chars[m]) != _join(b[n].chars[m])
+                row["mcid text differs"] += a[n].summary([m])[1] != b[n].summary([m])[1]
                 row["mcid char count differs"] += len(a[n].chars[m]) != len(b[n].chars[m])
                 boxes = a[n].summary([m])[0], b[n].summary([m])[0]
                 row["mcid box differs > 0.05"] += boxes[0] is None or boxes[1] is None or not close(*boxes, 0.05)
