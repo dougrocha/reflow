@@ -4,7 +4,7 @@ import {
   cancelRequested, compareQueue, isActive, isFinished, listJobs, markCancel, newJob, prune, readJob, readPublications,
   writeAtomic, writeJob, type JobKind, type JobRecord, type JobState, type Publications, type Who,
 } from "./record";
-import { SLUG_RE } from "../../pipelines";
+import { assertSlug, SLUG_RE } from "../../pipelines";
 import { claimsDir, publicationsFile } from "../paths";
 import { transaction } from "./lock";
 import { realProcs, type Procs, type ProcRef } from "./proc";
@@ -133,7 +133,7 @@ export class BuildStore {
   }
 
   async enqueue(slug: string, who: Who, fields: Partial<JobRecord> = {}): Promise<EnqueueResult> {
-    if (!SLUG_RE.test(slug)) throw new Error(`not a document slug: ${slug}`);
+    assertSlug(slug);
     return transaction(this.dir, async () => {
       const id = await this.claimHolder(slug);
       const holder = id ? await this.get(id) : null;

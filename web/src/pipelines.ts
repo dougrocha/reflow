@@ -28,6 +28,11 @@ const KEY_SEPARATOR = "~";
  *  hold a separator or a dot. Whether it names a document is variantOf's to say. */
 export const SLUG_RE = new RegExp(`^[a-z0-9][a-z0-9-]{0,79}(${KEY_SEPARATOR}[a-z0-9][a-z0-9._-]{0,79})?$`);
 
+/** Throws on a key that is not a plain document name, so no path is built from anything else. */
+export function assertSlug(slug: string): void {
+  if (!SLUG_RE.test(slug)) throw new Error(`not a document slug: ${JSON.stringify(slug)}`);
+}
+
 /** Every assist step and the alt text, on one model through the Anthropic API. */
 const anthropic = (model: string): ConvertOptions => ({
   alt_text: "anthropic", alt_text_model: model,
