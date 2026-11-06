@@ -9,13 +9,14 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from reflow.patterns import CAPTION_BLOCK, CAPTION_TITLE
 from reflow import geometry
 from reflow.analyze.blocks import Block, ends_hyphenated, line_fills
 from reflow.analyze.constants import (
     NUMBERED_TITLE,
+    BODY_SIZE_SLACK,
     BULLET_GLYPHS,
     CALLOUT_LABEL,
-    CAPTION_BLOCK,
     CENTRE_TOL,
     DOT_LEADER,
     HANGING_MIN,
@@ -67,9 +68,6 @@ ROMAN_ONLY = re.compile(r"^(?=[ivxlcdm])m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(i
                         re.I)
 
 
-# A caption label with its title and no punctuation: "Table D-1 Requirements Verification"
-CAPTION_TITLE = re.compile(r"^(figure|fig\.|chart|exhibit|table)\s+[A-Z]{0,2}-?[0-9]+(-[0-9]+|-[A-Z])?\s+[A-Za-z]",
-                           re.I)
 SECTION_HEADING = re.compile(r"^section\s+\d+\s*[-–—:]\s+\S", re.I)
 
 
@@ -350,12 +348,12 @@ def _is_form_label(block: Block, body: float, ruled: Sequence[BBox], blocks: lis
                   and b.first.x0 < block.bbox[2] and block.bbox[0] < b.bbox[2]), None)
     if under is None:
         return True  # nothing set under it, in its column
-    if under.size >= body * HEADING_SCALE or (under.bold and under.size >= body - 0.5):
+    if under.size >= body * HEADING_SCALE or (under.bold and under.size >= body - BODY_SIZE_SLACK):
         if not _continues_label(block, under, blocks):
             return False  # a heading under it: a section label of a directory, not a form label
     gap = under.first.top - block.lines[-1].bottom
     return not (-block.size < gap <= 2 * block.size and len(under.text.split()) > 3
-                and under.size >= body - 0.5)  # body text right under it stays body text
+                and under.size >= body - BODY_SIZE_SLACK)  # body text right under it stays body text
 
 
 def _is_banner_label(block: Block, body: float, box: BBox, slack: float,
@@ -439,7 +437,7 @@ def _is_checklist_label(block: Block, body: float, blocks: list[Block]) -> bool:
     same column: the column header of a checklist ("Publication" over "501") or its last label
     ("Schedule A (Form 1040)" after "970"). Such a label names the numbers, it is not a heading.
     A bold heading in larger type, or with no number beside it, is not affected."""
-    if not (block.bold and body - 0.5 <= block.size < body * HEADING_SCALE
+    if not (block.bold and body - BODY_SIZE_SLACK <= block.size < body * HEADING_SCALE
             and len(block.text.split()) <= 4):
         return False
     top, bottom = block.bbox[1], block.bbox[3]
@@ -522,7 +520,7 @@ def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequ
         return False
     # A numbered title ("1. FUNDAMENTAL AND DERIVED UNITS") is set a size under the title of the
     # page, and the body size of a document is the size of its long lines, so it may be smaller.
-    floor = body * NUMBERED_CAPS_SCALE if NUMBERED_CAPS.match(block.text.strip()) else body - 0.5
+    floor = body * NUMBERED_CAPS_SCALE if NUMBERED_CAPS.match(block.text.strip()) else body - BODY_SIZE_SLACK
     if block.size < floor or not block.text.isupper() or any(geometry.inside(block.bbox, box) for box in ruled):
         return False
     x0 = min(b.bbox[0] for b in blocks)
@@ -641,7 +639,7 @@ def set_apart(block: Block, body: float) -> str | None:
     page-vision checks read it as a heading's witness (analyze.vision_gates)."""
     if block.size >= body * HEADING_SCALE:
         return "larger"
-    if block.bold and block.size >= body - 0.5:
+    if block.bold and block.size >= body - BODY_SIZE_SLACK:
         return "bold"
     return "ink" if ink_cue(block, body) is not None else None
 
@@ -747,7 +745,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, f"a sentence of {len(block.text.split())} words at {block.size:g} pt: set large, not a heading"
     if _size_heading(block, body):
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
-    if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
+    if (block.bold and block.size >= body - BODY_SIZE_SLACK and len(text) <= BOLD_HEADING_MAX_CHARS
             and (not text.rstrip(NOTE_MARKS).endswith((".", ",", ";"))
                  or _is_standalone_bold_sentence(block, blocks) or NUMBERED_TITLE.match(text))):
         if block.size < body and not text.isupper():  # capitals are a section title, not an entry
@@ -759,7 +757,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return (block.size, True), cue.why
     if block.size >= body * HEADING_SCALE:
         return None, f"longer than {HEADING_MAX_CHARS} characters"
-    if block.bold and block.size >= body - 0.5:
+    if block.bold and block.size >= body - BODY_SIZE_SLACK:
         return None, f"bold but longer than {BOLD_HEADING_MAX_CHARS} characters or ends with punctuation"
     return None, f"{block.size:g} pt is body text ({body:g} pt)"
 

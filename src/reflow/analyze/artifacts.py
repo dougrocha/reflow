@@ -9,8 +9,9 @@ import re
 from collections.abc import Collection
 from statistics import median
 
+from reflow.extract.drawings import MIN_RULED_RULES
 from reflow import geometry
-from reflow.analyze.constants import HEADING_SCALE, MIN_RULED_RULES
+from reflow.analyze.constants import BODY_SIZE_SLACK, HEADING_SCALE
 from reflow.analyze.rhythm import ocr_page
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
@@ -446,7 +447,7 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
                     and not (document_wide and not line.bold)):
                 continue  # the section's opening title: keep it once
             running[id(line)] = f"running header or footer, repeats on {repeats} pages"
-            if page.number != first and line.bold and body is not None and line.size >= body - 0.5:
+            if page.number != first and line.bold and body is not None and line.size >= body - BODY_SIZE_SLACK:
                 repeated.add(id(line))
 
     stamps = _rotated_stamps(pages)

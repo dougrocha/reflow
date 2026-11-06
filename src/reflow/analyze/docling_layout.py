@@ -12,12 +12,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from reflow.analyze.constants import CONF_FIGURE_NO_ALT, DOCLING_TITLE_SIZE
 from reflow import budget
 from reflow.model import BBox, HEADING_BY_LEVEL, Node, Role, Source
 
 # Docling doesn't expose per-item confidence in its document; use one value per engine.
 CONF_DOCLING = 0.85
-CONF_FIGURE_NO_ALT = 0.2
 
 
 def make_converter(device: str = "auto", ocr: bool = False, threads: int = 8):
@@ -82,7 +82,7 @@ def to_nodes(doc: Any) -> list[Node]:
             nodes.append(_node(Role.ARTIFACT, page, bbox, text))
         elif label == L.TITLE:
             # Ranked above every section heading; choose_title promotes it to h1.
-            nodes.append(_node(Role.H2, page, bbox, text, font_size=1000.0))
+            nodes.append(_node(Role.H2, page, bbox, text, font_size=DOCLING_TITLE_SIZE))
         elif label == L.SECTION_HEADER:
             level = min(int(getattr(item, "level", 1) or 1) + 1, 6)
             nodes.append(_node(HEADING_BY_LEVEL[level - 1], page, bbox, text))

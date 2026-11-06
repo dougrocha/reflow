@@ -35,7 +35,7 @@ from typing import Literal, Protocol
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.pdfobjects import iter_objects, layer_words, to_top_left
+from reflow.pdfobjects import INVISIBLE, iter_objects, layer_words, to_top_left
 import reflow.ingest.ocr_trust as ocr_trust
 from reflow.model import BBox, Document, Fact, PageKind, Source
 
@@ -55,7 +55,6 @@ MODE_ORDER: tuple[OcrMode, ...] = ("force", "redo")  # the runner's passes, in t
 # unreadable-text: visible junk text of at least this many non-space characters is rasterized
 # and read again (force); fewer (a lone folio, an invisible layer) keep the page's objects (redo).
 FORCE_MIN_VISIBLE = 20
-INVISIBLE = 3          # PDF text render mode 3: neither filled nor stroked (an OCR layer)
 OUTLINE_SEGMENTS = 100  # a sparse page with this many path segments may hold its words as paths
 # textless-band: a horizontal band of the page image, at least BAND_MIN_HEIGHT of the page tall,
 # that holds no text character but has a dark (< BAND_DARK grey) share of at least BAND_MIN_INK

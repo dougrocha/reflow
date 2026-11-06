@@ -18,14 +18,13 @@ import pypdfium2 as pdfium
 
 from reflow import geometry
 from reflow.extract import pagecontent
-from reflow.extract.drawings import Drawing
+from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.grid import find_ruled_tables
 from reflow.extract.lines import Line
 from reflow.extract.tables.cells import MIN_FILL, TableData, _looks_numeric
 from reflow.model import BBox
 
 # A page needs at least this many ruling strokes to be worth checking.
-MIN_PATHS = 4
 
 
 def _ruled_header_rows(rows: list[list[str | None]]) -> int:
@@ -152,7 +151,7 @@ def page_frame(table: TableData, page_w: float, page_h: float,
 
 def candidate_pages(drawings_by_page: dict[int, list[Drawing]]) -> list[int]:
     return [n for n, drawings in drawings_by_page.items()
-            if sum(d.rules for d in drawings) >= MIN_PATHS]
+            if sum(d.rules for d in drawings) >= MIN_RULED_RULES]
 
 
 def find_tables(path: Path, pages: Iterable[int],

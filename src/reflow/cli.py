@@ -25,6 +25,7 @@ from reflow.ingest.pages import ingest
 from reflow.prepare import RestrictedPdf
 from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
 from reflow.model import Document
+from reflow.names import PROPOSALS_JSON
 from reflow.providers import DEFAULT_ASSIST_PROVIDER
 from reflow.render.pagenames import page_count_text
 from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
@@ -571,7 +572,7 @@ def review(
     from reflow.analyze import proposals as pr
 
     try:
-        listed = pv.read_proposals(out_dir / pv.PROPOSALS_JSON)
+        listed = pv.read_proposals(out_dir / PROPOSALS_JSON)
         decisions = dict(pr.load_decisions(out_dir / pr.DECISIONS_JSON).by_id)
     except ValueError as e:
         err.print(f"[red]{e}[/red]")

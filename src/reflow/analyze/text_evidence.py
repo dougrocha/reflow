@@ -25,6 +25,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from reflow.extract.lines import SOFT_HYPHEN
 from reflow import geometry
 from reflow.analyze.blocks import follows, marker_of
 from reflow.extract.ocrwords import GradedWord, PageWords
@@ -345,7 +346,7 @@ def _find(text: str, word: str, start: int, taken: set[int] = frozenset()) -> in
     -1. A word that ends in a hyphen may run on into the next: it ended its line, and the lines
     are joined ("C.14L-" and "61" read back as "C.14L-61")."""
     at = text.find(word, start)
-    run_on = word.endswith(("-", "\u00ad"))
+    run_on = word.endswith(("-", SOFT_HYPHEN))
     while at >= 0:
         end = at + len(word)
         if (at not in taken and (at == 0 or not text[at - 1].isalnum())

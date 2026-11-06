@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from statistics import median
 
+from reflow.extract.lines import SOFT_HYPHEN
 from reflow import geometry
 from reflow.extract.pages import PageContent
 from reflow.model import Node, Role, SUBHEADING_ROLES, Span
@@ -33,7 +34,6 @@ MARKER = re.compile(r"^(\d{1,3}|[*†‡§¶]|[a-z])[\s.)]")
 HOSTS = frozenset({Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH, *SUBHEADING_ROLES})
 # Characters before the marker that identify its place in the node's text.
 CONTEXT = 12
-SOFT_HYPHEN = "\u00ad"
 
 
 def attach_footnotes(nodes: list[Node], pages: list[PageContent], body: float) -> int:

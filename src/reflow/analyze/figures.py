@@ -10,8 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from reflow.patterns import CAPTION_KEPT, CAPTION_LABEL
 from reflow import geometry
-from reflow.analyze.constants import CAPTION_KEPT
 from reflow.extract.images import Icon
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
@@ -21,7 +21,6 @@ from reflow.ingest.ocr_trust import Grade
 from reflow.model import BBox
 
 
-CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\b", re.I)
 
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
@@ -466,7 +465,7 @@ def _with_labels(box: BBox, lines: list[Line], body: float | None = None) -> BBo
     x0, top, x1, bottom = box
     for line in lines:
         text = line.text.strip()
-        if len(text) > LABEL_MAX_CHARS or CAPTION.match(text):
+        if len(text) > LABEL_MAX_CHARS or CAPTION_LABEL.match(text):
             continue
         if body is not None and line.size > body:
             continue
@@ -516,7 +515,7 @@ def _is_axis_label(line: Line, body: float | None) -> bool:
     a note, or a body-length line."""
     text = line.text.strip()
     return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
-            and not NOTE_KEPT.match(text) and not CAPTION.match(text)
+            and not NOTE_KEPT.match(text) and not CAPTION_LABEL.match(text)
             and (body is None or line.size <= body))
 
 

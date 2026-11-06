@@ -25,6 +25,7 @@ from reflow.analyze.constants import (
     HANGING_MIN,
     INDEX_REFERENCE,
     LEGAL_CHAIN,
+    LIST_BULLETS,
     LIST_MARKER,
     PAGE_REFERENCE,
     ROMAN_VALUES,
@@ -381,9 +382,6 @@ def continue_roman_items(contexts: list[PageContext]) -> None:
             head.item = True
 
 
-BULLETS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨-–—*·"
-
-
 def group_lists(nodes: list[Node]) -> list[Node]:
     """Wrap runs of list items in a list node; strip each item's marker into attrs. Then nest
     the items that are indented under the item above them (see _nest_items)."""
@@ -417,7 +415,7 @@ def group_lists(nodes: list[Node]) -> list[Node]:
                 scope = _shift_into_chain(node, scope)
                 node.attrs["marker"] = marker[1]
                 node.set_text(node.text[marker.end():])
-                ordered = marker[1] not in BULLETS
+                ordered = marker[1] not in LIST_BULLETS
         _add_item(out, node, ordered, contents)
     for lst in out:
         if lst.role == Role.LIST:

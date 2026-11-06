@@ -23,6 +23,9 @@ MERGE_GAP = 1.0
 
 # A path no thicker than this (points) in one direction is a rule, not a shape.
 RULE_THICKNESS = 1.5
+# A drawing with this many rules (table grid, boxed table) is a ruled table: its text is read
+# row by row, never split into columns.
+MIN_RULED_RULES = 4
 
 
 @dataclass

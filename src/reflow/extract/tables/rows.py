@@ -10,6 +10,7 @@ import re
 from dataclasses import replace
 from itertools import combinations
 
+from reflow.patterns import CAPTION_START
 from reflow.extract.lines import Line
 from reflow.extract.tables.cells import (
     CELL_MARKS,
@@ -27,7 +28,6 @@ CURRENCY_SIGNS = frozenset("$€£¥")
 MIN_MERGED_FIGURES = 3  # a line of this many figures only is a row read as one line
 
 
-CAPTION = re.compile(r"^(table|figure|fig\.|chart|exhibit)\s*[0-9]", re.I)
 
 
 def _figure_width(text: str) -> float:
@@ -270,7 +270,7 @@ def _cut_cell(cell: _Cell, rows: list[_Row], i: int, strict: bool,
     falls into (a figure under a figure, words under words). None when nothing cuts.
     `tops` and `bottoms` are the rows' own (a row's top and bottom are a min and a max over
     its cells; _split_glued keeps them for the whole pass)."""
-    if len(cell.text.split()) < 2 or CAPTION.match(cell.text):
+    if len(cell.text.split()) < 2 or CAPTION_START.match(cell.text):
         return None
     tol = CUT_TOL * cell.height
     if tops is None or bottoms is None:

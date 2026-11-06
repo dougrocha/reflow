@@ -33,6 +33,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
+from reflow.analyze.constants import BULLET_GLYPHS
 from reflow.extract.forms import Widget
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
@@ -76,11 +77,11 @@ MAX_ENTRY_LINES = 5
 # optionally with a letter ("1a", "10", "8b") and the "$" that heads the box.
 LINE_NUMBER = re.compile(r"\d{1,3}[a-z]?(?:\s*\$)?")
 # A list marker that starts an entry ("a Qualified tips"): one lower-case letter, then a capital.
-LIST_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
+LETTER_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
 SENTENCE_END = (".", ":", "?", "!")
 CONNECTORS = ("or", "and", "and/or")  # a word between two fields, not a caption
 NUMERAL_ROW = re.compile(r"\d{1,3}(?:\s+\d{1,3}){2,}")  # a chart's numbers, one over each of its boxes (teeth 1 2 3 ...)
-OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
+OPTION_MARKER = re.compile(r"[\uf000-\uf8ff" + BULLET_GLYPHS + "]")
 # The printed boxes of a form: a symbol font draws each one as a character, under the widget.
 BOX_GLYPHS = re.compile(r"[■□▪▫☐☑☒]")
 BLANK_TAIL = re.compile(r"\s*_{3,}\s*$")  # the blank line a field is printed over ("DATE: ______")
@@ -387,7 +388,7 @@ def starts_lower(text: str) -> bool:
     """The text starts in lower case and not with a list marker ("an estimate ..." wraps the line
     above it; "a Qualified tips" starts an entry)."""
     text = text.strip()
-    return text[:1].islower() and not LIST_MARKER.match(text)
+    return text[:1].islower() and not LETTER_MARKER.match(text)
 
 
 def _is_section_title(line: Line) -> bool:

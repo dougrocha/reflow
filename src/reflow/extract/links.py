@@ -20,6 +20,7 @@ from pathlib import Path
 import pikepdf
 from pikepdf import Name
 
+from reflow.extract.lines import SOFT_HYPHEN
 from reflow import geometry
 from reflow.extract.claims import Claim, PageClaims
 from reflow.pdfobjects import displayed
@@ -273,7 +274,7 @@ def _folded(text: str) -> tuple[str, list[int]]:
     chars: list[str] = []
     origin: list[int] = []
     for i, ch in enumerate(text):
-        if ch.isspace() or ch == "\u00ad":
+        if ch.isspace() or ch == SOFT_HYPHEN:
             continue
         for low in ch.lower():
             chars.append(low)

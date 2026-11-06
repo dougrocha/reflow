@@ -11,7 +11,6 @@ import pikepdf
 import pytest
 
 from reflow import stagecache
-from reflow.extract.pagecontent import CACHE_ENTRIES
 from reflow.ingest.ocr import OcrmypdfRunner, OcrPage, OcrPlan
 from reflow.stagecache import CachedRunner, ClosureError, code_hash
 
@@ -262,7 +261,7 @@ def test_a_build_outside_the_stage_s_closure_is_refused(tmp_path):
         with pytest.raises(ClosureError):
             stagecache.cached_extract(root, pdf, pdf, build)
     with pytest.raises(ClosureError):
-        stagecache.cached(root, "pages", CACHE_ENTRIES, pdf, partial(outside), "part")
+        stagecache.cached(root, "pages", stagecache.STAGES["pages"], pdf, partial(outside), "part")
 
 
 def test_the_real_builds_are_inside_their_stage_s_closure(tmp_path):
@@ -311,7 +310,6 @@ ALLOWED = {
 
 
 def test_each_stage_s_closure_is_its_allow_list():
-    assert stagecache.STAGES["pages"] == CACHE_ENTRIES
     closures = {kind: {p.relative_to(stagecache.PACKAGE_ROOT).as_posix()
                        for p in stagecache.closure(entries)}
                 for kind, entries in stagecache.STAGES.items() if kind != "model"}
