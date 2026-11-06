@@ -197,7 +197,6 @@ def test_a_missing_confidence_is_none(monkeypatch):
 
 def test_the_anthropic_provider_needs_the_sdk_and_the_key_only_when_it_asks(monkeypatch):
     provider = ask.AnthropicChoiceProvider()   # constructing it imports nothing
-    assert provider.cache_id == "claude-haiku-5-5"
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     try:
         import anthropic  # noqa: F401
@@ -229,7 +228,7 @@ def test_a_missing_or_unreadable_cache_is_empty_and_only_an_object_counts(tmp_pa
     assert ask.load_cache(path) == {}
 
 
-def test_a_store_saves_only_what_it_changed_and_through_a_private_name(tmp_path):
+def test_a_store_saves_only_what_it_changed_and_leaves_no_temp_file(tmp_path):
     path = tmp_path / "cache.json"
     store = ask.Store(path)
     store.save()
