@@ -1,4 +1,4 @@
-import { SLUG_RE } from "../../pipelines";
+import { assertSlug } from "../../pipelines";
 import type { Publications } from "../builds/record";
 import { readDecisions, readManifest, readReview } from "../published";
 import { readAnchor } from "./parse";
@@ -130,7 +130,7 @@ function parseLedger(raw: unknown): Ledger | null {
  * checks it against the documents it knows); a name that is not a plain slug throws.
  */
 export async function readPublished(slug: string, env: PublishedEnv): Promise<{ ok: true; published: Published } | Conflict> {
-  if (!SLUG_RE.test(slug)) throw new Error(`not a document slug: ${JSON.stringify(slug)}`);
+  assertSlug(slug);
   const before = (await env.publications())[slug];
   const [manifest, review, ledger] = await Promise.all([
     readManifest(env.docsRoot, slug), readReview(env.docsRoot, slug), readDecisions(env.docsRoot, slug),
@@ -154,6 +154,6 @@ export async function readPublished(slug: string, env: PublishedEnv): Promise<{ 
 
 /** decisions.json alone, or null when there is none or it is unusable. */
 export async function readLedger(docsRoot: string, slug: string): Promise<Ledger | null> {
-  if (!SLUG_RE.test(slug)) throw new Error(`not a document slug: ${JSON.stringify(slug)}`);
+  assertSlug(slug);
   return parseLedger(await readDecisions(docsRoot, slug));
 }
