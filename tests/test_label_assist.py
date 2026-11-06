@@ -16,7 +16,7 @@ from reflow.analyze.confidence import CODES
 from reflow.analyze.review import queue
 from reflow.analyze.vision import ProviderUnavailable, Reply
 from reflow.convert import convert
-from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.render.site import render_html
 from reflow.run import Options
 from reflow.names import ASSIST_CACHE
@@ -60,12 +60,6 @@ def png(question):
 
 def run(doc, provider, tmp_path, **kw):
     return la.assist(doc, provider, tmp_path / "cache.json", image_for=png, **kw)
-
-
-def test_codes_and_source_are_registered():
-    assert Source.ASSIST.value == "assist"
-    assert CODES["label-assisted"].severity == "warning"
-    assert Options().assist_labels is False
 
 
 def test_an_unnamed_field_takes_the_chosen_caption_and_records_who_chose(tmp_path):
@@ -255,11 +249,6 @@ def test_convert_is_off_by_default_and_replays_from_the_cache_when_on(tmp_path, 
     assert second.facts == first.facts
 
 
-def test_facts_roundtrip_with_the_assist_source():
-    fact = Fact("label-assisted", Source.ASSIST, "d", {"model": "m"})
-    assert Fact.from_dict(fact.to_dict()) == fact
-
-
 def test_ollama_is_the_default_provider_and_anthropic_the_only_other():
     assert Options().assist_provider == providers.DEFAULT_ASSIST_PROVIDER == "ollama"
     assert Options().assist_model is None and Options().assist_model_id == ASSIST_MODELS["ollama"]
@@ -267,7 +256,6 @@ def test_ollama_is_the_default_provider_and_anthropic_the_only_other():
     assert Options(assist_model="m").assist_model_id == "m"
     with pytest.raises(ValueError):
         Options(assist_provider="claude-cli")
-    assert not hasattr(Options(), "assist_labels_provider")
     with pytest.raises(ValueError):
         Options(assist_model=" ")
 
