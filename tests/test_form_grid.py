@@ -10,8 +10,7 @@ from pathlib import Path
 
 import pikepdf
 import pypdfium2 as pdfium
-import pytest
-from pikepdf import Dictionary, Name
+from pikepdf import Dictionary
 
 from reflow.analyze import drawn_boxes, form_grid
 from reflow.analyze.forms import plan_forms

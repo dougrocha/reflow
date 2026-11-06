@@ -1,5 +1,4 @@
 """Struck and underlined OCR words, their brackets and the tracked-change page gate."""
-import json
 import shutil
 import subprocess
 from pathlib import Path

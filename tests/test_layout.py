@@ -1694,7 +1694,6 @@ def test_a_month_that_fails_the_weekday_arithmetic_is_still_published_as_printed
 
 
 def test_a_block_carries_its_lines_unicode_errors_to_the_review_queue():
-    from reflow.analyze.confidence import apply
     from reflow.extract.lines import Line
     from reflow.extract.pages import PageContent
     bad = Line(1, (40, 100, 240, 112), "ध्यान द यद आप", 11, False, False, "Mangal",
