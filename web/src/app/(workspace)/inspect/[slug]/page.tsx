@@ -12,7 +12,7 @@ import { variantBase, variantOf } from "@/pipelines";
 import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
 import { builtVariants } from "@/lib/variants";
-import { inspectUrl, issueType, itemFor, itemUrl, orderedItems, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
+import { inspectUrl, issueType, itemFor, itemUrl, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
 export function generateStaticParams() {
@@ -71,7 +71,7 @@ async function Inspector({
   // dashboard's first-issue link opens. ?item= selects one item; without ?page=, the item's page
   // is shown.
   const itemId = firstParam(query.item);
-  const ordered = orderedItems(data.review ?? []);
+  const ordered = data.review ?? [];
   const selectedItem = itemFor(ordered, itemId, firstParam(query.warn));
   const pageCount = data.pages;
   const requested = Math.min(pageCount, Math.max(1, parsePage(firstParam(query.page)) ?? selectedItem?.page ?? 1));

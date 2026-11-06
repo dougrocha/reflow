@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
 import { SAMPLE_DOCS } from "../../docs";
 import {
-  HAIKU_CANDIDATES, PIPELINES, isVariantKey, ollamaPipeline, pipelineOf, variantKey, variantKeysIn, variantOf, variantOptions,
+  PIPELINES, isVariantKey, ollamaPipeline, pipelineOf, variantKey, variantKeysIn, variantOf, variantOptions,
 } from "../../pipelines";
-import { buildDocOf, buildOptions, convertArgs, docOptions, provenanceSpec, reflowEnv, samplePdf, usesAnthropic } from "../../../scripts/freshness";
+import { buildDocOf, buildOptions, convertArgs, docOptions, provenanceSpec, reflowEnv, usesAnthropic } from "../../../scripts/freshness";
 
 describe("variants of a document (#262)", () => {
   test("a PDF is one document; its variants are keyed by its slug and a pipeline", () => {
@@ -16,14 +15,6 @@ describe("variants of a document (#262)", () => {
     expect(variantOf("az-pharmacy-claim")!.pipeline.name).toBe("default");
     for (const bad of ["az-pharmacy-claim~default", "az-pharmacy-claim~nope", "nope~haiku", "az-pharmacy-claim-haiku", "../fw9"]) {
       expect(isVariantKey(bad)).toBe(false);
-    }
-  });
-
-  test("the 10 candidates are documents with their PDFs here", () => {
-    expect(HAIKU_CANDIDATES).toHaveLength(10);
-    for (const slug of HAIKU_CANDIDATES) {
-      const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
-      expect(doc && existsSync(samplePdf(doc.source))).toBe(true);
     }
   });
 

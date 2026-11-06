@@ -10,7 +10,6 @@ import type { Anchor } from "./types";
 
 export const SAVED = "Saved. Takes effect when you rebuild.";
 export const ERRORS_NOT_DISMISSED = "Errors are fixed, not dismissed";
-export const REBUILD_FIRST = "Rebuild this document once before recording decisions.";
 
 /** The GET /api/decisions/<slug> answer, as far as the page reads it. */
 export type DecisionsAnswer = {
