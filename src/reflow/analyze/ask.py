@@ -18,6 +18,7 @@ against the page.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -32,7 +33,7 @@ from typing import ClassVar, Protocol
 from reflow import cachedir
 from reflow.analyze.vision import (OLLAMA_TIMEOUT, AnthropicVision, OllamaVision, ProviderError,
                                    ProviderUnavailable, Reply, VisionImage)
-from reflow.model import BBox
+from reflow.model import BBox, Document
 from reflow.providers import ASSIST_PROVIDERS, DEFAULT_ASSIST_PROVIDER, ASSIST_MODELS, resolve_model
 
 NONE = "none"            # the answer of a choice question that changes nothing
@@ -275,6 +276,36 @@ def ask_choices(questions: list, key_of: Callable[[Question], str],
             stats["none"] += 1
         else:
             stats[apply(question, answer, got.entry.get("confidence"))] += 1
+
+
+def cache_digest(*parts: object) -> str:
+    """The cache key of a question: a hash of its parts, which each pass lists the same way
+    every time (its kind, the PDF's hash, the page, what the question is about, the model and
+    the prompt version), so a changed page, model or prompt is a new question."""
+    return hashlib.sha256(json.dumps(list(parts), ensure_ascii=False).encode()).hexdigest()
+
+
+def default_model(provider: ChoiceProvider | None) -> str:
+    """The model a choice pass records: the provider's, or the default one when it only replays the cache."""
+    return provider.cache_id if provider else ASSIST_MODELS[DEFAULT_ASSIST_PROVIDER]
+
+
+def run_choices(doc: Document, provider: ChoiceProvider | None, cache_path: Path, questions: list,
+                cache_key: Callable[[str, Question, str], str],
+                apply: Callable[[Question, str, float | None], str],
+                render: Callable[[Question], tuple[bytes, BBox]], *, kind: str, version: int,
+                max_calls: int, model: str, none: str = NONE) -> dict[str, int]:
+    """One choice pass over `questions` (ask_choices) with the cache at `cache_path`, keyed by
+    `cache_key(pdf_sha256, question, model)`. `provider` None replays the cache only. Returns
+    the counts: the keys of ask_choices, and the stats key `apply` returns."""
+    sha = str(doc.meta.get("sha256", ""))
+    stats = dict.fromkeys(("asked", "cached", "accepted", "confirmed", "none", "rejected",
+                           "failed", "skipped", "calls"), 0)
+    with Store(cache_path).saving() as store:
+        asker = Asker(store, provider, kind=kind, model=model, version=version,
+                      max_calls=max_calls, stats=stats)
+        ask_choices(questions, lambda q: cache_key(sha, q, model), apply, asker, render, none=none)
+    return stats
 
 
 # -- the picture -----------------------------------------------------------------------------

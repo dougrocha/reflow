@@ -293,10 +293,8 @@ def prompt_for(region: Region, problems: list[Problem]) -> str:
 def cache_key(sha: str, region: Region, model: str, attempt: int) -> str:
     evidence = [region.known, region.expected, region.columns, region.unread,
                 [[c.shape, [round(v) for v in c.bbox], c.cells] for c in region.controls]]
-    return hashlib.sha256(json.dumps(
-        ["form-repair", sha, region.page, [round(v, 1) for v in region.bbox],
-         region.task.value, evidence, model, PROMPT_VERSION, attempt],
-        ensure_ascii=False).encode()).hexdigest()
+    return ask.cache_digest("form-repair", sha, region.page, [round(v, 1) for v in region.bbox],
+                            region.task.value, evidence, model, PROMPT_VERSION, attempt)
 
 
 class Status(StrEnum):

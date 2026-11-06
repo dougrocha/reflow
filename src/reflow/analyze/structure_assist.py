@@ -32,14 +32,13 @@ its neighbours, and the JSON of Question.prompt. The provider (`--assist-provide
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from reflow.providers import ASSIST_MODELS, DEFAULT_ASSIST_PROVIDER, STRUCTURE_MAX_CALLS
+from reflow.providers import STRUCTURE_MAX_CALLS
 from reflow import geometry
 from reflow.analyze import ask
 from reflow.analyze.ask import ChoiceProvider
@@ -206,10 +205,8 @@ def cache_key(pdf_sha256: str, question: StructureQuestion, model: str) -> str:
     asked_about = [question.node, question.role, question.text, round(question.size, 1),
                    [round(v) for v in question.bbox],
                    [[n.where, n.kind, n.text, [round(v) for v in n.bbox]] for n in question.neighbours]]
-    digest = hashlib.sha256(json.dumps(
-        ["structure", pdf_sha256, question.page, asked_about, model, STRUCTURE_PROMPT_VERSION],
-        ensure_ascii=False).encode())
-    return digest.hexdigest()
+    return ask.cache_digest("structure", pdf_sha256, question.page, asked_about, model,
+                            STRUCTURE_PROMPT_VERSION)
 
 
 def has_subheadings(node: Node, root: Node) -> bool:
@@ -269,11 +266,8 @@ def assist(doc: Document, provider: ChoiceProvider | None, cache_path: Path, *,
            ) -> dict[str, int]:
     """Ask the uncertain questions, apply the accepted answers, return the counts.
     `provider` None replays the cache only (no network, no credentials)."""
-    model = model or (provider.cache_id if provider else ASSIST_MODELS[DEFAULT_ASSIST_PROVIDER])
+    model = model or ask.default_model(provider)
     by_id = {n.id: n for n in doc.root.walk()}
-    sha = str(doc.meta.get("sha256", ""))
-    stats = {"asked": 0, "cached": 0, "accepted": 0, "confirmed": 0, "none": 0, "rejected": 0,
-             "failed": 0, "skipped": 0, "calls": 0}
     chosen: dict[str, str] = {}
     confidences: dict[str, float | None] = {}
     demoted: set[str] = set()
@@ -285,11 +279,9 @@ def assist(doc: Document, provider: ChoiceProvider | None, cache_path: Path, *,
             chosen[question.node] = answer
         return "none" if verdict == "unsure" else verdict
 
-    with ask.Store(cache_path).saving() as store:
-        asker = ask.Asker(store, provider, kind="structure", model=model,
-                          version=STRUCTURE_PROMPT_VERSION, max_calls=max_calls, stats=stats)
-        ask.ask_choices(questions(doc), lambda q: cache_key(sha, q, model), apply, asker,
-                        image_for, none="unsure")
+    stats = ask.run_choices(doc, provider, cache_path, questions(doc), cache_key, apply, image_for,
+                            kind="structure", version=STRUCTURE_PROMPT_VERSION,
+                            max_calls=max_calls, model=model, none="unsure")
     if chosen:
         demote(doc, chosen, model, confidences)
     return stats

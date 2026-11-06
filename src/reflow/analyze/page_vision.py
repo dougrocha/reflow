@@ -42,7 +42,6 @@ server gets one PNG of the page with the blocks outlined, and the JSON of PageQu
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -404,9 +403,7 @@ def cache_key(pdf_sha256: str, question: PageQuestion, model: str) -> str:
     question."""
     offered = [[b.id, b.role.value, [round(v) for v in b.bbox], b.snippet]
                for b in question.blocks]
-    return hashlib.sha256(json.dumps(
-        ["page-vision", pdf_sha256, question.page, offered, model, PROMPT_VERSION],
-        ensure_ascii=False).encode()).hexdigest()
+    return ask.cache_digest("page-vision", pdf_sha256, question.page, offered, model, PROMPT_VERSION)
 
 
 def propose(doc: Document, provider: PageProvider | None, cache_path: Path, *,
