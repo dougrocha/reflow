@@ -42,7 +42,9 @@ FINAL = ("passed", "failed")
 WHOLE_LOG = 80   # an eval's log is its short report; its accuracy isn't in long-run's last lines
 
 # name: (folder of the checkout to run in, argv). {py} is the main checkout's venv python,
-# {checkout} the job worktree, {dir} the job's report folder.
+# {checkout} the job worktree, {dir} the job's report folder. The service runs a copy of this
+# file that lives outside the repository, so it cannot import scripts/affected, whose CHECKS hold
+# the same commands; tests/test_nightly.py checks the two tables agree.
 PYTEST = ["{py}", "-m", "pytest", "-o", "pythonpath=src", "-q"]
 JOBS: dict[str, tuple[str, list[str]]] = {
     "unit": (".", PYTEST),

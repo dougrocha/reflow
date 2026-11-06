@@ -158,3 +158,22 @@ def test_a_job_that_outlives_its_killed_runner_keeps_the_lock(repo, tmp_path):
     assert third.wait(30) == 0, third.stdout.read()
     assert fields(report / "status")["state"] == "complete"
     assert (report / ".attempts" / "slow").read_text() == "1\n"   # its result was kept
+
+
+def test_the_jobs_run_the_commands_scripts_affected_names(monkeypatch):
+    """nightly is one detached file and cannot import CHECKS; its table must not drift from it."""
+    import importlib.machinery
+    import importlib.util
+
+    def load(name):
+        loader = importlib.machinery.SourceFileLoader(name, str(SCRIPTS / name))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+        monkeypatch.setitem(sys.modules, name, module)   # dataclasses looks its module up here
+        loader.exec_module(module)
+        return module
+
+    jobs, checks = load("nightly").JOBS, load("affected").CHECKS
+    for job, check in (("unit", "unit"), ("pages", "pages"), ("eval-label", "eval-label"),
+                       ("eval-structure", "eval-structure"), ("eval-scan", "eval-scan")):
+        wanted = checks[check].command.replace(" --quick", "").split()   # the full suite, not quick
+        assert jobs[job][1] == wanted, job
