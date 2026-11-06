@@ -39,6 +39,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import benchlib  # noqa: E402
 import eval_label_assist as ela  # noqa: E402
 import eval_structure_assist as esa  # noqa: E402
 
@@ -119,44 +120,12 @@ def load_questions(work: Path) -> dict:
 # -- measuring -------------------------------------------------------------------------------
 
 
-class Sampler:
-    """One nvidia-smi process started (and stopped) by this harness, sampling power and VRAM."""
-
-    def __init__(self, interval_ms: int = 200) -> None:
-        self.samples: list[tuple[float, float, float, float]] = []   # t, watts, MiB, util %
-        self.proc = subprocess.Popen(
-            ["nvidia-smi", "-lms", str(interval_ms), "--query-gpu=power.draw,memory.used,"
-             "utilization.gpu", "--format=csv,noheader,nounits"],
-            stdout=subprocess.PIPE, text=True)
-        self.thread = threading.Thread(target=self._read, daemon=True)
-        self.thread.start()
-
-    def _read(self) -> None:
-        for line in self.proc.stdout:
-            try:
-                watts, mib, util = (float(x) for x in line.split(","))
-            except ValueError:
-                continue
-            self.samples.append((time.time(), watts, mib, util))
-
-    def window(self, t0: float, t1: float) -> list[tuple[float, float, float, float]]:
-        return [s for s in list(self.samples) if t0 <= s[0] <= t1]
-
-    def close(self) -> None:
-        self.proc.terminate()
-        self.proc.wait(timeout=10)
-
-
 def ollama(*args: str) -> str:
     return subprocess.run(["ollama", *args], capture_output=True, text=True, timeout=120).stdout
 
 
 def api(path: str, body: dict | None = None) -> dict:
-    request = urllib.request.Request(
-        HOST + path, json.dumps(body).encode() if body is not None else None,
-        {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.loads(response.read())
+    return benchlib.ollama_api(HOST, path, body)
 
 
 def loaded_models() -> list[str]:
@@ -212,7 +181,7 @@ def mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else float("nan")
 
 
-def run_one(sampler: Sampler, model: str, run: int, position: int, items: list[dict]) -> dict:
+def run_one(sampler: benchlib.GpuSampler, model: str, run: int, position: int, items: list[dict]) -> dict:
     unload_all()
     time.sleep(1.0)
     t_idle0 = time.time()
@@ -262,7 +231,7 @@ def run_all(work: Path, models: list[str], runs: int, first: int = 1, rotate: bo
             row = json.loads(line)
             done.add((row["model"], row["run"]))
     print(f"{len(items)} questions, {len(models)} models, {runs} runs; {len(done)} already done")
-    sampler = Sampler()
+    sampler = benchlib.GpuSampler("power.draw,memory.used,utilization.gpu", 200)
     try:
         for r in range(first - 1, first - 1 + runs):
             shift = r % len(models) if rotate else 0
@@ -289,15 +258,6 @@ def run_all(work: Path, models: list[str], runs: int, first: int = 1, rotate: bo
 
 
 # -- report ----------------------------------------------------------------------------------
-
-
-def percentile(values: list[float], q: float) -> float:
-    ordered = sorted(values)
-    if not ordered:
-        return float("nan")
-    k = (len(ordered) - 1) * q
-    lo, hi = math.floor(k), math.ceil(k)
-    return ordered[lo] + (ordered[hi] - ordered[lo]) * (k - lo)
 
 
 def build_cache(items_by_id: dict, row_results: list[dict], model: str) -> dict:
@@ -484,7 +444,7 @@ def print_summary(summary: dict, rows: list[dict], items_by_id: dict) -> None:
         print(f"{model} | {s['runs']} | {span([c['label_correct'] for c in s['scores']])} | "
               f"{span([c['structure_correct'] for c in s['scores']])} | "
               f"{statistics.median(meds):.2f} ({min(meds):.2f}-{max(meds):.2f}) | "
-              f"{percentile(s['all_lat'], 0.95):.2f} | {statistics.median(cold):.1f} "
+              f"{benchlib.percentile(s['all_lat'], 0.95):.2f} | {statistics.median(cold):.1f} "
               f"({min(cold):.1f}-{max(cold):.1f}) | "
               f"{statistics.median(p['peak_vram_above_idle_mib'] for p in pr)} | "
               f"{sum(p['timeout'] + p['http_error'] + p['malformed'] + p['unavailable'] for p in pr)}"
