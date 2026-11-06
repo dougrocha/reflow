@@ -87,7 +87,7 @@ export async function settle(base: string, slug = "fw9", ms = 20_000): Promise<b
   return false;
 }
 
-export type Refresh = { t: number; status: number; cache: string; stamps: Record<string, number> | null };
+type Refresh = { t: number; status: number; cache: string; stamps: Record<string, number> | null };
 
 /** Everything the tab asks of the server that matters here: the polls (what they answered, and their
  *  query), the router.refresh() calls (RSC requests whose router state tree carries Next's "refetch"
