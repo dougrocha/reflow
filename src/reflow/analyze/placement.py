@@ -9,7 +9,7 @@ from reflow.analyze import form_grid
 from reflow.analyze.figures import FigureCandidate, figure_node, label_node
 from reflow.analyze.table_nodes import table_node
 from reflow.extract.pages import PageContent
-from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.cells import TableData, TableMethod
 from reflow.model import BBox, Node, Role, Source
 import re
 
@@ -60,12 +60,12 @@ def attach_tables(nodes: list[Node], tables: list[TableData],
     placed: list[tuple[Node, BBox]] = []  # the tables placed so far, with their boxes
     for ti, t in enumerate(tables):
         node = table_node(t, {(i, j): f for (k, i, j), f in (fields or {}).items() if k == ti})
-        if t.method == "calendar" and previous is not None:
+        if t.method == TableMethod.CALENDAR and previous is not None:
             # The months come in reading order, row by row, whatever the columns around them.
             nodes.insert(nodes.index(previous) + 1, node)
             previous = node
             continue
-        cap = None if t.method == "calendar" else caption_for(t.bbox, nodes, table=True)
+        cap = None if t.method == TableMethod.CALENDAR else caption_for(t.bbox, nodes, table=True)
         if cap is not None:
             at = nodes.index(cap)
             node.children.insert(0, nodes.pop(at))
@@ -93,7 +93,7 @@ def attach_tables(nodes: list[Node], tables: list[TableData],
                 at += 1
         nodes.insert(at, node)
         placed.append((node, t.bbox))
-        previous = node if t.method == "calendar" else None
+        previous = node if t.method == TableMethod.CALENDAR else None
     return nodes
 
 

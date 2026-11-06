@@ -66,6 +66,16 @@ class Source(StrEnum):
     HUMAN = "human"
 
 
+class LabelSource(StrEnum):
+    """Where a form control's accessible name came from (`attrs["label"]` of a FIELD or GROUP)."""
+    PRINTED = "printed"  # the printed label it is bound to
+    PRINTED_NEARBY = "printed-nearby"  # a printed caption near it: a guess
+    TOOLTIP = "tooltip"  # the author's tooltip
+    CELL_HEADER = "cell-header"  # the header of its table cell: a guess
+    NONE = "none"
+    ASSIST = "assist"  # a caption the AI chose among the candidates
+
+
 class PageKind(StrEnum):
     BORN_DIGITAL = "born_digital"
     SCANNED = "scanned"

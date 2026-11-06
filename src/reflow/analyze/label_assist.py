@@ -53,7 +53,7 @@ from reflow import geometry
 from reflow.analyze.forms import starts_lower
 from reflow.analyze.vision import (OLLAMA_TIMEOUT, AnthropicVision, OllamaVision, ProviderError,
                                    VisionImage, first_json_object)
-from reflow.model import BBox, Document, HEADING_ROLES, Node, Role, Source
+from reflow.model import BBox, Document, HEADING_ROLES, LabelSource, Node, Role, Source
 from reflow.providers import (ASSIST_MODELS, ASSIST_PROVIDERS, DEFAULT_ASSIST_PROVIDER,
                               LABEL_MAX_CALLS, resolve_model)
 
@@ -72,7 +72,7 @@ SENT_CANDIDATE_CHARS = 200  # what the model reads of a candidate; the id and bo
 MAX_NAME_CHARS = 400        # the longest accessible name an accepted caption may set
 CROP_PAD = 12.0
 CANDIDATE_ROLES = {Role.P, Role.TD, Role.TH, Role.LI, Role.CAPTION, Role.NOTE, *HEADING_ROLES}
-GUESSED_LABELS = {"printed-nearby", "cell-header"}
+GUESSED_LABELS = {LabelSource.PRINTED_NEARBY, LabelSource.CELL_HEADER}
 MIN_GUESS_CANDIDATES = 2
 
 SYSTEM_PROMPT = """You decide which printed caption labels one control of a PDF form.
@@ -266,7 +266,7 @@ def is_fragment(node: Node) -> bool:
     count) or closes a bracket it never opened ("entity's name on line 2.)"). Option labels of
     checkboxes and radios are exempt."""
     text = _norm(node.text or "")
-    if node.attrs.get("label") != "printed" or not text or node.attrs.get("kind") in (
+    if node.attrs.get("label") != LabelSource.PRINTED or not text or node.attrs.get("kind") in (
             "checkbox", "radio") or node.attrs.get("aria"):
         return False
     return starts_lower(text) or text.count(")") > text.count("(")
@@ -383,7 +383,7 @@ def apply_answer(node: Node, question: Question, answer: str, model: str,
     if not geometry_ok(question, chosen):
         return "rejected"
     node.attrs["aria"] = chosen.text[:MAX_NAME_CHARS]
-    node.attrs["label"] = "assist"
+    node.attrs["label"] = LabelSource.ASSIST.value
     node.facts[:] = [f for f in node.facts if f.code != "label-missing"]
     extra = {} if confidence is None else {"confidence": round(confidence, 3)}
     node.fact("label-assisted", Source.ASSIST, f"AI chose the printed caption {chosen.text!r}",

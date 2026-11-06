@@ -37,7 +37,7 @@ from dataclasses import dataclass, field, replace
 from reflow import geometry
 from reflow.analyze.constants import CONF_PARAGRAPH, CONF_TABLE
 from reflow.extract.lines import SOFT_HYPHEN, Line
-from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.cells import TableData, TableMethod
 from reflow.model import BBox, Node, Role, Source
 
 # An item caption: a number of up to three digits and an optional letter, then a full stop
@@ -302,7 +302,7 @@ def _parts(t: TableData, lines: Sequence[Line]) -> tuple[TableData | None, list[
     rows, grid = _compact([t.rows[i] for i in range(head, last + 1)],
                           [t.grid[i] for i in range(head, last + 1)])
     table = TableData(t.page, tuple(round(v, 2) for v in _span(range(head, last + 1), t)), rows,
-                      method="ruled", header_rows=first - head, grid=grid,
+                      method=TableMethod.RULED, header_rows=first - head, grid=grid,
                       why=f"ruled lines: {len(rows)} rows × {max(len(r) for r in rows)} columns, "
                           f"{first - head} header row{'' if first - head == 1 else 's'}; the repeated rows "
                           f"of a form grid, which is read as a form (analyze.form_grid)")
@@ -397,14 +397,14 @@ def bars(region: Region) -> list[Line]:
 def as_table(region: Region) -> TableData:
     """The region's boxes as a grid, one box to a row, with the text of each box in it: what the
     form planner takes for a table, to know which box each control and each line is in
-    (method "form-grid": its labels are in the control's own box)."""
+    (method FORM_GRID: its labels are in the control's own box)."""
     held: dict[BBox, list[Line]] = {c: [] for c in region.cells}
     for line in region.lines:
         if (box := _owner(line, region.cells)) is not None:
             held[box].append(line)
     rows = [[" ".join(l.text.replace(SOFT_HYPHEN, "").strip() for l in sorted(ls, key=lambda l: (round(l.top), l.x0)))]
             for ls in held.values()]
-    return TableData(region.page, region.bbox, rows, method="form-grid", header_rows=0,
+    return TableData(region.page, region.bbox, rows, method=TableMethod.FORM_GRID, header_rows=0,
                      grid=[[c] for c in held], why="the boxes of a form grid, for its controls")
 
 

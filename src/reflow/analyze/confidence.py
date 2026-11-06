@@ -24,6 +24,7 @@ from typing import Literal
 
 from reflow import geometry
 from reflow.analyze.constants import SPLIT_SOFT, UNHELD_WHY, reading_order_why
+from reflow.extract.tables.cells import TableMethod
 from reflow.model import Document, Fact, Node, Role, Source
 
 Severity = Literal["error", "warning"]
@@ -328,7 +329,7 @@ def legacy_facts(node: Node) -> list[Fact]:
             raise KeyError(f"unknown attrs['warn'] value: {warn!r}")
         add(warn)
     if node.role == Role.TABLE:
-        if attrs.get("method") == "aligned":
+        if attrs.get("method") == TableMethod.ALIGNED:
             add("aligned-table", why[0] if why else "")
         if source == Source.HEURISTIC and attrs.get("header_rows"):
             add("header-guess", f"{attrs['header_rows']} header row(s) guessed")

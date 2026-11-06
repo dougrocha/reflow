@@ -1988,7 +1988,7 @@ def test_a_table_set_in_bold_has_no_bars():
     table, lines = _form_table()
     lines = [replace(l, bold=True) for l in lines]
     mark_section_bars([table], {}, lines)
-    assert table.cell_attrs == {}
+    assert not table.bars and not table.bar_parts
 
 
 def test_a_row_of_column_headers_has_no_bars():
@@ -2006,4 +2006,4 @@ def test_a_row_of_column_headers_has_no_bars():
              line(12, 23, "Exam"), line(302, 23, "$0"), line(12, 35, "Lenses"), line(302, 35, "$10")]
     table = TableData(1, (10, 10, 600, 46), rows, grid=grid)
     mark_section_bars([table], {}, lines)
-    assert table.cell_attrs == {}
+    assert not table.bars and not table.bar_parts

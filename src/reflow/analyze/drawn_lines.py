@@ -18,7 +18,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import replace
 
-from reflow.extract.forms import Widget
+from reflow.extract.forms import DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 
@@ -29,7 +29,7 @@ QUESTION = re.compile(r"^(?P<head>.*\w.*[?:])\s+(?P<tail>[^?:\s][^?:]*)$")
 
 
 def _drawn(page: PageContent) -> list[Widget]:
-    return [w for w in page.widgets if w.detected is not None and w.detected.source == "drawn"]
+    return [w for w in page.widgets if w.detected is not None and w.detected.source == DetectionSource.DRAWN]
 
 
 def _on_row(box: Widget, line: Line) -> bool:

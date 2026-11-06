@@ -12,7 +12,7 @@ from reflow.analyze.forms import plan_forms
 from reflow.convert import convert
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
-from reflow.extract.forms import FF_COMB, Detection, Widget
+from reflow.extract.forms import FF_COMB, Detection, DetectionSource, Widget
 from reflow.extract.tables.cells import TableData
 from reflow.model import Role, Source
 
@@ -549,7 +549,7 @@ def _run_with_boxes(text, at, detected=False, first=True):
     characters `at`."""
     def box(i, x):
         return Widget(1, i, "checkbox", (x, 100, x + 9, 110), name="" if detected else "q",
-                      detected=Detection("rules", "square") if detected else None)
+                      detected=Detection(DetectionSource.RULES, "square") if detected else None)
     xs = ([72.0] if first else []) + [86 + PER_CHAR * i - 2 for i in at]
     run = Line(1, (86, 99, 86 + PER_CHAR * len(text), 112), text, 10, False, False,
                "OCR" if detected else "Helvetica", ocr=detected)

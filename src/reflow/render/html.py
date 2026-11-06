@@ -20,7 +20,8 @@ from reflow.analyze.language import (
 from reflow.analyze.input_purpose import input_purpose
 from reflow.analyze.sections import heading_of
 from reflow.names import FIGURES_DIR
-from reflow.model import ACCENTS, HEADING_LEVEL, MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
+from reflow.extract.forms import DetectionSource
+from reflow.model import ACCENTS, HEADING_LEVEL, MARK_RANK, LabelSource, Mark, Node, PageInfo, Role, Source, Span, figure_role
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing
@@ -526,7 +527,7 @@ class NodeRenderer:
         """A field of a non-English document whose tooltip is English but whose printed caption
         is bound to it: the reader hears the caption, not a translation of the form's source."""
         a = node.attrs
-        if a.get("label") != "tooltip" or not node.text or not a.get("aria"):
+        if a.get("label") != LabelSource.TOOLTIP or not node.text or not a.get("aria"):
             return False
         if self.doc_lang.split("-", 1)[0].lower() == "en":
             return False
@@ -558,10 +559,10 @@ class NodeRenderer:
             name = ""   # the <label> names it; the English tooltip stays as its title
         if name:
             attrs.append(attribute('aria-label', name))
-        if a.get("label") == "assist":
+        if a.get("label") == LabelSource.ASSIST:
             attrs.append('data-label-source="assist"')   # an AI answer, not a rule's
         if a.get("detected"):   # not in the PDF: found on a scanned page, drawn on the page, or made from a printed blank
-            attrs.append(attribute('data-field-source', {"text": "blank", "drawn": "drawn"}.get(a["detected"], "scan")))
+            attrs.append(attribute('data-field-source', {DetectionSource.TEXT: "blank", DetectionSource.DRAWN: "drawn"}.get(a["detected"], "scan")))
         tip = a.get("tooltip")
         if tip and tip != name:
             attrs.append(attribute('title', tip))
