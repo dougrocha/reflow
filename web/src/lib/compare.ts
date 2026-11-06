@@ -1,7 +1,7 @@
 import type { InspectNode } from "@/lib/inspect";
 import { DEFAULT_PIPELINE } from "@/pipelines";
 
-// The compare screen (#262): one page of a document, the original page image first, then a column
+// The compare screen: one page of a document, the original page image first, then a column
 // per built variant. Blocks are matched across columns by where they sit on the page, and each
 // column's differences are worked out against the first variant column (the reference) and the
 // PDF's own text. Pure functions, so the screen and the tests share them.

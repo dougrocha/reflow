@@ -17,9 +17,9 @@ export type ConvertOptions = {
   assist_model?: string;
   /** With engine "direct": the model that transcribes each page (docs/direct.md). */
   direct_model?: string;
-  /** With engine "direct": the prompt variant (base, complete, forms, example; #280). */
+  /** With engine "direct": the prompt variant (base, complete, forms, example). */
   direct_prompt?: string;
-  /** After the heuristics, a Claude model proposes structural edits (docs/polish.md, #280). */
+  /** After the heuristics, a Claude model proposes structural edits (docs/polish.md). */
   polish?: boolean;
   polish_model?: string;
 };

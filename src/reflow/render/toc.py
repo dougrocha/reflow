@@ -41,7 +41,7 @@ def outline_levels(heads: list[Node]) -> dict[int, int]:
     A bookmarked heading takes its bookmark's depth, the top depth at level 2; a lone first
     bookmark that holds all the others is the document's title, and its depth does not count.
     A heading the bookmarks leave out is listed when it falls under a bookmark with no
-    bookmarks under it (one per chapter, #157), up to the next bookmark: as many levels under
+    bookmarks under it (one per chapter), up to the next bookmark: as many levels under
     that bookmark as it is under the bookmarked heading, to OUTLINE_NEST_DEPTH, or beside the
     bookmark when it is at the bookmarked heading's level or above."""
     marks = [n.attrs.get("outline") for n in heads]
@@ -71,7 +71,7 @@ def outline_levels(heads: list[Node]) -> dict[int, int]:
 
 
 def cell_headings(node: Node) -> list[Node]:
-    """The headings in a table's cells: the section bars of a form table (#163)."""
+    """The headings in a table's cells: the section bars of a form table."""
     if node.role != Role.TABLE:
         return []
     return [h for tr in node.children if tr.role == Role.TR for cell in tr.children

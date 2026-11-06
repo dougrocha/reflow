@@ -1,4 +1,4 @@
-// Experimental retrieval by embeddings (issue #207, docs/research/2026-11-ask-embeddings.md).
+// Experimental retrieval by embeddings (docs/research/2026-11-ask-embeddings.md).
 // Opt-in: REFLOW_ASK_RETRIEVER=embed|hybrid. The default, bm25, is Corpus.retrieve unchanged.
 //
 //   embed    rank every passage by cosine similarity to the question's embedding

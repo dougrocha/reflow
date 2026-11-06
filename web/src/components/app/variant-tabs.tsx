@@ -42,7 +42,7 @@ const hrefOf = (key: string, view: "view" | "inspect", page: number | null): str
   (view === "view" ? viewerUrl : inspectUrl)({ slug: key, page });
 
 /**
- * The variants of a document as tabs (#262), and the build dropdown beside them. A tab is a built
+ * The variants of a document as tabs, and the build dropdown beside them. A tab is a built
  * variant, the variant shown, or one with a build in the queue (its tab is loading: the page shows
  * the build's progress and refreshes when it is published). The dropdown lists every pipeline with
  * its state; picking one opens its tab, and one that is not built is queued first (an API run after

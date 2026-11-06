@@ -121,7 +121,7 @@ def form_note(doc: Document) -> str:
 
 
 def ocr_note(page: PageInfo, has_ocr_text: bool) -> str:
-    """The note that says OCR read the page (#83), or "": for a page reflow OCR'd, how many
+    """The note that says OCR read the page, or "": for a page reflow OCR'd, how many
     words it left out; for OCR text the PDF brought with it, that nobody checked it. Marked
     `data-generated`: the reader's Find skips text reflow wrote itself."""
     facts = {f.code: f for f in page.facts}

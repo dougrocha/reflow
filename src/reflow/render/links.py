@@ -65,7 +65,6 @@ def auto_links(text: str) -> list[tuple[int, int, str]]:
 
 
 def linkify(text: str) -> str:
-    """Convert URLs, emails, and phone numbers in text to HTML links, escaping the rest."""
     out, at = [], 0
     for start, end, href in auto_links(text):
         out.append(f"{escape(text[at:start])}<a {attribute('href', href)}>{escape(text[start:end])}</a>")
@@ -102,7 +101,6 @@ def _href(target: str) -> str | None:
 
 
 def note_id(note: str) -> str:
-    """The id of a footnote: "n-<note>"."""
     return f"n-{note}"
 
 

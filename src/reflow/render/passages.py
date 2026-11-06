@@ -43,7 +43,7 @@ class Passage:
     lead: str
     """Lead-in sentence or table caption, at most LEAD_CHARS, "" if none."""
     doubt: tuple[tuple[int, int], ...] = ()
-    """[start, end) ranges of `text` that OCR is unsure of (doubt marks, #83)."""
+    """[start, end) ranges of `text` that OCR is unsure of (doubt marks)."""
     fixed: tuple[tuple[int, int, str], ...] = ()
     """[start, end, was) of each word in `text` a reviewer corrected, with what OCR read."""
 

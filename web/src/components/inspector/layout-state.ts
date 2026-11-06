@@ -13,7 +13,7 @@ type InspectorLayout = {
 
 export const DEFAULT_LAYOUT: InspectorLayout = { v: 2, visible: ["page", "transcript", "details"] };
 
-/** A stored layout's shown panels. Sizes stored before the dock (#262) are ignored. */
+/** A stored layout's shown panels. Sizes stored before the dock are ignored. */
 export function validLayout(raw: unknown): InspectorLayout | null {
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Record<string, unknown>;
