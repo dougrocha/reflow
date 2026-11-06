@@ -28,7 +28,6 @@ export type DocumentSummary = {
   topIssue: { type: string; count: number } | null;
 };
 
-/** The summary of one read document. */
 export function summarize(data: DocumentData): DocumentSummary {
   const doc = sampleDoc(data.slug)!;
   const items = data.pages && data.review ? data.review : null;

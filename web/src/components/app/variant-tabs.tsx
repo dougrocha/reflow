@@ -49,7 +49,6 @@ const hrefOf = (key: string, view: "view" | "inspect", page: number | null): str
  * a confirmation). Building is local only: with builds off the dropdown lists the built variants.
  */
 export function VariantTabs({ slug, active, built, view, page }: {
-  /** The document's slug. */
   slug: string;
   /** The key of the variant shown. */
   active: string;

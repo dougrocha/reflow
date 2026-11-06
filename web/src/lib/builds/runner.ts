@@ -11,7 +11,6 @@ import { BuildStore, type EnqueueResult } from "./store";
 // the next free slot. Everything it knows is in the build record, so a restart loses nothing.
 // See docs/builds.md.
 
-/** A started build process. */
 export type Child = { pid: number | undefined; exited: Promise<{ code: number | null; signal: string | null }> };
 /** How a job's process is started. Faked in tests. */
 export type Spawn = (job: JobRecord) => Child;

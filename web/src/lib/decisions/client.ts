@@ -48,7 +48,6 @@ const REASONS: Record<string, string> = {
   "refused-error": "an error cannot be dismissed",
 };
 
-/** What a decision says, in words. */
 export function describeDecision(d: DecisionView): string {
   switch (d.kind) {
     case "correct": return `Corrected ‘${d.was}’ to ‘${d.now}’`;
@@ -130,7 +129,6 @@ export function isSettled(waiting: DecisionView[], s: OcrSuggestion): boolean {
   return waiting.some((w) => aboutSuggestion(w, s));
 }
 
-/** Whether one of the pending decisions is an alt text. */
 export function hasAltDecision(waiting: DecisionView[]): boolean {
   return waiting.some((w) => w.kind === "alt");
 }
