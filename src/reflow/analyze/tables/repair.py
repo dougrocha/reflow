@@ -205,13 +205,6 @@ def refill_ruled(table: TableData, lines: Sequence[Line]) -> TableData | None:
                    "; cell text read again from the page's text lines")
 
 
-def _covered_cells(line: Line, boxes: list[BBox | None]) -> list[int]:
-    """The cells of a row that a line lies over, by at least a third of its width each."""
-    width = max(line.x1 - line.x0, 1e-6)
-    return [j for j, b in enumerate(boxes)
-            if b is not None and min(b[2], line.x1) - max(b[0], line.x0) >= width / 3]
-
-
 def _alnum(text: str) -> Counter[str]:
     """The letters and digits of a text, casefolded: the cells' reader and the lines' reader may
     give a word set in small capitals in different cases ("INFORmATION", "Information")."""

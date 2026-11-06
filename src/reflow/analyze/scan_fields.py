@@ -53,7 +53,6 @@ from PIL import Image, ImageDraw
 from reflow import geometry
 from reflow.analyze import ask, scan_rules
 from reflow.analyze.ask import ChoiceProvider, norm
-from reflow.analyze.label_assist import clip
 from reflow.analyze.scan_rules import DOUBT_TEXT, Candidate, Doubt, Shape
 from reflow.extract.forms import FF_COMB, FF_MULTILINE, Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
@@ -145,8 +144,8 @@ class ScanFieldQuestion(ask.Question):
                           "doubts": [DOUBT_TEXT[d] for d in sorted(c.doubts)]},
             "image": {"page": self.page, "box_in_page_points": [round(v, 1) for v in crop],
                       "pixels_per_point": ask.SCALE},
-            "nearby": [{"text": clip(n.text, NEAR_CHARS), "box": [round(v, 1) for v in n.bbox]}
-                       for n in self.near],
+            "nearby": [{"text": ask.clip_ends(n.text, NEAR_CHARS),
+                        "box": [round(v, 1) for v in n.bbox]} for n in self.near],
         }, ensure_ascii=False, indent=1)
 
 

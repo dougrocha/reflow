@@ -199,13 +199,7 @@ def table_warning(table: Node) -> str | None:
     return None
 
 
-def heading_warning(heading: Node, siblings: Sequence[Node]) -> str | None:
-    """A review `warn` code for a heading that is probably a fragment or a label rather
-    than a section title, else None."""
-    return _heading_warnings(siblings).get(id(heading))
-
-
-def _heading_warnings(siblings: Sequence[Node]) -> dict[int, str]:
+def heading_warnings(siblings: Sequence[Node]) -> dict[int, str]:
     """Flag obvious labels and adjacent, geometrically close short headings in one pass."""
     headings = [n for n in siblings if n.role in HEADING_ROLES]
     warnings: dict[int, str] = {}
@@ -266,13 +260,13 @@ def flag_structure(root: Node) -> Counter[str]:
     counts: Counter[str] = Counter()
 
     def visit(parent: Node) -> None:
-        heading_warnings = _heading_warnings(parent.children)
+        warned = heading_warnings(parent.children)
         for node in parent.children:
             warning = None
             if node.role == Role.TABLE:
                 warning = table_warning(node)
             elif node.role in HEADING_ROLES:
-                warning = heading_warnings.get(id(node))
+                warning = warned.get(id(node))
             if warning:
                 if not node.attrs.get("warn"):
                     node.attrs["warn"] = warning

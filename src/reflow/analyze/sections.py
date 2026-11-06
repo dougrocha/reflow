@@ -52,19 +52,6 @@ def heading_of(section: Node) -> Node:
     return section.children[0]
 
 
-def section_of(root: Node, node_id: str) -> Node | None:
-    """The innermost SECTION holding the node, or None at the top level."""
-    def find(parent: Node, enclosing: Node | None) -> tuple[Node | None] | None:
-        for child in parent.children:
-            if child.id == node_id:
-                return (enclosing,)
-            if child.role == Role.SECTION and (hit := find(child, child)):
-                return hit
-        return None
-    hit = find(root, None)
-    return hit[0] if hit else None
-
-
 def _content(section: Node, page: int):
     """The boxes on `page` of the section's nodes: leaf blocks whole, sub-sections opened."""
     for child in section.children:
