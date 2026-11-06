@@ -205,10 +205,10 @@ def test_a_doubtful_lead_is_no_title_and_an_ocr_lead_makes_the_candidate_ocr():
     doc = doc_of(lead, heading)
     words = page_words(word("Report", (0, 0, 60, 20)), word("for", (65, 0, 90, 20), Grade.DOUBT))
     flag_ocr_marks(doc, evidence({1: words}))
-    joined = title._heading_candidate(heading, "heading", lead)
+    joined, alone = [c for c in title.candidates(doc.root.children, None, None, "doc")
+                     if c.origin == "heading"]
     assert joined.ocr and joined.doubtful == "OCR is unsure of the word ‘for’"
     assert title.score(joined, [])[1] is not None
-    alone = title._heading_candidate(heading, "heading")
     assert alone.ocr and alone.doubtful is None
 
 
