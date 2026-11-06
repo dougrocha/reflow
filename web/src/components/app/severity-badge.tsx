@@ -1,6 +1,6 @@
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { count } from "@/lib/review";
+import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Severity = "error" | "warning" | "info";
@@ -18,7 +18,7 @@ export function SeverityBadge({ severity, count: n, className }: { severity: Sev
   return (
     <Badge variant="outline" className={cn("h-6 gap-1 px-2 type-caption font-medium", s.className, className)}>
       <Icon aria-hidden="true" />
-      {n === undefined ? s.label : count(n, s.label.toLowerCase())}
+      {n === undefined ? s.label : plural(n, s.label.toLowerCase())}
     </Badge>
   );
 }

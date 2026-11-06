@@ -1,6 +1,5 @@
 import { readdirSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
 import { isKeyOf, variantKeysIn } from "@/pipelines";
 import { docsRoot } from "@/lib/paths";
 import { manifestPath } from "@/lib/published";

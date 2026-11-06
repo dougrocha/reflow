@@ -94,8 +94,3 @@ export function groupByType(items: ReviewItem[]): [string, ReviewItem[]][] {
   }
   return [...groups].sort((a, b) => b[1].length - a[1].length);
 }
-
-/** Plural-aware count: count(1, "error") → "1 error", count(3, "error") → "3 errors". */
-export function count(n: number, noun: string): string {
-  return `${n} ${n === 1 ? noun : `${noun}s`}`;
-}

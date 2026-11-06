@@ -15,7 +15,7 @@ import { DecisionsSection } from "@/components/builds/controls";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { readDocument } from "@/lib/docs-data";
 import { summarize } from "@/lib/documents";
-import { count } from "@/lib/review";
+import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { inspectUrl, viewerUrl } from "@/lib/urls";
 
@@ -48,7 +48,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
         meta={
           <>
             <StatusBadge converted={converted} />
-            {converted ? <span className="tabular-nums">{count(doc.pages!, "page")}</span> : null}
+            {converted ? <span className="tabular-nums">{plural(doc.pages!, "page")}</span> : null}
             {converted ? <IssueCounts errors={doc.errors} warnings={doc.warnings} /> : null}
           </>
         }
@@ -81,7 +81,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
               id="issues"
               title="Issues"
               description={
-                `${items.length ? `${count(items.length, "item")} to check. ` : ""}Automatic review checks figure alt text, document language, table shape, and heading fragments. Reading order is not checked.`
+                `${items.length ? `${plural(items.length, "item")} to check. ` : ""}Automatic review checks figure alt text, document language, table shape, and heading fragments. Reading order is not checked.`
               }
               actions={
                 doc.firstIssueHref ? (
