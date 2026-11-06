@@ -81,6 +81,10 @@ class Widget:
     on_blank: bool = False  # a text box that sits on a blank printed in underscores (analyze.blanks)
 
     @property
+    def drawn(self) -> bool:
+        """A square a born-digital form draws (analyze.drawn_boxes)."""
+        return self.detected is not None and self.detected.source == DetectionSource.DRAWN
+    @property
     def multiline(self) -> bool: return bool(self.flags & FF_MULTILINE)
     @property
     def readonly(self) -> bool: return bool(self.flags & FF_READONLY)

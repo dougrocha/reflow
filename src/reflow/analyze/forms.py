@@ -417,11 +417,6 @@ def _opposite(a: Node, b: Node) -> bool:
     return "not" in wa and "not" not in wb and [w for w in wa if w != "not"] == wb and len(wb) >= 2
 
 
-def _drawn(w: Widget) -> bool:
-    """A box or an oval drawn on a page that has no form (analyze.drawn_boxes)."""
-    return w.detected is not None and w.detected.source == DetectionSource.DRAWN
-
-
 def _plain(g: _Group) -> bool:
     """A group of checkboxes (not a PDF's own radio group, nor one found on a scan). The text
     box of an option's blank ("OTHER: ____", see _inline_blanks) is part of its option."""
@@ -784,7 +779,7 @@ class _Planner:
         left = self._left_candidates(w, free)
         if not left:
             return False
-        if w.detected is not None and w.detected.source == DetectionSource.DRAWN \
+        if w.drawn \
                 and line.x0 - w.bbox[2] <= DRAWN_LABEL_GAP \
                 and w.bbox[0] - max(l.x1 for l in left) > line.x0 - w.bbox[2]:
             # A drawn box has its own label tight to its right, nearer than the words left of
@@ -945,7 +940,7 @@ class _Planner:
                 used.update(m.index for m in members)
         # A PDF's radios with no name are not grouped, but the ovals drawn on a page are, as boxes are.
         boxes = [w for w in self.widgets if w.index not in used
-                 and (w.kind == "checkbox" or w.kind == "radio" and _drawn(w))]
+                 and (w.kind == "checkbox" or w.kind == "radio" and w.drawn)]
         while boxes:
             members = [boxes.pop(0)]
             for member in members:
@@ -973,7 +968,7 @@ class _Planner:
     def _title_between(self, upper: Widget, lower: Widget) -> bool:
         """A line of words in the gap between two stacked drawn boxes: a heading for the list
         below ("DENTAL COVERAGE" over its options), so the lists are two groups."""
-        return _drawn(upper) and _drawn(lower) and any(
+        return upper.drawn and lower.drawn and any(
             not l.rotated and upper.bbox[3] - 1 <= l.top and l.bottom <= lower.bbox[1] + 1
             and l.x0 < lower.bbox[2] + TITLE_REACH and l.x1 > lower.bbox[0] - TITLE_REACH
             and any(c.isalpha() for c in l.text) for l in self.lines)
@@ -982,7 +977,7 @@ class _Planner:
         """Two drawn boxes on a row are not one row of choices when each heads a column of them
         (an option list in one column, another beside it), or when the blank between the words
         after the left box and the right box is wider than a row leaves (DRAWN_ROW_BLANK)."""
-        if not (_drawn(left) and _drawn(right)):
+        if not (left.drawn and right.drawn):
             return False
         between = [l.x1 for l in self.lines if self._row(left, l) and l.x0 >= left.bbox[2] - 1
                    and l.x1 <= right.bbox[0] + 1]
@@ -992,7 +987,7 @@ class _Planner:
     def _in_column(self, w: Widget) -> bool:
         """Whether `w` is one of at least COLUMN_MIN drawn boxes of its kind stacked in one
         column, each starting at most GROUP_STEP below the one above."""
-        column = sorted((v for v in self.widgets if v.kind == w.kind and _drawn(v)
+        column = sorted((v for v in self.widgets if v.kind == w.kind and v.drawn
                          and abs(v.bbox[0] - w.bbox[0]) <= 3), key=lambda v: v.bbox[1])
         run: list[Widget] = []
         for v in column:
