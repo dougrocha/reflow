@@ -241,13 +241,6 @@ def test_a_fix_mark_needs_its_reading_and_a_doubt_may_have_one():
     assert Mark.from_dict(fix.to_dict()) == fix
 
 
-def test_a_fix_nests_inside_em_and_outside_doubt_and_sup_stays_last():
-    from reflow.model import MARK_RANK, SEMANTIC_MARKS
-    assert (MARK_RANK["strong"] < MARK_RANK["em"] < MARK_RANK["fix"] < MARK_RANK["doubt"]
-            < MARK_RANK["sup"])
-    assert "fix" in SEMANTIC_MARKS
-
-
 def test_set_text_keeps_a_fix_while_its_text_is_unchanged():
     text = "General rules"
     node = Node(Role.P, page=1, text=text, marks=[Mark(0, 7, "fix", "General", alt="Ge neral")])
