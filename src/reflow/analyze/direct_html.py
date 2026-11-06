@@ -1,5 +1,5 @@
 """A model's transcript of one page (HTML, or markdown from an OCR model) as reflow nodes, for
-the prompt-only pipeline (analyze.direct, #276).
+the prompt-only pipeline (analyze.direct).
 
 The model's markup is never published. It is parsed into a small tree, and only the elements in
 the allowed set become nodes: headings, paragraphs, lists, tables, figures with alt, notes,
@@ -77,12 +77,12 @@ class _Builder(HTMLParser):
                 del self.stack[i:]
                 return
 
-    def _open(self, tag: str) -> list[str]:
+    def _open_tags(self) -> list[str]:
         return [e.tag for e in self.stack]
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag = tag.lower()
-        open_tags = self._open(tag)
+        open_tags = self._open_tags()
         if tag in BLOCKS and "p" in open_tags and tag not in ("img", "label", *CONTROLS):
             self._close_to("p")
         if tag == "li" and open_tags[-1:] != ["ul"] and open_tags[-1:] != ["ol"]:
@@ -116,7 +116,7 @@ class _Builder(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag in self._open(tag)[1:]:
+        if tag in self._open_tags()[1:]:
             self._close_to(tag)
 
     def handle_data(self, data: str) -> None:
@@ -400,8 +400,7 @@ class Converter:
                     words = self.gather(cell.children, marks=("cell",))
                     text, _, marks, spans = words.result()
                     node = self.node(role, text, **attrs)
-                    node.marks, node.spans = marks, spans
-                    node.marks = sorted(marks, key=mark_order)
+                    node.marks, node.spans = sorted(marks, key=mark_order), spans
                     node.children = [f for f in (self.field(x) for x in _walk(cell, stop={"label"})
                                                  if x.tag in (*CONTROLS, "label"))
                                      if f is not None and f.role == Role.FIELD]

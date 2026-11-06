@@ -66,13 +66,9 @@ def _pieces(a: BBox, b: BBox) -> bool:
     return joined(0, 2, 1, 3) or joined(1, 3, 0, 2)
 
 
-def _join_pieces(boxes: list[BBox]) -> list[BBox]:
-    """Merge the images that are pieces of one rectangular picture (see _pieces) into one box."""
-    return [box for box, _ in _piece_groups(boxes)]
-
-
 def _piece_groups(boxes: list[BBox]) -> list[tuple[BBox, list[BBox]]]:
-    """The joined boxes of _join_pieces, each with the boxes it was joined from."""
+    """Merge the images that are pieces of one rectangular picture (see _pieces) into one box each,
+    with the boxes it was joined from."""
     groups = [(b, [b]) for b in boxes]
     merged = True
     while merged:
@@ -134,7 +130,7 @@ def figure_groups(figures: Sequence[BBox], captions: Sequence[BBox], body: float
 
 @dataclass(frozen=True)
 class UnreadEvidence:
-    """What reflow knows of ink on a scanned page that no trusted text explains (#84)."""
+    """What reflow knows of ink on a scanned page that no trusted text explains."""
     # The words OCR left out of the text layer (PageWords.omitted) centred in the figure, in
     # OCR's order: its guess, for the inspector only.
     words: tuple[GradedWord, ...] = ()
@@ -171,7 +167,7 @@ class FigureCandidate:
 # table's rules (the permit ledgers) span the table, or come as a cluster of rules. A signature
 # sits on its line: a region whose ink stops more than SIGNATURE_REACH (one scan tile) above the
 # signature line under it is writing above an empty line (legislation p1's "Dyson", written
-# under its own line, above Johnson's), never that line's signature (#152).
+# under its own line, above Johnson's), never that line's signature.
 SIGNATURE_MAX = (260.0, 90.0)
 SIGNATURE_GAP = 30.0
 SIGNATURE_TIE = 4.0
@@ -297,7 +293,7 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
         # The text inside the box moves with it, a chart's axis text as much as the words on a
         # drawn panel ("On average, ~60% of Hospitals…"): no text is left only in the picture.
         # A plain drawing with no text left takes none (labels None): an empty tuple would keep
-        # it as a figure over the ruled table it draws (see layout._find_figures).
+        # it as a figure over the ruled table it draws (see find_figures).
         labels = (line_indexes(page, kept) if d.marks
                   else line_indexes(page, in_columns(kept)) if kept else None)
         found.append(FigureCandidate(
@@ -369,13 +365,14 @@ def _raster_figures(page: PageContent, lines: Sequence[Line], area: float) -> li
     page image, never the whole scan page. A picture found in the pixels takes the OCR lines
     centred in it as labels, so Tesseract's reading of a photo leaves the flow; live text over it
     stays. An image object that is a figure itself takes no labels: a plain one holds no line
-    (None: a ruled table it overlaps vetoes it, as before), and a text one with ink beyond its
+    (None: a ruled table it overlaps vetoes it), and a text one with ink beyond its
     text keeps its words in the flow beside it and survives that veto (())."""
     scan = page.scan
     if scan.status == "skipped":
         return [FigureCandidate(b, "object", f"raster image, {size_text(b)}")
-                for b in _join_pieces([b for b in page.images
-                                       if MIN_FIGURE_AREA * area <= geometry.area(b) < 0.9 * area])]
+                for b, _ in _piece_groups(
+                    [b for b in page.images
+                     if MIN_FIGURE_AREA * area <= geometry.area(b) < 0.9 * area])]
     objects = {o.bbox: o.kind for o in scan.objects}
     found = []
     for box, members in _piece_groups(scan.pictures_for(area)):
@@ -522,7 +519,7 @@ def _is_axis_label(line: Line, body: float | None) -> bool:
 def rotated_labels(box: BBox, rotated: Sequence[Line], body: float | None = None) -> list[Line]:
     """The rotated lines inside a figure that are its labels: a chart's y-axis title ('error (%)'),
     which reads up or down beside the axis. They are laid out apart from the page's text (see
-    _rotated_nodes), so without this they would be running text next to the figure."""
+    rotated.rotated_nodes), so without this they would be running text next to the figure."""
     return [l for l in rotated if geometry.inside(l.bbox, box, slack=6) and _is_axis_label(l, body)]
 
 
@@ -543,7 +540,6 @@ def _same_row(icon: BBox, line: Line) -> bool:
 
 
 def _label_after(icon: Icon, lines: list[Line]) -> Line | None:
-    """The short line starting just right of the icon on its row, if any."""
     reach = LEGEND_GAP * icon.width
     best = min((l for l in lines if -1 <= l.x0 - icon.bbox[2] <= reach
                 and _same_row(icon.bbox, l)), key=lambda l: l.x0, default=None)
@@ -610,12 +606,10 @@ def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str
 
 
 def mostly_overlap(a: BBox, b: BBox) -> bool:
-    """Whether the boxes overlap by more than half of the smaller one."""
     return geometry.overlap(a, b) > 0.5 * min(geometry.area(a), geometry.area(b))
 
 
 def covered(figure: BBox, tables: Sequence[TableData]) -> bool:
-    """Whether a table overlaps more than half of the figure (or of itself, if it is smaller)."""
     return any(mostly_overlap(figure, t.bbox) for t in tables)
 
 
@@ -676,7 +670,7 @@ def find_figures(page: PageContent, lines: list[Line], body: float, artifacts: s
     return figures, turned
 
 
-# An unread figure (#84) says only what reflow knows: writing in pen colour is handwriting; on a
+# An unread figure says only what reflow knows: writing in pen colour is handwriting; on a
 # grey scan it may be print too badly scanned to read.
 UNREAD_KINDS = {True: ("handwriting", "Handwriting, not transcribed.", "unread-handwriting"),
                 False: ("unread-text", "Writing that OCR could not read, not transcribed.",

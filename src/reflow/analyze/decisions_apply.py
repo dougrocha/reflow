@@ -1,5 +1,5 @@
 """Applying the decision store to a model: where each decision matches, what it changes, and the
-ledger of what the pass did (docs/review-decisions.md, #103). The store's wire format and its
+ledger of what the pass did (docs/review-decisions.md). The store's wire format and its
 fold are analyze.decisions."""
 
 from __future__ import annotations
@@ -184,7 +184,7 @@ def _match_figure(doc: Document, anchor: Anchor) -> FigureTarget | Orphan:
 LEDGER_VERSION = 1
 UNDECIDED = "undecided"                 # node.attrs: the node as it was before a decision changed it
 UNDECIDED_TITLE = "undecided_title"     # root.attrs: the title as it was
-DOC_FACTS = frozenset({"decision-orphaned", "decisions-other-pdf", "decisions-unreadable"})
+DOC_FACTS = frozenset({review.ORPHANED, "decisions-other-pdf", "decisions-unreadable"})
 TEXT_NOW_CHARS = 200
 
 
@@ -562,7 +562,7 @@ def _warn(doc: Document, snapshot: Snapshot, ledger: _Ledger) -> None:
     for o in ledger.orphaned:
         if o["kind"] not in (Kind.CORRECT, Kind.KEEP, Kind.ALT):
             continue
-        root.fact("decision-orphaned", Source.HUMAN, _orphan_text(o), decision=o["id"],
+        root.fact(review.ORPHANED, Source.HUMAN, _orphan_text(o), decision=o["id"],
                   kind=o["kind"], page=o["page"], bbox=o["bbox"], reason=o["reason"],
                   was=o["was"], now=o["now"], text_now=o["text_now"])
 
