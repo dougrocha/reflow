@@ -63,22 +63,6 @@ async function isBuild(ref: ProcRef, jobId: string, who: "ui" | "cli"): Promise<
   return true;
 }
 
-/** `root` and everything below it, found by walking parent ids. */
-export function descendants(root: ProcRef, procs: Map<number, { ppid: number; start: number }>): ProcRef[] {
-  if (procs.get(root.pid)?.start !== root.start) return [];
-  const found: ProcRef[] = [root];
-  const seen = new Set([root.pid]);
-  for (let i = 0; i < found.length; i++) {
-    for (const [pid, p] of procs) {
-      if (p.ppid === found[i].pid && !seen.has(pid)) {
-        seen.add(pid);
-        found.push({ pid, start: p.start });
-      }
-    }
-  }
-  return found;
-}
-
 /** Signals go through Linux pidfds, pinned before validation by the helper. The helper runs in a
  *  session of its own (`detached`), so a Ctrl-C to the terminal's group cannot stop it between
  *  freezing the tree and resuming it; it also ignores INT, TERM and HUP once it has started, and
