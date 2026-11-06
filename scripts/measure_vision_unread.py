@@ -1,4 +1,4 @@
-"""Measure #221's unread-crop rule on real documents: how many OCR paragraphs the page-vision model
+"""Measure the unread-crop rule on real documents: how many OCR paragraphs the page-vision model
 calls junk (handwriting, noise, figure label), how many of those a rule also doubts (the
 eligible ones, each an `unread-crop` proposal), and a crop picture of each eligible paragraph to
 judge by eye whether hiding it would hide real text.

@@ -1,4 +1,4 @@
-"""How well the form repair pass (#253) reads what OCR left unread, against two controls on the
+"""How well the form repair pass reads what OCR left unread, against two controls on the
 same local model: the current whole-page transcription prompt, and the targeted prompt on the
 whole page.
 

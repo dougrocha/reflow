@@ -508,7 +508,7 @@ def test_a_form_number_on_a_one_language_page_gets_no_language():
     assert block_language("Y0137_M41484PY25_C", "en-US", None, "es") is None
 
 
-# A provider directory (#129): one short entry per provider, each with its web address or email,
+# A provider directory: one short entry per provider, each with its web address or email,
 # under an English /Lang, with a few English sentences of instructions between them.
 DIRECTORY_ENTRY = ("Casa de Salud Clinic, 2200 S Houghton Rd, Tucson. "
                    "www.casadesalud.com, frontdesk@casadesalud.com")

@@ -1,4 +1,4 @@
-"""Benchmark the transcription routes for hard scans and handwriting (#209).
+"""Benchmark the transcription routes for hard scans and handwriting.
 
 Each page of PAGES is cut out of its sample into a one-page PDF, then converted once per route
 through `reflow.convert.convert`, into a fresh output folder:
@@ -64,7 +64,7 @@ from reflow.names import DOCUMENT_JSON  # noqa: E402
 MAIN = checkout.main_checkout(REPO)   # the gitignored samples and research live there
 SAMPLES = MAIN / "samples" / "docaccess"
 
-# page id -> (sample, 1-based page). The hard pages of #209 and docaccess-comparison.md.
+# page id -> (sample, 1-based page). The hard pages named in docaccess-comparison.md.
 PAGES = {
     "chem-math-p1": ("01-chem-math.pdf", 1),
     "permit-p1": ("02-building-permit-applications.pdf", 1),

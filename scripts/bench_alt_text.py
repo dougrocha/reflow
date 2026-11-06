@@ -1,4 +1,4 @@
-"""Benchmark the alt-text routes on one set of sample figures (#192, #208).
+"""Benchmark the alt-text routes on one set of sample figures.
 
 Each route converts every document of DOCS through `reflow.convert.convert` with the options
 the CLI passes (`--alt-text local`, or `--alt-text ollama --alt-text-model TAG`), into a fresh
@@ -55,9 +55,8 @@ from reflow.names import DOCUMENT_JSON, FIGURES_DIR  # noqa: E402
 
 SAMPLES = checkout.main_checkout(REPO) / "samples"   # the gitignored samples live there
 
-# slug -> source under samples/. #192 names the Carmel, budget and audit samples; the RFP
-# diagrams and the flyer are the comparison set; the tri-fold (photos) and the NCHS chart
-# cover the kinds #208 asks for.
+# slug -> source under samples/: the Carmel, budget and audit samples; the RFP diagrams and the
+# flyer are the comparison set; the tri-fold (photos) and the NCHS chart cover the other kinds.
 DOCS = {
     "da-timelines-difficult-graphics": "docaccess/11-timelines-difficult-graphics.pdf",  # Carmel
     "da-scanned-budget-handwriting": "docaccess/09-scanned-budget-handwriting.pdf",

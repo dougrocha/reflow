@@ -1,6 +1,6 @@
 """A writer for the decision store, for tests: the write protocol of docs/review-decisions.md.
 
-The converter never writes a store. The web app does (#104); this is the same protocol in
+The converter never writes a store. The web app does; this is the same protocol in
 Python, so tests can build stores that look like a real writer's, and race two writers.
 """
 
