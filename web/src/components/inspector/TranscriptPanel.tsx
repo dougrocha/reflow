@@ -2,22 +2,11 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { chunkFor, loadChunkPages, loadManifest, type Manifest } from "@/reflow/core";
+import { chunkFor, loadChunkPages, type Manifest } from "@/reflow/core";
+import { manifestFor } from "./manifest-cache";
 import { CARD_CLASS, TRANSCRIPT_CLASS, transcriptAnchor } from "@/reflow/react/transcript-style";
 import { cn } from "@/lib/utils";
 import type { InspectNode } from "@/lib/inspect";
-
-// One manifest per document, shared by every page the inspector shows.
-const manifests = new Map<string, Promise<Manifest>>();
-function manifestFor(base: string): Promise<Manifest> {
-  let pending = manifests.get(base);
-  if (!pending) {
-    pending = loadManifest(base);
-    manifests.set(base, pending);
-    pending.catch(() => manifests.delete(base)); // allow a retry
-  }
-  return pending;
-}
 
 export const TEXT_SCALES = [0.875, 1, 1.125, 1.25, 1.5];
 
@@ -34,6 +23,7 @@ type Loaded =
 export function TranscriptPanel({
   title,
   base,
+  version,
   page,
   pageText,
   nodes,
@@ -44,6 +34,8 @@ export function TranscriptPanel({
 }: {
   title: string;
   base: string;
+  /** The build's digest (the manifest's `v`), the key of the manifest kept for `base`. */
+  version: string | null;
   page: number;
   pageText: string;
   nodes: InspectNode[];
@@ -57,7 +49,7 @@ export function TranscriptPanel({
 
   useEffect(() => {
     const ctrl = new AbortController();
-    manifestFor(base)
+    manifestFor(base, version)
       .then(async (manifest) => {
         const chunk = chunkFor(manifest, page);
         if (!chunk) throw new Error(`no chunk holds page ${page}`);
@@ -70,7 +62,7 @@ export function TranscriptPanel({
         if (!ctrl.signal.aborted) setLoaded({ page, error: true });
       });
     return () => ctrl.abort();
-  }, [base, page]);
+  }, [base, version, page]);
 
   const current = loaded?.page === page ? loaded : null;
   const html = current && "html" in current ? current.html : null;
