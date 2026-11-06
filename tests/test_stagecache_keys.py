@@ -126,6 +126,7 @@ def test_a_resource_beside_the_stage_s_code_is_in_the_key(tmp_path):
 
 class Runner:
     name = "fake"
+    grades = False
 
     def __init__(self) -> None:
         self.calls, self.env = 0, "data-1"
