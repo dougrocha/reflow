@@ -28,7 +28,7 @@ from reflow.analyze.confidence import CODES
 from reflow.convert import convert
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
-from reflow.extract.forms import Detection, Widget
+from reflow.extract.forms import Detection, DetectionSource, Widget
 from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
 from reflow.render.chunks import FORM_NOTE, SCAN_FORM_NOTE
 from reflow.run import Options, Workers
@@ -352,12 +352,12 @@ def test_rendering_marks_scan_fields_and_offers_no_pdf_fill(tmp_path, monkeypatc
 def test_comb_and_multiline_candidates_keep_their_shape_on_the_widget():
     comb = sr.Candidate(1, Shape.COMB, (72, 100, 172, 118), cells=9)
     cell = sr.Candidate(1, Shape.CELL, (72, 200, 300, 260), multiline=True)
-    w = sf.to_widget(comb, 3, Detection("rules", "comb"))
+    w = sf.to_widget(comb, 3, Detection(DetectionSource.RULES, "comb"))
     assert (w.kind, w.index, w.name, w.tooltip, w.maxlen) == ("text", 3, "", "", 9)
-    assert w.comb and not w.multiline and w.detected == Detection("rules", "comb")
-    w = sf.to_widget(cell, 0, Detection("rules", "cell"))
+    assert w.comb and not w.multiline and w.detected == Detection(DetectionSource.RULES, "comb")
+    w = sf.to_widget(cell, 0, Detection(DetectionSource.RULES, "cell"))
     assert w.multiline and not w.comb and w.maxlen is None
-    box = sf.to_widget(AGREE, 1, Detection("rules", "square"))
+    box = sf.to_widget(AGREE, 1, Detection(DetectionSource.RULES, "square"))
     assert box.kind == "checkbox"
 
 
@@ -631,8 +631,8 @@ def test_the_widget_provenance_reaches_the_node_through_the_forms_planner():
 
     caption = Line(1, (72, 100, 150, 112), "Name", 12.0, False, False, "Helvetica", ocr=True)
     assisted = Widget(1, 0, "text", (72, 114, 300, 126),
-                      detected=Detection("assist", "underline", ("long-rule",), "m", 0.9))
-    ruled = Widget(1, 1, "text", (72, 214, 300, 226), detected=Detection("rules", "underline"))
+                      detected=Detection(DetectionSource.ASSIST, "underline", ("long-rule",), "m", 0.9))
+    ruled = Widget(1, 1, "text", (72, 214, 300, 226), detected=Detection(DetectionSource.RULES, "underline"))
     page = PageContent(1, 612, 792, [caption], [], widgets=[assisted, ruled])
     plan = plan_forms(page, page.lines, page.lines, [])
     first, second = plan.flow

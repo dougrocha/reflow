@@ -35,8 +35,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 from reflow import geometry
+from reflow.analyze.constants import CONF_PARAGRAPH, CONF_TABLE
 from reflow.extract.lines import SOFT_HYPHEN, Line
-from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.cells import TableData, TableMethod
 from reflow.model import BBox, Node, Role, Source
 
 # An item caption: a number of up to three digits and an optional letter, then a full stop
@@ -63,8 +64,11 @@ ROW = 4.0               # pt: boxes whose tops are this close are on one row
 BAR_INDENT = 6.0        # pt: a bar's second line starts under the first
 GAP = 1.0               # lines of one box are at most this many line heights apart
 BOLD_SHARE = 0.5        # a form whose lines are mostly bold has no bars
-CONF_ITEM = 0.9         # as layout.CONF_PARAGRAPH
-CONF_BAR = 0.6          # as layout.CONF_TABLE: a section bar of a form table
+CONF_ITEM = CONF_PARAGRAPH
+CONF_BAR = CONF_TABLE  # a section bar of a form table
+
+
+REGION_SLACK = 1.5  # pt: a line whose core lies this near a box is in it
 
 
 @dataclass
@@ -82,6 +86,18 @@ class FormGrid:
     """A region read as a form: its nodes in reading order, and where they sit on the page."""
     bbox: BBox
     nodes: list[Node]
+
+
+def in_box(line: Line, box: BBox) -> bool:
+    return geometry.inside(geometry.core(line.bbox), box, slack=REGION_SLACK)
+
+
+def in_region(line: Line, region: Region) -> bool:
+    return in_box(line, region.bbox)
+
+
+def in_any_region(line: Line, regions: Sequence[Region]) -> bool:
+    return any(in_region(line, r) for r in regions)
 
 
 def _edges(row: Sequence[BBox | None]) -> list[tuple[float, float]]:
@@ -277,7 +293,7 @@ def _parts(t: TableData, lines: Sequence[Line]) -> tuple[TableData | None, list[
             continue
         cells = _outer([b for i in rows for b in t.grid[i] if b is not None])
         regions.append(Region(t.page, box, cells,
-                              [l for l in lines if geometry.inside(geometry.core(l.bbox), box, slack=1.5)]))
+                              [l for l in lines if in_box(l, box)]))
     if not regions or not _is_form(regions, [t.grid[i] for rows in outside for i in rows]):
         return None
     if band is None:
@@ -286,7 +302,7 @@ def _parts(t: TableData, lines: Sequence[Line]) -> tuple[TableData | None, list[
     rows, grid = _compact([t.rows[i] for i in range(head, last + 1)],
                           [t.grid[i] for i in range(head, last + 1)])
     table = TableData(t.page, tuple(round(v, 2) for v in _span(range(head, last + 1), t)), rows,
-                      method="ruled", header_rows=first - head, grid=grid,
+                      method=TableMethod.RULED, header_rows=first - head, grid=grid,
                       why=f"ruled lines: {len(rows)} rows × {max(len(r) for r in rows)} columns, "
                           f"{first - head} header row{'' if first - head == 1 else 's'}; the repeated rows "
                           f"of a form grid, which is read as a form (analyze.form_grid)")
@@ -302,7 +318,7 @@ def wall_cuts(regions: Sequence[Region], lines: Sequence[Line]) -> dict[int, lis
     for region in regions:
         for line in lines:
             if (line.rotated or line.x1 - line.x0 < 4 or len(line.text) < 3
-                    or not geometry.inside(geometry.core(line.bbox), region.bbox, slack=1.5)):
+                    or not in_region(line, region)):
                 continue
             cy = (line.top + line.bottom) / 2
             walls = sorted({round(e, 1) for c in region.cells if c[1] <= cy <= c[3]
@@ -381,14 +397,14 @@ def bars(region: Region) -> list[Line]:
 def as_table(region: Region) -> TableData:
     """The region's boxes as a grid, one box to a row, with the text of each box in it: what the
     form planner takes for a table, to know which box each control and each line is in
-    (method "form-grid": its labels are in the control's own box)."""
+    (method FORM_GRID: its labels are in the control's own box)."""
     held: dict[BBox, list[Line]] = {c: [] for c in region.cells}
     for line in region.lines:
         if (box := _owner(line, region.cells)) is not None:
             held[box].append(line)
     rows = [[" ".join(l.text.replace(SOFT_HYPHEN, "").strip() for l in sorted(ls, key=lambda l: (round(l.top), l.x0)))]
             for ls in held.values()]
-    return TableData(region.page, region.bbox, rows, method="form-grid", header_rows=0,
+    return TableData(region.page, region.bbox, rows, method=TableMethod.FORM_GRID, header_rows=0,
                      grid=[[c] for c in held], why="the boxes of a form grid, for its controls")
 
 

@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from reflow import geometry
-from reflow.extract.forms import Detection, Widget
+from reflow.extract.forms import Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.model import BBox
@@ -126,6 +126,6 @@ def inject(pages: Sequence[PageContent]) -> int:
         found.sort(key=lambda f: (round(f[2][1]), f[2][0]))
         for index, (kind, shape, box) in enumerate(found, 1):
             page.widgets.append(Widget(page=page.number, index=index, kind=kind, bbox=box,
-                                       detected=Detection("drawn", shape)))
+                                       detected=Detection(DetectionSource.DRAWN, shape)))
             made += 1
     return made

@@ -41,7 +41,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from reflow import geometry
-from reflow.extract.forms import FF_MULTILINE, Detection, Widget
+from reflow.extract.forms import FF_MULTILINE, Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
@@ -59,7 +59,7 @@ MAX_HEIGHT = 2.5            # × the font size: a taller line is a scrap of garb
 MIN_LONE = 60.0             # a line of nothing but blank is a place to write at least this wide (points)
 CONTINUES = 3.0             # × line height: a blank-only line this near under a blank continues it
 RIGHT_EDGE = 12.0           # points: the lines of one answer area end this near each other
-DETECTION = Detection("text", "underscores")
+DETECTION = Detection(DetectionSource.TEXT, "underscores")
 
 
 def _x(line: Line, at: int) -> float:

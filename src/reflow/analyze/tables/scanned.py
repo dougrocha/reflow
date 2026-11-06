@@ -19,7 +19,7 @@ from dataclasses import replace
 
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.analyze.tables.cells import LEFT_TOL, Cell, ink, read_cell
-from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.cells import TableData, TableMethod
 
 MAX_CELL_WORDS = 8  # average words in a label cell of an unruled table: more is running text
 
@@ -265,7 +265,7 @@ def _ocr_grid(page: int, stubs: list[Cell], cells: list[Cell], lines: Sequence[L
     grid_rows = header_rows + rows
     why = (f"scanned words in columns: {len(grid_rows)} rows × {len(spans)} columns, "
            f"{len(header_rows)} header rows, rows anchored on the labels at x {starts[0]:g}")
-    return (TableData(page, tuple(round(v, 2) for v in bbox), grid_rows, method="aligned",
+    return (TableData(page, tuple(round(v, 2) for v in bbox), grid_rows, method=TableMethod.ALIGNED,
                       header_rows=len(header_rows), cells=boxes, why=why), used)
 
 

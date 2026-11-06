@@ -7,7 +7,7 @@ from datetime import date
 
 from reflow.analyze.calendar import (KeyEntry, annotate, day_status, find_calendars,
                                      read_dated_list, read_key)
-from reflow.analyze.layout import table_node
+from reflow.analyze.table_nodes import table_node
 from reflow.extract.drawings import Fill
 from calendarpage import PITCH, ROW, _line, month_lines
 
@@ -213,7 +213,7 @@ def test_a_near_colour_matches_and_a_far_one_is_unmapped():
     (fact,) = [f for f in tables[0].facts if f[0] == "calendar-colour-unmapped"]
     assert fact[2]["days"] == ["JULY 2024 11"] and fact[2]["colours"] == ["#9b7a7a"]
     assert fact[2]["boxes"] == list(band(11, far, 0).bbox)
-    assert not any("day" in a and a["day"].get("status") for (r, c), a in tables[0].cell_attrs.items()
+    assert not any(day.get("status") for (r, c), day in tables[0].days.items()
                    if tables[0].rows[r][c] == "11")
 
 
@@ -361,7 +361,7 @@ def facts_of(table):
 
 
 def cell(table, day):
-    return next(table.cell_attrs.get((r, c), {}).get("day", {}) for r, row in enumerate(table.rows)
+    return next(table.days.get((r, c), {}) for r, row in enumerate(table.rows)
                 for c, text in enumerate(row) if r and text == f"{day:02d}")
 
 

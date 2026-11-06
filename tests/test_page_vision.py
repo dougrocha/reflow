@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from reflow.analyze import page_vision as pv
 from reflow.analyze import proposals as pr
+from reflow.analyze.decisions import Verdict
 from reflow.analyze import review
 from reflow.analyze import vision_gates as vg
 from reflow.analyze.confidence import CODES
@@ -196,8 +197,8 @@ def test_an_accepted_proposal_cannot_be_made_without_a_decision():
 def test_review_sorts_proposals_by_decision():
     doc = sample()
     proposal = demotion(doc)
-    accept = pr.Decisions({proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})
-    reject = pr.Decisions({proposal.id: pr.Decided(pr.Verdict.REJECT, proposal.document_text)})
+    accept = pr.Decisions({proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})
+    reject = pr.Decisions({proposal.id: pr.Decided(Verdict.REJECT, proposal.document_text)})
     assert pr.review([proposal], pr.Decisions({})).accepted == []
     assert pr.review([proposal], reject).accepted == []
     assert pr.review([proposal], reject).status[proposal.id] is pr.Status.REJECTED
@@ -212,7 +213,7 @@ def test_an_accepted_proposal_applies_only_when_the_text_is_unchanged():
     proposal = demotion(doc)
     text = pr.text_digest(doc)
     (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(pr.Verdict.ACCEPT, text)})).accepted
+        {proposal.id: pr.Decided(Verdict.ACCEPT, text)})).accepted
     assert pr.apply(doc, accepted) is pr.Status.APPLIED
     node = next(n for n in doc.root.walk() if n.text == "Form 12-B rev 3")
     assert node.role == Role.P
@@ -224,7 +225,7 @@ def test_an_accepted_proposal_on_changed_text_is_stale_and_changes_nothing():
     doc = sample()
     proposal = demotion(doc)
     (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})).accepted
+        {proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})).accepted
     para_node = next(n for n in doc.root.walk() if n.text == "This report covers the year.")
     para_node.set_text("This report covers the year 2025.")   # OCR read the page differently
     before = doc.to_json()
@@ -236,7 +237,7 @@ def test_an_accepted_proposal_whose_block_changed_role_is_stale():
     doc = sample()
     proposal = demotion(doc)
     (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})).accepted
+        {proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})).accepted
     next(n for n in doc.root.walk() if n.text == "Form 12-B rev 3").role = Role.P
     assert pr.apply(doc, accepted) is pr.Status.STALE
 
@@ -248,7 +249,7 @@ def test_a_promotion_takes_the_level_of_the_heading_before_it():
     answer = pv.parse_answer(q, reply([{"id": b["Results"], "role": "heading"}]))
     (proposal,) = pv.proposals_for(doc, q, answer, model="stub")
     (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})).accepted
+        {proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})).accepted
     assert pr.apply(doc, accepted) is pr.Status.APPLIED
     sections = [c for c in doc.root.children if c.role == Role.SECTION]
     assert [s.children[0].text for s in sections] == ["Introduction", "Form 12-B rev 3",
@@ -261,7 +262,7 @@ def test_a_promotion_takes_the_level_of_the_heading_before_it():
 
 def test_decisions_round_trip_and_reject_anything_else(tmp_path):
     path = tmp_path / "d.json"
-    decided = pr.Decisions({pr.ProposalId("pv-1"): pr.Decided(pr.Verdict.ACCEPT,
+    decided = pr.Decisions({pr.ProposalId("pv-1"): pr.Decided(Verdict.ACCEPT,
                                                               pr.TextDigest("a" * 64))})
     pr.save_decisions(path, decided)
     assert pr.load_decisions(path) == decided
@@ -413,7 +414,7 @@ def test_an_accept_given_on_other_text_is_not_applied(tmp_path):
     record = json.loads((on / PROPOSALS_JSON).read_text())
     first = record["proposals"][0]["id"]
     pr.save_decisions(on / pr.DECISIONS_JSON, pr.Decisions(
-        {pr.ProposalId(first): pr.Decided(pr.Verdict.ACCEPT, pr.TextDigest("0" * 64))}))
+        {pr.ProposalId(first): pr.Decided(Verdict.ACCEPT, pr.TextDigest("0" * 64))}))
     convert(pdf, on, page_images=False, assist_page_vision=True)
     statuses = {p["id"]: p["status"]
                 for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]}
@@ -658,7 +659,7 @@ def test_an_accepted_crop_takes_out_only_its_paragraphs_text():
     doc = junk_doc(doubtful)
     [p] = crops(doc, {"xq Zr kk w": "handwriting"})
     expected = pr.text_digest(doc, without=doubtful.id)
-    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT,
+    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(Verdict.ACCEPT,
                                                               p.document_text)})).accepted[0]
     assert pr.apply(doc, accepted) is pr.Status.APPLIED
     node = next(n for n in doc.root.walk() if n.id == doubtful.id)
@@ -669,14 +670,14 @@ def test_an_accepted_crop_takes_out_only_its_paragraphs_text():
     assert pr.text_digest(doc) == expected
     # applied again (a rebuild that already holds the crop): the block is no paragraph, stale
     assert pr.apply(doc, pr.review([p], pr.Decisions({p.id: pr.Decided(
-        pr.Verdict.ACCEPT, pr.text_digest(doc))})).accepted[0]) is pr.Status.STALE
+        Verdict.ACCEPT, pr.text_digest(doc))})).accepted[0]) is pr.Status.STALE
 
 
 def test_an_accepted_crop_on_changed_text_is_stale():
     doubtful = ocr_para("xq Zr kk w", (72, 160, 200, 172))
     doc = junk_doc(doubtful)
     [p] = crops(doc, {"xq Zr kk w": "noise"})
-    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT,
+    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(Verdict.ACCEPT,
                                                               p.document_text)})).accepted[0]
     doc.root.children[-1].set_text("xq Zr kk")
     assert pr.apply(doc, accepted) is pr.Status.STALE
@@ -785,7 +786,7 @@ def test_every_accepted_crop_applies_though_each_takes_text_out():
     found = crops(doc, {"xq Zr kk w": "noise", "zz Qp": "handwriting"})
     assert len(found) == 2
     expected = pr.text_digest(doc, without=first.id)
-    decisions = pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT, p.document_text) for p in found})
+    decisions = pr.Decisions({p.id: pr.Decided(Verdict.ACCEPT, p.document_text) for p in found})
     status = pv.settle(doc, found, decisions)
     assert set(status.values()) == {pr.Status.APPLIED}
     roles = {n.id: n.role for n in doc.root.walk()}

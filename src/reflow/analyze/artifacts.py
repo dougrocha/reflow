@@ -8,6 +8,7 @@ import math
 import re
 from collections.abc import Collection
 from statistics import median
+from typing import NamedTuple
 
 from reflow.extract.drawings import MIN_RULED_RULES
 from reflow import geometry
@@ -58,13 +59,19 @@ PAGE_NUMBER = re.compile(r"^(page\s*)?([0-9]+|[ivxlcdm]+)(\s*(of|/)\s*[0-9]+)?$"
 PAGE_OF_PREFIX = re.compile(r"^page\s+([0-9]+)\s+of\s+[0-9]+\b", re.I)
 
 
+# Why a line with no letter or digit is dropped; a table's placeholder dash is one (layout keeps it visible).
+NO_TEXT_WHY = "rule or icon, no letters or digits"
+
 Band = tuple[float, float]
 
 
-def _margin_band(page: PageContent) -> Band:
+def _margin_band(page: PageContent, *, by_text: bool = True) -> Band:
     """Where a page's top margin ends and its bottom margin starts: MARGIN of the page box in,
-    or on a scan (see rhythm.ocr_page) MARGIN of its text's extent in, from the top of its
-    highest line to the bottom of its lowest."""
+    or, with `by_text`, on a scan (see rhythm.ocr_page) MARGIN of its text's extent in, from the
+    top of its highest line to the bottom of its lowest. The printed page numbers that label the
+    pages (printed_numbers) always read the page box."""
+    if not by_text:
+        return page.height * MARGIN, page.height * (1 - MARGIN)
     top, bottom = 0.0, page.height
     if ocr_page(page.lines):
         text = [l for l in page.lines if not l.rotated and l.text.strip()]
@@ -93,6 +100,12 @@ def _rotated_key(text: str) -> str:
     return re.sub(r"\d+", "#", " ".join(text.lower().split()))
 
 
+class Folio(NamedTuple):
+    """A printed page number: its value, and whether it is a roman numeral (front matter)."""
+    value: int
+    roman: bool
+
+
 def _numeral(text: str) -> int:
     """The value of a printed page number: "12", or a roman numeral (PAGE_NUMBER lets only
     the letters i, v, x, l, c, d, m through)."""
@@ -105,6 +118,13 @@ def _numeral(text: str) -> int:
         total += -v if v < prev else v
         prev = max(prev, v)
     return total
+
+
+def _folio(text: str) -> Folio | None:
+    """The page number a margin line prints alone ("12", "Page 12", "12 of 100", "iv")."""
+    if m := PAGE_NUMBER.match(text.strip()):
+        return Folio(_numeral(m.group(2)), not m.group(2).isdigit())
+    return None
 
 
 def _is_table_text(line: Line) -> bool:
@@ -148,8 +168,8 @@ def _page_number_ids(pages: list[PageContent], furniture: Collection[int] = ()) 
                 continue
             edge = min(line.x0, page.width - line.x1)
             text = line.text.strip()
-            if m := PAGE_NUMBER.match(text):
-                found.append((page.number, _numeral(m.group(2)) - page.number, edge, line, True))
+            if folio := _folio(text):
+                found.append((page.number, folio.value - page.number, edge, line, True))
             elif m := PAGE_OF_PREFIX.match(text):
                 found.append((page.number, int(m.group(1)) - page.number, edge, line, False))
     by_offset: dict[int, list[tuple[int, float, Line]]] = {}  # offset → (page, edge, line)
@@ -457,7 +477,7 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
             elif id(line) in stamps:
                 reasons[id(line)] = "rotated text (margin stamp)"
             elif not any(ch.isalnum() for ch in line.text):
-                reasons[id(line)] = "rule or icon, no letters or digits"  # "____", "!"
+                reasons[id(line)] = NO_TEXT_WHY  # "____", "!"
             elif id(line) in numbers:
                 reasons[id(line)] = "page number"
             elif id(line) in running and not _is_text_block(page, line, repeated):
@@ -467,22 +487,14 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
     return reasons
 
 
-def collect_page_number_candidates(pages: list[PageContent]) -> dict[int, list[str]]:
-    """Collect page-number-like strings from page margins.
-
-    Returns a dict mapping 1-based page number to list of candidate strings
-    found in the top or bottom margin.
-    """
-    candidates: dict[int, list[str]] = {}
+def printed_numbers(pages: list[PageContent]) -> dict[int, list[Folio]]:
+    """The page numbers printed in each page's top or bottom margin, by 1-based page number:
+    pages with none are left out."""
+    found: dict[int, list[Folio]] = {}
     for page in pages:
-        page_candidates = []
-        band = (page.height * MARGIN, page.height * (1 - MARGIN))
-        for line in page.lines:
-            if _margin_key(line, band) is None:
-                continue
-            # Check if this line looks like a page number.
-            if PAGE_NUMBER.match(line.text.strip()):
-                page_candidates.append(line.text.strip())
-        if page_candidates:
-            candidates[page.number] = page_candidates
-    return candidates
+        band = _margin_band(page, by_text=False)
+        folios = [f for line in page.lines
+                  if _margin_key(line, band) is not None and (f := _folio(line.text))]
+        if folios:
+            found[page.number] = folios
+    return found

@@ -452,6 +452,7 @@ def review(
     proposals, each only if the document's text is still the text you reviewed."""
     from reflow.analyze import page_vision as pv
     from reflow.analyze import proposals as pr
+    from reflow.analyze.decisions import Verdict
 
     try:
         listed = pv.read_proposals(out_dir / PROPOSALS_JSON)
@@ -460,8 +461,8 @@ def review(
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2) from None
     by_id = {p.id: p for p in listed}
-    asked = [(pid, pr.Verdict.ACCEPT) for pid in accept or []] + \
-        [(pid, pr.Verdict.REJECT) for pid in reject or []]
+    asked = [(pid, Verdict.ACCEPT) for pid in accept or []] + \
+        [(pid, Verdict.REJECT) for pid in reject or []]
     unknown = [pid for pid, _ in asked if pid not in by_id]
     twice = {pid for pid, _ in asked if sum(1 for q, _ in asked if q == pid) > 1}
     if unknown or twice:
@@ -475,7 +476,7 @@ def review(
             p = by_id[pr.ProposalId(pid)]
             decisions[p.id] = pr.Decided(verdict, p.document_text)
         pr.save_decisions(out_dir / pr.DECISIONS_JSON, pr.Decisions(decisions))
-        crops = any(d.verdict is pr.Verdict.ACCEPT and pid in by_id
+        crops = any(d.verdict is Verdict.ACCEPT and pid in by_id
                     and by_id[pid].change is pr.Change.UNREAD_CROP
                     for pid, d in decisions.items())   # every saved accept, not only these
         flags = "--assist-page-vision" + (" --assist-page-vision-unread" if crops else "")

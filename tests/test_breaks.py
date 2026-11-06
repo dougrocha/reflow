@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from reflow.analyze.blocks import Break
 from reflow.analyze.breaks import break_reason
 from reflow.extract.lines import Line, StyleRun
 
@@ -25,7 +26,7 @@ def test_a_bold_heading_over_plain_text_is_still_a_block():
     heading = line(100, "Mailing address", bold=True)
     body = line(116, "Send the form to the clerk.")
 
-    assert break_reason(heading, body) == "bold changes"
+    assert break_reason(heading, body) == Break.BOLD_CHANGES
 
 
 def test_a_bold_heading_set_solid_under_a_paragraph_ending_in_bold_is_still_a_block():
@@ -34,7 +35,7 @@ def test_a_bold_heading_set_solid_under_a_paragraph_ending_in_bold_is_still_a_bl
                 runs=(StyleRun(0, 13, False, False), StyleRun(13, 57, True, False)))
     heading = line(112.8, "SECTION 6.", bold=True)
 
-    assert break_reason(para, heading) == "bold changes"
+    assert break_reason(para, heading) == Break.BOLD_CHANGES
 
 
 def test_banners_of_two_columns_on_one_row_are_two_blocks():
@@ -61,7 +62,7 @@ def test_a_short_last_line_set_flush_right_continues_an_rtl_paragraph():
 
     tail = at(552.0, 576.0, 437.0, "(711")
     assert break_reason(at(88.0, 576.0, 423.0, "اتصل على 1-800-322-8670 (ھاتف نصي:"), tail) is None
-    assert break_reason(at(36.0, 560.0, 423.0, "Call 1-800-322-8670 (TTY:"), tail) == "first-line indent"
+    assert break_reason(at(36.0, 560.0, 423.0, "Call 1-800-322-8670 (TTY:"), tail) == Break.FIRST_LINE_INDENT
 
 
 # da-legislation p5, a double-spaced scan: baselines 23 pt apart, boxes 11.4 pt high, text from
@@ -94,7 +95,7 @@ def test_an_indented_line_at_the_pitch_still_breaks():
     section = scan_line(582.6 + LEGISLATION_PITCH, "SECTION 7. Section 30.016(a), Civil Practice",
                         x0=124.6)
 
-    assert break_reason(prev, section, rhythm=_rhythm()) == "first-line indent"
+    assert break_reason(prev, section, rhythm=_rhythm()) == Break.FIRST_LINE_INDENT
 
 
 def _legislation_lines():

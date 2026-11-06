@@ -15,6 +15,7 @@ import decisions_kit as kit
 from conftest import make_text_pdf
 from reflow import provenance, saved
 from reflow.analyze import proposals as pr
+from reflow.analyze.decisions import Verdict
 from reflow.cli import app
 from reflow.convert import convert, convert_many
 from reflow.names import DECISIONS_LEDGER, PROPOSALS_JSON, PUBLIC_NAMES
@@ -222,7 +223,7 @@ def test_the_stores_proposal_decision_applies_and_wins_over_the_carried_one(tmp_
     sha = sha_of(out)
     # the carried file rejects it; the store accepts it, and the store wins
     pr.save_decisions(out / pr.DECISIONS_JSON, pr.Decisions(
-        {pr.ProposalId(demote["id"]): pr.Decided(pr.Verdict.REJECT, pr.TextDigest(
+        {pr.ProposalId(demote["id"]): pr.Decided(Verdict.REJECT, pr.TextDigest(
             demote["document_text"]))}))
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "report")
@@ -296,7 +297,7 @@ def _ocr_available() -> bool:
 def test_a_scanned_page_takes_a_correction_a_kept_reading_and_a_dismissal(tmp_path):
     """samples/scan.pdf has no OCR suggestion, so the decisions answer words its OCR graded as
     doubtful (a doubt mark is a span reflow itself flagged): one corrected, one kept."""
-    from reflow.analyze import anchors, decisions as dec
+    from reflow.analyze import anchors, decisions as dec, decisions_apply as da
     from reflow.model import Document, Role, Source
     from reflow.render.passages import passages as quotable
 
@@ -313,7 +314,7 @@ def test_a_scanned_page_takes_a_correction_a_kept_reading_and_a_dismissal(tmp_pa
         body = record(sha, kind, target={"anchor": anchors.anchor_of(node).to_dict(), "range": {
             "was": mark.text, "before": before, "after": after, "rule": "ocr-doubt"}}, **extra)
         parsed = dec.parse_record(body)
-        return body if isinstance(dec.match(doc, parsed), dec.Target) else None
+        return body if isinstance(da.match(doc, parsed), da.Target) else None
 
     chosen, used = [], set()
     ids = {p.id for p in quotable(doc)}     # a paragraph Ask can quote

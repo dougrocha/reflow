@@ -1,7 +1,7 @@
 """The reasons and trace that the heuristic layout records (attrs.why, trace/NNNN.json)."""
 
 from reflow.analyze.artifacts import artifact_reasons
-from reflow.analyze.blocks import Block
+from reflow.analyze.blocks import Block, Break
 from reflow.analyze.breaks import break_reason
 from reflow.analyze.constants import SPLIT_COLUMNS, SPLIT_NAMES
 from reflow.analyze.headings import heading_decision
@@ -28,11 +28,11 @@ def test_break_reason_is_none_for_a_continuing_line():
 def test_break_reason_names_each_break():
     prev = line(100)
     assert break_reason(prev, line(112, size=12)) == "font size changes from 10 to 12 pt"
-    assert break_reason(prev, line(112, bold=True)) == "bold changes"
+    assert break_reason(prev, line(112, bold=True)) == Break.BOLD_CHANGES
     assert break_reason(prev, line(120)) == "gap of 10.0 pt is more than half the font size"
     assert break_reason(prev, line(50)) == "jumps back up the page (new column)"
-    assert break_reason(prev, line(112, x0=90)) == "first-line indent"
-    assert break_reason(prev, line(112, text="• first item")) == "starts with a list marker"
+    assert break_reason(prev, line(112, x0=90)) == Break.FIRST_LINE_INDENT
+    assert break_reason(prev, line(112, text="• first item")) == Break.LIST_MARKER
 
 
 def test_a_bold_word_split_by_its_hyphen_does_not_end_the_paragraph_on_the_weight_change():
@@ -42,8 +42,8 @@ def test_a_bold_word_split_by_its_hyphen_does_not_end_the_paragraph_on_the_weigh
     bold_split = line(100, "Standard deduc-", bold=True)
     assert break_reason(bold_split, line(112, "tion amounts for 2025")) is None
     assert break_reason(line(100, "Standard deduction", bold=True),
-                        line(112, "amounts for 2025")) == "bold changes"
-    assert break_reason(bold_split, line(112, "Tion amounts for 2025")) == "bold changes"
+                        line(112, "amounts for 2025")) == Break.BOLD_CHANGES
+    assert break_reason(bold_split, line(112, "Tion amounts for 2025")) == Break.BOLD_CHANGES
 
 
 # --- heading_decision: the style and the reason ---------------------------------------------

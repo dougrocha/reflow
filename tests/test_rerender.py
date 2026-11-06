@@ -13,7 +13,7 @@ import pytest
 import decisions_kit as kit
 from reflow import identity, pipeline, saved
 from reflow.analyze import anchors
-from reflow.analyze import decisions as dec
+from reflow.analyze import decisions as dec, decisions_apply as da
 from reflow.convert import convert
 from reflow.model import Document, Role, Source
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, PAGES_DIR
@@ -179,7 +179,7 @@ def test_a_scanned_page_replays_a_store_and_an_undo_brings_ocrs_reading_back(
         body = record(sha, kind, target={"anchor": anchors.anchor_of(node).to_dict(), "range": {
             "was": mark.text, "before": node.text[max(0, mark.start - 20):mark.start],
             "after": node.text[mark.end:mark.end + 20], "rule": "ocr-doubt"}}, **extra)
-        return body if isinstance(dec.match(doc, dec.parse_record(body)), dec.Target) else None
+        return body if isinstance(da.match(doc, dec.parse_record(body)), da.Target) else None
 
     picks, used = [], set()
     for node in doc.root.walk():
@@ -452,7 +452,7 @@ def test_a_failure_during_the_replay_leaves_the_output_and_no_stage(
 
     def boom(*_):
         raise RuntimeError("the replay broke")
-    monkeypatch.setattr(dec, "apply", boom)
+    monkeypatch.setattr(da, "apply", boom)
     with pytest.raises(RuntimeError, match="replay broke"):
         rerender(out, built[3])
     assert tree(out) == before and not leftovers(out)

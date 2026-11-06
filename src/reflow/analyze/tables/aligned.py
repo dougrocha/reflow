@@ -50,7 +50,7 @@ from reflow.analyze.tables.rows import (
     split_merged,
 )
 from reflow.analyze.tables.scanned import MAX_CELL_WORDS, ocr_grid_tables
-from reflow.extract.tables.cells import MIN_FILL, TableData, looks_numeric
+from reflow.extract.tables.cells import MIN_FILL, TableData, TableMethod, looks_numeric
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox
 
@@ -637,7 +637,7 @@ def _table(page: int, run: list[Row], rules: Sequence[BBox], width: float = 0.0)
                  if not (width and r[0] < 0 and r[2] > width))
     if not numeric and not framed:
         return None  # words in columns with no rules around them: a directory, not a table
-    return TableData(page, bbox, grid, method="aligned", header_rows=header_rows, cells=boxes,
+    return TableData(page, bbox, grid, method=TableMethod.ALIGNED, header_rows=header_rows, cells=boxes,
                      why=_describe(grid, cols, header_rows))
 
 
