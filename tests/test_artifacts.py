@@ -295,13 +295,14 @@ def test_a_short_number_run_does_not_make_an_artifact_column():
 
 
 def test_a_margin_line_of_unknown_size_is_not_tight_against_body_text():
-    # A NaN size (or coordinate) makes every gap unknown: such a line is never right against
-    # another, as `gap <= reach` is false for NaN, so it stays furniture rather than text.
-    from reflow.analyze.artifacts import _is_text_block
-    head = line(1, 20, "Annual Report 2025", size=math.nan)
-    page = PageContent(number=1, width=WIDTH, height=HEIGHT, images=[],
-                       lines=[head, line(1, 300, "Body text in the same column.")])
-    assert _is_text_block(page, head) is False
+    # A NaN size makes every gap unknown, so such a line is never right against body text and
+    # stays furniture; the same head with a known size, 3 points above body text, is its text.
+    def head_over_body(size):
+        return document(10, lambda n: [line(n, 70, "Annual Report 2025", size=size),
+                                       line(n, 86, f"Body text of page {n}.")])
+
+    assert set(reason_of(head_over_body(BODY), "Annual Report 2025")) == {None}
+    assert None not in reason_of(head_over_body(math.nan), "Annual Report 2025")
 
 
 def test_a_running_head_of_two_rows_is_dropped_though_one_row_is_two_lines():
