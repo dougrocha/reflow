@@ -55,7 +55,7 @@ from reflow import geometry
 from reflow.analyze import label_assist as la
 from reflow.analyze import scan_rules
 from reflow.analyze.scan_rules import DOUBT_TEXT, Candidate, Doubt, Shape
-from reflow.extract.forms import FF_COMB, FF_MULTILINE, Detection, Widget
+from reflow.extract.forms import FF_COMB, FF_MULTILINE, Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.ingest.classify import OCR_LAYER_MIN_COVERAGE, SCANNED_MIN_COVERAGE
@@ -276,7 +276,7 @@ def run_pass(run: Run, pages: list[PageContent], provider: la.LabelProvider | No
                     if not c.certain and Doubt.FEW_FIELDS not in c.doubts]
         stats["unasked"] = stats["doubtful"] - len(doubtful)
         kept: dict[int, list[tuple[Candidate, Detection]]] = {
-            p.number: [(c, Detection("rules", c.shape.value)) for c in cs if c.certain]
+            p.number: [(c, Detection(DetectionSource.RULES, c.shape.value)) for c in cs if c.certain]
             for p, cs in found}
         if asking and doubtful:
             accepted = _ask(run, doubtful, provider, model, stats, ASSIST_CACHE)
@@ -336,7 +336,7 @@ def _ask(run: Run, doubtful: list[tuple[PageContent, Candidate]],
         verdict = judge(candidate, answer)
         if verdict == "accepted":
             accepted.append((page, candidate, Detection(
-                "assist", candidate.shape.value, tuple(sorted(d.value for d in candidate.doubts)),
+                DetectionSource.ASSIST, candidate.shape.value, tuple(sorted(d.value for d in candidate.doubts)),
                 model, None if confidence is None else round(confidence, 3))))
         return verdict
 
@@ -368,7 +368,7 @@ def _inject(run: Run, found: list[tuple[PageContent, list[Candidate]]],
             continue
         page.widgets.extend(to_widget(c, i, d) for i, (c, d) in enumerate(chosen))
         page.lines = scan_rules.scrub(page.lines, [c for c, _ in chosen])
-        assisted = sum(d.source == "assist" for _, d in chosen)
+        assisted = sum(d.source == DetectionSource.ASSIST for _, d in chosen)
         info[page.number].facts.append(Fact(
             "scan-fields", Source.HEURISTIC,
             "Form fields on this scanned page were found by reading its image; check them "

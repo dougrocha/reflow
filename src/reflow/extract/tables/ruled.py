@@ -21,7 +21,7 @@ from reflow.extract import pagecontent
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.grid import find_ruled_tables
 from reflow.extract.lines import Line
-from reflow.extract.tables.cells import MIN_FILL, TableData, _looks_numeric
+from reflow.extract.tables.cells import MIN_FILL, TableData, TableMethod, _looks_numeric
 from reflow.model import BBox
 
 # A page needs at least this many ruling strokes to be worth checking.
@@ -196,7 +196,7 @@ def find_tables(path: Path, pages: Iterable[int],
                     heads = _ruled_header_rows(rows)
                     found.setdefault(n, []).append(TableData(
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
-                        method="ruled", header_rows=heads, grid=grid,
+                        method=TableMethod.RULED, header_rows=heads, grid=grid,
                         coloured=_coloured(page, table.bbox),
                         coloured_curves=_coloured_curves(page, table.bbox),
                         why=f"ruled lines: {len(rows)} rows × {cols} columns, "

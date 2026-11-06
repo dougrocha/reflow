@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from reflow import geometry
 from reflow.analyze.constants import CONF_TABLE, PUA_BULLETS
 from reflow.extract.lines import Line
-from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.cells import Bar, TableData, TableMethod
 from reflow.model import Node, Role, Source
 
 
@@ -53,8 +53,8 @@ def mark_section_bars(tables: list[TableData], fields: dict[tuple[int, int, int]
             text = _letters(t.rows[i][j])
             n = next((n for n in (1, 2) if _letters(" ".join(l.text for l in held[:n])) == text), 0)
             if n:  # the bar wraps onto a second line at most
-                t.cell_attrs.setdefault((i, j), {})["bar"] = (
-                    geometry.union(l.bbox for l in held[:n]), " ".join(l.text.strip() for l in held[:n]))
+                t.bars[(i, j)] = Bar(geometry.union(l.bbox for l in held[:n]),
+                                     " ".join(l.text.strip() for l in held[:n]))
         _split_bars(t, k, fields, lines, width)
 
 
@@ -65,16 +65,15 @@ def _split_bars(t: TableData, k: int, fields: dict, lines: Sequence[Line], width
     for i, row in enumerate(t.grid):
         parts = [(j, box) for j, box in enumerate(row)
                  if box is not None and (t.rows[i][j] or "").strip()]
-        if len(parts) < 2 or any((k, i, j) in fields or (i, j) in t.cell_attrs for j, _ in parts):
+        if len(parts) < 2 or any((k, i, j) in fields or t.has_cell_notes(i, j) for j, _ in parts):
             continue
         span = geometry.union(box for _, box in parts)
         held = [l for l in lines if geometry.inside(geometry.core(l.bbox), span)]
         whole = geometry.union(box for box in row if box is not None)  # with the row's empty cells
         if (len(held) == 1 and held[0].edge_style("head")[0] and whole[2] - whole[0] >= BAR_SHARE * width
                 and _letters(held[0].text) == _letters(" ".join(t.rows[i][j] for j, _ in parts))):
-            t.cell_attrs[(i, parts[0][0])] = {"bar": (held[0].bbox, held[0].text.strip())}
-            for j, _ in parts[1:]:
-                t.cell_attrs[(i, j)] = {"bar_part": True}
+            t.bars[(i, parts[0][0])] = Bar(held[0].bbox, held[0].text.strip())
+            t.bar_parts.update((i, j) for j, _ in parts[1:])
 
 
 def _letters(text: str | None) -> str:
@@ -127,16 +126,14 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
     while crossing := [k for (i, _), (k, _) in owners.items() if k < heads <= i]:
         heads = min(crossing)
     table = Node(Role.TABLE, page=t.page, bbox=t.bbox,
-                 confidence=CONF_TABLE if t.method in ("ruled", "calendar") else CONF_ALIGNED_TABLE,
+                 confidence=CONF_TABLE if t.method in (TableMethod.RULED, TableMethod.CALENDAR) else CONF_ALIGNED_TABLE,
                  source=Source.HEURISTIC,
-                 attrs={"method": t.method, "rows": len(t.rows), "columns": columns,
+                 attrs={"method": t.method.value, "rows": len(t.rows), "columns": columns,
                         "header_rows": heads, "why": [why]})
     if t.caption:
         table.children.append(Node(Role.CAPTION, page=t.page, bbox=t.caption_bbox, text=t.caption,
                                    confidence=CONF_TABLE,
                                    attrs={"why": [f"{t.method} table, its printed title"]}))
-    if t.mismatch:
-        table.fact("calendar-grid-mismatch", Source.HEURISTIC, t.mismatch)
     for code, detail, data in t.facts:
         table.fact(code, Source.HEURISTIC, detail, **data)
     made: dict[tuple[int, int], Node] = {}
@@ -163,11 +160,12 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                       attrs={"why": [f"{t.method} table, {where}"]})
             if t.boxes and t.grid[i][j]:
                 td.attrs["cell"] = list(t.grid[i][j])
-            td.attrs.update(t.cell_attrs.get((i, j), {}))
+            if (day := t.days.get((i, j))) is not None:
+                td.attrs["day"] = day
             td.children = (fields or {}).pop((i, j), [])
-            if td.attrs.pop("bar_part", None):
+            if (i, j) in t.bar_parts:
                 td.set_text("")  # the bar's text, in the bar's cell of the row
-            if (bar := td.attrs.pop("bar", None)) is not None:
+            if (bar := t.bars.get((i, j))) is not None:
                 # A form's section bar: its text is the heading of the fields under it, in its cell.
                 box, text = bar
                 td.children.insert(0, Node(Role.H2, page=t.page, bbox=tuple(box), text=text,

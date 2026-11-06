@@ -26,6 +26,7 @@ from reflow.extract.tables.cells import (
     NUMBER,
     ROW_OVERLAP,
     TableData,
+    TableMethod,
     _assign,
     _Cell,
     _cell,
@@ -649,7 +650,7 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
                  if not (width and r[0] < 0 and r[2] > width))
     if not numeric and not framed:
         return None  # words in columns with no rules around them: a directory, not a table
-    return TableData(page, bbox, grid, method="aligned", header_rows=header_rows, cells=boxes,
+    return TableData(page, bbox, grid, method=TableMethod.ALIGNED, header_rows=header_rows, cells=boxes,
                      why=_describe(grid, cols, header_rows))
 
 

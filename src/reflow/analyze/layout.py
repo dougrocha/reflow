@@ -71,10 +71,11 @@ from reflow.text_quality import ocr_gate, ungraded_reason
 from reflow.analyze.outline import relevel_numbered
 from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract.lines import SOFT_HYPHEN, Line
+from reflow.extract.forms import DetectionSource
 from reflow.extract.pages import PageContent
 from reflow.extract.scan import visible_ocr
 from reflow.extract.tables.aligned import aligned_tables
-from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.cells import TableData, TableMethod
 from reflow.extract.tables.records import split_records
 from reflow.extract.tables.repair import (
     merge_tables,
@@ -216,7 +217,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
         if why is None:
             frame = page_frame(t, page.width, page.height, page.lines)
             if frame is None:
-                ruled += split_records(t) if not any(w.detected is None or w.detected.source != "drawn" for w in page.widgets) else [t]
+                ruled += split_records(t) if not any(w.detected is None or w.detected.source != DetectionSource.DRAWN for w in page.widgets) else [t]
             else:  # the page's border: its text returns to the flow, and it is no chart
                 chart_grids.append({"bbox": list(t.bbox), "why": frame})
         else:
@@ -305,7 +306,7 @@ def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData],
     # A ruled table whose cells lost lines gets them back where it can (see repair_ruled), and
     # its cell words take the case the text layer gives them (see recase_cells).
     page_tables = [unscramble_cells(recase_cells(repair_ruled(t, kept, glyphs), kept), kept)
-                   if t.method == "ruled" else t for t in page_tables]
+                   if t.method == TableMethod.RULED else t for t in page_tables]
     return page_tables, kept
 
 

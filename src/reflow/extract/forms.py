@@ -15,8 +15,8 @@ import ctypes
 import logging
 import warnings
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
-from typing import Literal
 
 import pikepdf
 import pypdfium2 as pdfium
@@ -42,15 +42,20 @@ KINDS = {
 }  # push buttons and signature fields have nothing to type: they are left out
 
 
+class DetectionSource(StrEnum):
+    RULES = "rules"  # a candidate the rules were sure of
+    ASSIST = "assist"  # one the model accepted
+    TEXT = "text"  # a run of underscores
+    DRAWN = "drawn"  # a drawn square
+
+
 @dataclass(frozen=True)
 class Detection:
     """How a widget that is not in the PDF came to be: read from the image of a scanned page
     (analyze.scan_fields), from a printed blank of a text layer (analyze.blanks), or from a square
-    a born-digital form draws (analyze.drawn_boxes). `source` is "rules" for a candidate the rules
-    were sure of, "assist" for one the model accepted, "text" for a run of underscores and
-    "drawn" for a drawn square.
+    a born-digital form draws (analyze.drawn_boxes).
     """
-    source: Literal["rules", "assist", "text", "drawn"]
+    source: DetectionSource
     shape: str                          # analyze.scan_rules.Shape, "underscores" or "square"
     doubts: tuple[str, ...] = ()        # analyze.scan_rules.Doubt values, sorted
     model: str = ""                     # assist only
