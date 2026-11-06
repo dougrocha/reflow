@@ -1,9 +1,8 @@
 """What one conversion runs with: the options, the workers and the lock, the run itself.
 
-`convert` builds a frozen `Run` and hands it to the passes (reflow.prepare, analyze.engine.build,
-analyze.evidence.witness, analyze.structure.finish, analyze.enrich.describe, analyze.review.queue,
-output.publish). A pass reads any field; the only things it may change are `run.doc` and `run.seconds`, through
-`step`.
+`convert` builds a frozen `Run` and hands it to the passes (reflow.prepare, then the ones
+reflow.pipeline runs in order, then output.publish). A pass reads any field; the only things it
+may change are `run.doc`, `run.seconds` through `step`, and the fields of `run.state`.
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ from concurrent.futures import Executor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from reflow import budget
 from reflow.device import DEVICES, resolve_device
@@ -41,6 +41,13 @@ from reflow.providers import (
     resolve_model,
 )
 
+if TYPE_CHECKING:
+    from reflow.analyze.decisions import Snapshot
+    from reflow.extract.links import Pending
+    from reflow.extract.pagecontent import PageReader
+    from reflow.extract.tags import TagPage, Walked
+    from reflow.render.pages import PageImages
+
 # on_progress(stage, done, total); total is None when unknown.
 type Progress = Callable[[str, int, int | None], None]
 # tick(k) inside a step: k more units done since the last tick (chunks, pages, figures).
@@ -56,7 +63,6 @@ PDFIUM_LOCK = threading.RLock()
 # so it is in the render key and not the model key (reflow.saved). An unmarked field is a model
 # option, the safe side: changing it builds the model again.
 RENDER = "render"
-PAGES_CARRIED = "pages_carried"   # run.cache key: the stage holds the previous output's page images (reflow.saved)
 
 
 @dataclass(frozen=True)
@@ -272,6 +278,22 @@ def workers_for(executor: Executor | None, jobs: int) -> Iterator[Workers]:
         pool.shutdown(wait=True, cancel_futures=True)
 
 
+@dataclass
+class RunState:
+    """What one pass leaves for another in the same conversion. Each field has one writer and
+    its readers named here; None (False for the flag) until the writer has run."""
+    page_weights: list[int] | None = None       # written by analyze.engine; read by PageReader and extraction
+    reader: PageReader | None = None            # the conversion's one PageReader (extract.pagecontent.reader_for)
+    walked: Walked | None = None                # analyze.prefetch's early read; extract.tags.shared_tags takes it
+    links_scan: Pending | None = None           # analyze.prefetch's early read; evidence.witness takes it
+    tags: dict[int, TagPage] | None = None      # extract.tags.shared_tags; evidence and order_evidence read it
+    decisions: Snapshot | None = None           # analyze.decisions.snapshot_of: the one read of the store
+    early: threading.Thread | None = None       # analyze.prefetch: the tag tree and links read
+    parse: threading.Thread | None = None       # analyze.prefetch: the pages they ask the reader for
+    page_images: PageImages | None = None       # output.start_page_images; publish collects them
+    pages_carried: bool = False                 # saved.Reuse.restore: the stage holds the previous output's page images
+
+
 @dataclass(frozen=True)
 class Run:
     """One conversion in flight. Built by reflow.prepare; read by every pass; never shared.
@@ -288,7 +310,7 @@ class Run:
     ocr: OcrResult
     seconds: dict[str, float] = field(default_factory=dict)
     gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds[name], waiting for the GPU lease
-    cache: dict = field(default_factory=dict)   # reads shared between passes ("tags")
+    state: RunState = field(default_factory=RunState)
 
     @contextmanager
     def step(self, name: str, label: str | None = None, total: int | None = None

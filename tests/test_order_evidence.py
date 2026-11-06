@@ -2,6 +2,7 @@
 
 from reflow.analyze import order_evidence as oe
 from reflow.model import BBox, Document, Fact, Node, PageInfo, Role, Source
+from reflow.run import RunState
 
 
 def block(i, text=None):
@@ -84,7 +85,7 @@ def run_with(tmp_path, monkeypatch, exc=None):
     monkeypatch.setattr(tags, "read_tags", boom)
     doc = Document(root=Node(Role.DOC), pages=[PageInfo(number=1, width=100, height=100)])
     workers = SimpleNamespace(jobs=1, pool=None)
-    return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", workers=workers, cache={},
+    return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", workers=workers, state=RunState(),
                            options=SimpleNamespace(stage_cache=None)), logging
 
 
@@ -197,7 +198,7 @@ def _docling_run(n_pages=1, tags=None):
     paras = [Node(Role.P, text=f"word{i} alpha{i} beta{i}", page=1,
                   bbox=(10.0, 20.0 * i, 90.0, 20.0 * i + 10)) for i in range(8)]
     doc.root.children = paras
-    run = SimpleNamespace(doc=doc, cache={"tags": tags or {}})
+    run = SimpleNamespace(doc=doc, state=RunState(tags=tags or {}))
     return run, paras
 
 

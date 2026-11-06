@@ -665,14 +665,14 @@ TEXT_NOW_CHARS = 200
 
 
 def snapshot_of(run: Any) -> Snapshot | None:
-    """The one read of a conversion's decisions file, cached in `run.cache` so the pass and page
+    """The one read of a conversion's decisions file, kept in `run.state` so the pass and page
     vision see the same snapshot. None when the run was given no decisions file."""
     path = run.options.decisions
     if path is None:
         return None
-    if "decisions" not in run.cache:
-        run.cache["decisions"] = read(path)
-    return run.cache["decisions"]
+    if run.state.decisions is None:
+        run.state.decisions = read(path)
+    return run.state.decisions
 
 
 def proposal_verdicts(run: Any) -> tuple[ProposalVerdict, ...]:
