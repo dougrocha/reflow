@@ -461,10 +461,6 @@ def _extract_parts(working: Path) -> tuple[str, str]:
     return identity.file_sha256(working), identity.file_sha256(sidecar) if sidecar.is_file() else "no grades"
 
 
-def _extract_entry(root: Path, pdf: Path, working: Path) -> Path:
-    return _pickled_entry(root, "extract", EXTRACT_ENTRIES, pdf, _extract_parts(working))
-
-
 def _unpickle(entry: Path):
     with entry.open("rb") as f:
         return pickle.load(f)
@@ -473,19 +469,6 @@ def _unpickle(entry: Path):
 def _pickle(tmp: Path, value) -> None:
     with tmp.open("wb") as f:
         pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
-
-
-def load(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, *parts):
-    """The value saved under `kind` for this source PDF, the code `entries` run and `parts`
-    (anything else the result depends on), or None. A corrupt or truncated entry is a miss and
-    is removed."""
-    value = _read(_pickled_entry(root, kind, entries, pdf, parts), _unpickle)
-    return None if value is _MISS else value
-
-
-def save(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, value, *parts) -> None:
-    """Save `value` for `load` to find: written beside the entry, then renamed into place."""
-    _write(_pickled_entry(root, kind, entries, pdf, parts), _pickle, value)
 
 
 def cached(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, build, *parts):

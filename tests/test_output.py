@@ -1,7 +1,7 @@
 import pytest
 
 from reflow import names as output
-from reflow.names import INTERNAL_NAMES, OUTPUT_NAMES, PUBLIC_NAMES, is_public
+from reflow.names import INTERNAL_NAMES, OUTPUT_NAMES, PUBLIC_NAMES
 from reflow.output import check_replaceable
 
 
@@ -27,13 +27,13 @@ def test_the_ocr_word_grades_are_never_published():
 
 
 @pytest.mark.parametrize("name", ["original.pdf", "index.html", "chunks", "assets"])
-def test_is_public_for_reader_files(name):
-    assert is_public(name)
+def test_reader_files_are_public(name):
+    assert name in PUBLIC_NAMES
 
 
 @pytest.mark.parametrize("name", ["working.pdf", "document.json", "trace", "layout"])
-def test_is_not_public_for_working_files(name):
-    assert not is_public(name)
+def test_working_files_are_not_public(name):
+    assert name not in PUBLIC_NAMES
 
 
 def test_check_replaceable_accepts_a_folder_of_output_names(tmp_path):
