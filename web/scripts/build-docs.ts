@@ -15,7 +15,7 @@
 // stored under that key (.reflow/<slug>~<pipeline>/, public/docs/<slug>~<pipeline>/); they share
 // the document's PDF copy. Without slugs, every document's default build is meant.
 //
-// All documents go through ONE `reflow convert-many` process: up to N (default 2) are converted
+// All documents go through ONE `reflow convert-many` process: up to N (default 4) are converted
 // at once on a single shared worker pool, so the machine is used without oversubscribing it.
 //
 //   --parallel N   documents converted at the same time (default 4)
