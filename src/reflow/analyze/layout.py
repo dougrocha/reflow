@@ -71,7 +71,6 @@ from reflow.text_quality import ocr_gate, ungraded_reason
 from reflow.analyze.outline import relevel_numbered
 from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract.lines import SOFT_HYPHEN, Line
-from reflow.extract.forms import DetectionSource
 from reflow.extract.pages import PageContent
 from reflow.extract.scan import visible_ocr
 from reflow.extract.tables.aligned import aligned_tables
@@ -217,7 +216,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
         if why is None:
             frame = page_frame(t, page.width, page.height, page.lines)
             if frame is None:
-                ruled += split_records(t) if not any(w.detected is None or w.detected.source != DetectionSource.DRAWN for w in page.widgets) else [t]
+                ruled += split_records(t) if all(w.drawn for w in page.widgets) else [t]
             else:  # the page's border: its text returns to the flow, and it is no chart
                 chart_grids.append({"bbox": list(t.bbox), "why": frame})
         else:

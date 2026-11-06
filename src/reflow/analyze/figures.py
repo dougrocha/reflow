@@ -609,10 +609,14 @@ def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str
     return marks, legend_lines
 
 
+def mostly_overlap(a: BBox, b: BBox) -> bool:
+    """Whether the boxes overlap by more than half of the smaller one."""
+    return geometry.overlap(a, b) > 0.5 * min(geometry.area(a), geometry.area(b))
+
+
 def covered(figure: BBox, tables: Sequence[TableData]) -> bool:
     """Whether a table overlaps more than half of the figure (or of itself, if it is smaller)."""
-    return any(geometry.overlap(figure, t.bbox) > 0.5 * min(geometry.area(figure), geometry.area(t.bbox))
-               for t in tables)
+    return any(mostly_overlap(figure, t.bbox) for t in tables)
 
 
 def find_figures(page: PageContent, lines: list[Line], body: float, artifacts: set[int],
@@ -656,9 +660,7 @@ def find_figures(page: PageContent, lines: list[Line], body: float, artifacts: s
     # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
     # move into the figure (as a rescued chart's do), so no text is left only in a picture.
     figures = [replace(f, labels=line_indexes(page, chart_labels(f.bbox, lines)))
-               if f.labels is None and any(
-                   geometry.overlap(f.bbox, g) > 0.5 * min(geometry.area(f.bbox), geometry.area(g))
-                   for g in grids)
+               if f.labels is None and any(mostly_overlap(f.bbox, g) for g in grids)
                else f for f in figures]
     # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
     # reading order, and are kept out of the rotated text laid out beside the page.
