@@ -1,7 +1,8 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { jobsDir } from "../paths";
-import { isFinished, logFile, type JobKind, type JobRecord } from "./record";
+import { isFinished, logFile } from "./record";
+import type { JobKind, JobRecord } from "./view";
 import { BuildStore, type EnqueueResult } from "./store";
 
 // The runner: takes the page's queued jobs and runs them, `concurrency` at a time, as

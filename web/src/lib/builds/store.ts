@@ -2,8 +2,9 @@ import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   cancelRequested, compareQueue, isActive, isFinished, listJobs, markCancel, newJob, prune, readJob, readPublications,
-  writeAtomic, writeJob, type JobKind, type JobRecord, type JobState, type Publications, type Who,
+  writeAtomic, writeJob, type Publications,
 } from "./record";
+import type { JobKind, JobRecord, JobState, Who } from "./view";
 import { assertSlug, SLUG_RE } from "../../pipelines";
 import { claimsDir, publicationsFile } from "../paths";
 import { transaction } from "./lock";
