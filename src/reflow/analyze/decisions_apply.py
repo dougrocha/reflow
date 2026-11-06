@@ -1,5 +1,5 @@
 """Applying the decision store to a model: where each decision matches, what it changes, and the
-ledger of what the pass did (docs/review-decisions.md, #103). The store's wire format and its
+ledger of what the pass did (docs/review-decisions.md). The store's wire format and its
 fold are analyze.decisions."""
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ from reflow.analyze.decisions import (
     invalid_now,
     read,
 )
-from reflow.model import BBox, Document, Fact, Mark, Node, Role, Source, Span, mark_order
+from reflow.model import (AI_DRAFTED, BBox, Document, Fact, Mark, Node, Role, Source, Span, is_ai_draft,
+                          mark_order)
 
 
 class Reason(StrEnum):
@@ -183,7 +184,7 @@ def _match_figure(doc: Document, anchor: Anchor) -> FigureTarget | Orphan:
 LEDGER_VERSION = 1
 UNDECIDED = "undecided"                 # node.attrs: the node as it was before a decision changed it
 UNDECIDED_TITLE = "undecided_title"     # root.attrs: the title as it was
-DOC_FACTS = frozenset({"decision-orphaned", "decisions-other-pdf", "decisions-unreadable"})
+DOC_FACTS = frozenset({review.ORPHANED, "decisions-other-pdf", "decisions-unreadable"})
 TEXT_NOW_CHARS = 200
 
 
@@ -505,7 +506,7 @@ def _title_after(doc: Document, old: str, new: str) -> str:
     return new if title == old else _norm(new)
 
 
-AI_FIGURE_FACTS = ("alt-missing", "ai-drafted", "decorative-guessed")
+AI_FIGURE_FACTS = ("alt-missing", AI_DRAFTED, "decorative-guessed")
 
 
 def _apply_alt(rec: AltText, node: Node, ledger: _Ledger) -> None:
@@ -514,6 +515,7 @@ def _apply_alt(rec: AltText, node: Node, ledger: _Ledger) -> None:
     remember(node)
     a = node.attrs
     was_by = str(a.get("provenance") or "")
+    was_draft = is_ai_draft(node)
     was, was_kind = str(a.get("alt") or ""), str(a.get("kind") or "")
     a["alt"] = "" if rec.decorative else rec.text
     a["decorative"] = rec.decorative
@@ -521,7 +523,7 @@ def _apply_alt(rec: AltText, node: Node, ledger: _Ledger) -> None:
     a["reviewed"] = True
     for key in ("needs", "warn", "description"):
         a.pop(key, None)
-    if was_by == "ai-drafted":
+    if was_draft:
         a.pop("kind", None)
     if "figure_role" in a:
         a["figure_role"] = "decorative" if rec.decorative else (
@@ -560,7 +562,7 @@ def _warn(doc: Document, snapshot: Snapshot, ledger: _Ledger) -> None:
     for o in ledger.orphaned:
         if o["kind"] not in (Kind.CORRECT, Kind.KEEP, Kind.ALT):
             continue
-        root.fact("decision-orphaned", Source.HUMAN, _orphan_text(o), decision=o["id"],
+        root.fact(review.ORPHANED, Source.HUMAN, _orphan_text(o), decision=o["id"],
                   kind=o["kind"], page=o["page"], bbox=o["bbox"], reason=o["reason"],
                   was=o["was"], now=o["now"], text_now=o["text_now"])
 

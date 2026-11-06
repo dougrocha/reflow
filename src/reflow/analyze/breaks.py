@@ -259,7 +259,7 @@ def _centred_title_ends(prev: Line, line: Line, lines: Sequence[Line]) -> bool:
     solid on it: it does not end a sentence, it is set in from both ends of `line` and centred
     on it, and `line` starts at the left edge of the line under it, as a paragraph does, or is
     a paragraph of one line with the next title under it. Each line of a centred paragraph has
-    its own left edge. ("RECLAMOS DE BLACK LUNG Y FECA" over "El proveedor acepta ...", #158.)"""
+    its own left edge. ("RECLAMOS DE BLACK LUNG Y FECA" over "El proveedor acepta ...")"""
     text = prev.text.strip()
     inset = TITLE_INSET * prev.size
     if not (text.isupper() and len(text.split()) >= 2 and not text.endswith(".")

@@ -320,7 +320,7 @@ def test_a_long_caption_is_offered_whole_but_sent_clipped_with_exact_ids(tmp_pat
     doc = document(para(long, (100, 180, 500, 192)), field())
     run(doc, FakeProvider("c1"), tmp_path)
     assert next(n for n in doc.root.walk() if n.role == Role.FIELD).attrs["aria"] == long
-    assert la.clip("short") == "short"
+    assert ask.clip_ends("short", la.SENT_CANDIDATE_CHARS) == "short"
 
 
 # -- confidence ---------------------------------------------------------------------------

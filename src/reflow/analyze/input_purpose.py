@@ -1,4 +1,4 @@
-"""What a text box asks for, read from its label (#281).
+"""What a text box asks for, read from its label.
 
 The renderer gives a text box `type`, `autocomplete` and `inputmode` from this table, so that a
 phone keyboard shows digits for a ZIP code and a browser can fill in the reader's own email

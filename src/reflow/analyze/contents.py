@@ -1,4 +1,4 @@
-"""A printed table of contents as one list, nested by its printed sections (#281, S4).
+"""A printed table of contents as one list, nested by its printed sections.
 
 A contents page mixes what the line reader finds in four shapes: entries (a title, a dot leader
 and a page label), the headings that name its sections ("FINANCIAL SECTION"), group labels that

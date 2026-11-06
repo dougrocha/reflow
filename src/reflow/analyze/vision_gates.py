@@ -1,7 +1,6 @@
-"""Checks on the page-vision model's heading and row-header answers before a dispute is shown
-(#222).
+"""Checks on the page-vision model's heading and row-header answers before a dispute is shown.
 
-The #210 report found the model confidently wrong in a few repeated ways: it calls continuation
+The model is confidently wrong in a few repeated ways: it calls continuation
 lines, form identifiers and lines set like the body text headings, and the first column of any
 grid row headers, even when that column holds dates or numbers. Each check names one of those
 ways from the page's own evidence. A check rejects a dispute; it never makes one, and it changes

@@ -204,7 +204,6 @@ def _flag(value) -> bool:
 
 
 def parse_result(data: dict) -> AltResult:
-    """Validate a model's JSON answer."""
     try:
         kind = data["kind"] if data["kind"] in KINDS else "other"
         result = AltResult(kind=kind, decorative=_flag(data["decorative"]),
@@ -628,7 +627,7 @@ class Described:
     """What the figure pass produced: the crops for the renderer, and what alt text did."""
     files: Figures
     provider: str
-    stats: dict[str, int] = field(default_factory=dict)   # described, cached, decorative, failed
+    stats: dict[str, int] = field(default_factory=dict)   # described, cached, decorative, failed, skipped
     errors: list[str] = field(default_factory=list)
 
 

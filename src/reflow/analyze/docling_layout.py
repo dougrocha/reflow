@@ -39,7 +39,6 @@ def make_converter(device: str = "auto", ocr: bool = False, threads: int = 8):
 
 def analyze_docling(pdf: Path, *, device: str = "auto", ocr: bool = False,
                     converter=None) -> list[Node]:
-    """Convert `pdf` with Docling and map the result to content nodes in reading order."""
     with on_gpu(device):
         result = (converter or make_converter(device=device, ocr=ocr)).convert(pdf)
     return to_nodes(result.document)

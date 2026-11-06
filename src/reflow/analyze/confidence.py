@@ -7,13 +7,12 @@ function of the whole ledger:
 
     confidence = clamp(prior + Σ CODES[f.code].weight for f in facts, 0, 1)
 
-Per-role thresholds replace the single global review threshold. The registry below is also the
-one source of the review labels and severities, so web/src/lib/review.ts no longer keeps
-its own list: review.json carries `label`.
+Each role has its own review threshold (ROLE_THRESHOLD). The registry below is also the one
+source of the review labels and severities: review.json carries `label`.
 
-Calibration is a test, not a formula: at least 80% of the page-check xfail pages must
-carry a review item on that page, and the budget/p17/maricopa item counts must leave the
-single digits. Tune `weight` and `ROLE_THRESHOLD` against that test.
+Calibration is a test, not a formula (tests/pages/test_calibration.py): at least 80% of the
+page-check xfail pages must carry a review item on that page, and the budget-appendix and p17
+item counts must leave the single digits. Tune `weight` and `ROLE_THRESHOLD` against that test.
 """
 
 from __future__ import annotations
@@ -43,7 +42,6 @@ class CodeSpec:
 CODES: dict[str, CodeSpec] = {
     # engine priors (recorded by apply itself, weight 0: the prior is the base)
     "prior": CodeSpec("Engine prior", 0.0, None),
-    # OCR (#41)
     "table-giant-cell": CodeSpec("Table that is one giant cell", -0.3, "warning"),
     "calendar-grid-mismatch": CodeSpec("Printed month whose dates are not the month's", -0.3,
                                        "warning"),
@@ -58,31 +56,31 @@ CODES: dict[str, CodeSpec] = {
                                        "warning", "page"),
     "empty-transcript": CodeSpec("Non-blank page has an empty transcript", 0.0, "error", "page"),
     "ocr-missing": CodeSpec("Image-only page without OCR", 0.0, "error", "page"),
-    # the prompt-only pipeline (analyze.direct, #276)
+    # the prompt-only pipeline (analyze.direct)
     "direct-unread": CodeSpec("The model did not transcribe this page", 0.0, "error", "page"),
     "direct-truncated": CodeSpec("The model's transcript of this page stops early", 0.0,
                                  "warning", "page"),
     "direct-repaired": CodeSpec("Markup the model wrote outside the allowed elements was "
                                 "removed", 0.0, None, "page"),
-    # heuristics + AI polish (analyze.polish, #280): what the edit was; ai-drafted is the warning
+    # heuristics + AI polish (analyze.polish): what the edit was; ai-drafted is the warning
     "ai-polished": CodeSpec("Structure changed by AI polish", 0.0, None),
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
     "ocr-image-text": CodeSpec("Text recovered from an image", 0.0, "warning"),
     "ocr-doc": CodeSpec("Document has image-only pages", 0.0, "error", "doc"),
-    # the OCR plan (#82): a page image band with ink and no text that was not read
+    # the OCR plan: a page image band with ink and no text that was not read
     "ocr-band-missing": CodeSpec("Part of the page image holds text that was not read", 0.0,
                                  "warning", "page"),
-    # the page scan (#81)
+    # the page scan
     "scan-noisy": CodeSpec("Page image is too grainy to find pictures; check for missing figures",
                            0.0, "warning", "page"),
     "ocr-in-picture": CodeSpec("Text read inside a picture, listed under the figure; check it",
                                -0.1, "warning"),
-    # unread figures (#84): writing no text transcribes, shown as a crop
+    # unread figures: writing no text transcribes, shown as a crop
     "unread-handwriting": CodeSpec("Handwriting not transcribed", 0.0, "error"),
     "unread-text": CodeSpec("Writing OCR could not read", 0.0, "error"),
-    # a signature (#85) is expected to stay unread: a check, not an error, one per signature
+    # a signature is expected to stay unread: a check, not an error, one per signature
     "unread-signature": CodeSpec("Signature not transcribed", 0.0, "warning"),
-    # cross-engine and tag agreement (#43, #58)
+    # cross-engine and tag agreement
     "order-disagreement": CodeSpec("Reading order disputed by another engine", -0.3,
                                    "warning", "page"),
     # Docling's order is a weaker witness than the author's tags (it misreads some multi-column
@@ -103,14 +101,14 @@ CODES: dict[str, CodeSpec] = {
     "tag-heading": CodeSpec("Heading role taken from the tag tree", 0.2, None),
     "bookmark-level": CodeSpec("Heading level taken from the bookmarks", 0.2, None),
     "link": CodeSpec("Link from the PDF", 0.0, None),
-    # a page link whose page the document does not have: published as plain text (#144)
+    # a page link whose page the document does not have: published as plain text
     "link-unresolved": CodeSpec("Link to a page this document does not have, shown as plain text",
                                 0.0, "warning"),
     "docling-rejected": CodeSpec("Docling's table or figure was not adopted", -0.1,
                                  "warning"),
-    # heuristic self-doubt (#42): the signals layout.py already computes
+    # heuristic self-doubt: the signals layout.py already computes
     "soft-columns": CodeSpec("Columns spanned by a table or callout", -0.15, None, "page"),
-    # a ruled box of text that was not grouped, because its text or order is in doubt (#170)
+    # a ruled box of text that was not grouped, because its text or order is in doubt
     "ruled-box-doubt": CodeSpec("Text in a ruled box not shown as one group; check its order",
                                 -0.1, "warning"),
     "aligned-table": CodeSpec("Table found from text alignment alone", -0.1, None),
@@ -132,17 +130,17 @@ CODES: dict[str, CodeSpec] = {
     "empty-header-row": CodeSpec("Table header row is empty", -0.2, "warning"),
     # an OCR word mark (doubt, ins, del) that a text edit could not carry over (Node.set_text)
     "ocr-mark-lost": CodeSpec("A word mark could not be placed", -0.1, "warning"),
-    # OCR word grades (#83, ingest.ocr_trust and text_evidence.flag_ocr_marks)
+    # OCR word grades (ingest.ocr_trust and text_evidence.flag_ocr_marks)
     "ocr-doubtful": CodeSpec("OCR unsure of some words", -0.1, "warning"),
     "ocr-words-omitted": CodeSpec("Words OCR could not read are not shown", 0.0, "error",
                                   "page"),
     "ocr-grades-unmatched": CodeSpec("OCR word grades did not match the text", 0.0, "warning",
                                      "page"),
-    # tracked changes on a scanned page (#86, text_evidence.flag_ocr_marks)
+    # tracked changes on a scanned page (text_evidence.flag_ocr_marks)
     "struck-word-unread": CodeSpec("Struck word not transcribed", 0.0, "warning"),
     "tracked-change-unplaced": CodeSpec("Tracked change not marked in the text", 0.0, "warning",
                                         "page"),
-    # a heading on a scanned page seen only on its image (#93, headings.ink_cue)
+    # a heading on a scanned page seen only on its image (headings.ink_cue)
     "heading-from-ink": CodeSpec("Heading found from the page image", 0.0, "warning"),
     # a likely OCR slip with a reading the document itself suggests (analyze.ocr_words)
     "ocr-suggestion": CodeSpec("OCR reading may be wrong", -0.1, "warning"),
@@ -166,17 +164,17 @@ CODES: dict[str, CodeSpec] = {
     "structure-assisted": CodeSpec("Form line judged by AI to be a label or value, not a "
                                    "heading; to check", 0.0, "warning"),
     "ai-assist-failed": CodeSpec("AI transcription failed", 0.0, "warning", "page"),
-    # a page-vision proposal a reviewer accepted and reflow applied (analyze.proposals, #218):
+    # a page-vision proposal a reviewer accepted and reflow applied (analyze.proposals):
     # already reviewed, so not a review item
     "vision-accepted": CodeSpec("Structure change accepted in review", 0.0, None),
-    # page vision's complexity flags (analyze.page_vision, #219): one item per page, and dense
-    # tables on more than a third of the pages as one document item. They route a page to a
-    # reviewer and change nothing, so they weigh nothing.
-    # opt-in form repair (analyze.form_repair, #253): review items only, no text changes
+    # opt-in form repair (analyze.form_repair): review items only, no text changes
     "form-repair-proposal": CodeSpec("AI form repair: text OCR missed, read by the AI", 0.0,
                                      "warning", "page"),
     "form-repair-unresolved": CodeSpec("Text OCR missed, which the AI could not read", 0.0,
                                        "warning", "page"),
+    # page vision's complexity flags (analyze.page_vision): one item per page, and dense
+    # tables on more than a third of the pages as one document item. They route a page to a
+    # reviewer and change nothing, so they weigh nothing.
     "vision-complexity": CodeSpec("AI page check: a complex page to check against the PDF",
                                   0.0, "warning", "page"),
     "vision-dense-tables": CodeSpec("AI page check: dense tables on many pages", 0.0,
@@ -191,7 +189,7 @@ CODES: dict[str, CodeSpec] = {
     "suggested-alt": CodeSpec("Suggested alt text to check", 0.0, "warning"),
     "suggested-description": CodeSpec("Suggested description to check", 0.0, "warning"),
     "suggested-alt-uncertain": CodeSpec("Uncertain suggested alt text", -0.2, "warning"),
-    # a reviewer's decisions (analyze.decisions, #103): what they settled is already reviewed,
+    # a reviewer's decisions (analyze.decisions): what they settled is already reviewed,
     # so it weighs nothing and is no review item; a decision that no longer matches the page,
     # or a store that could not be read, is a warning
     "reviewed-correction": CodeSpec("Word corrected by a reviewer", 0.0, None),
@@ -238,7 +236,7 @@ class Score:
 
 
 def prior_fact(node: Node) -> Fact:
-    """The engine's constructor confidence, as the first Fact of the ledger."""
+    """The node's constructor confidence, as the first Fact of the ledger."""
     return Fact("prior", node.source, f"{node.source.value} prior",
                 {"value": round(node.confidence, 3)})
 
@@ -304,9 +302,8 @@ NEEDS_CODES = {"alt": "alt-missing", "label": "label-missing"}
 
 
 def legacy_facts(node: Node) -> list[Fact]:
-    """Bridge for engines not yet migrated: read attrs["needs"], attrs["warn"] and the
-    known attrs["why"] markers (UNHELD_WHY, the soft reading order) into Facts.
-    Codes the node's ledger
+    """Facts for what engines record only in attrs: attrs["needs"], attrs["warn"] and the
+    known attrs["why"] markers (UNHELD_WHY, the soft reading order). Codes the node's ledger
     already holds are not repeated."""
     attrs, source = node.attrs, node.source
     have = {f.code for f in node.facts}

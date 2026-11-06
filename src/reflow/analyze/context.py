@@ -38,7 +38,6 @@ class PageContext:
 
 @dataclass
 class Document:
-    """What the page stages share across the whole document."""
     body: float
     reasons: dict[int, str]  # id(line) → why it was dropped
     artifacts: set[int]  # id() of dropped lines

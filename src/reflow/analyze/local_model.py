@@ -26,7 +26,7 @@ _GPU: list[budget.GpuHold] = []   # the whole GPU lease, while a model is loaded
 
 
 def free_cuda() -> None:
-    """Return the memory of the models no longer referenced to the card (torch keeps it cached)."""
+    """Torch keeps the memory of freed models cached; give it back to the card."""
     import torch
     gc.collect()
     torch.cuda.empty_cache()

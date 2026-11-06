@@ -1,4 +1,4 @@
-"""The decision store: a reviewer's answers to the review queue (docs/review-decisions.md, #103).
+"""The decision store: a reviewer's answers to the review queue (docs/review-decisions.md).
 
 The store is a JSONL file the converter only reads. `read` takes one bounded snapshot of it and
 parses every line once, at the boundary, into the frozen records below; `fold` picks the active

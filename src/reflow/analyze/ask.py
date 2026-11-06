@@ -44,11 +44,19 @@ def norm(text: str) -> str:
     return " ".join(text.split())
 
 
+def clip_ends(text: str, limit: int) -> str:
+    """Text as sent to the model: a long caption keeps its start and end, so a wrapped caption's
+    closing words stay visible. Only the text shortens; the id and box that identify it do not."""
+    if len(text) <= limit:
+        return text
+    head = limit * 2 // 3
+    return f"{text[:head].rstrip()} ... {text[-(limit - head - 5):].lstrip()}"
+
+
 # -- the question ----------------------------------------------------------------------------
 
 
 class Cropped(Protocol):
-    """What a crop is made for: a page and the box to show on it."""
     page: int
 
     def crop_box(self, page_size: tuple[float, float]) -> BBox: ...

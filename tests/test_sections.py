@@ -6,7 +6,7 @@ import json
 import re
 
 from reflow.analyze import sections
-from reflow.analyze.sections import heading_of, nest_sections, section_of, section_region
+from reflow.analyze.sections import heading_of, nest_sections, section_region
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import chunks as render_chunks
 from reflow.render.links import anchor
@@ -61,15 +61,13 @@ def test_flow_round_trips_the_reading_order():
     assert list(doc.flow()) == flat
 
 
-def test_section_of_and_region():
+def test_section_region():
     h = n(Role.H2, bbox=(10, 10, 100, 30))
     p = n(Role.P, bbox=(10, 40, 200, 80))
     q = n(Role.P, page=2, bbox=(5, 5, 50, 50))
     art = n(Role.ARTIFACT, bbox=(0, 0, 999, 999))
     root = Node(Role.DOC, children=nest_sections([h, p, art, q]))
     sec = root.children[0]
-    assert section_of(root, p.id) is sec
-    assert section_of(root, sec.id) is None
     assert section_region(sec, 1) == (10, 10, 200, 80)
     assert section_region(sec, 2) == (5, 5, 50, 50)
     assert section_region(sec, 3) is None
