@@ -18,7 +18,8 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
 from reflow.analyze.constants import DOCLING_TITLE_SIZE
-from reflow.model import BBox, HEADING_BY_LEVEL, Mark, Node, Role, Source, Span, make_id, mark_order
+from reflow.model import (BBox, HEADING_BY_LEVEL, Mark, Node, Role, Source, Span, ai_draft_attrs,
+                          make_id, mark_order)
 
 CONFIDENCE = 0.85   # one value for every node the model wrote, like Docling's
 HEADINGS = {role.value: role for role in HEADING_BY_LEVEL}
@@ -415,14 +416,15 @@ class Converter:
     def figure(self, e: Element) -> list[Node]:
         img = e if e.tag == "img" else next((x for x in _walk(e) if x.tag == "img"), None)
         alt = " ".join((img.attrs.get("alt", "") if img else "").split())
-        attrs: dict = {"provenance": "ai-drafted", "reviewed": False}
+        attrs: dict = ai_draft_attrs()
         if img is not None and "alt" in img.attrs and not alt:
             attrs["decorative"] = True
         if alt:
             attrs["alt"] = alt
         figure = self.node(Role.FIGURE, **attrs)
         if not alt and not attrs.get("decorative"):
-            del figure.attrs["provenance"], figure.attrs["reviewed"]
+            for key in ai_draft_attrs():
+                del figure.attrs[key]
             figure.attrs["needs"] = "alt"
         if img is not None and (box := self.box(img.attrs.get("data-box", ""))) is not None:
             figure.bbox = box
