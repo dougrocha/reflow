@@ -111,10 +111,3 @@ export const variantOptions = (v: Variant): ConvertOptions => ({ ...v.doc.option
 /** The variant keys among folder names (of public/docs or DATA_ROOT): the default's are not here. */
 export const variantKeysIn = (names: string[]) =>
   names.filter((n) => n.includes(KEY_SEPARATOR) && isVariantKey(n));
-
-/** The AZBlue documents the owner compares with Haiku (#261): `docs:build --variant haiku`. */
-export const HAIKU_CANDIDATES = [
-  "az-dental-claim-form", "az-nurse-on-call-flyer", "az-maternal-risk-assessment", "az-tier-1a-rx-list",
-  "az-claim-form-instruction-booklet", "az-remittance-advice-medical", "az-medical-claim-es", "az-psych-pa-form",
-  "az-pediatric-nicu-case-management-referral-form", "az-pharmacy-claim",
-];

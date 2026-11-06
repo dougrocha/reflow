@@ -95,12 +95,6 @@ export function groupByType(items: ReviewItem[]): [string, ReviewItem[]][] {
   return [...groups].sort((a, b) => b[1].length - a[1].length);
 }
 
-/** The review walk: review.json's order, document items first, then the least trustworthy page
- *  first (reflow's review.items). The inspector and the first-issue link follow it. */
-export function orderedItems(items: ReviewItem[]): ReviewItem[] {
-  return items;
-}
-
 /** The inspector's deep link: a page of one document, optionally with one item selected. */
 export function inspectUrl({ slug, page, item }: { slug: string; page?: number | null; item?: string }): string {
   const query = new URLSearchParams();

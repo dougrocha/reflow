@@ -1,17 +1,13 @@
 import { PageHeader } from "@/components/app/page-header";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { DocumentsTable, type DocumentSection } from "@/components/DocumentsTable";
-import { sortDocuments, type DocumentRow } from "@/components/documents-sort";
+import type { DocumentRow } from "@/components/documents-sort";
 import { HashRedirect } from "@/components/home/hash-redirect";
 import { COLLECTIONS } from "@/docs";
 import { documentSummaries, type DocumentSummary } from "@/lib/documents";
 import { viewerUrl } from "@/lib/review";
 
 export const metadata = { title: "Documents" };
-
-// The order the list opens in: the sample list's own. The table re-sorts with the same
-// comparators (documents-sort.ts) when the reader picks a column; no table library.
-const DEFAULT_SORT = null;
 
 export default async function Home() {
   const docs = await documentSummaries();
@@ -31,7 +27,7 @@ export default async function Home() {
   const sections: DocumentSection[] = COLLECTIONS.map((c) => ({
     id: c.id,
     name: c.name,
-    rows: sortDocuments(docs.filter((d) => d.collection === c.id).map(row), DEFAULT_SORT),
+    rows: docs.filter((d) => d.collection === c.id).map(row),
   }));
 
   return (
