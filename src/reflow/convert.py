@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Executor, ThreadPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from reflow import budget, output, pipeline, saved
@@ -232,6 +232,16 @@ def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict) -> D
         return DocResult(pdf, out_dir, error=e)
 
 
+def _uses_model(options: dict) -> bool:
+    """Whether the documents run a model in this process (Options.uses_model). An option that
+    does not validate is left for `convert` to report, document by document."""
+    names = {f.name for f in fields(Options)}
+    try:
+        return Options(**{k: v for k, v in options.items() if k in names}).uses_model
+    except ValueError:
+        return False
+
+
 def _options_of(options: dict, decisions_dir: Path | None, out_dir: Path) -> dict:
     """The options of one document: with a decisions directory, its store is
     <directory>/<output folder name>.jsonl (a missing file is an empty store)."""
@@ -331,13 +341,13 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
 
     `decisions_dir` gives each document the decisions file <decisions_dir>/<output folder
     name>.jsonl (reflow.analyze.decisions); a document with no file there reads an empty store."""
-    if isolate and options.get("engine", "heuristic") == "heuristic" \
-            and options.get("alt_text", "none") == "none":
+    in_parent = _uses_model(options)
+    if isolate and not in_parent:
         return _convert_many_isolated(docs, jobs=jobs, max_docs=max_docs, big_pages=big_pages,
                                       lease=lease, on_start=on_start, on_done=on_done, options=options,
                                       decisions_dir=decisions_dir)
     results: list[DocResult | None] = [None] * len(docs)
-    if options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none":
+    if in_parent:
         max_docs = 1  # models in the parent (GPU memory, pdfium) are not made for two at once
     holder = _PoolHolder(jobs) if jobs > 1 else None
 
