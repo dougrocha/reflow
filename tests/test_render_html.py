@@ -12,7 +12,7 @@ from reflow.render import chunks as render_chunks
 from reflow.render import site as render_site
 from reflow.render import html as render
 from reflow.render.chunks import Chunk, resolve_links
-from reflow.render.manifest import TEXT_SIZE_BASE, _decode_size, _encode_size, make_manifest
+from reflow.render.manifest import TEXT_SIZE_BASE, decode_size, encode_size, make_manifest
 from reflow.render.toc import nest_toc, toc_entries
 from reflow.render.links import linkify
 from reflow.render.site import render_html
@@ -30,7 +30,7 @@ def strip_nodes(markup):
 
 
 def write(tmp_path, doc, **kw):
-    summary = render_html(doc, "Annual Report", tmp_path, **kw)
+    summary = render_html(doc, "Annual Report", tmp_path, **{"page_widths": (800,), **kw})
     return summary, (tmp_path / "index.html").read_text()
 
 
@@ -375,7 +375,7 @@ def test_list_continued_on_the_next_page_renders_on_that_page(tmp_path):
 
 def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     doc = doc_with([Node(Role.H2, page=1, text="Overview"), Node(Role.P, page=2, text="x")])
-    render_html(doc, "Annual Report", tmp_path, labels={1: "i", 2: "1"})
+    render_html(doc, "Annual Report", tmp_path, labels={1: "i", 2: "1"}, page_widths=(800,))
     m = json.loads((tmp_path / "manifest.json").read_text())
     assert (m["title"], m["lang"], m["pageCount"]) == ("Annual Report", "en-US", 2)
     assert m["v"] == 2  # v2 format
@@ -385,32 +385,37 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     # Page 2 has label "1" (matches default), so it should NOT be in pages dict
     # (or only if it has other overrides like different size or image)
     assert m["pageSize"] == [612, 792]  # most common size
-    assert m["chunks"] == [{"href": "chunks/0001.html", "first": 1, "last": 2,
-                            "heading": "Overview"}]
+    assert m["chunks"] == [{"href": "chunks/0001.html", "first": 1, "last": 2}]
     assert m["toc"][0]["text"] == "Overview" and m["toc"][0]["page"] == 1
 
-    assert m["labelOffset"] == -1 and m["images"] is True  # page 2 prints "1"
+    assert m["labelOffset"] == -1 and m["imageWidths"] == [800]  # page 2 prints "1"
     assert "2" not in m["pages"]
 
-    render_html(doc, "Annual Report", tmp_path, labels={1: "3", 2: "4"}, has_page_images=False)
+    render_html(doc, "Annual Report", tmp_path, labels={1: "3", 2: "4"}, page_widths=())
     m2 = json.loads((tmp_path / "manifest.json").read_text())
-    assert m2["labelOffset"] == 2 and m2["images"] is False and m2["pages"] == {}
+    assert m2["labelOffset"] == 2 and "imageWidths" not in m2 and m2["pages"] == {}
+
+
+def manifest_of(doc, **kw):
+    return make_manifest(doc, **{"title": "T", "lang": "en", "rtl": False, "ltr_lang": None,
+                                 "chunks": [], "toc": [], "toc_complete": True, "labels": {},
+                                 "page_widths": (800,), "version": "", **kw})
 
 
 def test_manifest_carries_version_digest_when_given():
     doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
     digest = hashlib.sha256(doc.to_json(indent=None).encode()).hexdigest()[:12]
-    m = make_manifest(doc, "T", "en", False, [], [], {}, True, version=digest)
+    m = manifest_of(doc, version=digest)
     assert m["v"] == digest
-    assert make_manifest(doc, "T", "en", False, [], [], {}, True)["v"] == 2
+    assert manifest_of(doc)["v"] == 2
 
 
 def test_manifest_says_when_the_title_is_the_file_name():
     from reflow.model import Fact, Source
     doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
-    assert "titleFromFileName" not in make_manifest(doc, "T", "en", False, [], [], {}, True)
+    assert "titleFromFileName" not in manifest_of(doc)
     doc.root.facts.append(Fact("title", Source.HEURISTIC, "from the filename", {"origin": "filename"}))
-    assert make_manifest(doc, "claim-form", "en", False, [], [], {}, True)["titleFromFileName"] is True
+    assert manifest_of(doc, title="claim-form")["titleFromFileName"] is True
 
 
 def test_standalone_assets_and_chunk_slots_carry_version(tmp_path, monkeypatch):
@@ -442,7 +447,7 @@ def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     """"text" holds [characters, blocks, lines] per page: list items and table rows are
     blocks, a paragraph that breaks its lines counts each line, and the H1 title is a paragraph.
     Artifacts are not printed, and a page with no text is [0, 0, 0]. The counts are stored on a
-    geometric scale (_encode_size) and decoded here."""
+    geometric scale (encode_size) and decoded here."""
     table = Node(Role.TABLE, page=3, children=[
         Node(Role.CAPTION, page=3, text="Fees"),
         Node(Role.TR, page=3, children=[Node(Role.TD, page=3, text="ab"),
@@ -457,9 +462,9 @@ def test_manifest_gives_each_page_its_transcript_size(tmp_path):
             Node(Role.LI, page=2, text="z", attrs={"marker": "•"})]),
         table,
     ], pages=4)
-    render_html(doc, "Annual Report", tmp_path)
+    render_html(doc, "Annual Report", tmp_path, page_widths=(800,))
     m = json.loads((tmp_path / "manifest.json").read_text())
-    decoded = [[_decode_size(k) for k in page] for page in m["text"]]
+    decoded = [[decode_size(k) for k in page] for page in m["text"]]
     assert decoded == [[18, 3, 4], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
 
 
@@ -722,9 +727,9 @@ def test_a_charts_folded_labels_stay_readable_text(tmp_path):
 
 def test_manifest_lists_the_image_widths_written():
     doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
-    m = make_manifest(doc, "T", "en", False, [], [], {}, True, page_widths=(800, 1200))
+    m = manifest_of(doc, page_widths=(800, 1200))
     assert m["imageWidths"] == [800, 1200]
-    assert "imageWidths" not in make_manifest(doc, "T", "en", False, [], [], {}, False)
+    assert "imageWidths" not in manifest_of(doc, page_widths=())
 
 
 def _long_pages(count, per_page=8):
@@ -746,10 +751,9 @@ def test_the_first_chunk_is_capped_and_the_shell_inlines_the_first_section(tmp_p
     assert chunks[0]["last"] < 8  # a small first chunk, not the whole first section
     assert first_bytes < 4_000 + 3_000
     # The shell carries the chunks up to the page that opens section two, from the same list.
-    inline = manifest["inlineChunks"]
+    inline = index.count('data-loaded="1"')
     assert 1 < inline < len(chunks)
     assert chunks[inline - 1]["last"] == 8 and chunks[inline]["first"] == 9
-    assert index.count('data-loaded="1"') == inline
     assert 'id="p8"' in index and 'id="p9"' not in index
     assert 'Continue reading: pages 9' in index
     assert summary["chunks"] == len(chunks)
@@ -764,8 +768,6 @@ def test_a_first_section_on_page_one_is_the_first_chunk_and_the_inlined_section(
     _, index = write(tmp_path, doc_with(nodes, pages=2))
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert [(c["first"], c["last"]) for c in manifest["chunks"]] == [(1, 1), (2, 2)]
-    assert manifest["inlineChunks"] == 1
-    assert manifest["chunks"][0]["heading"] == "One"
     assert 'id="p1"' in index and 'id="p2"' not in index
     assert index.count('data-loaded="1"') == 1
     toc = json.loads((tmp_path / "toc.json").read_text())
@@ -780,9 +782,6 @@ def test_a_cover_page_chunk_has_no_label_and_no_empty_parentheses(tmp_path, monk
     nodes = [Node(Role.P, page=1, text="Cover"), Node(Role.H2, page=2, text="Intro"),
              Node(Role.P, page=2, text="b")]
     _, index = write(tmp_path, doc_with(nodes, pages=2))
-    manifest = json.loads((tmp_path / "manifest.json").read_text())
-    assert manifest["chunks"][0]["heading"] is None
-    assert manifest["chunks"][1]["heading"] == "Intro"
     assert "()" not in index and "( )" not in index
     assert 'Continue reading: pages 2 (Intro)' in index
 
@@ -790,14 +789,14 @@ def test_a_cover_page_chunk_has_no_label_and_no_empty_parentheses(tmp_path, monk
 def test_manifest_text_sizes_are_within_about_five_percent_of_the_counts():
     worst = 0.0
     for n in list(range(0, 5000)) + [10 ** 5, 10 ** 6, 3 * 10 ** 7]:
-        back = _decode_size(_encode_size(n))
+        back = decode_size(encode_size(n))
         if n >= 30:
             worst = max(worst, abs(back - n) / n)
         else:
             assert abs(back - n) <= 1  # small counts are off by at most one
     assert worst <= 0.053  # 4.9% from the scale, plus integer rounding near 30
-    assert _decode_size(_encode_size(1499)) in range(1425, 1575)
-    assert _encode_size(0) == 0
+    assert decode_size(encode_size(1499)) in range(1425, 1575)
+    assert encode_size(0) == 0
 
 
 def test_manifest_marks_the_size_encoding(tmp_path):

@@ -21,7 +21,7 @@ from jsonschema import Draft202012Validator
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import chunks as render_chunks
-from reflow.render.manifest import _decode_size, _encode_size, page_text_sizes
+from reflow.render.manifest import decode_size, encode_size, page_text_sizes
 from reflow.render.site import render_html
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -76,7 +76,7 @@ def publish(out: Path, monkeypatch) -> dict:
         "number": p.number, "label": labels[p.number], "width": p.width, "height": p.height,
         "image": f"pages/{p.number:04d}.webp", "chunk": chunk_of[p.number],
         "text": dict(zip(("chars", "blocks", "lines"),
-                         (_decode_size(_encode_size(c)) for c in text[p.number]))),
+                         (decode_size(encode_size(c)) for c in text[p.number]))),
     } for p in doc.pages]
 
     anchors = Anchors()

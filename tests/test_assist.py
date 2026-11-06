@@ -64,7 +64,7 @@ def test_drafts_keep_baseline_page_bbox_metadata_and_review(tmp_path):
     for node in drafts:
         assert review[node.id]["label"] == "AI-drafted, not reviewed"
         assert review[node.id]["bbox"] == [10, 20, 400, 300]
-    render_html(doc, "Test", tmp_path)
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
     html = (tmp_path / "index.html").read_text()
     assert html.count('data-provenance="ai-drafted"') == 2
     assert 'data-handwritten="true"' in html and 'data-reviewed="false"' in html
@@ -209,7 +209,7 @@ def test_each_draft_sits_right_under_its_own_crop(tmp_path):
     drafts = [n for n in doc.root.children if n.source == Source.LLM]
     assert [d.attrs["assist_for"] for d in drafts] == [first.id, second.id]
     assert [d.attrs["handwritten"] for d in drafts] == [True, False]
-    render_html(doc, "Test", tmp_path)
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
     assert "Handwritten · AI-drafted, not reviewed" in (tmp_path / "index.html").read_text()
 
 
@@ -240,7 +240,7 @@ def test_existing_alt_and_decorative_figures_are_never_sent_to_model(tmp_path):
     assert tagged.attrs["alt"] == "Human description"
     assert "provenance" not in decor.attrs and "provenance" not in unflagged.attrs
     assert all(i["severity"] == "warning" for i in queue(doc) if i["id"] == fact_only.id)
-    render_html(doc, "Test", tmp_path)
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
     assert (tmp_path / "index.html").read_text().count('data-provenance="ai-drafted"') == 2
 
 

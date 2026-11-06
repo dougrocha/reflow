@@ -89,7 +89,7 @@ def test_the_assisted_answer_is_a_review_warning_and_is_marked_in_the_html(tmp_p
     items = queue(doc)
     item = next(i for i in items if i["id"] == f.id)
     assert item["severity"] == "warning" and item["warn"] == "label-assisted"
-    render_html(doc, "Test", tmp_path)
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
     html = "".join(p.read_text() for p in tmp_path.rglob("*.html"))
     assert 'aria-label="First name"' in html and 'data-label-source="assist"' in html
 

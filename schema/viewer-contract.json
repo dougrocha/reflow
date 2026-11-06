@@ -10,7 +10,6 @@
    792
   ],
   "labelOffset": -1,
-  "images": true,
   "imageWidths": [
    800,
    1600
@@ -24,25 +23,21 @@
     "h": 612
    }
   },
-  "inlineChunks": 1,
   "chunks": [
    {
     "href": "chunks/0001.html",
     "first": 1,
-    "last": 1,
-    "heading": "Overview"
+    "last": 1
    },
    {
     "href": "chunks/0002.html",
     "first": 2,
-    "last": 3,
-    "heading": "Results"
+    "last": 3
    },
    {
     "href": "chunks/0003.html",
     "first": 4,
-    "last": 4,
-    "heading": "Appendix"
+    "last": 4
    }
   ],
   "toc": [
@@ -71,6 +66,7 @@
     "page": 4
    }
   ],
+  "tocComplete": true,
   "textBase": 1.1,
   "text": [
    [
@@ -94,7 +90,6 @@
     12
    ]
   ],
-  "tocComplete": true,
   "fillable": true
  },
  "pages": [
