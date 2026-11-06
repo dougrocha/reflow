@@ -308,19 +308,9 @@ def _on_white(grey: Image.Image) -> Image.Image:
 
 def _scanned(images: Sequence[BBox], width: float, height: float) -> bool:
     """Whether image objects cover enough of the page to scan it (classify's scanned-page bound)."""
-    from reflow.ingest.classify import SCANNED_MIN_COVERAGE   # ingest imports extract
+    from reflow.ingest.classify import SCANNED_MIN_COVERAGE, boxes_coverage   # ingest imports extract
 
-    return _coverage(images, width, height) >= SCANNED_MIN_COVERAGE
-
-
-def _coverage(images: Sequence[BBox], width: float, height: float) -> float:
-    """Share of the page under image objects, as classify.image_coverage measures it."""
-    area = 0.0
-    for x0, top, x1, bottom in images:
-        w, h = min(x1, width) - max(x0, 0), min(bottom, height) - max(top, 0)
-        if w > 0 and h > 0:
-            area += w * h
-    return min(area / (width * height), 1.0) if width and height else 0.0
+    return boxes_coverage(images, width, height) >= SCANNED_MIN_COVERAGE
 
 
 def _pixels(box: BBox, size: tuple[int, int]) -> tuple[int, int, int, int]:
