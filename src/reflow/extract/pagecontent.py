@@ -26,6 +26,7 @@ from pdfplumber.utils import extract_words, resolve_all
 from reflow import geometry
 from reflow.extract.weights import weighted_chunks
 from reflow.model import BBox
+from reflow.pool import submit_runs
 
 # The saved pages depend on the working copy's bytes, this module and what it imports.
 PAGES_PER_WORKER = 12        # a pool made here costs a process start per worker
@@ -239,16 +240,9 @@ def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
         cuts = weighted_chunks([weights[n - 1] for n in numbers], workers * RUNS_PER_POOL_WORKER)
         runs = [numbers[a - 1:b] for a, b in cuts]
         order = sorted(range(len(runs)), key=lambda k: -sum(weights[n - 1] for n in runs[k]))
-        futures = [None] * len(runs)
-        try:
-            for k in order:
-                futures[k] = executor.submit(read_pages, pdf, runs[k], words)
-            for future in futures:
-                yield from future.result().items()
-        finally:
-            for future in futures:
-                if future is not None:
-                    future.cancel()
+        for part in submit_runs(executor, read_pages, [(pdf, run, words) for run in runs],
+                                order=order):
+            yield from part.items()
         return
     size = -(-len(numbers) // workers)
     runs = [numbers[i:i + size] for i in range(0, len(numbers), size)]
