@@ -13,7 +13,7 @@ from dataclasses import replace
 from reflow import geometry
 from reflow.extract.lines import Line
 from reflow.extract.tables.cells import TableData
-from reflow.extract.tables.rows import _split_merged
+from reflow.analyze.tables.rows import split_merged
 from reflow.model import BBox
 
 MIN_LOSS_SHARE = 0.1  # a ruled table that loses this share of its lines is read again
@@ -142,7 +142,7 @@ def refill_ruled(table: TableData, lines: Sequence[Line]) -> TableData | None:
     page's own text lines. The rows are the grid's rows; the columns are those of the grid's
     widest row, the same for every row (the grid's cells differ from row to row where its rules
     do). Each line goes to the cell it lies in; a line of figures that runs over several cells
-    is cut into its figures first (see _split_merged). A line over several columns becomes a
+    is cut into its figures first (see split_merged). A line over several columns becomes a
     heading with a colspan, when those cells hold nothing else; a line that fits no row stays
     out of the table. None when the table has no grid."""
     if not table.grid:
@@ -155,7 +155,7 @@ def refill_ruled(table: TableData, lines: Sequence[Line]) -> TableData | None:
     last = len(columns) - 1
     put: dict[tuple[int, int], list[Line]] = {}
     spanning: list[tuple[int, list[int], Line]] = []
-    for line in _split_merged([l for l in lines if geometry.inside(l.bbox, table.bbox)],
+    for line in split_merged([l for l in lines if geometry.inside(l.bbox, table.bbox)],
                               minimum=2, flags=True):
         cy = (line.top + line.bottom) / 2
         holding = [(band[1] - band[0], i) for i, band in enumerate(bands)

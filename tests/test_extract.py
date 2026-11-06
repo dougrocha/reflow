@@ -866,7 +866,7 @@ def test_a_currency_sign_drawn_after_its_figure_is_read_before_it(tmp_path):
 
 def test_a_currency_sign_ahead_of_the_next_figure_is_not_the_figure_before_it(tmp_path):
     # "124,544" is followed by the "$" of the next cell: the sign is a segment of its own, to be
-    # joined to the figure on its right (see _join_signs), not glued to the figure it follows.
+    # joined to the figure on its right (see join_signs), not glued to the figure it follows.
     lines = lines_of(tmp_path, [(100, 100, 10, "124,544"), (150, 100, 10, "$"),
                                 (200, 100, 10, "106,865")])
     assert [l.text for l in lines] == ["124,544", "$", "106,865"]

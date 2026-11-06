@@ -89,17 +89,17 @@ from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.extract.scan import visible_ocr
 from reflow.ingest.ocr_trust import PEN_UNREAD
-from reflow.extract.tables.aligned import aligned_tables
+from reflow.analyze.tables.aligned import aligned_tables
 from reflow.extract.tables.cells import TableData
-from reflow.extract.tables.records import split_records
-from reflow.extract.tables.repair import (
+from reflow.analyze.tables.records import split_records
+from reflow.analyze.tables.repair import (
     merge_tables,
     recase_cells,
     repair_ruled,
     unheld_lines,
     unscramble_cells,
 )
-from reflow.extract.tables.ruled import chart_grid, page_frame
+from reflow.analyze.tables.vetoes import chart_grid, page_frame
 from reflow.analyze.calendar import annotate, find_calendars
 from reflow.leaders import parse_contents_entry
 from reflow.model import (
