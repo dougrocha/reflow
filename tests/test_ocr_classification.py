@@ -6,8 +6,11 @@ from reflow.analyze.blocks import Block
 from reflow.analyze.headings import heading_decision
 from reflow.analyze.layout import analyze
 from reflow.extract.lines import Line
+from reflow.extract.ocrwords import GradedWord
 from reflow.extract.pages import PageContent
+from reflow.ingest.ocr_trust import Grade
 from reflow.model import Role, Source
+from reflow.text_quality import fragment_reason, ocr_gate, ocr_text_reason
 
 
 def line(top, text, *, size=10, ocr=True, unicode_errors=0):
@@ -84,11 +87,7 @@ def test_a_small_image_does_not_make_born_digital_text_ocr():
                     images=[(0, 0, 100, 100)]).role == Role.H2
 
 
-# Graded OCR (#83): the words of each line carry Tesseract's grade.
-
-from reflow.extract.ocrwords import GradedWord  # noqa: E402
-from reflow.ingest.ocr_trust import Grade  # noqa: E402
-from reflow.text_quality import fragment_reason, ocr_gate, ocr_text_reason  # noqa: E402
+# Graded OCR: the words of each line carry Tesseract's grade.
 
 
 def graded(text, *grades):
