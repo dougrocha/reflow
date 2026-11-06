@@ -27,6 +27,7 @@ from reflow.analyze.language import (
     second_block_language,
 )
 from reflow.model import Document, Role
+from reflow.names import ASSETS_DIR, CHUNKS_DIR, INDEX_HTML, MANIFEST_JSON, ORIGINAL_PDF, TOC_JSON
 from reflow.render.alt import figure_headings
 from reflow.render.casing import Casing
 from reflow.render.chunks import inline_count, make_chunks, resolve_links
@@ -46,7 +47,7 @@ TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
 def render_html(doc: Document, title: str, out_dir: Path, *,
                 figures: dict[str, tuple[str, int, int]] | None = None,
                 labels: dict[int, str] | None = None, has_page_images: bool = True,
-                original_pdf: str | None = "original.pdf", version: str = "",
+                original_pdf: str | None = ORIGINAL_PDF, version: str = "",
                 page_widths: tuple[int, ...] = (PAGE_WIDTH,)) -> dict:
     """Write the HTML output. Returns what it measured: chunks, headings, index_bytes,
     largest_chunk_bytes (reflow.output.SiteStats). `version` is the digest of the output the
@@ -80,7 +81,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     common = dict(title=title, lang=lang, rtl=rtl, page_count=len(doc.pages),
                   original_pdf=original_pdf, version=version)
 
-    (out_dir / "chunks").mkdir(parents=True, exist_ok=True)
+    (out_dir / CHUNKS_DIR).mkdir(parents=True, exist_ok=True)
     for i, chunk in enumerate(chunks):
         page = env.get_template("chunk.html").render(
             **common, chunk=chunk, content=Markup(resolve_links(chunk.html, chunk_of_page)),
@@ -93,8 +94,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         inlined=[Markup(resolve_links(c.html, chunk_of_page)) for c in chunks[:inlined]],
         toc=nest_toc(inline),
         toc_complete=shown)
-    (out_dir / "index.html").write_text(index, encoding="utf-8")
-    (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
+    (out_dir / INDEX_HTML).write_text(index, encoding="utf-8")
+    (out_dir / TOC_JSON).write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
     manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images,
@@ -110,9 +111,9 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
             "corrections": sum(e["kind"] == "correct" for e in ledger["applied"]),
             "alts": sum(e["kind"] == "alt" for e in ledger["applied"]),
             "dismissed": len(ledger["dismissed"]), "orphaned": len(ledger["orphaned"])}
-    (out_dir / "manifest.json").write_text(
+    (out_dir / MANIFEST_JSON).write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    assets = out_dir / "assets"
+    assets = out_dir / ASSETS_DIR
     assets.mkdir(exist_ok=True)
     viewer = resources.files("reflow.viewer")
     # One stylesheet: the transcript's rules, shared with the web viewer, then the page's own.

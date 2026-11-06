@@ -18,6 +18,7 @@ from reflow.convert import convert
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 from reflow.render.site import render_html
 from reflow.run import Options
+from reflow.names import ASSIST_CACHE
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 
@@ -254,7 +255,7 @@ def test_convert_is_off_by_default_and_replays_from_the_cache_when_on(tmp_path, 
                     label_provider=provider)
     assert first.label_assist["calls"] == len(provider.calls) > 0
     assert first.label_assist["model"] == ASSIST_MODELS["ollama"]
-    saved = json.loads((tmp_path / "on/ai-assist-cache.json").read_text())
+    saved = json.loads((tmp_path / "on" / ASSIST_CACHE).read_text())
     assert len(saved) == first.label_assist["calls"]
 
     # Second run, same output directory: the carried cache answers; no provider may be built.

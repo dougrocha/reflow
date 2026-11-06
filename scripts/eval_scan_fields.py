@@ -53,6 +53,7 @@ from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
 from reflow import providers  # noqa: E402
+from reflow.names import ASSIST_CACHE  # noqa: E402
 
 LABELS = REPO / "tests/scan_fields/fields.json"
 CACHE = REPO / "tests/scan_fields/answers-cache.json"
@@ -261,7 +262,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
             if replay:
                 out = root / "assist"
                 out.mkdir()
-                (out / "ai-assist-cache.json").write_text(cache_path.read_text())
+                (out / ASSIST_CACHE).write_text(cache_path.read_text())
                 convert(pdf, out, page_images=False, jobs=1, assist_scan_fields=True,
                         assist_provider=providers.DEFAULT_ASSIST_PROVIDER, assist_model=model, label_provider=Refuse())
                 doc = _read(out)
@@ -311,7 +312,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, calls_csv: Path
                               assist_provider=provider, assist_model=model, assist_scan_fields_max_calls=max_calls,
                               label_provider=TimedProvider(label_assist.make_provider(provider, model), form, rows))
             stats[form] = getattr(summary, "scan_fields", {})
-            cache.update(label_assist.load_cache(out / "ai-assist-cache.json"))
+            cache.update(label_assist.load_cache(out / ASSIST_CACHE))
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     fresh = not calls_csv.exists()
     calls_csv.parent.mkdir(parents=True, exist_ok=True)

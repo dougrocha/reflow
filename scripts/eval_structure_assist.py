@@ -32,6 +32,7 @@ from reflow.analyze import label_assist, structure_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import HEADING_ROLES, Document, Node, Role  # noqa: E402
 from reflow import providers  # noqa: E402
+from reflow.names import ASSIST_CACHE  # noqa: E402
 
 LABELS = REPO / "tests/label_assist/structure.json"
 CACHE = REPO / "tests/label_assist/structure-cache.json"
@@ -112,7 +113,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str]
             summary = convert(source_pdf(entry["pdf"]), out, page_images=False, jobs=1,
                               assist_structure=True, **options)
             stats[form] = summary.structure_assist
-            cache.update(label_assist.load_cache(out / "ai-assist-cache.json"))
+            cache.update(label_assist.load_cache(out / ASSIST_CACHE))
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     return stats
 

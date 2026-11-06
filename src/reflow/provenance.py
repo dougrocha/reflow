@@ -56,6 +56,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from reflow.names import MANIFEST_JSON, WORKING_PDF
+
 if TYPE_CHECKING:
     from reflow.run import Options
 
@@ -231,7 +233,7 @@ def read_json(path: Path) -> Any:
 def output_version(out_dir: Path) -> str | None:
     """The "v" of the conversion's manifest.json: the digest of what it published. None when
     there is no manifest or it has no digest."""
-    manifest = read_json(out_dir / "manifest.json")
+    manifest = read_json(out_dir / MANIFEST_JSON)
     v = manifest.get("v") if isinstance(manifest, dict) else None
     return v if isinstance(v, str) else None
 
@@ -330,10 +332,10 @@ def check(doc: Published, now: dict[str, Any] | None) -> Verdict:
         return Verdict(doc.slug, status, reasons)
 
     version = output_version(doc.data)
-    if not (doc.data / "manifest.json").is_file():
+    if not (doc.data / MANIFEST_JSON).is_file():
         return verdict("missing", f"not converted here (no {doc.data.name}/manifest.json in the "
                                   "data folder)")
-    if doc.site is not None and not (doc.site / "manifest.json").is_file():
+    if doc.site is not None and not (doc.site / MANIFEST_JSON).is_file():
         return verdict("missing", "converted but not published (no public copy)")
     record = read_json(doc.record)
     if record is None:
@@ -545,7 +547,7 @@ def run(command: str, spec: dict) -> Any:
                 out[doc.slug] = {"error": "no snapshot from the start of the build"
                                  if before is None else "no converted manifest with a digest"}
                 continue
-            cache = ({"working": file_sha256(doc.data / "working.pdf")}
+            cache = ({"working": file_sha256(doc.data / WORKING_PDF)}
                      if spec.get("stageCache") else None)
             made = make_record(before, now(doc), version, stage_cache=cache)
             for key in ("direct", "polish"):   # what the model run cost, per page and in all

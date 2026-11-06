@@ -19,6 +19,7 @@ from reflow.analyze.language import (
 )
 from reflow.analyze.input_purpose import input_purpose
 from reflow.analyze.sections import heading_of
+from reflow.names import FIGURES_DIR
 from reflow.model import ACCENTS, HEADING_LEVEL, MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
@@ -694,7 +695,7 @@ class NodeRenderer:
             # The printed width, in points, for a picture shown at its own size.
             size = (f" {attribute('style', '--w:', f'{node.bbox[2] - node.bbox[0]:g}', 'pt')}"
                     if role == "content" and node.bbox and node.bbox[2] > node.bbox[0] else "")
-            img = (f'<img {attribute("src", "figures/", name, self.version_query)} '
+            img = (f'<img {attribute("src", f"{FIGURES_DIR}/", name, self.version_query)} '
                    f'{attribute("alt", alt)} {attribute("width", w)} '
                    f'{attribute("height", h)}{size}{by} loading="lazy" decoding="async">')
             if role in ("logo", "icon") and alt and resolved.source in DESCRIBED and not caption:

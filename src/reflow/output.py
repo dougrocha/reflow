@@ -18,17 +18,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from reflow.names import (
-    ASSETS_DIR,
     CARRIED,
-    CHUNKS_DIR,
     DECISIONS_LEDGER,
-    FIGURES_DIR,
-    INDEX_HTML,
-    MANIFEST_JSON,
+    IMMUTABLE_DIRS,
     ORIGINAL_PDF,
     OUTPUT_NAMES,
     PAGES_DIR,
-    TOC_JSON,
+    VERSIONED,
 )
 from reflow.run import PAGES_CARRIED
 from reflow.render.pages import render_pages, widths_for
@@ -165,10 +161,6 @@ def publish(run: Run, model: Model) -> SiteStats:
 # hex, so it is never a digest, and it has the digest's length, so the sizes render_html
 # measures are those of the stamped files.
 VERSION_SLOT = "reflow-vslot"
-# The files that carry the version, and the ones served immutable at a versioned URL
-# (web/next.config.ts): together, everything the version must change with.
-VERSIONED = (INDEX_HTML, MANIFEST_JSON, TOC_JSON)
-IMMUTABLE_DIRS = (ASSETS_DIR, CHUNKS_DIR, FIGURES_DIR, PAGES_DIR)
 
 
 def stamp_version(stage: Path, body: str) -> str:
