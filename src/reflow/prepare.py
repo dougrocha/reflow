@@ -32,20 +32,20 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     the Document with page info, the file's page labels and the source facts.
     Order, each step reading only the previous one's output:
       0. make_runner(options.ocr)                                  OcrUnavailable before any write
-      1. copy pdf to stage/ORIGINAL_PDF                            byte for byte (#44)
+      1. copy pdf to stage/ORIGINAL_PDF                            byte for byte
       2. normalize(pdf, working, options.password)                 qpdf repair, decrypt, linearize
          (with the stage cache on, steps 2 and 3 are one cached read: reflow.stagecache)
       3. with workers.pdfium: doc = ingest(working, options.password, original=pdf)
          (ingest records PageInfo.label from the file's page labels)
       4. restricted_action(doc.meta["allows_extract"], options.allow_restricted):
          "refuse" → raise RestrictedPdf (output.staged discards the stage); "flag" → root
-         fact extract-forbidden; "proceed" → nothing                              (#44)
+         fact extract-forbidden; "proceed" → nothing
       5. with workers.pdfium: plan = needs_ocr(doc, working)   why and how each page is OCR'd
          result = ocr_pages(working, plan, runner)   no lock: a subprocess and os.replace,
                  with no pdfium handle on `working` open and no pool task submitted yet
          record(doc, result)                         facts from each plan page's reason
          with workers.pdfium: re-read page_info for result.done, so kind/char_count describe
-                 the copy the engine reads (the ocr-page fact keeps the history)    (#41)
+                 the copy the engine reads (the ocr-page fact keeps the history)
     Invariant: after prepare returns, nothing writes `working` again."""
     report: Progress = progress or (lambda *_: None)
     # The direct engine's model reads every page's picture itself: no OCR, and no OCR facts.
@@ -54,7 +54,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     if runner is not None and options.stage_cache is not None:
         runner = stagecache.CachedRunner(runner, options.stage_cache, pdf)
     start = time.monotonic()
-    shutil.copyfile(pdf, stage / ORIGINAL_PDF)   # byte for byte (#44)
+    shutil.copyfile(pdf, stage / ORIGINAL_PDF)   # byte for byte
     working = stage / WORKING_PDF
     # Opt-in (reflow.stagecache): the page-check harness reuses the reading of a PDF it has seen.
     # A password is never part of a key, so a locked PDF is always read.

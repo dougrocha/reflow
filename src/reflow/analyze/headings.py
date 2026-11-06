@@ -135,7 +135,7 @@ SECTION_LABEL = re.compile(r"^section\s+\d{1,2}\.?$", re.I)
 # amended to read:", "Sec. 25A.021. ACTIONS COMMENCED BEFORE SEPTEMBER 1, 2024."
 SECTION_NUMBER_LINE = re.compile(r"^(?:section|sec\.)\s+\d+[a-z]?(?:\.\d+[a-z]?)*\.\s+(?P<rest>\S.*)$", re.I)
 SECTION_TITLE_ROWS = 2  # a section's title wraps onto one more printed row at most
-SECTION_TITLE_WHY = "a section number with its title in capitals (#223)"
+SECTION_TITLE_WHY = "a section number with its title in capitals"
 
 
 def _rows(block: Block) -> int:

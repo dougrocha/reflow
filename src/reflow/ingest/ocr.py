@@ -1,4 +1,4 @@
-"""OCR as a stage of ingest (#41): an image-only PDF would otherwise convert to blank pages and
+"""OCR as a stage of ingest: an image-only PDF would otherwise convert to blank pages and
 an empty review queue.
 
   1. `needs_ocr(doc, working)` lists the SCANNED pages (and MIXED ones whose text layer is
@@ -79,7 +79,7 @@ class OcrPage:
 class OcrPlan:
     pages: dict[int, OcrPage] = field(default_factory=dict)   # 1-based page number
     # The pages whose own OCR layer is kept (a readable invisible layer, see needs_ocr): read
-    # again only to grade that layer's words (ocr_trust.grade_layer, #147), never printed.
+    # again only to grade that layer's words (ocr_trust.grade_layer), never printed.
     keep: tuple[int, ...] = ()
 
     def by_mode(self) -> dict[str, list[int]]:
@@ -157,7 +157,7 @@ def needs_ocr(doc: Document, working: Path) -> OcrPlan:
     invisible layer (render mode 3, someone else's OCR) is kept, as it was before the plan:
     Tesseract reads the NACA report's small capitals, the chemistry worksheet's "Ionic" and the
     permit's title worse than the layers those files carry. Its page is in `keep`: read again
-    only to grade the layer's words (#147)."""
+    only to grade the layer's words."""
     pages: dict[int, OcrPage] = {p.number: OcrPage("no-text", "redo")
                                  for p in doc.pages if p.kind is PageKind.SCANNED}
     keep: list[int] = []
@@ -274,7 +274,7 @@ def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
     the sidecar records that PDF's hash, so a crash between the two leaves a stale sidecar, never
     a wrong one. The temp directory is removed either way.
 
-    The plan's `keep` pages keep their own OCR layer and are not replaced (#147): the runner reads
+    The plan's `keep` pages keep their own OCR layer and are not replaced: the runner reads
     them only for their evidence, and their grades become the layer's (`_kept`, mode "keep"), so
     extraction can leave the layer's unreadable words out as it does reflow's own."""
     result = OcrResult(plan=plan)

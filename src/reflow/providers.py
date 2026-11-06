@@ -1,5 +1,5 @@
 """The AI providers a conversion may ask, their default models and prices, and the default
-budgets of each AI step (#138).
+budgets of each AI step.
 
 Kept in the base layer, apart from the passes that call the providers (reflow.analyze.enrich,
 reflow.analyze.label_assist and the assists that share its model), so that reflow.run can
