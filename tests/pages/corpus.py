@@ -31,7 +31,7 @@ from pathlib import Path
 import pikepdf
 import pypdfium2 as pdfium
 
-from reflow import budget, cachedir
+from reflow import budget, cachedir, checkout
 from reflow.ingest.ocr import make_runner
 from reflow.provenance import source_identity
 from reflow.stagecache import tool_versions
@@ -42,17 +42,7 @@ REPO = Path(__file__).resolve().parents[2]
 SPEC_DIR = Path(__file__).resolve().parent / "specs"
 
 
-def _main_checkout() -> Path:
-    """The main checkout, which every git worktree of the repository shares."""
-    try:
-        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
-        return Path(common).parent
-    except (OSError, subprocess.CalledProcessError):
-        return REPO
-
-
-MAIN = _main_checkout()
+MAIN = checkout.main_checkout(REPO)
 
 
 def _shared_root() -> Path:
@@ -66,8 +56,7 @@ def _shared_root() -> Path:
 def source(slug: str) -> Path:
     """The document's PDF. Some samples are gitignored and live only in the main checkout, so a
     fresh worktree reads them from there."""
-    here = REPO / DOCUMENTS[slug]
-    return here if here.exists() else MAIN / DOCUMENTS[slug]
+    return checkout.sample(REPO, DOCUMENTS[slug])
 
 
 # Entries are keyed by the code's hash, so branches with different code can share the cache.

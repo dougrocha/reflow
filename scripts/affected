@@ -22,7 +22,7 @@ offered as a first run while you iterate.
 The time of the quick suite depends on what the page-check harness's stage cache can reuse. Each
 stage is keyed by its code's import closure (reflow.stagecache.closure), which this script reads
 from the working tree.
-Standard library only, so any python3 runs it.
+Standard library only (reflow.stagecache, reflow.checkout), so any python3 runs it.
 """
 
 from __future__ import annotations
@@ -36,6 +36,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
+
+from reflow import stagecache   # noqa: E402  (standard library, reflow.cachedir and reflow.names only)
+from reflow.checkout import main_checkout   # noqa: E402
+
 SKILL = ".claude/skills/verify-parallel-conversion/SKILL.md"
 CHECKS_PY = "tests/pages/checks.py"
 SPEC_DIR = "tests/pages/specs"
@@ -132,9 +137,9 @@ AREAS = [
         "src/reflow/analyze/assist.py", "src/reflow/analyze/vision.py",
         "src/reflow/analyze/page_vision.py", "src/reflow/analyze/proposals.py",
         "src/reflow/analyze/polish.py"), ("unit",)),
-    Area("CLI, audit, worker budget, caches, provenance", (
+    Area("CLI, audit, worker budget, caches, provenance, checkout lookup", (
         "src/reflow/cli.py", "src/reflow/checks/**", "src/reflow/budget.py",
-        "src/reflow/cachedir.py", "src/reflow/provenance.py"), ("unit",)),
+        "src/reflow/cachedir.py", "src/reflow/provenance.py", "src/reflow/checkout.py"), ("unit",)),
     # A warm page-check run reads no stage-cache entry, so only this check proves that a cached
     # stage publishes what an uncached conversion does (#185).
     Area("Stage cache", ("src/reflow/stagecache.py", "tests/stage_equivalence.py"), ("unit",),
@@ -315,9 +320,6 @@ def coverage_files() -> list[str]:
 
 def stage_closures() -> dict[str, set[str]]:
     """The files each stage of the stage cache is keyed by, from reflow.stagecache itself."""
-    sys.path.insert(0, str(REPO / "src"))
-    from reflow import stagecache   # standard library, reflow.cachedir and reflow.names only
-
     def files(entries: tuple[str, ...]) -> set[str]:
         return {str(p.relative_to(REPO)) for p in stagecache.closure(entries, REPO / "src")}
 
@@ -678,9 +680,8 @@ def main(argv: list[str]) -> int:
     elif argv[:1] == ["--write-table"]:
         write_table()
     else:
-        main_checkout = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent
         ch = Change.of(argv)
-        print(report(ch, plan(ch), str(main_checkout / ".venv/bin/python")))
+        print(report(ch, plan(ch), str(main_checkout(REPO) / ".venv/bin/python")))
     return 0
 
 

@@ -50,7 +50,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 import pypdfium2 as pdfium  # noqa: E402
 
-from reflow import geometry, providers  # noqa: E402
+from reflow import checkout, geometry, providers  # noqa: E402
 from reflow.analyze import assist  # noqa: E402
 from reflow.analyze import form_regions as fr  # noqa: E402
 from reflow.analyze import form_repair as rp  # noqa: E402
@@ -77,13 +77,6 @@ NUM_CTX = 8192
 PAGE_TOKENS = 4096
 WORD = re.compile(r"[\w$%#/&'’-]+", re.U)
 FIELD = re.compile(r"(?<![\w.])(\d{1,3}[a-z]?)\.\s+(.*?)(?=(?<![\w.])\d{1,3}[a-z]?\.\s|$)")
-
-
-def main_checkout() -> Path:
-    import subprocess
-    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                            cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
-    return Path(common).parent
 
 
 def words(text: str) -> list[str]:
@@ -213,7 +206,7 @@ def main() -> None:
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "cache.json").unlink(missing_ok=True)   # every run asks: the cost is measured
-    site = main_checkout() / SITE
+    site = checkout.main_checkout(REPO) / SITE
     totals: dict[str, Counter] = {c: Counter() for c in ("ocr", "page/current", "page/targeted",
                                                          "region/raw", "region/checked")}
     page_ctl, page_tgt = Timed(args.model), Timed(args.model)
