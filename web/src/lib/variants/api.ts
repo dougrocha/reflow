@@ -1,10 +1,10 @@
-import { SAMPLE_DOCS } from "@/docs";
+import { sampleDoc } from "@/docs";
 import { buildsEnabled } from "@/lib/builds/gate";
 import type { JobRecord } from "@/lib/builds/record";
 import { getBuilds } from "@/lib/builds/system";
 import { crossSite, fail, json, notFound, perRequest } from "@/lib/http";
 import { docsRoot } from "@/lib/paths";
-import { KEY_SEPARATOR } from "@/pipelines";
+import { isKeyOf } from "@/pipelines";
 import { builtKeys } from "./built";
 import { ollamaModels } from "./ollama";
 import { staleKeys } from "./stale";
@@ -17,7 +17,7 @@ import { variantViews, type VariantsAnswer } from "./view";
  *  provenance check, about a second). */
 export async function getVariants(req: Request, slug: string): Promise<Response> {
   await perRequest();
-  if (!SAMPLE_DOCS.some((d) => d.slug === slug)) return notFound();
+  if (!sampleDoc(slug)) return notFound();
   const refused = crossSite(req);
   if (refused) return fail(403, refused);
   const built = await builtKeys(docsRoot(), slug);
@@ -28,7 +28,7 @@ export async function getVariants(req: Request, slug: string): Promise<Response>
     const b = getBuilds();
     await b.runner.pump();
     const { active, recent } = await b.store.snapshot(200);
-    jobs = [...active, ...recent].filter((j) => j.slug === slug || j.slug.startsWith(slug + KEY_SEPARATOR));
+    jobs = [...active, ...recent].filter((j) => isKeyOf(slug, j.slug));
     models = await ollamaModels();
   }
   const variants = variantViews(slug, built, jobs, builds, models);

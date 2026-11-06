@@ -245,3 +245,8 @@ const ENTRIES: Omit<SampleDoc, "collection">[] = [
 ];
 
 export const SAMPLE_DOCS: SampleDoc[] = ENTRIES.map((d) => ({ ...d, collection: collectionOf(d.source) }));
+
+const BY_SLUG = new Map(SAMPLE_DOCS.map((d) => [d.slug, d]));
+
+/** The sample document with this slug, if there is one. */
+export const sampleDoc = (slug: string): SampleDoc | undefined => BY_SLUG.get(slug);

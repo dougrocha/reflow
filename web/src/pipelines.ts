@@ -5,7 +5,7 @@
 // public/docs/<key>, its provenance record, its build jobs and its decisions. Each variant keeps
 // its options in its provenance, and its build info (#261) beside its transcript.
 
-import { SAMPLE_DOCS, type ConvertOptions, type SampleDoc } from "./docs";
+import { sampleDoc, type ConvertOptions, type SampleDoc } from "./docs";
 
 export type Pipeline = {
   /** The variant's short name: [a-z0-9_-], unique per document. */
@@ -91,13 +91,16 @@ export const variantKey = (slug: string, name: string = DEFAULT_PIPELINE) =>
 
 export type Variant = { key: string; doc: SampleDoc; pipeline: Pipeline };
 
+/** Whether `key` is the key of a variant of the document `slug`, the default's included. */
+export const isKeyOf = (slug: string, key: string) => key === slug || key.startsWith(slug + KEY_SEPARATOR);
+
 /** The document and pipeline of a storage key, or null when it names no variant of a sample. */
 export function variantOf(key: string): Variant | null {
   const at = key.indexOf(KEY_SEPARATOR);
   const slug = at < 0 ? key : key.slice(0, at);
   const name = at < 0 ? DEFAULT_PIPELINE : key.slice(at + 1);
   if (at >= 0 && name === DEFAULT_PIPELINE) return null; // the default's key is the slug alone
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = sampleDoc(slug);
   const pipeline = pipelineOf(name);
   return doc && pipeline ? { key, doc, pipeline } : null;
 }
