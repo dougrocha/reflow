@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { repo } from "../../scripts/freshness";
 import type { InspectNode } from "@/lib/inspect";
-import { blocksOf, compareColsFrom, fullTextsOf, diffColumn, diffWords, matchOf, moveCol, parseCols, pdfWordsOf, summarize } from "./compare";
+import { SIDECAR_TEXT_LIMIT, blocksOf, compareColsFrom, fullTextsOf, diffColumn, diffWords, matchOf, moveCol, parseCols, pdfWordsOf, summarize } from "./compare";
 import { compareUrl } from "./urls";
 
 const node = (id: string, role: string, bbox: number[], text = "", attrs: Record<string, unknown> = {}) =>
@@ -77,6 +79,11 @@ describe("the compare screen (#262)", () => {
     expect(moveCol(["a", "b", "c"], "c", 0)).toEqual(["c", "a", "b"]);
     expect(compareColsFrom("haiku", ["default", "docling", "haiku"])).toEqual(["default", "haiku"]);
     expect(compareColsFrom("default", ["default", "docling", "haiku"])).toEqual(["default", "docling"]);
+  });
+
+  test("SIDECAR_TEXT_LIMIT is the length the sidecar writer cuts a block's text at", () => {
+    const python = readFileSync(`${repo}/src/reflow/render/sidecars.py`, "utf8");
+    expect(Number(/^TEXT_LIMIT = (\d+)$/m.exec(python)?.[1])).toBe(SIDECAR_TEXT_LIMIT);
   });
 
   test("a block's whole text replaces the sidecar's, cut at 200 characters, so a late difference counts", () => {

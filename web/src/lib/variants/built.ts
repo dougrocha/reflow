@@ -1,8 +1,8 @@
 import { readdirSync } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { isKeyOf, variantKeysIn } from "@/pipelines";
 import { docsRoot } from "@/lib/paths";
-import { manifestPath } from "@/lib/published";
+import { builtAt } from "@/lib/published";
 import { variantViews, type VariantTab } from "./view";
 
 // Which variants of a document are published: the folders of public/docs with a manifest.
@@ -21,7 +21,7 @@ export function variantFolders(root: string): string[] {
 export async function builtKeys(root: string, slug: string): Promise<Set<string>> {
   const names = await readdir(root).catch(() => [] as string[]);
   const keys = [slug, ...variantKeysIn(names).filter((n) => isKeyOf(slug, n))];
-  const built = await Promise.all(keys.map((k) => stat(manifestPath(root, k)).then(() => k, () => null)));
+  const built = await Promise.all(keys.map((k) => builtAt(root, k).then((at) => (at === null ? null : k))));
   return new Set(built.filter((k): k is string => k !== null));
 }
 

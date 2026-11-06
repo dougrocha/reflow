@@ -7,7 +7,7 @@ import { SAMPLE_DOCS, sampleDoc } from "@/docs";
 import { DEFAULT_PIPELINE, variantKey } from "@/pipelines";
 import { SIDECAR_TEXT_LIMIT, blocksOf, parseCols } from "@/lib/compare";
 import { readDocument, readFullTexts, readPage, shownTitle } from "@/lib/docs-data";
-import { parsePage } from "@/lib/pages";
+import { clampPage, parsePage } from "@/lib/pages";
 import { builtVariants } from "@/lib/variants/built";
 import { pageImageSet } from "@/reflow/core";
 import { docBase, pageImagePath } from "@/lib/urls";
@@ -52,7 +52,7 @@ async function Compare({ params, searchParams }: {
   const originalKey = built.some((b) => b.name === DEFAULT_PIPELINE) ? slug : variantKey(slug, names[0]);
   const original = await readDocument(originalKey);
   const pageCount = original.pages ?? 1;
-  const page = Math.min(pageCount, Math.max(1, parsePage(query.page) ?? 1));
+  const page = clampPage(parsePage(query.page) ?? 1, pageCount);
 
   const [originalPage, ...reads] = await Promise.all([
     readPage(originalKey, page),

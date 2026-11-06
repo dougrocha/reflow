@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pageStem } from "./urls";
 
@@ -17,9 +17,19 @@ export async function readJson(path: string): Promise<unknown> {
   }
 }
 
-/** manifest.json: its existence is what makes a document built. */
-export const manifestPath = (docsRoot: string, key: string): string => join(docsRoot, key, "manifest.json");
+const manifestPath = (docsRoot: string, key: string): string => join(docsRoot, key, "manifest.json");
 export const readManifest = (docsRoot: string, key: string) => readJson(manifestPath(docsRoot, key));
+/** When a document was last published, as the modification time of its manifest.json (ms); null
+ *  when it has none, which is what "not built" means. The publication generation (publications.json)
+ *  says whether a read is current, not whether a document is built: a document published by an
+ *  older build has a manifest and no record. */
+export async function builtAt(docsRoot: string, key: string): Promise<number | null> {
+  try {
+    return Math.round((await stat(manifestPath(docsRoot, key))).mtimeMs);
+  } catch {
+    return null;
+  }
+}
 export const readReview = (docsRoot: string, key: string) => readJson(join(docsRoot, key, "review.json"));
 export const readBuildInfo = (docsRoot: string, key: string) => readJson(join(docsRoot, key, "build-info.json"));
 export const readDecisions = (docsRoot: string, key: string) => readJson(join(docsRoot, key, "decisions.json"));
