@@ -9,6 +9,8 @@ export type PublishedManifest = {
   title: string;
   /** Present when the converter found no title in the document and the title is the PDF's file name (analyze.title); the viewer then does not set it as a heading. */
   titleFromFileName?: true;
+  /** Present when page 1 opens with a title the converter found on it; the viewer then does not print the title above the page. */
+  titleOnPage?: true;
   /** BCP 47 language of the document. */
   lang: string;
   /** Text direction of the whole document. */
@@ -101,6 +103,10 @@ export const MANIFEST_SCHEMA: Schema = {
     },
     "titleFromFileName": {
       "description": "Present when the converter found no title in the document and the title is the PDF's file name (analyze.title); the viewer then does not set it as a heading.",
+      "const": true
+    },
+    "titleOnPage": {
+      "description": "Present when page 1 opens with a title the converter found on it; the viewer then does not print the title above the page.",
       "const": true
     },
     "lang": {

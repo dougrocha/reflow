@@ -105,7 +105,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
     manifest = make_manifest(doc, title=title, lang=lang, rtl=rtl, ltr_lang=ltr_lang,
-                             chunks=chunks, toc=inline, toc_complete=shown, labels=labels,
+                             chunks=chunks, toc=inline, toc_complete=shown, title_on_page=1 in r.title_pages,
+                             labels=labels,
                              page_widths=page_widths, version=version)
     (out_dir / MANIFEST_JSON).write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

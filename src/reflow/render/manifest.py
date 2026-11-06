@@ -71,7 +71,7 @@ def decode_size(k: int) -> int:
 
 def make_manifest(doc: Document, *, title: str, lang: str, rtl: bool, ltr_lang: str | None,
                   chunks: list[Chunk], toc: list[dict], toc_complete: bool,
-                  labels: dict[int, str], page_widths: tuple[int, ...], version: str) -> dict:
+                  title_on_page: bool, labels: dict[int, str], page_widths: tuple[int, ...], version: str) -> dict:
     """The whole of manifest.json, which the viewer reads (schema/manifest.schema.json).
 
     The most common page size is the default and only the pages that differ have an entry;
@@ -109,6 +109,9 @@ def make_manifest(doc: Document, *, title: str, lang: str, rtl: bool, ltr_lang: 
         "title": title,
         # The converter found no title and fell back to the file name (analyze.title).
         **({"titleFromFileName": True} if origin == "filename" else {}),
+        # Page 1 already opens with the title (a title the converter found on it, which no
+        # contents entry lists), so the viewer does not print it a second time.
+        **({"titleOnPage": True} if title_on_page else {}),
         "lang": lang,
         **({"ltrLang": ltr_lang} if ltr_lang else {}),
         "dir": "rtl" if rtl else "ltr",  # the text direction of the whole document
