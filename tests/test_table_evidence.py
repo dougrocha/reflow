@@ -5,7 +5,7 @@ import pytest
 from reflow.analyze.table_evidence import (
     compare,
     flag_structure,
-    heading_warning,
+    heading_warnings,
     numbers,
     table_warning,
 )
@@ -104,6 +104,10 @@ def test_repeated_cells_with_several_numbers_flag_collapsed_columns():
     assert table_warning(near_miss) is None
     assert table_warning(prose) is None
     assert table_warning(formula) is None
+
+
+def heading_warning(heading, siblings):
+    return heading_warnings(siblings).get(id(heading))
 
 
 def test_heading_fragments_flag_bare_numbers_and_adjacent_label_parts():
