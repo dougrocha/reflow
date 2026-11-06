@@ -16,8 +16,8 @@ import {
 import { COLUMN_DRAG, compareColsFrom } from "@/lib/compare";
 import type { VariantState, VariantTab, VariantView, VariantsAnswer } from "@/lib/variants/view";
 import { cn } from "@/lib/utils";
-import { variantKey, variantOf } from "@/pipelines";
-import { compareUrl } from "@/lib/urls";
+import { DEFAULT_PIPELINE, variantKey, variantOf } from "@/pipelines";
+import { compareUrl, inspectUrl, viewerUrl } from "@/lib/urls";
 
 /** The questions an API run may ask at most: the cap of each assist step it turns on. */
 const CAP = 25;
@@ -38,9 +38,8 @@ function StateIcon({ state, className }: { state: VariantState; className?: stri
 }
 
 /** The href of `key` in the same view, on the same page. */
-function hrefOf(key: string, view: "view" | "inspect", page: number | null): string {
-  return `/${view}/${key}${page ? `?page=${page}` : ""}`;
-}
+const hrefOf = (key: string, view: "view" | "inspect", page: number | null): string =>
+  (view === "view" ? viewerUrl : inspectUrl)({ slug: key, page });
 
 /**
  * The variants of a document as tabs (#262), and the build dropdown beside them. A tab is a built
@@ -92,7 +91,7 @@ export function VariantTabs({ slug, active, built, view, page }: {
 
   const builtNames = built.map((t) => t.name);
   const variantKeyOf = (name: string) => variantKey(slug, name);
-  const activeName = variantOf(active)?.pipeline.name ?? "default";
+  const activeName = variantOf(active)?.pipeline.name ?? DEFAULT_PIPELINE;
   const compareHref = compareUrl(slug, compareColsFrom(activeName, builtNames), page);
 
   async function load() {

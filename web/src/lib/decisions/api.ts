@@ -1,7 +1,7 @@
+import { buildsEnabled } from "../builds/gate";
 import { crossSite, fail, json, notFound, perRequest, readJsonObject } from "../http";
 import { SLUG_RE } from "../../pipelines";
 import { getBuilds, type Builds } from "../builds/system";
-import { decisionsEnabled } from "./gate";
 import { BODY_CAP, loopbackHost, sameOriginWrite } from "./http";
 import { fold, pending } from "./fold";
 import { append, isRefused, readStore } from "./store";
@@ -18,7 +18,9 @@ type Handler = (req: Request, b: Builds, slug: string) => Promise<Response>;
 
 async function guarded(req: Request, slug: string, handler: Handler): Promise<Response> {
   await perRequest();
-  if (!decisionsEnabled()) return notFound();
+  // Decisions are on exactly when builds are: a decision only takes effect through a build, so a
+  // server that cannot build has no use for a recorder.
+  if (!buildsEnabled()) return notFound();
   if (!loopbackHost(req)) return fail(403, "Decisions are recorded only from this machine.");
   const refused = req.method === "GET" || req.method === "HEAD" ? crossSite(req) : sameOriginWrite(req);
   if (refused) return fail(403, refused);

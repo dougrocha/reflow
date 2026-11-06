@@ -3,9 +3,8 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import type { ReviewBar } from "@/lib/inspect";
 import { InspectorWorkspace } from "@/components/inspector/Workspace";
-import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
-import { NotConvertedNotice } from "@/components/app/not-converted";
+import { NotConvertedWorkspace } from "@/components/app/not-converted";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS } from "@/docs";
 import { variantOf } from "@/pipelines";
@@ -14,7 +13,7 @@ import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
 import { builtVariants } from "@/lib/variants/built";
 import { issueType, itemFor, reviewNodeIds, suggestionText } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
-import { docBase, inspectUrl, itemUrl, pageImagePath, pdfHref, viewerUrl } from "@/lib/urls";
+import { docBase, inspectUrl, itemUrl, pageImagePath, viewerUrl } from "@/lib/urls";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
@@ -52,21 +51,7 @@ async function Inspector({
   if (!doc) notFound();
 
   const [data, variants] = await Promise.all([readDocument(slug), builtVariants(doc.slug)]);
-  if (!data.pages) {
-    const asked = parsePage(firstParam(query.page));
-    return (
-      <>
-        <RenderedFrom reads={[data]} />
-        <WorkspaceHeader slug={slug} title={doc.title} current="inspect" viewHref={viewerUrl({ slug, page: asked })} inspectHref={inspectUrl({ slug, page: asked })} variants={variants} page={asked} />
-        <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
-          <div className="mx-auto max-w-2xl">
-            <h2 className="sr-only">Not converted yet</h2>
-            <NotConvertedNotice slug={slug} pdfHref={pdfHref(doc.slug)} title={doc.title} />
-          </div>
-        </main>
-      </>
-    );
-  }
+  if (!data.pages) return <NotConvertedWorkspace data={data} slug={slug} doc={doc} current="inspect" page={parsePage(firstParam(query.page))} variants={variants} />;
 
   // The review walk: review.json's order, the least trustworthy page first, the order the
   // dashboard's first-issue link opens. ?item= selects one item; without ?page=, the item's page
