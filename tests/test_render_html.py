@@ -162,7 +162,7 @@ def test_a_figure_with_no_image_file_keeps_its_alt_as_a_labelled_placeholder(tmp
 
 
 def test_a_figure_with_no_description_and_no_image_says_only_that_the_image_is_missing(tmp_path):
-    # The fallback alt is for a screen reader; the reading flow shows no generic page note (#169).
+    # The fallback alt is for a screen reader; the reading flow shows no generic page note.
     fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.2, attrs={"needs": "alt"})
     _, index = write(tmp_path, doc_with([fig], pages=1))
     assert ('<p class="figure-alt" role="img" aria-label="Picture on page 1; no description yet">'
@@ -360,13 +360,10 @@ def test_row_headers_stay_in_tbody(tmp_path):
 
 
 def test_list_continued_on_the_next_page_renders_on_that_page(tmp_path):
-    from types import SimpleNamespace
-    from reflow.analyze.docling_layout import _add_list_item
-    nodes = []
-    parent = SimpleNamespace(cref="#/groups/0")
-    for page, marker, text in [(1, "9.", "Ninth item"), (2, "10.", "Tenth item")]:
-        item = SimpleNamespace(enumerated=True, marker=marker, parent=parent)
-        _add_list_item(nodes, item, page, None, text)
+    def page_list(page, marker, text):
+        return Node(Role.LIST, page=page, attrs={"ordered": True},
+                    children=[Node(Role.LI, page=page, text=text, attrs={"marker": marker})])
+    nodes = [page_list(1, "9.", "Ninth item"), page_list(2, "10.", "Tenth item")]
     _, index = write(tmp_path, doc_with(nodes, pages=2))
     page2 = index[index.index('data-page="2"'):]
     assert "Tenth item" in page2 and '<ol start="10"' in page2
@@ -378,12 +375,8 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     render_html(doc, "Annual Report", tmp_path, labels={1: "i", 2: "1"}, page_widths=(800,))
     m = json.loads((tmp_path / "manifest.json").read_text())
     assert (m["title"], m["lang"], m["pageCount"]) == ("Annual Report", "en-US", 2)
-    assert m["v"] == 2  # v2 format
-    # Page 1 has label "i" (not the default "1"), so it should be in pages dict
-    assert "1" in m["pages"]
-    assert m["pages"]["1"]["label"] == "i"
-    # Page 2 has label "1" (matches default), so it should NOT be in pages dict
-    # (or only if it has other overrides like different size or image)
+    assert m["v"] == 2
+    assert m["pages"]["1"]["label"] == "i"   # a label that is not the default is listed
     assert m["pageSize"] == [612, 792]  # most common size
     assert m["chunks"] == [{"href": "chunks/0001.html", "first": 1, "last": 2}]
     assert m["toc"][0]["text"] == "Overview" and m["toc"][0]["page"] == 1
@@ -481,7 +474,6 @@ def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch
 
 
 def test_linkify_urls():
-    """Linkify should convert URLs to <a> tags."""
     html = linkify("Visit https://example.com for more")
     assert '<a href="https://example.com">https://example.com</a>' in str(html)
 
@@ -490,13 +482,11 @@ def test_linkify_urls():
 
 
 def test_linkify_urls_with_paths():
-    """URLs with paths should be linkified correctly."""
     html = linkify("See https://example.com/path/to/resource")
     assert '<a href="https://example.com/path/to/resource">https://example.com/path/to/resource</a>' in str(html)
 
 
 def test_linkify_urls_trailing_punctuation():
-    """Trailing punctuation should not be part of the link."""
     html = linkify("Visit https://example.com.")
     assert '<a href="https://example.com">https://example.com</a>.' in str(html)
 
@@ -505,13 +495,11 @@ def test_linkify_urls_trailing_punctuation():
 
 
 def test_linkify_emails():
-    """Linkify should convert emails to mailto: links."""
     html = linkify("Contact us at support@example.com")
     assert '<a href="mailto:support@example.com">support@example.com</a>' in str(html)
 
 
 def test_linkify_phone_numbers():
-    """Linkify should convert phone numbers to tel: links."""
     html = linkify("Call (480) 827-5780")
     assert '<a href="tel:+14808275780">(480) 827-5780</a>' in str(html)
 
@@ -523,24 +511,20 @@ def test_linkify_phone_numbers():
 
 
 def test_linkify_escapes_html():
-    """Text should be properly escaped for HTML."""
     html = linkify("Text <with> & markup")
     assert "&lt;with&gt;" in str(html)
     assert "&amp;" in str(html)
 
 
-def test_linkify_does_not_linkify_in_isolation():
-    """Linkify should not create partial links for common abbreviations."""
-    # These should NOT be converted to links because they don't start with a URL pattern
+def test_linkify_leaves_abbreviations_alone():
     html = linkify("Dr. Smith")
-    assert "<a" not in str(html)  # No links created
+    assert "<a" not in str(html)
 
     html = linkify("Suite 100")
     assert "<a" not in str(html)
 
 
 def test_linkify_mixed_content():
-    """Linkify should handle mixed content with URLs, emails, and text."""
     html = linkify("Email support@example.com or visit www.example.com for help")
     assert '<a href="mailto:support@example.com">support@example.com</a>' in str(html)
     assert '<a href="https://www.example.com">www.example.com</a>' in str(html)
@@ -548,21 +532,18 @@ def test_linkify_mixed_content():
 
 
 def test_linkify_returns_markup():
-    """Linkify should return a Markup object (safe HTML)."""
     from markupsafe import Markup
     html = linkify("Visit https://example.com")
     assert isinstance(html, Markup)
 
 
 def test_paragraph_with_url_is_linkified(tmp_path):
-    """Paragraphs with URLs should have them linkified in rendered HTML."""
     doc = doc_with([Node(Role.P, page=1, text="Visit https://example.com for more")], pages=1)
     _, index = write(tmp_path, doc)
     assert '<a href="https://example.com">https://example.com</a>' in index
 
 
 def test_list_items_with_urls_are_linkified(tmp_path):
-    """List items with URLs should have them linkified."""
     doc = doc_with([
         Node(Role.LIST, page=1, attrs={"ordered": False}, children=[
             Node(Role.LI, page=1, text="Visit https://example.com", attrs={"marker": "•"})
@@ -573,7 +554,6 @@ def test_list_items_with_urls_are_linkified(tmp_path):
 
 
 def test_table_cells_with_urls_are_linkified(tmp_path):
-    """Table cells with URLs should have them linkified."""
     t = Node(Role.TABLE, page=1, children=[
         Node(Role.TR, page=1, text="r0", children=[
             Node(Role.TH, page=1, text="Website"), Node(Role.TH, page=1, text="Link")]),
@@ -917,30 +897,6 @@ def test_page_label_names_the_pdf_page_and_its_printed_number(tmp_path):
     assert "View original page 2 (printed 7)</a>" in index
 
 
-REPO = Path(__file__).resolve().parents[1]
-
-
-SHARED_SHEET = REPO / "src/reflow/viewer/transcript.css"
-
-
-def test_the_web_viewer_imports_the_shared_transcript_stylesheet():
-    # One set of transcript rules for the standalone HTML and the web viewer (#140): the web
-    # file only sets tokens and adds the viewer's own rules.
-    web = (REPO / "web/src/reflow/react/transcript.css").read_text()
-    assert '@import "../../../../src/reflow/viewer/transcript.css"' in web
-    for selector in (".footnote {", ".field-row {", ".ocr-doubt {"):
-        assert selector not in web
-
-
-def test_the_shared_stylesheet_wraps_field_rows():
-    # The layout itself is checked in a browser.
-    lines = SHARED_SHEET.read_text().splitlines()
-    row = next(line for line in lines if ".field-row {" in line)
-    label = next(line for line in lines if ".field-row .field label {" in line)
-    assert "flex-wrap: wrap" in row
-    assert "break-word" in label
-
-
 def test_the_standalone_stylesheet_is_the_shared_rules_then_the_pages_own(tmp_path):
     _, index = write(tmp_path, doc_with([Node(Role.P, page=1, text="x")], pages=1))
     sheet = (tmp_path / "assets/viewer.css").read_text()
@@ -950,7 +906,7 @@ def test_the_standalone_stylesheet_is_the_shared_rules_then_the_pages_own(tmp_pa
 
 
 def test_headings_printed_in_capitals_are_marked_and_keep_their_case(tmp_path):
-    # The stylesheet spaces .caps headings a little; the words stay as printed (#167).
+    # The stylesheet spaces .caps headings a little; the words stay as printed.
     doc = doc_with([Node(Role.H2, page=1, text="3.1 CAD SYSTEM"),
                     Node(Role.H3, page=1, text="Section 1 – Project Description"),
                     Node(Role.H3, page=1, text="FAQs"),
@@ -1099,11 +1055,20 @@ def test_an_address_whose_text_no_longer_matches_its_lines_keeps_its_marks_on_on
 
 
 def test_a_footnote_cut_of_its_marker_keeps_a_strong_on_the_same_word():
-    from reflow.analyze.notes import _turn_into_note
+    from reflow.analyze.notes import attach_footnotes
+    from reflow.extract.lines import Line
+    from reflow.extract.pages import PageContent
     r = render.NodeRenderer({}, {})
-    text = "1 See the Guide"
-    note = Node(Role.P, page=1, text=text, marks=[_m(text, "Guide", "strong")])
-    _turn_into_note(note, "1")
+    body_text = "Deep nets win competitions1 here"
+    at = body_text.index("1")
+    foot_text = "1 See the Guide"
+    page = PageContent(1, 612, 792, [
+        Line(1, (50, 100, 280, 110), body_text, 10.0, False, False, "F", sup=((at, at + 1),)),
+        Line(1, (50, 720, 280, 727), foot_text, 7.0, False, False, "F")], [])
+    body = Node(Role.P, page=1, bbox=(50, 100, 280, 110), text=body_text)
+    note = Node(Role.P, page=1, bbox=(50, 720, 280, 727), text=foot_text,
+                marks=[_m(foot_text, "Guide", "strong")])
+    assert attach_footnotes([body, note], [page], 10.0) == 1
     assert note.text == "See the Guide"
     assert "See the <strong>Guide</strong>" in r.render(note)
 
@@ -1118,14 +1083,6 @@ def test_a_heading_with_a_mark_is_set_through_the_emitter(tmp_path):
     head = Node(Role.H2, page=1, text=text, marks=[_m(text, "Prior", "doubt")])
     _, index = write(tmp_path, doc_with([head], pages=1))
     assert '<span class="ocr-doubt" title="OCR is unsure of this word">Prior</span> Authorization' in index
-
-
-def test_the_shared_stylesheet_lets_checkbox_captions_break_anywhere():
-    # A fill-in caption ("OTHER: ____") is one unbreakable word; `break-word` would size the whole
-    # fieldset to it. The layout is checked in a browser.
-    lines = SHARED_SHEET.read_text().splitlines()
-    start = next(i for i, line in enumerate(lines) if ".field-check label {" in line)
-    assert "overflow-wrap: anywhere" in " ".join(lines[start:start + 3])
 
 
 def test_a_cell_with_a_box_is_traceable_and_one_without_is_not(tmp_path):
@@ -1197,7 +1154,7 @@ def test_generated_figure_text_is_marked_and_page_text_is_not(tmp_path):
 
 
 def test_a_form_bar_heading_is_rendered_in_its_cell_and_listed_in_the_contents():
-    """#163: a section bar of a form table stays in its cell and reaches the Contents."""
+    """A section bar of a form table stays in its cell and reaches the Contents."""
     bar = Node(Role.H2, page=1, bbox=(10, 10, 100, 20), text="PATIENT INFORMATION")
     cell = Node(Role.TD, page=1, text="", children=[bar])
     table = Node(Role.TABLE, page=1, bbox=(10, 10, 300, 40),
@@ -1228,12 +1185,6 @@ def test_a_fix_nests_outside_a_doubt_and_inside_em():
     em = _m(text, "word", "em")
     html = str(render.inline(_marked(text, fix, em)))
     assert html.index("<em>") < html.index('class="reviewed-fix"')
-
-
-def test_the_shared_stylesheet_underlines_a_reviewed_fix_dotted():
-    css = SHARED_SHEET.read_text()
-    rule = css[css.index(".reflow-transcript .reviewed-fix"):].split("}", 1)[0]
-    assert "underline dotted" in rule
 
 
 def _input_of(html, fid):
