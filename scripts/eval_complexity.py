@@ -37,7 +37,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from reflow import checkout, providers  # noqa: E402
 from reflow.analyze import ask  # noqa: E402
-from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import page_vision as pv  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402

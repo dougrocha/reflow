@@ -242,16 +242,6 @@ def pytest_configure(config: pytest.Config) -> None:
         os.environ["REFLOW_PAGE_CHECKS_QUICK"] = "1"
 
 
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if (os.environ.get("REFLOW_PAGE_CHECKS_QUICK") or os.environ.get("REFLOW_GOLDEN_QUICK") or "") in ("", "0"):
-        return
-    skip = pytest.mark.skip(reason="quick mode: calibration counts whole documents")
-    for item in items:
-        # The queue-size cap still runs, over the documents quick mode converts whole.
-        if "test_calibration" in item.nodeid and "test_queue_stays_usable" not in item.nodeid:
-            item.add_marker(skip)
-
-
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """A page-check session ends by evicting from the shared caches by size and age
     (tests/pages/corpus.py `prune`), and says what it removed. A session that only collects

@@ -11,7 +11,7 @@ wrapped to time each figure; nothing else changes.
 
 ROUTE is `local` or `ollama:TAG`. Run one route per process, so the in-process model is freed
 when the process ends. Before the documents, the route's model is loaded once and timed (the
-first load): for Ollama, `ollama stop TAG` and then an empty /api/generate; for `local`, the
+first load): for Ollama, unload it and then an empty /api/generate; for `local`, the
 model load. nvidia-smi memory.used is sampled through the run, and the peak above the idle
 reading before the load is the video memory. The harness stops only the Ollama model it loaded.
 
@@ -29,19 +29,29 @@ import json
 import random
 import shutil
 import statistics
-import subprocess
 import sys
-import threading
 import time
-import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "scripts"))
 
-MAIN = Path("/home/doug/dev/reflow")   # the gitignored samples live in the main checkout
-SAMPLES = MAIN / "samples"
-HOST = "http://localhost:11434"
+from benchlib import (  # noqa: E402
+    GpuSampler,
+    gpu_processes,
+    ollama_api,
+    ollama_host,
+    ollama_loaded,
+    ollama_stop,
+    percentile,
+    route_dir,
+    track_usage,
+)
+
+from reflow import checkout  # noqa: E402
+
+SAMPLES = checkout.main_checkout(REPO) / "samples"   # the gitignored samples live there
 
 # slug -> source under samples/. #192 names the Carmel, budget and audit samples; the RFP
 # diagrams and the flyer are the comparison set; the tri-fold (photos) and the NCHS chart
@@ -60,91 +70,12 @@ DOCS = {
 DRAFT_WARNS = ("suggested-alt", "suggested-description", "suggested-alt-uncertain")
 
 
-def route_dir(work: Path, route: str) -> Path:
-    return work / route.replace("/", "_").replace(":", "_")
-
-
-class Sampler:
-    """One nvidia-smi process started (and stopped) by this harness, sampling memory.used."""
-
-    def __init__(self, interval_ms: int = 250) -> None:
-        self.samples: list[tuple[float, float]] = []
-        self.proc = subprocess.Popen(
-            ["nvidia-smi", "-lms", str(interval_ms), "--query-gpu=memory.used",
-             "--format=csv,noheader,nounits"], stdout=subprocess.PIPE, text=True)
-        threading.Thread(target=self._read, daemon=True).start()
-
-    def _read(self) -> None:
-        for line in self.proc.stdout:
-            try:
-                self.samples.append((time.time(), float(line)))
-            except ValueError:
-                continue
-
-    def window(self, t0: float, t1: float) -> list[float]:
-        return [m for t, m in list(self.samples) if t0 <= t <= t1]
-
-    def close(self) -> None:
-        self.proc.terminate()
-        self.proc.wait(timeout=10)
-
-
-def api(path: str, body: dict | None = None, timeout: float = 30) -> dict:
-    request = urllib.request.Request(
-        HOST + path, json.dumps(body).encode() if body is not None else None,
-        {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read())
-
-
-def loaded(tag: str) -> dict | None:
-    """The running model `tag`; Ollama names a tag given without one `TAG:latest`."""
-    names = {tag, tag if ":" in tag.rpartition("/")[2] else f"{tag}:latest"}
-    return next((m for m in api("/api/ps").get("models", []) if m["name"] in names), None)
-
-
-def stop_model(tag: str) -> None:
-    """Unload only this model, and wait until Ollama reports it gone."""
-    if loaded(tag) is None:
-        return
-    subprocess.run(["ollama", "stop", tag], capture_output=True, timeout=120)
-    for _ in range(120):
-        if loaded(tag) is None:
-            return
-        time.sleep(0.5)
-    raise RuntimeError(f"{tag} is still loaded after ollama stop")
-
-
-def gpu_processes() -> list[str]:
-    out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory",
-                          "--format=csv,noheader"], capture_output=True, text=True).stdout
-    procs = []
-    for line in filter(str.strip, out.splitlines()):
-        pid, rest = line.split(",", 1)
-        command, mib = rest.rsplit(",", 1)   # the command line may hold commas
-        procs.append(f"{pid.strip()} {Path(command.split()[0]).name} {mib.strip()}")
-    return procs
-
-
-def track_usage(client) -> dict:
-    """Wrap `client.ask` so `stats["last"]` holds what the server reported for its latest reply."""
-    stats: dict = {"last": {}}
-    ask = client.ask
-
-    def asked(*args, **kwargs):
-        reply = ask(*args, **kwargs)
-        stats["last"] = dict(reply.usage.stats)
-        return reply
-
-    client.ask = asked
-    return stats
-
-
 def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = None) -> None:
     import reflow.convert as rc
     import reflow.pipeline as rp
     from reflow.analyze import enrich, vision
 
+    host = ollama_host()
     kind, _, tag = route.partition(":")
     if kind not in ("local", "ollama") or (kind == "ollama") != bool(tag):
         raise SystemExit("ROUTE is local or ollama:TAG")
@@ -190,18 +121,19 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
         return timed(provider) if name in ("local", "ollama") and current["doc"] else provider
 
     rp.make_provider = make_provider
-    sampler = Sampler()
+    sampler = GpuSampler("memory.used", 250)
     try:
         time.sleep(1.0)
         if kind == "ollama":
-            stop_model(tag)
+            ollama_stop(host, tag)
             time.sleep(1.0)
         t_idle = time.time()
         time.sleep(3.0)
-        record["idle_mib"] = statistics.fmean(sampler.window(t_idle, time.time()))
+        record["idle_mib"] = statistics.fmean(sampler.values(t_idle, time.time()))
         t_load = time.time()
         if kind == "ollama":
-            reply = api("/api/generate", {"model": tag, "keep_alive": "30m"}, timeout=900)
+            reply = ollama_api(host, "/api/generate", {"model": tag, "keep_alive": "30m"},
+                               timeout=900)
             record["ollama_load_s"] = reply.get("load_duration", 0) / 1e9
         else:
             enrich.make_provider("local").client._load()
@@ -224,10 +156,10 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
             del summary
         record["docs"] = docs
         t_end = time.time()
-        record["peak_mib"] = max(sampler.window(t_load, t_end), default=float("nan"))
+        record["peak_mib"] = max(sampler.values(t_load, t_end), default=float("nan"))
         record["peak_above_idle_mib"] = record["peak_mib"] - record["idle_mib"]
         if kind == "ollama":
-            ps = loaded(tag) or {}
+            ps = ollama_loaded(host, tag) or {}
             record.update(ps_size=ps.get("size"), ps_size_vram=ps.get("size_vram"),
                           ps_context=ps.get("context_length"))
         else:
@@ -252,7 +184,7 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
         sampler.close()
         rp.make_provider = real
         if kind == "ollama":
-            stop_model(tag)
+            ollama_stop(host, tag)
         record["gpu_processes_after"] = gpu_processes()
         (base / "run.json").write_text(json.dumps(record, indent=1, ensure_ascii=False))
 
@@ -282,15 +214,6 @@ def figures(out: Path) -> list[dict]:
                      "alt": a.get("alt", ""), "description": a.get("description", ""),
                      "reviewed": a.get("reviewed"), "crop": str(crop[node.id])})
     return rows
-
-
-def percentile(values: list[float], q: float) -> float:
-    ordered = sorted(values)
-    if not ordered:
-        return float("nan")
-    k = (len(ordered) - 1) * q
-    lo, hi = int(k), min(int(k) + 1, len(ordered) - 1)
-    return ordered[lo] + (ordered[hi] - ordered[lo]) * (k - lo)
 
 
 def report(works: list[Path], csv_path: Path, sheet: Path) -> None:

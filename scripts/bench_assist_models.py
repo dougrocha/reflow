@@ -29,9 +29,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import threading
 import time
-import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
@@ -53,7 +51,6 @@ from reflow.model import Document  # noqa: E402
 
 MODELS = ["qwen3-vl:8b", "gemma4:12b", "gemma4:e4b", "ornith-1.5:9b", "bonsai-2:9b",
           "clef-flash:9b", "d1:3b"]
-HOST = "http://localhost:11434"
 KWH_PRICE = 0.15            # dollars per kWh, the assumed electricity price
 TIMEOUT = 180.0
 SAMPLE_SEED = 20261021   # the fixed sample of questions asked again for determinism
@@ -124,7 +121,7 @@ def ollama(*args: str) -> str:
 
 
 def api(path: str, body: dict | None = None) -> dict:
-    return benchlib.ollama_api(HOST, path, body)
+    return benchlib.ollama_api(benchlib.ollama_host(), path, body)
 
 
 def loaded_models() -> list[str]:
@@ -543,7 +540,7 @@ def ground_truth(data: dict, items_by_id: dict) -> dict:
 
 def record(summary: dict, rows: list[dict], items_by_id: dict) -> None:
     """Merge each model's answers (its first run with no failed question) into the replay caches."""
-    for model, s in summary.items():
+    for model in summary:
         mrows = sorted((r for r in rows if r["model"] == model), key=lambda r: r["run"])
         pick = next((r for r in mrows if all(x["status"] == "ok" for x in r["results"])), mrows[0])
         cache = build_cache(items_by_id, pick["results"], model)
