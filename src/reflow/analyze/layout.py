@@ -10,10 +10,8 @@ lives in its own module.
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
-from dataclasses import replace
 
 from reflow.patterns import CAPTION_BLOCK
 from reflow.extract.drawings import MIN_RULED_RULES
@@ -74,7 +72,6 @@ from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.extract.scan import visible_ocr
-from reflow.ingest.ocr_trust import PEN_UNREAD
 from reflow.analyze.tables.aligned import aligned_tables
 from reflow.extract.tables.cells import TableData, TableMethod
 from reflow.analyze.tables.records import split_records
