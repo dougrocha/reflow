@@ -20,6 +20,7 @@ from reflow.names import PASSAGES_JSONL
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import annotated_text
 from reflow.render.tables import header_rows
+from reflow.text_quality import squash
 
 PASSAGES_SCHEMA = 1
 TABLE_GROUP_CHARS = 900
@@ -82,7 +83,7 @@ def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage
             # The first child is the section's heading: a passage under the headings above it,
             # then it joins the trail of everything the section holds.
             heading, rest = heading_of(node), node.children[1:]
-            title = " ".join((heading.text or "").split()) if heading is not None else ""
+            title = squash(heading.text or "") if heading is not None else ""
             if heading is not None and heading.role in HEADING_ROLES:
                 yield from _text_passage(heading, "h", trail, "")
             yield from _walk(rest, [*headings, title] if title else headings, "")
@@ -129,7 +130,7 @@ def _figure_passage(node: Node, trail: str) -> Iterator[Passage]:
     if resolved.source != "author" or not _has_content(resolved.text):
         return
     caption = next((c for c in node.children if c.role == Role.CAPTION), None)
-    caption_text = " ".join((caption.text or "").split()) if caption is not None else ""
+    caption_text = squash(caption.text or "") if caption is not None else ""
     yield Passage(node.id, node.page, node.bbox, "fig", resolved.text, trail,
                   _clip_end(caption_text, LEAD_CHARS))
 
@@ -170,7 +171,7 @@ def table_groups(table: Node) -> Iterator[tuple[int, str]]:
 def _row_text(tr: Node) -> str:
     """A row's cells joined by " | ", each with its annotations (render.annotations): a
     calendar day reads "02 — Closed / Holiday — Labor Day"."""
-    cells = [" ".join(annotated_text(c).split()) for c in tr.children]
+    cells = [squash(annotated_text(c)) for c in tr.children]
     return " | ".join(cells) if any(cells) else ""
 
 
@@ -178,7 +179,7 @@ def _lead_in(siblings: list[Node], i: int) -> str:
     """The paragraph just before a list or table, when it ends in a colon."""
     before = siblings[i - 1] if i else None
     if before is not None and before.role == Role.P:
-        text = " ".join((before.text or "").split())
+        text = squash(before.text or "")
         if text.endswith(":"):
             return _clip_start(text, LEAD_CHARS)
     return ""
@@ -190,7 +191,7 @@ def _table_lead(table: Node, siblings: list[Node], i: int) -> str:
     before = siblings[i - 1] if i else None
     if caption is None and before is not None and before.role == Role.CAPTION:
         caption = before
-    text = " ".join((caption.text or "").split()) if caption is not None else ""
+    text = squash(caption.text or "") if caption is not None else ""
     return _clip_end(text, LEAD_CHARS) if text else _lead_in(siblings, i)
 
 

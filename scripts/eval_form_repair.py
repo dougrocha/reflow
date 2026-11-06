@@ -58,6 +58,7 @@ from reflow.analyze.form_regions import Task  # noqa: E402
 from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document  # noqa: E402
+from reflow.text_quality import squash  # noqa: E402
 
 SITE = "samples/azblue/site"
 # (slug, page, scanned): the development page first, then the held-out ones.
@@ -86,7 +87,7 @@ def words(text: str) -> list[str]:
 def fields_of(text: str) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for line in text.splitlines():
-        for m in FIELD.finditer(" ".join(line.split())):
+        for m in FIELD.finditer(squash(line)):
             out.setdefault(m.group(1), words(m.group(2)))
     return out
 

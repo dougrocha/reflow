@@ -42,10 +42,11 @@ from typing import TYPE_CHECKING
 from reflow.providers import ASSIST_MODELS, DEFAULT_ASSIST_PROVIDER, STRUCTURE_MAX_CALLS
 from reflow import geometry
 from reflow.analyze import ask
-from reflow.analyze.ask import ChoiceProvider, norm
+from reflow.analyze.ask import ChoiceProvider
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
 from reflow.model import BBox, Document, HEADING_ROLES, Node, Role, Source
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -140,7 +141,7 @@ class StructureQuestion(ask.Question):
 
 
 def formish(text: str) -> bool:
-    t = " ".join(text.split())
+    t = squash(text)
     return bool(FORMISH.search(t) or t.endswith(":") or len(t) >= LONG_CHARS
                 or (t.endswith(".") and len(t.split()) >= 6))
 
@@ -168,7 +169,7 @@ def questions(doc: Document) -> list[StructureQuestion]:
         if not (near or formish(node.text)):
             continue
         out.append(StructureQuestion(
-            node.page, node.id, node.role.value, node.bbox, norm(node.text),
+            node.page, node.id, node.role.value, node.bbox, squash(node.text),
             float(node.attrs.get("font_size") or 0.0), tuple(_around(node, i, flat, controls))))
     return out
 
@@ -182,7 +183,7 @@ def _around(node: Node, index: int, flat: list[Node], controls: list[Node]) -> l
                     or not other.bbox or other.page != node.page:
                 continue
             if geometry.edge_distance(node.bbox, other.bbox) <= NEIGHBOUR_RADIUS:
-                found.append(Neighbour(where, other.role.value, norm(other.text), other.bbox))
+                found.append(Neighbour(where, other.role.value, squash(other.text), other.bbox))
             break
     for c in sorted((c for c in controls if c.page == node.page), key=lambda c: geometry.edge_distance(node.bbox, c.bbox)):
         if geometry.edge_distance(node.bbox, c.bbox) <= NEIGHBOUR_RADIUS and len(found) < 6:

@@ -24,6 +24,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from reflow.text_quality import squash
+
 
 @dataclass(frozen=True)
 class InputPurpose:
@@ -90,12 +92,12 @@ def _normal(text: str) -> str:
     text = re.sub(r"^\W*\d+[a-z]?[.):]?\s+", "", text)   # a line number: "6 City", "1a. First name"
     text = re.sub(r"e[\s-]mail", "email", text)
     text = re.sub(r"['’]s\b", "", text)
-    return " ".join(re.sub(r"[^a-z]+", " ", text).split())
+    return squash(re.sub(r"[^a-z]+", " ", text))
 
 
 def _all_words(text: str) -> str:
     """Lower case words, with the parenthetical hints kept ("Email (spouse)", "(area code)")."""
-    return " ".join(re.sub(r"[^a-z]+", " ", text.lower()).split())
+    return squash(re.sub(r"[^a-z]+", " ", text.lower()))
 
 
 def _words(*texts: str | None) -> set[str]:

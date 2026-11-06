@@ -40,10 +40,6 @@ SCALE = 2.0              # crop pixels per point
 CROP_PAD = 12.0          # points of page around the boxes a question is about
 
 
-def norm(text: str) -> str:
-    return " ".join(text.split())
-
-
 def clip_ends(text: str, limit: int) -> str:
     """Text as sent to the model: a long caption keeps its start and end, so a wrapped caption's
     closing words stay visible. Only the text shortens; the id and box that identify it do not."""

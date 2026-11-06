@@ -8,6 +8,7 @@ from itertools import combinations
 
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.patterns import LEADER_TAIL, NUMBER, NUMBER_WITH_NOTE
+from reflow.text_quality import squash
 
 # Marks that fill a cell of a checklist grid on their own ("●" under each age it applies to).
 CELL_MARKS = frozenset("●○◆✓✔✗✘")  # not boxes: "■ I moved out …" is a form (see analyze.forms)
@@ -82,7 +83,7 @@ def ink(text: str) -> float:
 
 
 def read_cell(line: Line) -> Cell | None:
-    text = " ".join(line.text.split())
+    text = squash(line.text)
     stripped = LEADER_TAIL.sub("", text).strip()
     if not stripped or not any(ch.isalnum() or ch in "–—−-" + SOFT_HYPHEN or ch in CELL_MARKS
                                for ch in stripped):

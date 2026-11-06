@@ -41,6 +41,7 @@ from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData, TableMethod
 from reflow.model import BBox, HEADING_ROLES, LabelSource, Node, Role, Source
+from reflow.text_quality import squash
 
 
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
@@ -96,7 +97,7 @@ LEADER_TAIL = re.compile(r"(?:\s*\.){3,}\s*$|(?:\s+\.){2,}\s*$")  # dots that le
 
 
 def norm(text: str) -> str:
-    return " ".join(text.replace(SOFT_HYPHEN, "").split())
+    return squash(text.replace(SOFT_HYPHEN, ""))
 
 
 @dataclass

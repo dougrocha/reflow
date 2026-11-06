@@ -44,6 +44,7 @@ from reflow.analyze import direct_html
 from reflow.analyze.vision import (OCR_PROMPT, AnthropicVision, OllamaVision, ProviderError,
                                    Reply, VisionImage)
 from reflow.model import Fact, Node, Role, Source
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -583,7 +584,7 @@ def _join_tables(a: Node, b: Node) -> None:
 
 
 def _row_text(row: Node) -> list[str]:
-    return [" ".join((c.text or "").split()) for c in row.children]
+    return [squash(c.text or "") for c in row.children]
 
 
 __all__ = ["AnthropicReader", "Cache", "OllamaReader", "PageInput", "Reader", "Reading",

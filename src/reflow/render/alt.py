@@ -14,6 +14,7 @@ from typing import Literal
 
 from reflow.model import (AI_DRAFTED, Document, FigureRole, HEADING_ROLES, Node, Role, figure_role,
                           is_ai_draft)
+from reflow.text_quality import squash
 
 type AltSource = Literal["reviewer", "reflow", "ai-draft", "decorative", "caption-kind", "author",
                          "fallback"]
@@ -29,7 +30,7 @@ class Alt:
 
 def same_words(a: str, b: str) -> bool:
     """Whether two texts are the same words, whatever their spacing and case."""
-    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+    return squash(a).casefold() == squash(b).casefold()
 
 
 def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:
@@ -49,7 +50,7 @@ def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:
     """
     a = node.attrs
     role = figure_role(node)
-    alt = " ".join(str(a.get("alt") or "").split())
+    alt = squash(str(a.get("alt") or ""))
     caption = next((c.text or "" for c in node.children if c.role == Role.CAPTION), "")
 
     def kind() -> str:
@@ -72,7 +73,7 @@ def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:
         return Alt(kind(), "caption-kind", role)
     if alt:
         return Alt(alt, "author", role)
-    under = f" under “{' '.join(heading.split())}”" if heading and heading.strip() else ""
+    under = f" under “{squash(heading)}”" if heading and heading.strip() else ""
     return Alt(f"Picture on page {page_label}{under}; no description yet", "fallback", role)
 
 

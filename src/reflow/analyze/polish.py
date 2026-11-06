@@ -44,6 +44,7 @@ from reflow import geometry
 from reflow.analyze import direct
 from reflow.analyze.vision import AnthropicVision, VisionImage
 from reflow.model import HEADING_BY_LEVEL, Node, Role, Source, mark_ai_draft
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -118,7 +119,7 @@ class PolishReader:
 # ---------------------------------------------------------------------------- the page
 
 def _clip(text: str | None) -> str:
-    t = " ".join((text or "").split())
+    t = squash(text or "")
     return t if len(t) <= CLIP else t[:CLIP - 1] + "…"
 
 

@@ -39,6 +39,7 @@ from reflow.analyze.constants import CONF_PARAGRAPH, CONF_TABLE
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.tables.cells import TableData, TableMethod
 from reflow.model import BBox, Node, Role, Source
+from reflow.text_quality import squash
 
 # An item caption: a number of up to three digits and an optional letter, then a full stop
 # ("1.", "12.", "29a."), and not a decimal ("5.2").
@@ -365,7 +366,7 @@ class _Item:
     def text(self) -> str:
         if self.node is not None:
             return (self.node.text or "").strip()
-        return " ".join(" ".join(l.text.replace(SOFT_HYPHEN, "").split()) for l in self.lines)
+        return " ".join(squash(l.text.replace(SOFT_HYPHEN, "")) for l in self.lines)
 
     @property
     def key(self) -> tuple[int, int] | None:
