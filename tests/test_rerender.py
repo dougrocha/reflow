@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import decisions_kit as kit
-from reflow import pipeline, saved
+from reflow import identity, pipeline, saved
 from reflow.analyze import anchors
 from reflow.analyze import decisions as dec
 from reflow.convert import convert
@@ -371,7 +371,7 @@ def test_a_conversion_the_current_build_would_not_make_is_refused_and_left_as_it
     elif change == "code":
         monkeypatch.setattr(stagecache, "code_hash", lambda *_, **__: "0" * 64)
     elif change == "tools":
-        monkeypatch.setattr(stagecache, "tool_versions", lambda: "python=0.0.0")
+        monkeypatch.setattr(identity, "tool_key", lambda: "python=0.0.0")
     elif change == "options":
         record = json.loads((out / BUILD_JSON).read_text())
         record["options"]["chunk_pages"] = 3

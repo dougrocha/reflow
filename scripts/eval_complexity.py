@@ -41,7 +41,7 @@ from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import page_vision as pv  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
-from reflow.ingest.load import sha256_file  # noqa: E402
+from reflow.identity import file_sha256  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402
 from reflow.names import PROPOSALS_JSON  # noqa: E402
 
@@ -175,7 +175,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
             out = base / Path(rel).stem
             if out.exists():
                 shutil.rmtree(out)
-            provider = SetProvider(sha256_file(pdf), {e["page"] for e in entries}, cache, model,
+            provider = SetProvider(file_sha256(pdf), {e["page"] for e in entries}, cache, model,
                                    real)
             try:
                 convert(pdf, out, page_images=False, assist_page_vision=True,

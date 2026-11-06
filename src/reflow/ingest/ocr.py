@@ -28,13 +28,13 @@ import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from reflow.identity import file_sha256, program_output
 from reflow.pdfobjects import INVISIBLE, iter_objects, layer_words, to_top_left
 import reflow.ingest.ocr_trust as ocr_trust
 from reflow.model import BBox, Document, Fact, PageKind, Source
@@ -482,29 +482,13 @@ class OcrmypdfRunner:
                 from error
 
 
-@lru_cache(maxsize=None)
-def _data_hash(path: str, size: int, mtime: int) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-@lru_cache(maxsize=None)
-def _program_output(*command: str) -> str | None:
-    if shutil.which(command[0]) is None:
-        return None
-    try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return (done.stdout or "") + (done.stderr or "")
-
-
 def _tessdata(prefix: str | None) -> Path | None:
     """The directory tesseract reads its models and configs from: TESSDATA_PREFIX when set
     (tesseract 4 and later read the models straight from it), else the one `tesseract
     --list-langs` names."""
     if prefix:
         return Path(prefix) if Path(prefix).is_dir() else None
-    listed = _program_output("tesseract", "--list-langs") or ""
+    listed = program_output("tesseract", "--list-langs") or ""
     found = re.search(r'languages in "([^"]+)"', listed)
     return Path(found.group(1)) if found and Path(found.group(1)).is_dir() else None
 
@@ -521,9 +505,8 @@ def ocr_environment(langs: tuple[str, ...]) -> str | None:
     h = hashlib.sha256(f"prefix={prefix};dir={data.resolve()}".encode())
 
     def add(path: Path) -> None:
-        st = path.stat()
         h.update(f";{path.relative_to(data)}=".encode())
-        h.update(_data_hash(str(path.resolve()), st.st_size, st.st_mtime_ns).encode())
+        h.update(file_sha256(path).encode())
     for lang in langs:
         model = data / f"{lang}.traineddata"
         if not model.is_file():
@@ -533,7 +516,7 @@ def ocr_environment(langs: tuple[str, ...]) -> str | None:
         if (data / sub).is_dir():
             for path in sorted(p for p in (data / sub).iterdir() if p.is_file()):
                 add(path)
-    gs = (_program_output("gs", "--version") or "absent").strip()
+    gs = (program_output("gs", "--version") or "absent").strip()
     h.update(f";gs={gs}".encode())
     return h.hexdigest()
 

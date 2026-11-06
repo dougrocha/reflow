@@ -6,6 +6,7 @@ every later pass reads."""
 
 from __future__ import annotations
 
+import shutil
 import time
 from functools import partial
 from pathlib import Path
@@ -13,7 +14,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.ingest.classify import page_info
-from reflow.ingest.load import publish_original, restricted_action
+from reflow.ingest.load import restricted_action
 from reflow.ingest.ocr import OcrPlan, make_runner, needs_ocr, ocr_pages, record
 from reflow.ingest.pages import read_source
 from reflow import stagecache
@@ -34,7 +35,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     the Document with page info, the file's page labels and the source facts.
     Order, each step reading only the previous one's output:
       0. make_runner(options.ocr)                                  OcrUnavailable before any write
-      1. publish_original(pdf, stage/ORIGINAL_PDF)                 byte for byte (#44)
+      1. copy pdf to stage/ORIGINAL_PDF                            byte for byte (#44)
       2. normalize(pdf, working, options.password)                 qpdf repair, decrypt, linearize
          (with the stage cache on, steps 2 and 3 are one cached read: reflow.stagecache)
       3. with workers.pdfium: doc = ingest(working, options.password, original=pdf)
@@ -56,7 +57,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     if runner is not None and options.stage_cache is not None:
         runner = stagecache.CachedRunner(runner, options.stage_cache, pdf)
     start = time.monotonic()
-    publish_original(pdf, stage / ORIGINAL_PDF)
+    shutil.copyfile(pdf, stage / ORIGINAL_PDF)   # byte for byte (#44)
     working = stage / WORKING_PDF
     # Opt-in (reflow.stagecache): the page-check harness reuses the reading of a PDF it has seen.
     # A password is never part of a key, so a locked PDF is always read.

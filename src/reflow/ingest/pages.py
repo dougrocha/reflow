@@ -13,7 +13,8 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.ingest.classify import page_info
-from reflow.ingest.load import normalize, open_pdf, read_meta, sha256_file
+from reflow.identity import file_sha256
+from reflow.ingest.load import normalize, open_pdf, read_meta
 from reflow.model import Document, Node, PageInfo, Role
 
 PARALLEL_MIN_PAGES = 24   # shorter documents are read here: a hand-off costs more than it saves
@@ -54,7 +55,7 @@ def ingest(
     source = original or path
     with open_pdf(source, password) as pdf:
         meta = read_meta(pdf)
-    meta["sha256"] = sha256_file(source)
+    meta["sha256"] = file_sha256(source)
     meta["filename"] = source.name
 
     if executor is not None:
