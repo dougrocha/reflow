@@ -459,7 +459,7 @@ def _published(spec: dict) -> list[Published]:
                       path(d.get("site")), path(d.get("pdfCopy"))) for d in spec["docs"]]
 
 
-def run(command: str, spec: dict) -> Any:
+def _dispatch(command: str, spec: dict) -> Any:
     from reflow.run import Options
     expected = spec.get("src")
     if expected and Path(expected).resolve() != PACKAGE_DIR:
@@ -505,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         print(USAGE, file=sys.stderr)
         return 2
     spec = json.loads(Path(args[1]).read_text(encoding="utf-8"))
-    print(json.dumps(run(args[0], spec)))
+    print(json.dumps(_dispatch(args[0], spec)))
     return 0
 
 
