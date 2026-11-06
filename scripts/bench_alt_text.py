@@ -1,4 +1,4 @@
-"""Benchmark the alt-text routes on one set of sample figures (#192, #208).
+"""Benchmark the alt-text routes on one set of sample figures.
 
 Each route converts every document of DOCS through `reflow.convert.convert` with the options
 the CLI passes (`--alt-text local`, or `--alt-text ollama --alt-text-model TAG`), into a fresh
@@ -40,8 +40,9 @@ sys.path.insert(0, str(REPO / "scripts"))
 from benchlib import (  # noqa: E402
     GpuSampler,
     gpu_processes,
-    ollama_api,
+    idle_mib,
     ollama_host,
+    ollama_load,
     ollama_loaded,
     ollama_stop,
     percentile,
@@ -50,12 +51,12 @@ from benchlib import (  # noqa: E402
 )
 
 from reflow import checkout  # noqa: E402
+from reflow.names import DOCUMENT_JSON, FIGURES_DIR  # noqa: E402
 
 SAMPLES = checkout.main_checkout(REPO) / "samples"   # the gitignored samples live there
 
-# slug -> source under samples/. #192 names the Carmel, budget and audit samples; the RFP
-# diagrams and the flyer are the comparison set; the tri-fold (photos) and the NCHS chart
-# cover the kinds #208 asks for.
+# slug -> source under samples/: the Carmel, budget and audit samples; the RFP diagrams and the
+# flyer are the comparison set; the tri-fold (photos) and the NCHS chart cover the other kinds.
 DOCS = {
     "da-timelines-difficult-graphics": "docaccess/11-timelines-difficult-graphics.pdf",  # Carmel
     "da-scanned-budget-handwriting": "docaccess/09-scanned-budget-handwriting.pdf",
@@ -123,18 +124,10 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
     rp.make_provider = make_provider
     sampler = GpuSampler("memory.used", 250)
     try:
-        time.sleep(1.0)
-        if kind == "ollama":
-            ollama_stop(host, tag)
-            time.sleep(1.0)
-        t_idle = time.time()
-        time.sleep(3.0)
-        record["idle_mib"] = statistics.fmean(sampler.values(t_idle, time.time()))
+        record["idle_mib"] = idle_mib(sampler, host, tag if kind == "ollama" else None)
         t_load = time.time()
         if kind == "ollama":
-            reply = ollama_api(host, "/api/generate", {"model": tag, "keep_alive": "30m"},
-                               timeout=900)
-            record["ollama_load_s"] = reply.get("load_duration", 0) / 1e9
+            record["ollama_load_s"] = ollama_load(host, tag)
         else:
             enrich.make_provider("local").client.load()
         record["first_load_s"] = time.time() - t_load
@@ -196,11 +189,11 @@ def figures(out: Path) -> list[dict]:
     """Every figure the conversion offered to the model: drafted, or still missing alt."""
     from reflow.model import Document, Role
 
-    doc = Document.from_json((out / "document.json").read_text(encoding="utf-8"))
+    doc = Document.from_json((out / DOCUMENT_JSON).read_text(encoding="utf-8"))
     rows = []
     # the crops are named as enrich.describe names them: page and index among figures with a bbox
     boxed = [n for n in doc.root.walk() if n.role == Role.FIGURE and n.bbox]
-    crop = {n.id: out / "figures" / f"p{n.page:04d}-{i}.webp" for i, n in enumerate(boxed)}
+    crop = {n.id: out / FIGURES_DIR / f"p{n.page:04d}-{i}.webp" for i, n in enumerate(boxed)}
     for node in boxed:
         a = node.attrs
         drafted = a.get("provenance") == "ai-drafted"
@@ -233,7 +226,7 @@ def report(works: list[Path], csv_path: Path, sheet: Path) -> None:
         decorative = 0
         for base, _ in parts:
             for slug in DOCS:
-                if not (base / slug / "document.json").exists():
+                if not (base / slug / DOCUMENT_JSON).exists():
                     continue
                 for f in figures(base / slug):
                     counts[f["warn"]] = counts.get(f["warn"], 0) + 1

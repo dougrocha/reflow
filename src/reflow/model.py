@@ -525,7 +525,7 @@ class Node:
 
     def restore_text(self, text: str | None, spans: list[Span], marks: list[Mark]) -> None:
         """Put back a text with the spans and marks it had, as they were: no rebasing, no loss
-        facts. For `analyze.decisions.revert`, which returns a node to its saved state."""
+        facts. For `analyze.decisions_apply.revert`, which returns a node to its saved state."""
         self._text, self.spans, self.marks = text, spans, marks
 
     def join_inline(self, parts: Sequence[Node], sep: str = " ") -> None:

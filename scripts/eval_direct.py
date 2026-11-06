@@ -1,4 +1,4 @@
-"""Scored eval of --engine direct (#276, docs/direct.md): each model transcribes the spec pages of
+"""Scored eval of --engine direct (docs/direct.md): each model transcribes the spec pages of
 the page-check suite, and the suite's own checks score the result, with reflow's heuristic
 pipeline (`default`) on the same pages as the baseline row.
 
@@ -10,7 +10,7 @@ excerpt ranks fonts over its own pages). An assertion passes or fails; its `xfai
 ignored, so `default` is scored on its known defects too. A page a model left unread fails all
 of its checks.
 
-A row (`--models`) is one way to make the transcript (#280):
+A row (`--models`) is one way to make the transcript:
 
 - `default`: reflow's heuristics;
 - `assist:<model>`: the heuristics with every assist step and the alt text on a Claude model (the

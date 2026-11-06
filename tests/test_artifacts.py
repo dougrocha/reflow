@@ -167,7 +167,7 @@ def test_faint_watermark_repeated_on_every_page_is_an_artifact():
         return [line(n, 300, "Body text of the opinion."),
                 drawn(n, 380, WATERMARK, ink=0.15)]
     pages = document(20, build)
-    assert reason_of(pages, WATERMARK) == [f"watermark: faint text repeated on 20 pages"] * 20
+    assert reason_of(pages, WATERMARK) == ["watermark: faint text repeated on 20 pages"] * 20
     assert reason_of(pages, "Body text of the opinion.") == [None] * 20
 
 

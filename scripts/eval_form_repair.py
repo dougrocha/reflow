@@ -1,4 +1,4 @@
-"""How well the form repair pass (#253) reads what OCR left unread, against two controls on the
+"""How well the form repair pass reads what OCR left unread, against two controls on the
 same local model: the current whole-page transcription prompt, and the targeted prompt on the
 whole page.
 
@@ -58,6 +58,7 @@ from reflow.analyze.form_regions import Task  # noqa: E402
 from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document  # noqa: E402
+from reflow.names import DOCUMENT_JSON, WORKING_PDF  # noqa: E402
 from reflow.text_quality import squash  # noqa: E402
 
 SITE = "samples/azblue/site"
@@ -220,10 +221,10 @@ def main() -> None:
         name = f"{slug}-p{number}" + ("-scan" if scanned else "")
         pdf = scan(original, number, args.out / f"{name}.pdf") if scanned else original
         out = args.out / name
-        if not (out / "document.json").exists():
+        if not (out / DOCUMENT_JSON).exists():
             convert(pdf, out, page_images=False)
-        doc = Document.from_dict(json.loads((out / "document.json").read_text()))
-        working = out / "working.pdf"
+        doc = Document.from_dict(json.loads((out / DOCUMENT_JSON).read_text()))
+        working = out / WORKING_PDF
         page_no = 1 if scanned else number
         routing = fr.route(doc, lambda n, w=working: fr.read_page(w, n))
         regions = [r for r in routing.regions if r.page == page_no]

@@ -26,7 +26,7 @@ The item shape is review.json's, as web/src/lib/review.ts reads it:
                       "anchor", "before", "after", "id"}],
      "group": {"nodeIds": [...], "boxes": [...]}}                      # collapsed items only
 
-A reviewer's dismissal (decisions.apply records it in the Document's decisions ledger) removes a
+A reviewer's dismissal (decisions_apply.apply records it in the Document's decisions ledger) removes a
 finding before an item is formed: its worst fact, `needs`/`warn`, reasons, targets and suggestions
 are those of the findings left, and an item with none left is not published. A decision that no
 longer matches the page is an item of its own, `decision:<id>`, role "decision", with the page and
@@ -96,7 +96,7 @@ def _trust(page: int, severity: str | None,
 
 
 def dismissed_of(doc: Document) -> frozenset[str]:
-    """The fingerprints a reviewer dismissed, from the ledger decisions.apply put in the model."""
+    """The fingerprints a reviewer dismissed, from the ledger decisions_apply.apply put in the model."""
     ledger = doc.decisions_ledger
     return frozenset(d["finding"] for d in ledger["dismissed"]) if ledger else frozenset()
 

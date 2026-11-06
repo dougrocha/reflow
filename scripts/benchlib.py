@@ -1,9 +1,10 @@
 """What the benchmark scripts share: percentiles, an nvidia-smi sampler, Ollama's HTTP API and
-loading and unloading one model."""
+loading and unloading models."""
 
 from __future__ import annotations
 
 import json
+import statistics
 import subprocess
 import threading
 import time
@@ -75,16 +76,38 @@ def ollama_loaded(host: str, tag: str) -> dict | None:
     return next((m for m in ollama_api(host, "/api/ps").get("models", []) if m["name"] in names), None)
 
 
-def ollama_stop(host: str, tag: str) -> None:
-    """Unload only this model (keep_alive 0), and wait until Ollama reports it gone."""
-    if ollama_loaded(host, tag) is None:
-        return
-    ollama_api(host, "/api/generate", {"model": tag, "keep_alive": 0}, timeout=120)
+def ollama_stop(host: str, tag: str | None = None) -> None:
+    """Unload the model `tag` (every running model when it is None) with keep_alive 0, and wait
+    until Ollama reports it gone."""
+    if tag is None:
+        names = [m["name"] for m in ollama_api(host, "/api/ps").get("models", [])]
+    else:
+        names = [tag] if ollama_loaded(host, tag) else []
+    for name in names:
+        ollama_api(host, "/api/generate", {"model": name, "keep_alive": 0}, timeout=120)
     for _ in range(120):
-        if ollama_loaded(host, tag) is None:
+        if not any(ollama_loaded(host, name) for name in names):
             return
         time.sleep(0.5)
-    raise RuntimeError(f"{tag} is still loaded after keep_alive 0")
+    raise RuntimeError(f"{', '.join(names)} still loaded after keep_alive 0")
+
+
+def ollama_load(host: str, tag: str) -> float:
+    """Load `tag` and keep it for 30 minutes; the seconds Ollama says the load took."""
+    reply = ollama_api(host, "/api/generate", {"model": tag, "keep_alive": "30m"}, timeout=900)
+    return reply.get("load_duration", 0) / 1e9
+
+
+def idle_mib(sampler: GpuSampler, host: str, unload_tag: str | None = None) -> float:
+    """The mean GPU memory in MiB with no model of the run loaded: `unload_tag` is stopped first
+    (None leaves the server alone), then 3 s are sampled."""
+    time.sleep(1.0)
+    if unload_tag is not None:
+        ollama_stop(host, unload_tag)
+        time.sleep(1.0)
+    start = time.time()
+    time.sleep(3.0)
+    return statistics.fmean(sampler.values(start, time.time()))
 
 
 def gpu_processes() -> list[str]:

@@ -31,7 +31,7 @@ from reflow.analyze import ask, structure_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import HEADING_ROLES, Document, Node, Role  # noqa: E402
 from reflow import checkout, providers  # noqa: E402
-from reflow.names import ASSIST_CACHE  # noqa: E402
+from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
 from reflow.text_quality import squash  # noqa: E402
 
 LABELS = REPO / "tests/label_assist/structure.json"
@@ -80,7 +80,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
                 continue
             out = Path(tmp) / form
             convert(pdf, out, page_images=False, jobs=1)
-            text = (out / "document.json").read_text()
+            text = (out / DOCUMENT_JSON).read_text()
             rules_doc, assisted_doc = Document.from_json(text), Document.from_json(text)
             sha = str(rules_doc.meta.get("sha256", ""))
             asked = {q.node for q in structure_assist.questions(rules_doc)

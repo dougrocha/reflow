@@ -53,7 +53,7 @@ from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
 from reflow import checkout, providers  # noqa: E402
-from reflow.names import ASSIST_CACHE  # noqa: E402
+from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
 
 LABELS = REPO / "tests/scan_fields/fields.json"
 CACHE = REPO / "tests/scan_fields/answers-cache.json"
@@ -62,7 +62,7 @@ CSV_COLUMNS = ("form", "model", "kind", "page", "seconds", "answer")
 PAD = 3.0            # points a detected box is grown by before it must contain a label's centre
 KINDS = ("text", "checkbox")
 RECORD_MAX_CALLS = 200
-# Pages of the real scans kept out of tuning (issue #76). The rules were tuned on the other pages,
+# Pages of the real scans kept out of tuning. The rules were tuned on the other pages,
 # so these are the check on whether a rule generalizes. Their misses and false fields are not
 # listed unless --show-holdout is given; only the counts are.
 PROSE_PDFS = ("samples/naca-ocr.pdf",)          # a real scanned report: text, tables, charts, no form
@@ -233,7 +233,7 @@ class FormResult:
 
 
 def _read(out: Path) -> Document:
-    return Document.from_json((out / "document.json").read_text())
+    return Document.from_json((out / DOCUMENT_JSON).read_text())
 
 
 def cached_for(cache_path: Path, model: str) -> int:

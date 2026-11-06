@@ -1,4 +1,4 @@
-"""Precision and recall of page-complexity routing (#220): the page-vision pass (#219) and the
+"""Precision and recall of page-complexity routing: the page-vision pass and the
 rules' own signals, per class, against the held-out labels in tests/complexity/labels.json.
 
 The labels come from the written definitions in docs/research/complexity-labels.md, never from a
@@ -42,7 +42,7 @@ from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.identity import file_sha256  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402
-from reflow.names import PROPOSALS_JSON  # noqa: E402
+from reflow.names import DOCUMENT_JSON, PROPOSALS_JSON  # noqa: E402
 
 LABELS = REPO / "tests/complexity/labels.json"
 CACHE = REPO / "tests/complexity/answers-cache.json"
@@ -185,7 +185,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
                 if provider.recorded:   # keep what was paid for, even when a later page fails
                     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
                                           encoding="utf-8")
-            doc = Document.from_dict(json.loads((out / "document.json").read_text()))
+            doc = Document.from_dict(json.loads((out / DOCUMENT_JSON).read_text()))
             assert doc.meta.get("sha256") == provider.sha, "the cache key's PDF hash"
             published = json.loads((out / PROPOSALS_JSON).read_text())["complexity"]
             for e in entries:
@@ -310,7 +310,7 @@ def report(rows: list[Page], model: str, pages: bool = False) -> str:
     out.append("")
     out += table(rows, "All pages")
     unseen = [r for r in rows if not r.seen]
-    out += table(unseen, f"Pages #210 and #219 never saw ({len(unseen)})")
+    out += table(unseen, f"Pages the page-vision pass never saw ({len(unseen)})")
     if pages:
         out += ["## Every page a predictor gets wrong", "",
                 "Rules: the signals of the class that fired. n/a: the pass asked nothing.", "",

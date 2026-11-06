@@ -1,4 +1,4 @@
-"""Reading-order agreement with the tag tree (#58)."""
+"""Reading-order agreement with the tag tree."""
 
 from reflow.analyze import order_evidence as oe
 from reflow.model import Document, Node, PageInfo, Role, Source

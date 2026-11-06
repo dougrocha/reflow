@@ -23,7 +23,7 @@ from concurrent.futures import Executor
 
 from reflow.analyze.blocks import wrap_offsets
 from reflow.analyze.columns import xy_cut
-from reflow.analyze.context import Document, PageContext
+from reflow.analyze.context import PageContext, PlanState
 from reflow.analyze.lists import merge_list_markers
 from reflow.extract.pages import PageContent
 from reflow.extract.parallel import chunk_ranges
@@ -32,8 +32,8 @@ from reflow.extract.tables.cells import TableData
 MIN_PAGES = 6   # shorter documents are planned in this process: nothing to gain from a hand-off
 
 type Ref = tuple[str, int, int]   # ("L" | "W" | "D" | "P", page number, index in the page's list)
-# Plans one page: (page, doc, the page's ruled tables, routing info, trace) → its PageContext.
-type Planner = Callable[[PageContent, Document, list[TableData], dict | None, dict | None], PageContext]
+# Plans one page: (page, state, the page's ruled tables, routing info, trace) → its PageContext.
+type Planner = Callable[[PageContent, PlanState, list[TableData], dict | None, dict | None], PageContext]
 
 
 def _lists(page: PageContent):
@@ -125,32 +125,32 @@ def plan_chunk(planner: Planner, pages: list[PageContent],
     """Plan a run of pages with `planner`; one pickle of the result."""
     objects = _objects(pages)
     reasons = {id(objects[("L", n, i)]): why for (n, i), why in dropped.items()}
-    doc = Document(body, reasons, set(reasons), legend, offsets=offsets)
-    base_artifacts, base_reasons = set(doc.artifacts), set(doc.reasons)
+    state = PlanState(body, reasons, set(reasons), legend, offsets=offsets)
+    base_artifacts, base_reasons = set(state.artifacts), set(state.reasons)
     refs = _refs(pages)
     trace: dict | None = {} if want_trace else None
     planned = []
     for page in pages:
-        doc.styles = Counter()
-        ctx = planner(page, doc, tables.get(page.number, []), None, trace)
+        state.styles = Counter()
+        ctx = planner(page, state, tables.get(page.number, []), None, trace)
         turned = [refs[i][2] for i in ctx.label_turned]
         ctx.guarded, ctx.label_turned = set(), set()   # ids mean nothing in the parent: rebuilt there
-        planned.append((ctx, turned, doc.styles))
+        planned.append((ctx, turned, state.styles))
     answer = {
         "planned": planned,
         "trace": trace.get("pages", {}) if trace is not None else {},
-        "marks": {refs[i][1:]: v for i, v in doc.marks.items()},
-        "artifacts": [refs[i][1:] for i in doc.artifacts - base_artifacts],
-        "reasons": {refs[i][1:]: v for i, v in doc.reasons.items() if i not in base_reasons},
+        "marks": {refs[i][1:]: v for i, v in state.marks.items()},
+        "artifacts": [refs[i][1:] for i in state.artifacts - base_artifacts],
+        "reasons": {refs[i][1:]: v for i, v in state.reasons.items() if i not in base_reasons},
     }
     return _dumps(answer, refs)
 
 
 def plan_pages(planner: Planner, pages: list[PageContent], tables: dict[int, list[TableData]],
-               doc: Document, trace: dict | None, executor: Executor, jobs: int,
+               state: PlanState, trace: dict | None, executor: Executor, jobs: int,
                submitted: Callable[[], None] | None = None) -> list[PageContext]:
     """`planner` (a module-level function, so a worker can import it) for every page, on the
-    pool; `doc` and `trace` come out as they would from the pages planned one after another.
+    pool; `state` and `trace` come out as they would from the pages planned one after another.
     `submitted()` is called once every chunk is on the pool: work queued then runs behind the
     planning."""
     ranges = chunk_ranges(len(pages), None, jobs)
@@ -161,7 +161,7 @@ def plan_pages(planner: Planner, pages: list[PageContent], tables: dict[int, lis
             futures.append(executor.submit(
                 plan_chunk, planner, chunk,
                 {p.number: tables[p.number] for p in chunk if p.number in tables},
-                doc.body, doc.legend, doc.offsets, _reasons_for(chunk, doc.reasons),
+                state.body, state.legend, state.offsets, _reasons_for(chunk, state.reasons),
                 trace is not None))
         if submitted is not None:
             submitted()
@@ -174,11 +174,11 @@ def plan_pages(planner: Planner, pages: list[PageContent], tables: dict[int, lis
                 ctx.guarded = {id(l) for l in ctx.guarded_lines}
                 ctx.label_turned = {id(ctx.page.lines[i]) for i in turned}
                 contexts.append(ctx)
-                doc.styles.update(styles)
+                state.styles.update(styles)
             line = lambda k: by_number[k[0]].lines[k[1]]  # noqa: E731
-            doc.marks.update({id(line(k)): v for k, v in answer["marks"].items()})
-            doc.artifacts.update(id(line(k)) for k in answer["artifacts"])
-            doc.reasons.update({id(line(k)): v for k, v in answer["reasons"].items()})
+            state.marks.update({id(line(k)): v for k, v in answer["marks"].items()})
+            state.artifacts.update(id(line(k)) for k in answer["artifacts"])
+            state.reasons.update({id(line(k)): v for k, v in answer["reasons"].items()})
             if trace is not None:
                 trace.setdefault("pages", {}).update(answer["trace"])
         return contexts

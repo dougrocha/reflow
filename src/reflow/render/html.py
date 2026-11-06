@@ -226,7 +226,7 @@ def inline(node: Node, *, auto: bool = True) -> Markup:
 def status(node: Node) -> str:
     """What the page says about the node beside its text (render.annotations): what a status
     icon beside it means, from the page's legend ("Accepting New Patients", see
-    reflow.analyze.layout.find_legend), and a calendar day's key labels and list notes. Words
+    reflow.analyze.figures.find_legend), and a calendar day's key labels and list notes. Words
     copied from elsewhere on the page sit in a span that says where from (data-from) and the
     boxes they are printed in (data-bbox), so they are never taken for the cell's own text."""
     out = []

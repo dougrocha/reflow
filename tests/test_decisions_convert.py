@@ -18,7 +18,7 @@ from reflow.analyze import proposals as pr
 from reflow.analyze.decisions import Verdict
 from reflow.cli import app
 from reflow.convert import convert, convert_many
-from reflow.names import DECISIONS_LEDGER, PROPOSALS_JSON
+from reflow.names import DECISIONS_LEDGER, PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON
 from reflow.run import Options
 
 NOW = "2026-10-28T09:14:03Z"
@@ -218,7 +218,7 @@ def test_the_stores_proposal_decision_applies_and_wins_over_the_carried_one(tmp_
                   and p["text"] == "Findings")
     sha = sha_of(out)
     # the carried file rejects it; the store accepts it, and the store wins
-    pr.save_decisions(out / pr.DECISIONS_JSON, pr.Decisions(
+    pr.save_decisions(out / PROPOSAL_DECISIONS_JSON, pr.Decisions(
         {pr.ProposalId(demote["id"]): pr.Decided(Verdict.REJECT, pr.TextDigest(
             demote["document_text"]))}))
     path = tmp_path / "s.jsonl"

@@ -1,4 +1,4 @@
-"""The import layers of the reflow package (#138): a stage imports only the stages before it.
+"""The import layers of the reflow package: a stage imports only the stages before it.
 
 Each unit is a subpackage (reflow.extract) or a top-level module (reflow.run). LAYERS lists them
 in order, and a module may import its own unit and the units before it, never one after. The
@@ -65,7 +65,7 @@ def test_no_stage_imports_a_later_stage():
 
 
 def test_an_import_inside_a_function_is_caught(tmp_path):
-    """The kind that hid the cycles of #138."""
+    """The kind that hid import cycles."""
     for name, text in {"__init__.py": "", "extract/__init__.py": "", "analyze/__init__.py": "",
                        "analyze/headings.py": "",
                        "extract/tables.py": "def f():\n    from reflow.analyze import headings\n"
@@ -78,7 +78,7 @@ def test_an_import_inside_a_function_is_caught(tmp_path):
 
 
 # Cycles between modules of one unit. The layers rule out a cycle between units, not one inside a
-# unit, like the ones through analyze.enrich that #138 broke. None is known.
+# unit, like the ones through analyze.enrich that broke an earlier layering. None is known.
 KNOWN_CYCLES: list[set[str]] = []
 
 

@@ -20,7 +20,6 @@ from pikepdf import Dictionary, Name
 
 from reflow.analyze.confidence import CODES
 from reflow.ingest.pages import ingest
-from reflow.ingest import ocr as ocr_mod
 from reflow.ingest import ocr_trust
 from reflow.ingest.ocr import (
     OcrmypdfRunner,
@@ -675,7 +674,7 @@ def test_prepare_runs_force_then_redo_on_the_force_output(monkeypatch, tmp_path,
      (src3, dst3, mode3, pages3)) = module.calls
     assert (mode1, pages1, mode2, pages2) == ("force", "1", "redo", "2,4")
     assert src2 == dst1 and dst1.suffix == ".tmp" and not dst1.exists()
-    # Page 3's own layer is kept: a pass of its own reads it for its grades only (#147).
+    # Page 3's own layer is kept: a pass of its own reads it for its grades only.
     assert (mode3, pages3, dst3.suffix) == ("redo", "3", ".tmp") and not dst3.exists()
     assert run.ocr.plan.keep == (3,)
     assert "force words" in page_text(run.working, 1)

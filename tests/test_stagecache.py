@@ -9,7 +9,7 @@ from conftest import extract_cached
 
 from reflow import identity, stagecache
 from reflow.ingest.ocr import OcrPage, OcrPlan
-from reflow.stagecache import CachedRunner, code_hash
+from reflow.stagecache import CachedRunner
 
 
 def _pdf(path: Path, pages: int = 1) -> Path:

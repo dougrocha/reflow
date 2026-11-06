@@ -1,4 +1,4 @@
-"""Heading levels from printed section numbers (#92)."""
+"""Heading levels from printed section numbers."""
 
 import pytest
 

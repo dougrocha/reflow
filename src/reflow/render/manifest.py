@@ -66,6 +66,9 @@ def encode_size(n: int) -> int:
 
 
 def decode_size(k: int) -> int:
+    """The Python statement of the viewer's decoder (count = round(textBase**step - 1)). Nothing
+    in a conversion calls it: the round-trip tests use it to bound encode_size's error against
+    what the viewer will read."""
     return round(TEXT_SIZE_BASE ** k - 1)
 
 
