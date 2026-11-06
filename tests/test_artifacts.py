@@ -58,7 +58,7 @@ def test_table_row_in_the_bottom_band_is_content():
 
 
 def test_a_bold_title_block_of_three_rows_on_every_page_is_a_running_head():
-    """#159: the charter prints its name on two rows and its date on a third at the top of every
+    """The charter prints its name on two rows and its date on a third at the top of every
     page. The first page keeps them; the others drop them."""
     def build(n):
         return [line(n, 34, "BLUE CROSS AND BLUE SHIELD OF ARIZONA, INC.", x0=168, bold=True),
