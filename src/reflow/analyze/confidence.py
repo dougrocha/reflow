@@ -1,7 +1,7 @@
 """Confidence from evidence: the one place that says what a Fact is worth (phase-next U3).
 
 Today `node.confidence` is a constant chosen where the node is built (layout.py's CONF_*,
-docling_layout.CONF_DOCLING, enrich.CONF_LOCAL) and no structural node ever falls under the
+docling_layout.CONF_DOCLING, enrich.CONF_MODEL) and no structural node ever falls under the
 review threshold (#42). Here that constant becomes the engine's *prior*, recorded as a Fact
 so the ledger is complete, and the published confidence is a function of the whole ledger:
 

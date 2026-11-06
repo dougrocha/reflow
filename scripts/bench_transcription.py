@@ -149,18 +149,33 @@ def ollama_stop(host: str, tag: str) -> None:
 
 def make_transcriber(route: str, host: str):
     from reflow.analyze.assist import OllamaTranscriber
-    from reflow.analyze.enrich import LocalProvider
+    from reflow.analyze.enrich import make_provider
 
     kind, _, tag = route.partition(":")
     if kind == "local" and not tag:
-        return LocalProvider()
+        return make_provider("local")
     if kind in ("ollama", "ocr") and tag:
         return OllamaTranscriber(tag, host=host, ocr_prompt=kind == "ocr")
     raise SystemExit("ROUTE is none, local, ollama:TAG or ocr:TAG")
 
 
+def track_usage(client) -> dict:
+    """Wrap `client.ask` so `stats["last"]` holds what the server reported for its latest reply."""
+    stats: dict = {"last": {}}
+    ask = client.ask
+
+    def asked(*args, **kwargs):
+        reply = ask(*args, **kwargs)
+        stats["last"] = dict(reply.usage.stats)
+        return reply
+
+    client.ask = asked
+    return stats
+
+
 def run(route: str, work: Path, host: str) -> None:
     import reflow.convert as rc
+    import reflow.pipeline as rp
     from reflow.analyze.vision import ProviderError
     from reflow.model import Document, Source
 
@@ -178,6 +193,7 @@ def run(route: str, work: Path, host: str) -> None:
 
     if transcriber is not None:
         transcribe = transcriber.transcribe
+        usage = track_usage(transcriber.client)
 
         def timed(image: bytes, media_type: str):
             t0 = time.perf_counter()
@@ -192,19 +208,18 @@ def run(route: str, work: Path, host: str) -> None:
                 raise
             finally:
                 entry["seconds"] = time.perf_counter() - t0
-                client = getattr(transcriber, "client", None)
-                entry["stats"] = dict(getattr(client, "last_stats", {}) or {})
+                entry["stats"] = usage["last"]
                 calls.append(entry)
 
         transcriber.transcribe = timed
 
-    real = rc.make_provider
+    real = rp.make_provider
 
     def make_provider(name, *a, **kw):
         # convert makes a "local" provider only for --assist local (alt text stays off)
         return transcriber if name == "local" and transcriber is not None else real(name, *a, **kw)
 
-    rc.make_provider = make_provider
+    rp.make_provider = make_provider
     sampler = Sampler()
     try:
         time.sleep(1.0)
@@ -220,7 +235,7 @@ def run(route: str, work: Path, host: str) -> None:
                                timeout=900)
             record["ollama_load_s"] = reply.get("load_duration", 0) / 1e9
         elif kind == "local":
-            transcriber._load()
+            transcriber.client._load()
         record["first_load_s"] = time.time() - t_load
         print(f"{route}: first load {record['first_load_s']:.1f} s", flush=True)
 
@@ -278,7 +293,7 @@ def run(route: str, work: Path, host: str) -> None:
         record["calls"] = calls
     finally:
         sampler.close()
-        rc.make_provider = real
+        rp.make_provider = real
         if kind in ("ollama", "ocr"):
             ollama_stop(host, tag)
         record["gpu_processes_after"] = gpu_processes()

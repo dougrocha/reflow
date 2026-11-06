@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from reflow.analyze.constants import CONF_FIGURE_NO_ALT, DOCLING_TITLE_SIZE
+from reflow.analyze.local_model import free_cuda
 from reflow import budget
 from reflow.model import BBox, HEADING_BY_LEVEL, Node, Role, Source
 
@@ -56,15 +57,6 @@ def on_gpu(device: str) -> Iterator[None]:
         finally:
             if device == "cuda":
                 free_cuda()
-
-
-def free_cuda() -> None:
-    """Return the memory of the models no longer referenced to the card (torch keeps it cached)."""
-    import gc
-
-    import torch
-    gc.collect()
-    torch.cuda.empty_cache()
 
 
 def to_nodes(doc: Any) -> list[Node]:

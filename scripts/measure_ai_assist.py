@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pikepdf
 
-from reflow.analyze.enrich import LocalProvider
+from reflow.analyze.local_model import LocalModel
 from reflow.convert import convert
 from reflow.model import Document
 
@@ -29,10 +29,10 @@ def main():
     if any((args.output / (name + "-assist")).exists() for name, _ in CASES):
         parser.error("choose a new --output directory so the first conversions have no cache")
     args.output.mkdir(parents=True, exist_ok=True)
-    report = {"runs_per_case": 1, "model": LocalProvider().cache_id, "cases": []}
+    report = {"runs_per_case": 1, "model": LocalModel().cache_id, "cases": []}
     start = time.monotonic()
     try:
-        LocalProvider()._load()
+        LocalModel()._load()
         report["model_load_seconds"] = round(time.monotonic() - start, 3)
         print("Model loaded", report["model_load_seconds"], "seconds", flush=True)
         for name, number in CASES:

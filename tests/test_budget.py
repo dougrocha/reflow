@@ -272,15 +272,15 @@ def test_alt_text_threads_report_their_wait_to_the_step(tmp_path):
 
 
 def test_closing_the_local_model_gives_the_whole_lease_back(tmp_path):
-    from reflow.analyze import enrich
-    provider = object.__new__(enrich.LocalProvider)
-    enrich._USERS.add(provider)
-    enrich._GPU.append(budget.hold_gpu(folder=tmp_path, holders=2, whole=True))
+    from reflow.analyze import local_model
+    provider = object.__new__(local_model.LocalModel)
+    local_model._USERS.add(provider)
+    local_model._GPU.append(budget.hold_gpu(folder=tmp_path, holders=2, whole=True))
     thread, got = take_in_thread(tmp_path, 2)
     thread.join(0.3)
     assert not got
     provider.close()
     provider.close()   # idempotent
     thread.join(5)
-    assert got and not enrich._GPU and not enrich._USERS
+    assert got and not local_model._GPU and not local_model._USERS
     got[0].release()
