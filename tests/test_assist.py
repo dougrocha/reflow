@@ -41,6 +41,9 @@ class FakeModel:
         self.alt_calls.append(context)
         return AltResult("photo", False, "A tree beside a house.", "", False)
 
+    def close(self):
+        pass
+
 
 def document():
     return Document(Node(Role.DOC, children=[
