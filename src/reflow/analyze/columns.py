@@ -10,6 +10,7 @@ from statistics import median
 
 from reflow.analyze.constants import (
     CENTRE_TOL,
+    HEADING_SCALE,
     SHORT_BLOCK_WORDS,
     SPLIT_COLUMNS,
     SPLIT_NONE,
@@ -50,7 +51,6 @@ FULL_WIDTH_SHARE = 0.6
 
 
 # A centred block is set larger than the body text (a title or a heading).
-CENTRED_SIZE = 1.15
 
 
 # A gutter that partial lines cross (lines that are neither full-width breaks nor part of a band)
@@ -181,7 +181,7 @@ def _centred_lines(lines: list[Line], gap: float) -> set[int]:
             if l is not None and (not block or l.top - block[-1].bottom <= gap):
                 block.append(l)
                 continue
-            large = sum(1 for b in block if b.size >= CENTRED_SIZE * body)
+            large = sum(1 for b in block if b.size >= HEADING_SCALE * body)
             if (len(block) >= 2 and large >= 2
                     and max(b.x0 for b in block) - min(b.x0 for b in block) > CENTRE_TOL):
                 out.update(id(b) for b in block)
@@ -218,7 +218,7 @@ def xy_cut(lines: list[Line], line_height: float, ruled: Sequence[BBox] = ()
     """Recursive XY-cut: columns (left to right) before bands (top to bottom).
     Returns the lines in reading order and how they were split: SPLIT_NONE, SPLIT_COLUMNS
     (clean gutters), or SPLIT_SOFT (a gutter crossed by a few lines, the least reliable).
-    `ruled` are the boxes of ruled tables (see MIN_RULED_RULES): their text is never split into
+    `ruled` are the boxes of ruled tables (see drawings.MIN_RULED_RULES): their text is never split into
     columns by a soft gutter."""
     if len(lines) <= 1:
         return lines, SPLIT_NONE

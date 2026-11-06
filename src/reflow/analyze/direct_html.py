@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
+from reflow.analyze.constants import DOCLING_TITLE_SIZE
 from reflow.model import BBox, HEADING_BY_LEVEL, Mark, Node, Role, Source, Span, make_id, mark_order
 
 CONFIDENCE = 0.85   # one value for every node the model wrote, like Docling's
@@ -305,7 +306,7 @@ class Converter:
                 # As Docling's title: ranked above every section heading, so the title pass
                 # promotes it (evidence.witness); fix_heading_levels sets the rest.
                 node.role = Role.H2
-                node.attrs["font_size"] = 1000.0
+                node.attrs["font_size"] = DOCLING_TITLE_SIZE
             return [node] if node else []
         if tag in ("p", "dt", "dd", "pre", "legend"):
             if _holds_block(e) or _holds_control(e):

@@ -42,6 +42,7 @@ from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.ingest.load import sha256_file  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402
+from reflow.names import PROPOSALS_JSON  # noqa: E402
 
 LABELS = REPO / "tests/complexity/labels.json"
 CACHE = REPO / "tests/complexity/answers-cache.json"
@@ -186,7 +187,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
                                           encoding="utf-8")
             doc = Document.from_dict(json.loads((out / "document.json").read_text()))
             assert doc.meta.get("sha256") == provider.sha, "the cache key's PDF hash"
-            published = json.loads((out / pv.PROPOSALS_JSON).read_text())["complexity"]
+            published = json.loads((out / PROPOSALS_JSON).read_text())["complexity"]
             for e in entries:
                 n = e["page"]
                 info = doc.pages[n - 1]

@@ -33,7 +33,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from reflow.analyze.constants import CALLOUT_LABEL
+from reflow.analyze.constants import CALLOUT_LABEL, DOCLING_TITLE_SIZE
 from reflow.analyze.headings import demote, is_numbered_heading, is_section_heading
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
@@ -99,7 +99,6 @@ SUBTITLE_GAP = 1.0         # a smaller line this near under the title is recorde
 CENTRE = 0.05              # a centred head: line centre within this share of the page width
 SAME_LINE = 0.5            # a line is the same printed line as a node when this much is inside
 AGREEMENT = 0.3
-DOCLING_FONT = 1000.0  # Docling's marker for a title (docling_layout.py)
 
 
 @dataclass(frozen=True)
@@ -164,7 +163,7 @@ class TitleChoice:
 
 
 def _is_docling_title(node: Node) -> bool:
-    return node.role == Role.H2 and node.attrs.get("font_size") == DOCLING_FONT
+    return node.role == Role.H2 and node.attrs.get("font_size") == DOCLING_TITLE_SIZE
 
 
 def _errors(node: Node) -> int:

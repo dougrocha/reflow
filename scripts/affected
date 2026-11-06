@@ -311,15 +311,11 @@ def stage_closures() -> dict[str, set[str]]:
     sys.path.insert(0, str(REPO / "src"))
     from reflow import stagecache   # standard library and reflow.cachedir only
 
-    text = (REPO / "src/reflow/extract/pagecontent.py").read_text(encoding="utf-8")
-    m = re.search(r"^CACHE_ENTRIES = (\(.*\))", text, re.M)
-    page_reads = ast.literal_eval(m.group(1)) if m else ("reflow.extract.pagecontent",)
-
     def files(entries: tuple[str, ...]) -> set[str]:
         return {str(p.relative_to(REPO)) for p in stagecache.closure(entries, REPO / "src")}
 
     return {"cold": files(stagecache.INGEST_ENTRIES) | files(stagecache.OCR_ENTRIES),
-            "extract": files(stagecache.EXTRACT_ENTRIES) | files(page_reads)}
+            "extract": files(stagecache.EXTRACT_ENTRIES) | files(stagecache.STAGES["pages"])}
 
 
 def reading(paths: list[str]) -> str:

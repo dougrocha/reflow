@@ -15,7 +15,7 @@ import pypdfium2 as pdfium
 
 from reflow.extract.chars import _Char, _chars
 from reflow.extract.fonts import _GlyphNames
-from reflow.extract.lines import Line, StyleRun
+from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.rtl import _logical_joined_arabic, _logical_rtl_runs, _normalize_presentation
 from reflow.leaders import REPLACEMENT, normalize_text
 
@@ -215,7 +215,7 @@ def _is_next_cells_sign(prev: _Char, c: _Char, nxt: _Char | None) -> bool:
     in the cell's left edge, and it can come just after the figure of the cell to its left. A
     sign that ends the line ("3(a) $", the blank of a form) is no cell's sign."""
     return (unicodedata.category(c.ch[:1]) == "Sc" and prev.ch[-1:].isdigit()
-            and nxt is not None and (nxt.ch[:1].isdigit() or nxt.ch[:1] in "(-–−\xad")
+            and nxt is not None and (nxt.ch[:1].isdigit() or nxt.ch[:1] in "(-–−" + SOFT_HYPHEN)
             and nxt.x0 > c.x1
             and not (c.rotated or prev.rotated or c.invisible or prev.invisible)
             and c.run is not None and prev.run is not None and c.run != prev.run
@@ -233,7 +233,7 @@ def _right_to_left(ch: str) -> bool:
 # figures go on lines of their own (see _jumps_back_in_a_figure), and a stray tail of digits is
 # joined to the figure it abuts (see _join_figure_tails).
 FIGURE_END = frozenset("0123456789.,%)")
-FIGURE_START = frozenset("0123456789(-\u2013\u2212\xad")
+FIGURE_START = frozenset("0123456789(-\u2013\u2212" + SOFT_HYPHEN)
 FIGURE_TAIL = 3  # a figure's tail is at most this many characters
 TAIL_GAP = 0.5   # points: a tail starts this close to the figure's end, or is no tail of it
 

@@ -14,11 +14,10 @@ from typer.testing import CliRunner
 import decisions_kit as kit
 from conftest import make_text_pdf
 from reflow import provenance, saved
-from reflow.analyze import page_vision as pv
 from reflow.analyze import proposals as pr
 from reflow.cli import app
 from reflow.convert import convert, convert_many
-from reflow.names import DECISIONS_LEDGER, PUBLIC_NAMES
+from reflow.names import DECISIONS_LEDGER, PROPOSALS_JSON, PUBLIC_NAMES
 from reflow.run import Options
 
 NOW = "2026-10-28T09:14:03Z"
@@ -221,7 +220,7 @@ def test_the_stores_proposal_decision_applies_and_wins_over_the_carried_one(tmp_
     out = tmp_path / "on"
     convert(pdf, out, page_images=False, assist_page_vision=True,
             page_vision_provider=StubProvider())
-    proposals = json.loads((out / pv.PROPOSALS_JSON).read_text())["proposals"]
+    proposals = json.loads((out / PROPOSALS_JSON).read_text())["proposals"]
     demote = next(p for p in proposals if p["change"] == "demote-heading"
                   and p["text"] == "Findings")
     sha = sha_of(out)
@@ -235,7 +234,7 @@ def test_the_stores_proposal_decision_applies_and_wins_over_the_carried_one(tmp_
                             text=demote["document_text"]))
     convert(pdf, out, page_images=False, assist_page_vision=True, decisions=path)
     status = {p["id"]: p["status"]
-              for p in json.loads((out / pv.PROPOSALS_JSON).read_text())["proposals"]}
+              for p in json.loads((out / PROPOSALS_JSON).read_text())["proposals"]}
     assert status[demote["id"]] == "applied"
     ledger = json.loads((out / DECISIONS_LEDGER).read_text())
     assert [p["proposal"] for p in ledger["proposals"]] == [demote["id"]]
@@ -247,7 +246,7 @@ def test_a_proposal_decision_made_on_another_pdf_does_not_apply(tmp_path):
     out = tmp_path / "on"
     convert(pdf, out, page_images=False, assist_page_vision=True,
             page_vision_provider=StubProvider())
-    demote = next(p for p in json.loads((out / pv.PROPOSALS_JSON).read_text())["proposals"]
+    demote = next(p for p in json.loads((out / PROPOSALS_JSON).read_text())["proposals"]
                   if p["change"] == "demote-heading" and p["text"] == "Findings")
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "report")
@@ -255,7 +254,7 @@ def test_a_proposal_decision_made_on_another_pdf_does_not_apply(tmp_path):
                             text=demote["document_text"]))
     convert(pdf, out, page_images=False, assist_page_vision=True, decisions=path)
     status = {p["id"]: p["status"]
-              for p in json.loads((out / pv.PROPOSALS_JSON).read_text())["proposals"]}
+              for p in json.loads((out / PROPOSALS_JSON).read_text())["proposals"]}
     assert status[demote["id"]] == "pending"
     ledger = json.loads((out / DECISIONS_LEDGER).read_text())
     assert [o["reason"] for o in ledger["orphaned"]] == ["other-pdf"]

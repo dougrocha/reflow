@@ -51,6 +51,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NewType, Protocol
 
+from reflow.names import PROPOSALS_JSON
 from reflow import geometry
 from reflow.analyze import decisions as dec
 from reflow.analyze import label_assist as la
@@ -64,7 +65,6 @@ from reflow.text_quality import node_gate
 if TYPE_CHECKING:
     from reflow.run import Run
 
-PROPOSALS_JSON = "page-vision-proposals.json"
 PROMPT_VERSION = 2          # part of the cache key: bump with any change to prompt or schema
 DEFAULT_MODEL = "qwen3-vl:8b"
 DEFAULT_MAX_PAGES = 100
@@ -675,7 +675,7 @@ def read_proposals(path: Path) -> list[Listed]:
     return out
 
 
-__all__ = ["PROPOSALS_JSON", "AnswerRejected", "Block", "BlockId", "Complexity", "Flagged", "Gated",
+__all__ = ["AnswerRejected", "Block", "BlockId", "Complexity", "Flagged", "Gated",
            "PageAnswer", "PageQuestion", "Word", "cache_key", "flag", "make_provider",
            "parse_answer", "proposals_for", "propose", "question_for", "read_proposals",
            "run_pass", "settle"]

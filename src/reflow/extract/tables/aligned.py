@@ -14,6 +14,7 @@ import math
 import re
 from collections.abc import Sequence
 
+from reflow.patterns import CAPTION_START
 from reflow import geometry
 from reflow.extract.lines import Line
 from reflow.extract.tables.cells import (
@@ -35,7 +36,6 @@ from reflow.extract.tables.cells import (
     _rows,
 )
 from reflow.extract.tables.rows import (
-    CAPTION,
     CURRENCY_SIGNS,
     NEIGHBOUR_GAP,
     _merge_centred_values,
@@ -242,7 +242,7 @@ def _layout_regions(lines: list[Line], width: float, rules: Sequence[BBox] = ()
     # cells) is not a band's end: it stays with its rows. A caption always ends a band.
     ends = [l for l in full if not any(o is not l and o.top < l.bottom and o.bottom > l.top
                                        for o in lines)
-            and (CAPTION.match(l.text.strip()) or not _beside_row(l, lines))]
+            and (CAPTION_START.match(l.text.strip()) or not _beside_row(l, lines))]
     if not ends:
         return [lines]
     ends_ids = {id(l) for l in ends}
@@ -388,7 +388,7 @@ def _is_heading(cell: _Cell) -> bool:
     sentences are prose, which ends a table."""
     text = cell.text
     words = len(text.split())
-    if cell.numeric or words > MAX_HEADING_WORDS or CAPTION.match(text):
+    if cell.numeric or words > MAX_HEADING_WORDS or CAPTION_START.match(text):
         return False
     return not (text.endswith(".") and words > 2)
 

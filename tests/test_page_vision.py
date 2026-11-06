@@ -19,6 +19,7 @@ from reflow.analyze.sections import nest_sections
 from reflow.cli import app
 from reflow.convert import convert
 from reflow.model import Document, Fact, Mark, Node, PageInfo, PageKind, Role, Source
+from reflow.names import ASSIST_CACHE, PROPOSALS_JSON, WORKING_PDF
 from reflow.run import Options
 
 
@@ -313,7 +314,7 @@ def make_pdf(path: Path) -> Path:
     ]])
 
 
-IGNORED = {"working.pdf", "ai-assist-cache.json", pv.PROPOSALS_JSON, pr.DECISIONS_JSON}
+IGNORED = {WORKING_PDF, ASSIST_CACHE, PROPOSALS_JSON, pr.DECISIONS_JSON}
 
 
 VISION_FACTS = {"vision-block", "vision-complexity", "vision-dense-tables"}
@@ -373,7 +374,7 @@ def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_pa
     summary = convert(pdf, on, page_images=False, assist_page_vision=True,
                       page_vision_provider=stub)
     assert stub.calls == 1
-    record = json.loads((on / pv.PROPOSALS_JSON).read_text())
+    record = json.loads((on / PROPOSALS_JSON).read_text())
     assert summary.page_vision["proposals"] == len(record["proposals"]) > 0
     assert {p["status"] for p in record["proposals"]} == {"pending"}
     assert files(on, version(off)) == baseline                      # unreviewed
@@ -383,7 +384,7 @@ def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_pa
     result = runner.invoke(app, ["review", str(on), *sum((["--reject", i] for i in ids), [])])
     assert result.exit_code == 0, result.output
     convert(pdf, on, page_images=False, assist_page_vision=True)   # replayed from the cache
-    assert {p["status"] for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]} \
+    assert {p["status"] for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]} \
         == {"rejected"}
     assert files(on, version(off)) == baseline                      # rejected
 
@@ -393,7 +394,7 @@ def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_pa
     assert result.exit_code == 0, result.output
     convert(pdf, on, page_images=False, assist_page_vision=True)
     statuses = {p["id"]: p["status"]
-                for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
+                for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]}
     assert statuses[demote["id"]] == "applied"
     doc = Document.from_json((on / "document.json").read_text())
     node = next(n for n in doc.root.walk() if n.text == "Findings")
@@ -409,13 +410,13 @@ def test_an_accept_given_on_other_text_is_not_applied(tmp_path):
     convert(pdf, off, page_images=False)
     convert(pdf, on, page_images=False, assist_page_vision=True,
             page_vision_provider=StubProvider())
-    record = json.loads((on / pv.PROPOSALS_JSON).read_text())
+    record = json.loads((on / PROPOSALS_JSON).read_text())
     first = record["proposals"][0]["id"]
     pr.save_decisions(on / pr.DECISIONS_JSON, pr.Decisions(
         {pr.ProposalId(first): pr.Decided(pr.Verdict.ACCEPT, pr.TextDigest("0" * 64))}))
     convert(pdf, on, page_images=False, assist_page_vision=True)
     statuses = {p["id"]: p["status"]
-                for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
+                for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]}
     assert statuses[first] == "stale"
     assert files(on, version(off)) == files(off)
 
@@ -583,7 +584,7 @@ def test_a_flagged_page_adds_one_review_item_and_leaves_the_transcript_alone(tmp
     assert [(i["role"], i["page"], i["source"], i["warn"]) for i in added] == [
         ("page", 1, "assist", "vision-complexity")]
     assert "diagram" in added[0]["text"] and "handwriting" not in added[0]["text"]
-    record = json.loads((on / pv.PROPOSALS_JSON).read_text())["complexity"]
+    record = json.loads((on / PROPOSALS_JSON).read_text())["complexity"]
     assert record == {"pages": {"1": ["diagram"]}, "refused": {"1": ["handwriting"]},
                       "dense_table_pages": []}
     # nothing but the review facts and their item: the same document text, roles and transcript
@@ -728,7 +729,7 @@ def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one
     convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True,
             page_vision_provider=stub)
     assert stub.calls == 1
-    [crop] = [p for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]
+    [crop] = [p for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]
               if p["change"] == "unread-crop"]
     assert (crop["text"], crop["word"], crop["status"]) == (SCRAWL, "noise", "pending")
     assert crop["doubt"]
@@ -745,14 +746,14 @@ def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one
                              env={"COLUMNS": "300"})
     assert accepted.exit_code == 0
     assert "--assist-page-vision --assist-page-vision-unread" in accepted.output
-    other = next(p for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]
+    other = next(p for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]
                  if p["change"] != "unread-crop")
     later = runner.invoke(app, ["review", str(on), "--reject", other["id"]],
                           env={"COLUMNS": "300"})   # the saved accept still needs the flag
     assert "--assist-page-vision --assist-page-vision-unread" in later.output
     convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True)
     statuses = {p["id"]: p["status"]
-                for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
+                for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]}
     assert statuses[crop["id"]] == "applied"
     before = Document.from_json((off / "document.json").read_text())
     after = Document.from_json((on / "document.json").read_text())
@@ -763,7 +764,7 @@ def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one
     # in the crop's ocr_guess, and in the proposal a reviewer reads
     holding = {p.relative_to(on).as_posix() for p in on.rglob("*")
                if p.is_file() and SCRAWL.encode() in p.read_bytes()}
-    assert holding == {"document.json", "layout/0001.json", "trace/0001.json", pv.PROPOSALS_JSON}
+    assert holding == {"document.json", "layout/0001.json", "trace/0001.json", PROPOSALS_JSON}
     assert any((on / "figures").glob("*.webp"))                     # the crop shows the writing
     # the PDF and its text layer are what the run without the pass wrote
     assert (on / "working.pdf").read_bytes() == (off / "working.pdf").read_bytes()

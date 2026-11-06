@@ -28,7 +28,6 @@ from reflow.extract.weights import weighted_chunks
 from reflow.model import BBox
 
 # The saved pages depend on the working copy's bytes, this module and what it imports.
-CACHE_ENTRIES = ("reflow.extract.pagecontent",)
 PAGES_PER_WORKER = 12        # a pool made here costs a process start per worker
 PAGES_PER_POOL_WORKER = 4    # the conversion's pool is running already
 MAX_WORKERS = 8
@@ -310,7 +309,7 @@ class PageReader:
         kind = "pages-words" if words else "pages"
         parts = (stagecache.working_hash(self.pdf), tuple(numbers), words)
         found, _ = stagecache.cached(
-            root, kind, CACHE_ENTRIES, source,
+            root, kind, stagecache.STAGES["pages"], source,
             lambda: dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
                                        self.weights)), *parts)
         return found

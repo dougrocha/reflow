@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
-from reflow.extract.lines import Line
+from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.tables.cells import LEFT_TOL, TableData, _Cell, _cell, _ink
 
 MAX_CELL_WORDS = 8  # average words in a label cell of an unruled table: more is running text
@@ -80,7 +80,7 @@ GRID_LABELLED = 0.6  # share of the columns the header must name
 MAX_GRID_HEADER_WORDS = 4  # a header cell is a label, not a sentence
 
 
-HYPHEN_END = re.compile("[-­]$")
+HYPHEN_END = re.compile(f"[-{SOFT_HYPHEN}]$")
 
 
 RULE_RUNS = re.compile(r"\s*(?:_\s*){2,}|\s*-{3,}\s*")  # leader fragments left inside a cell

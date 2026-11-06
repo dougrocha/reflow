@@ -16,6 +16,8 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
 from dataclasses import dataclass, field, replace
 
+from reflow.patterns import CAPTION_BLOCK, CAPTION_KEPT
+from reflow.extract.drawings import MIN_RULED_RULES
 from reflow import geometry
 from reflow.analyze import pageplan
 from reflow.analyze.artifacts import artifact_reasons
@@ -26,11 +28,9 @@ from reflow.analyze.breaks import attach_continued, link_pages, make_blocks, spl
 from reflow.analyze.columns import empty_gaps, min_gutter, xy_cut
 from reflow.analyze.constants import (
     CALLOUT_LABEL,
-    CAPTION_BLOCK,
-    CAPTION_KEPT,
+    CONF_FIGURE_NO_ALT,
     CONTINUED,
     HEADING_SCALE,
-    MIN_RULED_RULES,
     SHORT_BLOCK_WORDS,
     SPLIT_NAMES,
 )
@@ -149,7 +149,6 @@ CONF_BOLD_HEADING = 0.6
 CONF_INK_HEADING = 0.5  # a heading seen only on a scan's page image (headings.ink_cue)
 CONF_PARAGRAPH = 0.9
 CONF_COLUMNS = 0.7  # reading order on multi-column pages
-CONF_FIGURE_NO_ALT = 0.2
 CONF_TABLE = 0.6  # structure from ruling lines; header row is a guess
 CONF_ALIGNED_TABLE = 0.5  # structure from text alignment alone: a guess at every column
 
