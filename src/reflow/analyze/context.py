@@ -3,7 +3,7 @@ document.
 
 analyze() plans every page first (blocks, figures, tables, reading order), because heading
 styles are ranked and lists are linked across pages, and only then builds the nodes. A
-PageContext is that plan for one page; a Document is what every page's planning reads and adds to.
+PageContext is that plan for one page; a PlanState is what every page's planning reads and adds to.
 """
 
 from __future__ import annotations
@@ -37,11 +37,11 @@ class PageContext:
 
 
 @dataclass
-class Document:
+class PlanState:
     body: float
     reasons: dict[int, str]  # id(line) → why it was dropped
     artifacts: set[int]  # id() of dropped lines
-    legend: object
+    legend: dict[str, str]  # icon key → meaning (figures.find_legend)
     marks: dict[int, str] = field(default_factory=dict)  # id(line) → what the icon beside it means
     # Hanging indents across the whole document, by marker x (see text_offset).
     offsets: Counter[tuple[int, float]] = field(default_factory=Counter)
