@@ -61,6 +61,7 @@ sys.path.insert(0, str(REPO / "tests" / "pages"))
 from checks import CheckFailed, run_check  # noqa: E402
 from corpus import Corpus, DocOutput, PageSpec, load_specs, source, source_text  # noqa: E402
 
+from reflow import providers  # noqa: E402
 from reflow.analyze import direct, vision  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 
@@ -361,11 +362,11 @@ def table(scores: list[Score]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--models", nargs="+", default=[BASELINE, direct.DEFAULT_MODEL],
+    ap.add_argument("--models", nargs="+", default=[BASELINE, providers.DIRECT_MODEL],
                     help="the rows: default, assist:<model>, polish:<model>, <model>[/<prompt>]")
     ap.add_argument("--sample", type=int, default=None, help="score N specs spread evenly")
     ap.add_argument("--only", default=None, help="keep the spec ids that contain this")
-    ap.add_argument("--max-dollars", type=float, default=direct.DEFAULT_MAX_DOLLARS,
+    ap.add_argument("--max-dollars", type=float, default=providers.DIRECT_MAX_DOLLARS,
                     help="the spending cap of each model's run (default 5)")
     ap.add_argument("--jobs", type=int, default=direct.DEFAULT_JOBS)
     ap.add_argument("--cache", type=Path, default=None, help="the answer cache (default: shared)")

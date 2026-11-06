@@ -66,7 +66,7 @@ class Row:
 
 
 def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
-             model: str = label_assist.DEFAULT_MODEL, forms: set[str] | None = None) -> list[Row]:
+             model: str = providers.ASSIST_MODELS[providers.DEFAULT_ASSIST_PROVIDER], forms: set[str] | None = None) -> list[Row]:
     spec = json.loads(labels_path.read_text())["forms"]
     rows: list[Row] = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -149,7 +149,7 @@ def main() -> None:
                         choices=providers.ASSIST_PROVIDERS, help="provider used by --record")
     parser.add_argument("--model", default=None,
                         help="model key to replay / record (default: the provider's default; "
-                             f"the Claude reference is {label_assist.REFERENCE_MODEL})")
+                             f"the Claude reference is {providers.ASSIST_MODELS["anthropic"]})")
     parser.add_argument("--form", action="append", help="only this form (repeatable)")
     parser.add_argument("--record", action="store_true",
                         help="make REAL calls through --provider (a local Ollama server by default) and rewrite --cache before scoring")

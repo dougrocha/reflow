@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from eval_label_assist import source_pdf  # noqa: E402
 
+from reflow import providers  # noqa: E402
 from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import page_vision as pv  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
@@ -149,7 +150,7 @@ def flags(question: pv.PageQuestion, reply: object) -> set[str]:
         return set()   # a rejected answer flags nothing, as in the pass
 
 
-def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = pv.DEFAULT_MODEL,
+def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = providers.PAGE_VISION_MODEL,
              work: Path | None = None, record: bool = False, only: set[str] | None = None
              ) -> list[Page]:
     """Convert each labelled document (only those whose file stem is in `only`, when given) with
@@ -335,7 +336,7 @@ def main() -> None:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--labels", type=Path, default=LABELS)
     parser.add_argument("--cache", type=Path, default=CACHE)
-    parser.add_argument("--model", default=pv.DEFAULT_MODEL)
+    parser.add_argument("--model", default=providers.PAGE_VISION_MODEL)
     parser.add_argument("--work", type=Path, help="keep the conversions here and reuse them")
     parser.add_argument("--record", action="store_true",
                         help="ask a local Ollama server for the pages the cache lacks (REAL calls)")

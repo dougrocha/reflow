@@ -84,7 +84,7 @@ def source_pdf(rel: str) -> Path:
 
 
 def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
-             model: str = label_assist.DEFAULT_MODEL, work: Path | None = None,
+             model: str = providers.ASSIST_MODELS[providers.DEFAULT_ASSIST_PROVIDER], work: Path | None = None,
              forms: set[str] | None = None) -> list[Row]:
     spec = json.loads(labels_path.read_text())["forms"]
     cache = label_assist.load_cache(cache_path)
@@ -173,7 +173,7 @@ def main() -> None:
                         choices=providers.ASSIST_PROVIDERS, help="provider used by --record")
     parser.add_argument("--model", default=None,
                         help="model key to replay / record (default: the provider's default; "
-                             f"the Claude reference is {label_assist.REFERENCE_MODEL})")
+                             f"the Claude reference is {providers.ASSIST_MODELS["anthropic"]})")
     parser.add_argument("--form", action="append", help="only this form (repeatable)")
     parser.add_argument("--record", action="store_true",
                         help="make REAL calls through --provider (a local Ollama server by default) for every labelled form and merge "

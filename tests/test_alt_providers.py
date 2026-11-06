@@ -8,6 +8,7 @@ import pytest
 from pikepdf import Dictionary, Name
 from typer.testing import CliRunner
 
+from reflow.providers import ALT_TEXT_MODELS
 from reflow import convert as convert_module
 from reflow import pipeline
 from reflow.analyze import enrich
@@ -72,7 +73,7 @@ def test_the_alt_text_and_transcription_providers_are_built_independently(monkey
     assert isinstance(used["transcribe"], Transcriber)
     figures = used["describe"]
     assert isinstance(figures, ModelProvider) and isinstance(figures.client, OllamaVision)
-    assert figures.client.model == enrich.ALT_OLLAMA_MODEL == "qwen3-vl:8b"
+    assert figures.client.model == ALT_TEXT_MODELS["ollama"] == "qwen3-vl:8b"
 
 
 @pytest.mark.parametrize("command", ["convert", "convert-many"])

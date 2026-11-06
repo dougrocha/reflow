@@ -18,7 +18,6 @@ from rich.table import Table
 
 from reflow import budget
 from reflow.analyze.vision import ProviderUnavailable
-from reflow.analyze.label_assist import DEFAULT_MAX_CALLS as DEFAULT_LABEL_MAX_CALLS
 from reflow.convert import DocResult, Summary, convert_many, default_jobs
 from reflow.convert import convert as run_convert
 from reflow.ingest.pages import ingest
@@ -26,7 +25,25 @@ from reflow.prepare import RestrictedPdf
 from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
 from reflow.model import Document
 from reflow.names import PROPOSALS_JSON
-from reflow.providers import DEFAULT_ASSIST_PROVIDER
+from reflow.providers import (
+    ALT_TEXT_MODELS,
+    ASSIST_MODELS,
+    CLAUDE_HAIKU,
+    CLAUDE_OPUS,
+    CLAUDE_SONNET,
+    DEFAULT_ASSIST_PROVIDER,
+    DIRECT_MAX_DOLLARS,
+    DIRECT_MODEL,
+    FORM_REPAIR_MAX_CALLS,
+    FORM_REPAIR_MODEL,
+    LABEL_MAX_CALLS,
+    PAGE_VISION_MAX_PAGES,
+    PAGE_VISION_MODEL,
+    POLISH_MAX_DOLLARS,
+    POLISH_MODEL,
+    SCAN_FIELDS_MAX_CALLS,
+    STRUCTURE_MAX_CALLS,
+)
 from reflow.render.pagenames import page_count_text
 from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
 from reflow.run import DEVICES, ENGINES
@@ -121,7 +138,7 @@ AltTextOpt = Annotated[str, typer.Option(
                        "extra). See docs/assist.md.")]
 AltTextModelOpt = Annotated[str | None, typer.Option(
     "--alt-text-model", help="The model --alt-text uses, instead of its default (ollama: "
-                             "qwen3-vl:8b; anthropic: claude-haiku-5-5).")]
+                             f"{ALT_TEXT_MODELS['ollama']}; anthropic: {ALT_TEXT_MODELS['anthropic']}).")]
 AssistOpt = Annotated[str, typer.Option(
     "--assist", help="none (default) or local: transcribe hard scans/handwriting after OCR "
                      "with an on-device model. Drafts are labelled and queued for review. "
@@ -172,7 +189,7 @@ AssistFormRepairModelOpt = Annotated[str, typer.Option(
     "--assist-form-repair-model", help="The Ollama model --assist-form-repair asks.")]
 DirectModelOpt = Annotated[str, typer.Option(
     "--direct-model", help="With --engine direct: the model that transcribes each page. A Claude "
-        "model (claude-haiku-5-5, the default, claude-sonnet-5-5, claude-opus-5-5) runs on the "
+        f"model ({CLAUDE_HAIKU}, the default, {CLAUDE_SONNET}, {CLAUDE_OPUS}) runs on the "
         "Anthropic API with your ANTHROPIC_API_KEY: each uncached page's picture and text layer "
         "leave the machine. Any other name is a model on the local Ollama server, such as "
         "glm-ocr. See docs/direct.md.")]
@@ -212,11 +229,11 @@ AssistScanFieldsMaxCallsOpt = Annotated[int, typer.Option(
 AssistProviderOpt = Annotated[str, typer.Option(
     "--assist-provider", help="Where --assist-labels, --assist-structure and --assist-scan-fields run the model: "
         "ollama (default; a local Ollama server, nothing leaves the machine: `ollama serve`, "
-        "`ollama pull gemma4:e4b`) or anthropic (the Anthropic API; needs the anthropic "
+        f"`ollama pull {ASSIST_MODELS['ollama']}`) or anthropic (the Anthropic API; needs the anthropic "
         "package and ANTHROPIC_API_KEY).")]
 AssistModelOpt = Annotated[str | None, typer.Option(
     "--assist-model", help="Model for --assist-labels, --assist-structure and --assist-scan-fields (default: "
-        "gemma4:e4b for ollama, claude-haiku-5-5 for anthropic).")]
+        f"{ASSIST_MODELS['ollama']} for ollama, {ASSIST_MODELS['anthropic']} for anthropic).")]
 AssistLabelsMaxCallsOpt = Annotated[int, typer.Option(
     "--assist-labels-max-calls", min=0,
     help="Most uncached questions asked per document by --assist-labels.")]
@@ -405,26 +422,26 @@ def convert(
     assist: AssistOpt = "none",
     assist_labels: AssistLabelsOpt = False,
     assist_structure: AssistStructureOpt = False,
-    assist_structure_max_calls: AssistStructureMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
+    assist_structure_max_calls: AssistStructureMaxCallsOpt = STRUCTURE_MAX_CALLS,
     scan_fields: ScanFieldsOpt = False,
     assist_scan_fields: AssistScanFieldsOpt = False,
-    assist_scan_fields_max_calls: AssistScanFieldsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
+    assist_scan_fields_max_calls: AssistScanFieldsMaxCallsOpt = SCAN_FIELDS_MAX_CALLS,
     assist_provider: AssistProviderOpt = DEFAULT_ASSIST_PROVIDER,
     assist_model: AssistModelOpt = None,
-    assist_labels_max_calls: AssistLabelsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
+    assist_labels_max_calls: AssistLabelsMaxCallsOpt = LABEL_MAX_CALLS,
     assist_page_vision: AssistPageVisionOpt = False,
-    assist_page_vision_max_pages: AssistPageVisionMaxPagesOpt = 100,
-    assist_page_vision_model: AssistPageVisionModelOpt = "qwen3-vl:8b",
+    assist_page_vision_max_pages: AssistPageVisionMaxPagesOpt = PAGE_VISION_MAX_PAGES,
+    assist_page_vision_model: AssistPageVisionModelOpt = PAGE_VISION_MODEL,
     assist_page_vision_unread: AssistPageVisionUnreadOpt = False,
     assist_form_repair: AssistFormRepairOpt = False,
-    assist_form_repair_max_calls: AssistFormRepairMaxCallsOpt = 24,
-    assist_form_repair_model: AssistFormRepairModelOpt = "qwen3-vl:8b",
-    direct_model: DirectModelOpt = "claude-haiku-5-5",
-    direct_max_dollars: DirectMaxDollarsOpt = 5.0,
+    assist_form_repair_max_calls: AssistFormRepairMaxCallsOpt = FORM_REPAIR_MAX_CALLS,
+    assist_form_repair_model: AssistFormRepairModelOpt = FORM_REPAIR_MODEL,
+    direct_model: DirectModelOpt = DIRECT_MODEL,
+    direct_max_dollars: DirectMaxDollarsOpt = DIRECT_MAX_DOLLARS,
     direct_prompt: DirectPromptOpt = "base",
     polish: PolishOpt = False,
-    polish_model: PolishModelOpt = "claude-haiku-5-5",
-    polish_max_dollars: PolishMaxDollarsOpt = 5.0,
+    polish_model: PolishModelOpt = POLISH_MODEL,
+    polish_max_dollars: PolishMaxDollarsOpt = POLISH_MAX_DOLLARS,
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
     decisions: DecisionsOpt = None,
@@ -632,12 +649,12 @@ def convert_many_cmd(
     assist_page_vision: AssistPageVisionOpt = False,
     assist_provider: AssistProviderOpt = DEFAULT_ASSIST_PROVIDER,
     assist_model: AssistModelOpt = None,
-    direct_model: DirectModelOpt = "claude-haiku-5-5",
-    direct_max_dollars: DirectMaxDollarsOpt = 5.0,
+    direct_model: DirectModelOpt = DIRECT_MODEL,
+    direct_max_dollars: DirectMaxDollarsOpt = DIRECT_MAX_DOLLARS,
     direct_prompt: DirectPromptOpt = "base",
     polish: PolishOpt = False,
-    polish_model: PolishModelOpt = "claude-haiku-5-5",
-    polish_max_dollars: PolishMaxDollarsOpt = 5.0,
+    polish_model: PolishModelOpt = POLISH_MODEL,
+    polish_max_dollars: PolishMaxDollarsOpt = POLISH_MAX_DOLLARS,
     ocr: OcrOpt = "auto",
     decisions_dir: DecisionsDirOpt = None,
     stage_cache: StageCacheOpt = None,

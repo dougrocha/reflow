@@ -20,7 +20,24 @@ from reflow import budget
 from reflow.extract.parallel import CHUNK_PAGES, make_pool
 from reflow.ingest.ocr import OCR_MODES, OcrResult
 from reflow.model import Document
-from reflow.providers import ALT_TEXT_PROVIDERS, resolve_model
+from reflow.providers import (
+    ALT_TEXT_PROVIDERS,
+    ASSIST_PROVIDERS,
+    DEFAULT_ASSIST_PROVIDER,
+    DIRECT_MAX_DOLLARS,
+    DIRECT_MODEL,
+    FORM_REPAIR_MAX_CALLS,
+    FORM_REPAIR_MODEL,
+    LABEL_MAX_CALLS,
+    PAGE_VISION_MAX_PAGES,
+    PAGE_VISION_MODEL,
+    POLISH_MAX_DOLLARS,
+    POLISH_MODEL,
+    SCAN_FIELDS_MAX_CALLS,
+    STRUCTURE_MAX_CALLS,
+    provider_of,
+    resolve_model,
+)
 
 # on_progress(stage, done, total); total is None when unknown.
 type Progress = Callable[[str, int, int | None], None]
@@ -97,24 +114,24 @@ class Options:
     # Opt-in AI choice of which printed caption labels a form field the rules could not name
     # (analyze.label_assist). Sends page crops to a model: off by default.
     assist_labels: bool = False
-    assist_provider: str = "ollama"                  # providers.ASSIST_PROVIDERS: ollama (local server, default) | anthropic
+    assist_provider: str = DEFAULT_ASSIST_PROVIDER                  # providers.ASSIST_PROVIDERS: ollama (local server, default) | anthropic
     assist_model: str | None = None                 # both assist steps; None: the provider's default model
-    assist_labels_max_calls: int = 25               # uncached questions asked per document
+    assist_labels_max_calls: int = LABEL_MAX_CALLS  # uncached questions asked per document
     # Opt-in AI choice of whether a low-confidence heading on a form is a heading, a label or a
     # value (analyze.structure_assist). Shares assist_model with assist_labels.
     assist_structure: bool = False
-    assist_structure_max_calls: int = 25            # uncached questions asked per document
+    assist_structure_max_calls: int = STRUCTURE_MAX_CALLS  # uncached questions asked per document
     # Fields on scanned forms with no AcroForm (analyze.scan_fields). scan_fields: the rules read
     # the page image and keep the places they are sure of; no model. assist_scan_fields: also asks
     # the model about the doubtful ones (and implies scan_fields). Shares assist_model.
     scan_fields: bool = False
     assist_scan_fields: bool = False
-    assist_scan_fields_max_calls: int = 25          # uncached questions asked per document
+    assist_scan_fields_max_calls: int = SCAN_FIELDS_MAX_CALLS  # uncached questions asked per document
     # Opt-in page vision (analyze.page_vision, #218): a local vision model (Ollama) reads each
     # page and proposes heading changes, applied only once a reviewer accepts them.
     assist_page_vision: bool = False
-    assist_page_vision_max_pages: int = 100         # uncached pages asked per document
-    assist_page_vision_model: str = "qwen3-vl:8b"
+    assist_page_vision_max_pages: int = PAGE_VISION_MAX_PAGES  # uncached pages asked per document
+    assist_page_vision_model: str = PAGE_VISION_MODEL
     # Also propose unread crops (#221): an OCR paragraph the model calls handwriting, noise or a
     # figure label, and that a rule already doubts. Each still waits for a reviewer's accept.
     assist_page_vision_unread: bool = False
@@ -122,23 +139,23 @@ class Options:
     # local vision model (Ollama) reads just that region; its checked reading waits for review
     # and never changes the text.
     assist_form_repair: bool = False
-    assist_form_repair_max_calls: int = 24          # uncached calls per document, rereads included
-    assist_form_repair_model: str = "qwen3-vl:8b"
+    assist_form_repair_max_calls: int = FORM_REPAIR_MAX_CALLS  # uncached calls per document, rereads included
+    assist_form_repair_model: str = FORM_REPAIR_MODEL
     # The prompt-only pipeline (--engine direct, analyze.direct, #276): the model that reads each
     # page (a Claude model on the Anthropic API, else one on the local Ollama server), the most a
     # run may spend on uncached pages, the requests in flight, and the shared answer cache (None:
     # direct.default_cache). The cap and the jobs change no answer, so they are in no key.
-    direct_model: str = "claude-haiku-5-5"
+    direct_model: str = DIRECT_MODEL
     direct_prompt: str = "base"        # DIRECT_PROMPTS: the prompt variant (#280)
-    direct_max_dollars: float = field(default=5.0, compare=False)
+    direct_max_dollars: float = field(default=DIRECT_MAX_DOLLARS, compare=False)
     direct_jobs: int = field(default=4, compare=False)
     direct_cache: Path | None = field(default=None, compare=False, repr=False)
     # Heuristics + AI polish (analyze.polish, #280): after the rules, a Claude model proposes
     # structural edits to each page's nodes, checked against the page's text. Shares the direct
     # engine's answer cache and jobs; its cap is its own.
     polish: bool = False
-    polish_model: str = "claude-haiku-5-5"
-    polish_max_dollars: float = field(default=5.0, compare=False)
+    polish_model: str = POLISH_MODEL
+    polish_max_dollars: float = field(default=POLISH_MAX_DOLLARS, compare=False)
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
@@ -177,9 +194,9 @@ class Options:
             raise ValueError(f"unknown assist provider: {self.assist!r} (use none or local)")
         if self.assist_labels_max_calls < 0:
             raise ValueError("assist_labels_max_calls must be >= 0")
-        if self.assist_provider not in ("ollama", "anthropic"):
+        if self.assist_provider not in ASSIST_PROVIDERS:
             raise ValueError(f"unknown assist provider: {self.assist_provider!r} "
-                             "(use ollama or anthropic)")
+                             f"(use {' or '.join(ASSIST_PROVIDERS)})")
         if self.assist_model is not None and not self.assist_model.strip():
             raise ValueError("assist_model must not be blank")
         if self.assist_structure_max_calls < 0:
@@ -206,7 +223,7 @@ class Options:
                              f"(use {', '.join(DIRECT_PROMPTS)})")
         if self.direct_max_dollars < 0:
             raise ValueError("direct_max_dollars must be >= 0")
-        if not self.polish_model.startswith("claude-"):
+        if provider_of(self.polish_model) != "anthropic":
             raise ValueError("--polish-model must be a Claude model (claude-haiku-5-5, ...)")
         if self.polish_max_dollars < 0:
             raise ValueError("polish_max_dollars must be >= 0")

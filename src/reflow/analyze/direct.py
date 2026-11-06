@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from reflow.providers import PRICES, provider_of
 from reflow.analyze import direct_html
 from reflow.analyze.vision import (OllamaVision, ProviderError, ProviderUnavailable,
                                    VisionImage)
@@ -49,21 +50,12 @@ if TYPE_CHECKING:
     from reflow.run import Run
 
 PROMPT_VERSION = 1      # part of the cache key: bump with any change to the prompt
-DEFAULT_MODEL = "claude-haiku-5-5"
-DEFAULT_MAX_DOLLARS = 5.0
 DEFAULT_JOBS = 4        # requests in flight to the Anthropic API; a local model takes one at a time
 MAX_SIDE = 1568         # px: the longer side of the page picture (Claude's own resize limit)
 MAX_TOKENS = 16000      # the longest answer: a dense table page runs to about 10k tokens
 MAX_TEXT_CHARS = 40000  # of a page's text layer sent
 RETRIES = 2             # more requests for a page whose answer failed
 TIMEOUT = 600.0         # seconds per Ollama request
-# Dollars per million tokens, in and out (Anthropic's list prices, 2026-10). A model not here
-# costs nothing: a local one.
-PRICES: dict[str, tuple[float, float]] = {
-    "claude-haiku-5-5": (0.10, 0.50),
-    "claude-sonnet-5-5": (2.00, 10.00),
-    "claude-opus-5-5": (4.00, 20.00),
-}
 # The most one request can send besides its text layer: the picture (at most 1568 x 1568 px,
 # 750 px a token: 3,278) and the prompts. A token is at least one byte, so the text layer adds at
 # most its UTF-8 length. The cap reserves this, and MAX_TOKENS out, for each request in flight,
@@ -220,12 +212,6 @@ class Reader(Protocol):
 def dollars(model: str, tokens_in: int, tokens_out: int) -> float:
     price_in, price_out = PRICES.get(model, (0.0, 0.0))
     return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
-
-
-def provider_of(model: str) -> str:
-    """The provider a direct model runs on: a Claude model on the Anthropic API, any other on
-    the local Ollama server."""
-    return "anthropic" if model.startswith("claude-") else "ollama"
 
 
 def user_text(page: PageInput) -> str:

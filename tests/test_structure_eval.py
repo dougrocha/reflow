@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from reflow.providers import ASSIST_MODELS
 from reflow.analyze import structure_assist as sa
 from reflow.convert import convert
 
@@ -34,7 +35,7 @@ def test_the_labelled_lines_are_well_formed():
 
 def test_the_committed_cache_holds_only_recorded_structure_answers():
     cache = json.loads(ev.CACHE.read_text())
-    assert cache and any(e["model"] == ev.label_assist.REFERENCE_MODEL for e in cache.values())
+    assert cache and any(e["model"] == ASSIST_MODELS["anthropic"] for e in cache.values())
     for entry in cache.values():
         assert entry["kind"] == "structure" and entry["model"]
         assert entry["prompt_version"] == sa.STRUCTURE_PROMPT_VERSION
@@ -43,11 +44,11 @@ def test_the_committed_cache_holds_only_recorded_structure_answers():
 
 @needs_pdf
 def test_replaying_the_committed_cache_beats_the_rules_and_calls_nothing():
-    rows = ev.evaluate(model=ev.label_assist.REFERENCE_MODEL, forms={FORM})
+    rows = ev.evaluate(model=ASSIST_MODELS["anthropic"], forms={FORM})
     assert len(rows) == 7 and all(r.found for r in rows)
     assert sum(r.assisted for r in rows) > sum(r.rules for r in rows)
     assert all(r.cached for r in rows if not r.rules)  # each line the rules miss, from the cache
-    assert "rules + cached assist" in ev.report(rows, ev.label_assist.REFERENCE_MODEL)
+    assert "rules + cached assist" in ev.report(rows, ASSIST_MODELS["anthropic"])
 
 
 @needs_pdf
@@ -63,7 +64,7 @@ def test_convert_is_off_by_default_and_replays_the_cache_when_on(tmp_path):
         """Replays the cache. The three section headings it does not hold were taken as the
         label of the first box under them before each box took its own caption (#281), so the
         committed answers predate them."""
-        cache_id = ev.label_assist.REFERENCE_MODEL
+        cache_id = ASSIST_MODELS["anthropic"]
         NEW = {"Member Information", "Information about your plan", "Information about your request"}
 
         def choose(self, question, *a):

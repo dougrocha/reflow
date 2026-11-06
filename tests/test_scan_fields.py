@@ -17,6 +17,7 @@ from conftest import make_pdf
 from pikepdf import Dictionary, Name
 from PIL import Image
 
+from reflow.providers import ASSIST_MODELS
 from reflow.prepare import prepare
 from reflow.analyze import label_assist as la
 from reflow.analyze import scan_fields as sf
@@ -379,7 +380,7 @@ def test_doubtful_candidates_are_asked_only_in_assist_mode(tmp_path, monkeypatch
     provider = FakeProvider(lambda q: "checkbox" if q.candidate.shape is Shape.SQUARE else "field")
     summary = convert_scan(tmp_path, assist_scan_fields=True, label_provider=provider)
     stats = summary.scan_fields
-    assert stats["mode"] == "assist" and stats["model"] == la.DEFAULT_MODEL
+    assert stats["mode"] == "assist" and stats["model"] == ASSIST_MODELS["ollama"]
     assert (stats["certain"], stats["doubtful"], stats["asked"], stats["calls"]) == (1, 2, 2, 2)
     assert (stats["accepted"], stats["injected"]) == (2, 3)
     assert {q.candidate for q in provider.scan_calls()} == {LAST, AGREE}   # never the certain one
@@ -390,7 +391,7 @@ def test_doubtful_candidates_are_asked_only_in_assist_mode(tmp_path, monkeypatch
     assisted = [n for n in fields(doc) if n["attrs"]["detected"] == "assist"]
     for n in assisted:
         fact = next(f for f in n["facts"] if f["code"] == "field-assisted")
-        assert fact["source"] == "assist" and fact["data"]["model"] == la.DEFAULT_MODEL
+        assert fact["source"] == "assist" and fact["data"]["model"] == ASSIST_MODELS["ollama"]
     last = next(n for n in assisted if n["attrs"]["kind"] == "text")
     fact = next(f for f in last["facts"] if f["code"] == "field-assisted")
     assert fact["data"]["shape"] == "underline" and fact["data"]["doubts"] == ["long-rule"]
@@ -400,7 +401,7 @@ def test_doubtful_candidates_are_asked_only_in_assist_mode(tmp_path, monkeypatch
     cache = json.loads((tmp_path / "out/ai-assist-cache.json").read_text())
     entries = [e for e in cache.values() if e["kind"] == "scan-field"]
     assert len(entries) == 2 and {e["answer"] for e in entries} == {"field", "checkbox"}
-    assert all(e["prompt_version"] == sf.SCAN_PROMPT_VERSION and e["model"] == la.DEFAULT_MODEL
+    assert all(e["prompt_version"] == sf.SCAN_PROMPT_VERSION and e["model"] == ASSIST_MODELS["ollama"]
                for e in entries)
 
 

@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import eval_label_assist as ela  # noqa: E402
 import eval_structure_assist as esa  # noqa: E402
 
+from reflow import providers  # noqa: E402
 from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import structure_assist as sa  # noqa: E402
 from reflow.analyze.vision import ProviderError, ProviderUnavailable  # noqa: E402
@@ -425,7 +426,7 @@ def report(work: Path, csv_prefix: Path, record_caches: bool) -> None:
         record(summary, rows, items_by_id)
 
 
-HAIKU_IN, HAIKU_OUT = 0.10, 0.50   # $ per million tokens, claude-haiku-5-5, prompts up to 100K tokens
+HAIKU_IN, HAIKU_OUT = providers.PRICES[providers.CLAUDE_HAIKU]   # $ per million tokens
 
 
 def anthropic_cost(data: dict) -> None:

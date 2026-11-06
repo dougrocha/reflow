@@ -46,7 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO / "tests"))
 
 from eval_label_assist import norm, source_pdf  # noqa: E402
-from prosepage import PROSE_ASCII, PROSE_EDGES, list_page, prose_page  # noqa: E402
+from prosepage import PROSE_EDGES, list_page, prose_page  # noqa: E402
 
 from reflow.analyze import label_assist, scan_rules  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
@@ -241,7 +241,7 @@ def cached_for(cache_path: Path, model: str) -> int:
                if isinstance(e, dict) and e.get("model") == model)
 
 
-def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = label_assist.DEFAULT_MODEL,
+def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = providers.ASSIST_MODELS[providers.DEFAULT_ASSIST_PROVIDER],
              forms: set[str] | None = None, work: Path | None = None, rules_only: bool = False) -> list[FormResult]:
     results: list[FormResult] = []
     replay = not rules_only and cached_for(cache_path, model) > 0

@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from reflow.providers import ASSIST_MODELS, DEFAULT_ASSIST_PROVIDER, STRUCTURE_MAX_CALLS
 from reflow import geometry
 from reflow.analyze import label_assist as la
 from reflow.analyze.headings import fix_heading_levels
@@ -292,11 +293,11 @@ def demote(doc: Document, ids: dict[str, str], model: str,
 
 
 def assist(doc: Document, provider: la.LabelProvider | None, cache_path: Path, *,
-           image_for, max_calls: int = la.DEFAULT_MAX_CALLS, model: str | None = None
+           image_for, max_calls: int = STRUCTURE_MAX_CALLS, model: str | None = None
            ) -> dict[str, int]:
     """Ask the uncertain questions, apply the accepted answers, return the counts.
     `provider` None replays the cache only (no network, no credentials)."""
-    model = model or (provider.cache_id if provider else la.DEFAULT_MODEL)
+    model = model or (provider.cache_id if provider else ASSIST_MODELS[DEFAULT_ASSIST_PROVIDER])
     cache = la.load_cache(cache_path)
     by_id = {n.id: n for n in doc.root.walk()}
     sha = str(doc.meta.get("sha256", ""))

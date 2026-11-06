@@ -49,6 +49,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from reflow.providers import FORM_REPAIR_MAX_CALLS, FORM_REPAIR_MODEL
 from reflow.analyze import form_regions as fr
 from reflow.analyze import label_assist as la
 from reflow.analyze.form_regions import Region, Task
@@ -59,8 +60,6 @@ if TYPE_CHECKING:
     from reflow.run import Run
 
 PROMPT_VERSION = 1
-DEFAULT_MODEL = "qwen3-vl:8b"
-DEFAULT_MAX_CALLS = 24
 MAX_ATTEMPTS = 2           # a first reading and one targeted reread
 MAX_TOKENS = 1500
 NUM_CTX = 8192
@@ -276,7 +275,7 @@ class OllamaRegionReader:
     """The region question through a local Ollama server (analyze.vision.OllamaVision): the
     thinking-only qwen3-vl tags get the empty think block there, and the GPU lease."""
 
-    def __init__(self, model: str = DEFAULT_MODEL, host: str | None = None) -> None:
+    def __init__(self, model: str = FORM_REPAIR_MODEL, host: str | None = None) -> None:
         self.vision = OllamaVision(model, host)
         self.cache_id = self.model = model
 
@@ -350,7 +349,7 @@ class Outcome:
 
 def repair(regions: tuple[Region, ...] | list[Region], reader: RegionReader | None,
            cache_path: Path, *, sha: str, model: str,
-           image_for: Callable[[Region], bytes], max_calls: int = DEFAULT_MAX_CALLS,
+           image_for: Callable[[Region], bytes], max_calls: int = FORM_REPAIR_MAX_CALLS,
            clock: Callable[[], float] | None = None) -> tuple[list[Outcome], dict[str, int]]:
     """Read each region (or replay the cache), check each reading, and return one Outcome per
     region with the counts. `reader` None replays only. `image_for` renders a region's crop
@@ -541,10 +540,10 @@ def run_pass(run: Run, reader: RegionReader | None) -> dict[str, int]:
 
 
 def make_reader(model: str | None = None) -> RegionReader:
-    return OllamaRegionReader(model or DEFAULT_MODEL)
+    return OllamaRegionReader(model or FORM_REPAIR_MODEL)
 
 
-__all__ = ["DEFAULT_MAX_CALLS", "DEFAULT_MODEL", "Field", "OllamaRegionReader", "Outcome",
+__all__ = ["Field", "OllamaRegionReader", "Outcome",
            "flag", "make_reader", "run_pass",
            "Problem", "Reading", "Rejected", "RegionReader", "Status", "Widget", "cache_key",
            "check", "parse", "prompt_for", "repair"]
