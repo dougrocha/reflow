@@ -33,6 +33,7 @@ from reflow.providers import (
     DEFAULT_ASSIST_PROVIDER,
     DIRECT_MAX_DOLLARS,
     DIRECT_MODEL,
+    DIRECT_PROMPTS,
     FORM_REPAIR_MAX_CALLS,
     FORM_REPAIR_MODEL,
     LABEL_MAX_CALLS,
@@ -87,7 +88,6 @@ ENGINES = {
     # a model reads each page's picture itself
     "direct": Engine(has_lines=False, needs_ocr=False, loads_model=False, provable=True),
 }
-DIRECT_PROMPTS = ("base", "complete", "forms", "example")   # analyze.direct.PROMPTS asserts it matches
 
 FLAG = "flag"   # the metadata key of a field's Flag
 

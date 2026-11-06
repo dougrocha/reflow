@@ -16,6 +16,7 @@ from reflow.analyze.direct import Cache, PageInput, Reading, Spend, join_across_
 from reflow.analyze.direct_html import page_nodes
 from reflow.analyze.vision import ProviderError
 from reflow.model import Node, Role
+from reflow.providers import DIRECT_PROMPTS
 from reflow.run import Options
 
 REPO = Path(__file__).resolve().parents[1]
@@ -474,6 +475,7 @@ def test_each_prompt_variant_has_its_own_id_and_the_base_keeps_276s(monkeypatch)
         reader = direct.make_reader("claude-haiku-5-5", variant)
         assert (reader.prompt, reader.system) == (direct.prompt_id(variant), prompt)
     assert direct.PROMPTS["base"] == direct.SYSTEM_PROMPT
+    assert tuple(direct.PROMPTS) == DIRECT_PROMPTS
     other, _ = sent_to_ollama(monkeypatch, "qwen3-vl:8b", page(1), variant="forms")
     assert other["messages"][0]["content"] == direct.PROMPTS["forms"]
     assert direct.OllamaReader("glm-ocr", variant="forms").prompt == "glm-ocr-1"

@@ -5,7 +5,7 @@ import pytest
 from conftest import make_pdf
 from pikepdf import Array, Dictionary, Name, String
 
-from reflow.extract.links import LinkWitness, offsets_of, read_links
+from reflow.extract.links import offsets_of, read_links
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 
@@ -141,24 +141,6 @@ def test_no_annotations_gives_empty_result(tmp_path):
     path = make_pdf(tmp_path / "plain.pdf", ["text"])
 
     assert read_links(path) == {}
-    assert LinkWitness.open(path) is None
-
-
-def test_link_witness_claims_for_linked_page(tmp_path):
-    path = make_pdf(tmp_path / "witness.pdf", ["text", "text"])
-    _annotate(path, lambda pdf: pdf.pages[0].obj.__setitem__(
-        Name.Annots, Array([_link(HELLO, _uri("https://example.com"))])))
-
-    witness = LinkWitness.open(path)
-
-    assert witness is not None
-    assert witness.pages() == {1}
-    claims = witness.claims(1)
-    assert claims is not None and claims.page == 1 and claims.trusted
-    (claim,) = claims.order
-    assert claim.role is None
-    assert claim.attrs == {"href": "https://example.com", "words": ("Hello",)}
-    assert witness.claims(2) is None
 
 
 def test_offsets_of_joins_words_across_spaces():

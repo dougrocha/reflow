@@ -17,7 +17,6 @@ from pikepdf import Name
 
 from reflow.extract.lines import SOFT_HYPHEN
 from reflow import geometry
-from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.pagecontent import PageReader, Word
 from reflow.extract.pdfnav import Destinations, frame_of, rect_to_model
 from reflow.model import BBox, HEADING_ROLES, Node, Role, Source, Span
@@ -124,40 +123,6 @@ def _target(annot: pikepdf.Dictionary, dests: Destinations
         return None
     number, top = resolved
     return (f"#p{number}", "page", top)
-
-
-class LinkWitness:
-    """Links as claims with role None and attrs {"href": target, "words": words}. `attach`
-    (called by evidence.witness) maps the words to offsets in the host node's text and
-    appends a Span; the claims are not fused."""
-    source = Source.TAGS
-    name = "link annotations"
-
-    def __init__(self, links: dict[int, list[Link]]):
-        self._links = links
-
-    @classmethod
-    def open(cls, pdf: Path, *, reader: PageReader | None = None,
-             scanned: Pending | None = None) -> LinkWitness | None:
-        """None when the PDF has no usable links, so callers can skip it."""
-        links = read_links(pdf, reader=reader, scanned=scanned)
-        return cls(links) if links else None
-
-    def pages(self) -> set[int]:
-        return set(self._links)
-
-    def attach(self, nodes: list[Node], pages: Container[int] | None = None) -> int:
-        """Put the links on the tree as Spans; see attach_links."""
-        return attach_links(nodes, self._links, pages)
-
-    def claims(self, page: int) -> PageClaims | None:
-        links = self._links.get(page)
-        if not links:
-            return None
-        return PageClaims(page=page, order=[
-            Claim(bbox=link.bbox, attrs={"href": link.target, "words": link.words})
-            for link in links
-        ])
 
 
 def _folded(text: str) -> tuple[str, list[int]]:
