@@ -9,7 +9,7 @@ from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.leaders import normalize_document
-from reflow.model import Document, Mark, Node, PageInfo, Role, Source, Span
+from reflow.model import Document, Mark, Node, PageInfo, Role, Span
 
 
 class FakeTags:

@@ -20,7 +20,6 @@ from pikepdf import Dictionary, Name
 
 from reflow.analyze.confidence import CODES
 from reflow.ingest.pages import ingest
-from reflow.ingest import ocr as ocr_mod
 from reflow.ingest import ocr_trust
 from reflow.ingest.ocr import (
     OcrmypdfRunner,
