@@ -1,9 +1,9 @@
-"""Confidence from evidence: the one place that says what a Fact is worth (phase-next U3).
+"""Confidence from evidence: the one place that says what a Fact is worth.
 
-Today `node.confidence` is a constant chosen where the node is built (layout.py's CONF_*,
-docling_layout.CONF_DOCLING, enrich.CONF_LOCAL) and no structural node ever falls under the
-review threshold (#42). Here that constant becomes the engine's *prior*, recorded as a Fact
-so the ledger is complete, and the published confidence is a function of the whole ledger:
+`node.confidence` is a constant chosen where the node is built (layout.py's CONF_*,
+docling_layout.CONF_DOCLING, enrich.CONF_LOCAL). Here that constant becomes the engine's
+*prior*, recorded as a Fact so the ledger is complete, and the published confidence is a
+function of the whole ledger:
 
     confidence = clamp(prior + Σ CODES[f.code].weight for f in facts, 0, 1)
 
@@ -11,7 +11,7 @@ Per-role thresholds replace the single global review threshold. The registry bel
 one source of the review labels and severities, so web/src/lib/review.ts no longer keeps
 its own list: review.json carries `label`.
 
-Calibration (U24) is a test, not a formula: at least 80% of the page-check xfail pages must
+Calibration is a test, not a formula: at least 80% of the page-check xfail pages must
 carry a review item on that page, and the budget/p17/maricopa item counts must leave the
 single digits. Tune `weight` and `ROLE_THRESHOLD` against that test.
 """
@@ -306,7 +306,7 @@ NEEDS_CODES = {"alt": "alt-missing", "label": "label-missing"}
 def legacy_facts(node: Node) -> list[Fact]:
     """Bridge for engines not yet migrated: read attrs["needs"], attrs["warn"] and the
     known attrs["why"] markers (UNHELD_WHY, the soft reading order) into Facts.
-    Removed when the last writer of needs/warn is gone (U40). Codes the node's ledger
+    Codes the node's ledger
     already holds are not repeated."""
     attrs, source = node.attrs, node.source
     have = {f.code for f in node.facts}
