@@ -23,13 +23,13 @@ import json
 import os
 import sys
 from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from checks import CheckFailed, page_text, recall  # noqa: E402
 from corpus import REPO, TIMING_FILE, Corpus  # noqa: E402
+from reflow.names import REVIEW_JSON  # noqa: E402
 from specs import load_specs, run_assertion  # noqa: E402
 
 DEFAULT_SCORECARD = "docs/corpus-scorecard.md"
@@ -172,7 +172,7 @@ class DocCard:
             return
         self._attached = True
         self.excerpt = doc.page_map is not None
-        review = doc.out_dir / "review.json"
+        review = doc.out_dir / REVIEW_JSON
         if review.exists():
             self.review.update(item.get("severity", "?")
                                for item in json.loads(review.read_text(encoding="utf-8")))

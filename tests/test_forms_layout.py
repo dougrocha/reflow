@@ -706,7 +706,7 @@ def _contract_rows(tooltip):
 
 def test_a_field_name_tooltip_gives_way_to_the_caption_over_its_box():
     # Group contract form p1: the tooltip "Name and title ..._Row" joins the author's field-name
-    # parts; the shaded cell over the box prints the caption (#164).
+    # parts; the shaded cell over the box prints the caption.
     node = _contract_rows("Name and title_Row")
     assert node.attrs["aria"] == "Name and title"
     assert node.attrs["label"] == "printed-nearby"
@@ -763,7 +763,7 @@ def _names(plan):
 
 
 def test_a_row_of_numbers_names_the_boxes_over_it_one_number_each():
-    """The missing-teeth chart: a number printed over each of 16 boxes (#281)."""
+    """The missing-teeth chart: a number printed over each of 16 boxes."""
     line = _line(" ".join(str(n) for n in range(1, 5)), (28, 100, 108, 108))
     boxes = [Widget(1, k, "checkbox", (23 + 25 * k, 98, 36 + 25 * k, 110), name=str(31 + k)) for k in range(4)]
     assert _names(_plan(boxes, [line])) == ["1", "2", "3", "4"]
@@ -799,7 +799,7 @@ def test_a_hint_under_a_caption_names_the_box_with_both():
 
 
 def test_a_caption_under_a_box_that_reads_as_its_tooltip_is_not_the_next_boxes():
-    """Captions printed under their rules sit right over the next row's box (#281)."""
+    """Captions printed under their rules sit right over the next row's box."""
     lines = [_line("Member ID", (36, 551, 89, 565)), _line("First Name", (36, 591, 89, 606))]
     widgets = [Widget(1, 0, "text", (36, 525, 297, 548), name="id", tooltip="Member ID"),
                Widget(1, 1, "text", (36, 566, 297, 589), name="first", tooltip="First Name")]
@@ -816,7 +816,7 @@ def test_a_tooltip_another_box_repeats_gives_way_to_the_printed_caption():
 
 
 def test_a_text_box_drawn_over_its_options_label_follows_that_option():
-    """"■ Other:" with the box drawn over the word: the box is the option's blank (#281)."""
+    """"■ Other:" with the box drawn over the word: the box is the option's blank."""
     lines = [_line("Other:", (464, 443, 486, 453)), _line("< 34 Weeks", (375, 455, 417, 466))]
     boxes = [Widget(1, 0, "checkbox", (448, 443, 460, 454), name="a1"),
              Widget(1, 1, "checkbox", (448, 460, 460, 471), name="a2"),

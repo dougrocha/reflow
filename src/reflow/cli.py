@@ -31,7 +31,7 @@ from reflow.convert import convert as run_convert
 from reflow.ingest.ocr import OcrUnavailable
 from reflow.ingest.pages import ingest
 from reflow.model import Document
-from reflow.names import PROPOSALS_JSON
+from reflow.names import PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON
 from reflow.prepare import RestrictedPdf
 from reflow.render.pagenames import page_count_text
 from reflow.run import FLAG, Options
@@ -456,7 +456,7 @@ def review(
 
     try:
         listed = pv.read_proposals(out_dir / PROPOSALS_JSON)
-        decisions = dict(pr.load_decisions(out_dir / pr.DECISIONS_JSON).by_id)
+        decisions = dict(pr.load_decisions(out_dir / PROPOSAL_DECISIONS_JSON).by_id)
     except ValueError as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2) from None
@@ -475,7 +475,7 @@ def review(
         for pid, verdict in asked:
             p = by_id[pr.ProposalId(pid)]
             decisions[p.id] = pr.Decided(verdict, p.document_text)
-        pr.save_decisions(out_dir / pr.DECISIONS_JSON, pr.Decisions(decisions))
+        pr.save_decisions(out_dir / PROPOSAL_DECISIONS_JSON, pr.Decisions(decisions))
         crops = any(d.verdict is Verdict.ACCEPT and pid in by_id
                     and by_id[pid].change is pr.Change.UNREAD_CROP
                     for pid, d in decisions.items())   # every saved accept, not only these

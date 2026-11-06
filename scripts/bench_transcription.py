@@ -1,4 +1,4 @@
-"""Benchmark the transcription routes for hard scans and handwriting (#209).
+"""Benchmark the transcription routes for hard scans and handwriting.
 
 Each page of PAGES is cut out of its sample into a one-page PDF, then converted once per route
 through `reflow.convert.convert`, into a fresh output folder:
@@ -49,8 +49,9 @@ sys.path.insert(0, str(REPO / "scripts"))
 from benchlib import (  # noqa: E402
     GpuSampler,
     gpu_processes,
-    ollama_api,
+    idle_mib,
     ollama_host,
+    ollama_load,
     ollama_loaded,
     ollama_stop,
     route_dir,
@@ -58,11 +59,12 @@ from benchlib import (  # noqa: E402
 )
 
 from reflow import checkout  # noqa: E402
+from reflow.names import DOCUMENT_JSON  # noqa: E402
 
 MAIN = checkout.main_checkout(REPO)   # the gitignored samples and research live there
 SAMPLES = MAIN / "samples" / "docaccess"
 
-# page id -> (sample, 1-based page). The hard pages of #209 and docaccess-comparison.md.
+# page id -> (sample, 1-based page). The hard pages named in docaccess-comparison.md.
 PAGES = {
     "chem-math-p1": ("01-chem-math.pdf", 1),
     "permit-p1": ("02-building-permit-applications.pdf", 1),
@@ -186,18 +188,10 @@ def run(route: str, work: Path, host: str) -> None:
     rp.make_provider = make_provider
     sampler = GpuSampler("memory.used", 250)
     try:
-        time.sleep(1.0)
-        if kind in ("ollama", "ocr"):
-            ollama_stop(host, tag)
-            time.sleep(1.0)
-        t_idle = time.time()
-        time.sleep(3.0)
-        record["idle_mib"] = statistics.fmean(sampler.values(t_idle, time.time()))
+        record["idle_mib"] = idle_mib(sampler, host, tag if kind in ("ollama", "ocr") else None)
         t_load = time.time()
         if kind in ("ollama", "ocr"):
-            reply = ollama_api(host, "/api/generate", {"model": tag, "keep_alive": "30m"},
-                               timeout=900)
-            record["ollama_load_s"] = reply.get("load_duration", 0) / 1e9
+            record["ollama_load_s"] = ollama_load(host, tag)
         elif kind == "local":
             transcriber.client.load()
         record["first_load_s"] = time.time() - t_load
@@ -213,7 +207,7 @@ def run(route: str, work: Path, host: str) -> None:
                                  page_images=False, jobs=1)
             entry = {"seconds": time.perf_counter() - t0, "stages": dict(summary.seconds),
                      "pipeline_calls": len(calls) - n0}
-            doc = Document.from_json((out / "document.json").read_text(encoding="utf-8"))
+            doc = Document.from_json((out / DOCUMENT_JSON).read_text(encoding="utf-8"))
             entry["assist"] = doc.meta.get("ai_assist")
             entry["ocr_text"] = [n.text for n in doc.root.walk()
                                  if n.text and n.source != Source.LLM]

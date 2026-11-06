@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from reflow import identity, pipeline, saved, stagecache
+from reflow import identity, pipeline, saved
 from reflow.convert import convert
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, MODEL_JSON
 from reflow.pipeline import Model

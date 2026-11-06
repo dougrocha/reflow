@@ -21,11 +21,9 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 from collections.abc import Iterable
 from contextlib import closing
-from dataclasses import dataclass
 from pathlib import Path
 
 import pikepdf
@@ -35,6 +33,7 @@ from reflow import budget, cachedir, checkout
 from reflow.ingest.ocr import make_runner
 from reflow.provenance import source_identity
 from reflow.identity import tool_key
+from reflow.names import DOCUMENT_JSON, INDEX_HTML, MANIFEST_JSON, REVIEW_JSON
 
 from checks import Node, parse_html
 
@@ -212,7 +211,7 @@ def publish(tmp: Path, out: Path, *, replace: bool = False) -> None:
     """Move a finished conversion into the shared cache without a window in which `out` holds
     partial content. An existing complete entry is kept (another worktree published first)
     unless `replace`; then it is renamed aside, ours renamed in, and the old one removed."""
-    if (out / "manifest.json").exists() and not replace:
+    if (out / MANIFEST_JSON).exists() and not replace:
         shutil.rmtree(tmp, ignore_errors=True)
         return
     aside = None
@@ -245,7 +244,7 @@ class DocOutput:
         self.slug = slug
         self.out_dir = out_dir
         self.page_map = page_map  # source page → excerpt page, for a quick-mode excerpt
-        self.manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.manifest = json.loads((out_dir / MANIFEST_JSON).read_text(encoding="utf-8"))
         self._chunks: dict[str, dict[int, Node]] = {}
         self._shell: Node | None = None
         self._document: dict | None = None
@@ -255,7 +254,7 @@ class DocOutput:
     def review(self) -> list[dict]:
         """The parsed review.json: one item per node or page in the review queue."""
         if self._review is None:
-            self._review = json.loads((self.out_dir / "review.json").read_text(encoding="utf-8"))
+            self._review = json.loads((self.out_dir / REVIEW_JSON).read_text(encoding="utf-8"))
         return self._review
 
     def _chunk_pages(self, href: str) -> dict[int, Node]:
@@ -272,7 +271,7 @@ class DocOutput:
     def shell(self) -> Node:
         """The document shell (index.html): the header, and the first chunk's pages."""
         if self._shell is None:
-            self._shell = parse_html((self.out_dir / "index.html").read_text(encoding="utf-8"))
+            self._shell = parse_html((self.out_dir / INDEX_HTML).read_text(encoding="utf-8"))
         return self._shell
 
     def excerpt_page(self, number: int) -> int:
@@ -287,7 +286,7 @@ class DocOutput:
     def document(self) -> dict:
         """The parsed document.json: the node tree with every node's facts (the ledger)."""
         if self._document is None:
-            self._document = json.loads((self.out_dir / "document.json").read_text(encoding="utf-8"))
+            self._document = json.loads((self.out_dir / DOCUMENT_JSON).read_text(encoding="utf-8"))
         return self._document
 
     def page(self, number: int) -> Node:
@@ -361,7 +360,7 @@ class Corpus:
         return self._unpublished.get(slug) or self._path(slug)
 
     def _cached(self, slug: str) -> bool:
-        return (self._out(slug) / "manifest.json").exists()
+        return (self._out(slug) / MANIFEST_JSON).exists()
 
     def _pin(self, slug: str) -> bool:
         """Hold the document's cached conversion shared for the rest of the run; False if there
@@ -470,7 +469,6 @@ class Corpus:
     def _convert(self, todo: list[str], *, jobs: int | None, max_docs: int | None,
                  fresh: bool) -> None:
         """Convert `todo`, whose cache keys this run holds, and publish each result."""
-        from reflow import budget
         from reflow.convert import convert_many
 
         # Biggest first, so the long documents don't start last and run alone at the end.

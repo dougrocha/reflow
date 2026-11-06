@@ -518,7 +518,7 @@ class RunState:
     walked: Walked | None = None                # analyze.prefetch's early read; extract.tags.shared_tags takes it
     links_scan: Pending | None = None           # analyze.prefetch's early read; evidence.witness takes it
     tags: dict[int, TagPage] | None = None      # extract.tags.shared_tags; evidence and order_evidence read it
-    decisions: Snapshot | None = None           # analyze.decisions.snapshot_of: the one read of the store
+    decisions: Snapshot | None = None           # analyze.decisions_apply.snapshot_of: the one read of the store
     early: threading.Thread | None = None       # analyze.prefetch: the tag tree and links read
     parse: threading.Thread | None = None       # analyze.prefetch: the pages they ask the reader for
     page_images: PageImages | None = None       # output.start_page_images; publish collects them

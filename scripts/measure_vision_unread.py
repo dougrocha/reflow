@@ -1,4 +1,4 @@
-"""Measure #221's unread-crop rule on real documents: how many OCR paragraphs the page-vision model
+"""Measure the unread-crop rule on real documents: how many OCR paragraphs the page-vision model
 calls junk (handwriting, noise, figure label), how many of those a rule also doubts (the
 eligible ones, each an `unread-crop` proposal), and a crop picture of each eligible paragraph to
 judge by eye whether hiding it would hide real text.
@@ -28,9 +28,13 @@ import sys
 import time
 from pathlib import Path
 
+SRC = Path(__file__).resolve().parents[1] / "src"   # this checkout's converter, not the venv's
+sys.path.insert(0, str(SRC))
+
+from reflow.names import DOCUMENT_JSON, PROPOSALS_JSON, WORKING_PDF  # noqa: E402
+
 JUNK = {"handwriting", "noise", "figure_label"}
 PAD = 36   # pt of page around a crop picture
-SRC = Path(__file__).resolve().parents[1] / "src"   # this checkout's converter, not the venv's
 
 
 def walk(node: dict):
@@ -137,8 +141,8 @@ def main() -> int:
             summary[name] = {"error": done.stderr[-2000:]}
             print(f"{name}: FAILED\n{done.stderr[-2000:]}", flush=True)
             continue
-        doc = json.loads((out / "document.json").read_text())
-        record = json.loads((out / "page-vision-proposals.json").read_text())
+        doc = json.loads((out / DOCUMENT_JSON).read_text())
+        record = json.loads((out / PROPOSALS_JSON).read_text())
         nodes = {n.get("id"): n for n in walk(doc["root"])}
         paras = [n for n in nodes.values() if is_ocr_para(n)]
         junk = [n for n in paras if any(f.get("code") == "vision-block"
@@ -150,7 +154,7 @@ def main() -> int:
             p["full_text"] = node.get("text")
             p["bbox"] = node.get("bbox")
             p["picture"] = f"crops/{name}-{i:03d}.png"
-            crop(out / "working.pdf", p["page"], node["bbox"], args.out / p["picture"])
+            crop(out / WORKING_PDF, p["page"], node["bbox"], args.out / p["picture"])
         summary[name] = {"ocr_paragraphs": len(paras),
                          "ocr_paragraphs_called_junk": len(junk),
                          "eligible": len(crops), "seconds": round(took),

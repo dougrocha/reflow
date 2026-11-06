@@ -26,7 +26,6 @@ import math
 import pickle
 import random
 import statistics
-import subprocess
 import sys
 import tempfile
 import time
@@ -48,6 +47,7 @@ from reflow.analyze import structure_assist as sa  # noqa: E402
 from reflow.analyze.vision import ProviderError, ProviderUnavailable, Reply  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document  # noqa: E402
+from reflow.names import DOCUMENT_JSON  # noqa: E402
 
 MODELS = ["qwen3-vl:8b", "gemma4:12b", "gemma4:e4b", "ornith-1.5:9b", "bonsai-2:9b",
           "clef-flash:9b", "d1:3b"]
@@ -82,7 +82,7 @@ def extract(work: Path) -> None:
                 pdf = checkout.sample(REPO, entry["pdf"])
                 rules = Path(tmp) / f"{kind}-{form}-rules"
                 convert(pdf, rules, page_images=False, jobs=1)
-                text = (rules / "document.json").read_text()
+                text = (rules / DOCUMENT_JSON).read_text()
                 rules_doc = Document.from_json(text)
                 sha = str(rules_doc.meta.get("sha256", ""))
                 docs[(kind, form)] = {"sha": sha, "json": text}
@@ -116,26 +116,12 @@ def load_questions(work: Path) -> dict:
 # -- measuring -------------------------------------------------------------------------------
 
 
-def ollama(*args: str) -> str:
-    return subprocess.run(["ollama", *args], capture_output=True, text=True, timeout=120).stdout
-
-
 def api(path: str, body: dict | None = None) -> dict:
     return benchlib.ollama_api(benchlib.ollama_host(), path, body)
 
 
-def loaded_models() -> list[str]:
-    return [m["name"] for m in api("/api/ps").get("models", [])]
-
-
 def unload_all() -> None:
-    for name in loaded_models():
-        ollama("stop", name)
-    for _ in range(60):
-        if not loaded_models():
-            return
-        time.sleep(0.5)
-    raise RuntimeError("models are still loaded after ollama stop")
+    benchlib.ollama_stop(benchlib.ollama_host())
 
 
 def served_requests() -> int:

@@ -5,7 +5,7 @@ do not.
 A calendar day's cell holds the printed number ("02"); `attrs["day"]` adds what the page says
 about the day elsewhere (analyze.calendar.annotate): the colour key's labels for its colours and
 marks ("status") and the dated list's text for it ("notes"), each with the boxes its words are
-printed in. An icon legend's meaning (`attrs["status"]`, analyze.layout.find_legend) is printed
+printed in. An icon legend's meaning (`attrs["status"]`, analyze.figures.find_legend) is printed
 by the legend, not beside the line, so it has no source box.
 """
 

@@ -183,7 +183,7 @@ def lease(folder: Path | None = None, slots: int | None = None) -> Iterator[Leas
 
 
 # Two light holders fit in the RTX 3090's 24 GB: docling peaks at 1.6 GB, Ollama's qwen3-vl:8b
-# at 9.2 GB and gemma4:e4b at 5.4 GB, beside 1.6 GB of desktop (nvidia-smi, issue #213). The
+# at 9.2 GB and gemma4:e4b at 5.4 GB, beside 1.6 GB of desktop (nvidia-smi). The
 # local transformers model peaks at 17.9 GB, so it takes the whole card (`whole`).
 GPU_HOLDERS = 2
 GPU_POLL = 0.05   # s between tries while a light holder waits for a free slot

@@ -32,7 +32,7 @@ from reflow.pool import submit_runs
 PAGES_PER_WORKER = 12        # a pool made here costs a process start per worker
 PAGES_PER_POOL_WORKER = 4    # the conversion's pool is running already
 MAX_WORKERS = 8
-RUNS_PER_POOL_WORKER = 1     # weighted runs per worker; 2 to 4 waited longer (issue #47: 0.8 to 1.2 s against 0.2 s)
+RUNS_PER_POOL_WORKER = 1     # weighted runs per worker; 2 to 4 waited longer (0.8 to 1.2 s against 0.2 s)
 
 type Word = tuple[str, float, float, float, float]   # text, x0, x1, top, bottom
 # Which pages to read the words of: every page asked for, none, or these pages.
