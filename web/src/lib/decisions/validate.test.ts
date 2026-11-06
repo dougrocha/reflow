@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { repo } from "../../../scripts/freshness";
 import { fold } from "./fold";
+import { NOW_MAX_CHARS, NOW_MAX_GROWTH } from "./limits";
 import { parseSnapshot } from "./parse";
 import { readPublished, type Published } from "./snapshot";
 import {
@@ -136,6 +139,12 @@ describe("buildRecords: a text decision comes from the published suggestion, not
     const r = await readPublished("fw9", { docsRoot: join(root, "docs"), publications: publications({}) });
     if (!r.ok) throw new Error();
     expect(build(accept, r.published)).toEqual({ ok: false, status: 409, error: "Rebuild this document once before recording decisions." });
+  });
+
+  test("a correction's limits are the converter's (analyze/decisions.py)", () => {
+    const python = readFileSync(`${repo}/src/reflow/analyze/decisions.py`, "utf8");
+    const limit = (name: string) => Number(new RegExp(`^${name} = (\\d+)`, "m").exec(python)?.[1]);
+    expect([limit("NOW_MAX_CHARS"), limit("NOW_MAX_GROWTH")]).toEqual([NOW_MAX_CHARS, NOW_MAX_GROWTH]);
   });
 
   test("other: the value's limits are 400", async () => {
