@@ -1783,7 +1783,7 @@ def test_scan_pictures_grouped_under_one_caption_keep_only_their_own_labels():
     assert "Section Two Overview" in flow and "Rd xa" in flow
 
 
-# Unread figures (#84): a pen region of the page scan is a crop with reflow's note, no alt to write.
+# Unread figures: a pen region of the page scan is a crop with reflow's note, no alt to write.
 def _unread_page(lines, regions, objects=None, words=None):
     from reflow.extract.scan import PageScan, ScannedObject
     objects = objects or (ScannedObject(SCAN_BOX, "text", (), 0.05),)
@@ -1841,7 +1841,7 @@ def test_a_read_line_inside_a_pen_region_stays_in_the_flow_by_position():
     assert order.index("Honorable President and Members of the Board") < order.index(Role.FIGURE)
 
 
-# Signatures (#85): a pen region on a short line or a ruling is a signature crop placed before it.
+# Signatures: a pen region on a short line or a ruling is a signature crop placed before it.
 def _role(bbox, text, conf=90):
     from reflow.extract.ocrwords import GradedWord
     from reflow.ingest.ocr_trust import Grade
@@ -1944,7 +1944,7 @@ def test_a_bold_line_on_a_scan_with_a_visible_ocr_layer_is_a_heading_too(tmp_pat
     assert any(f.code == "heading-from-ink" for f in head.facts)
 
 
-# --- form section bars (#163) ------------------------------------------------------------
+# --- form section bars ------------------------------------------------------------
 
 def _form_table():
     """A two-column form table: a bold bar over each half, regular field labels under them, and

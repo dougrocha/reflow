@@ -1,4 +1,4 @@
-"""What a text box asks for, from its label (analyze.input_purpose, #281)."""
+"""What a text box asks for, from its label (analyze.input_purpose)."""
 
 import pytest
 

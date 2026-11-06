@@ -148,7 +148,7 @@ AREAS = [
         "src/reflow/cli.py", "src/reflow/checks/**", "src/reflow/budget.py",
         "src/reflow/cachedir.py", "src/reflow/provenance.py", "src/reflow/checkout.py"), ("unit",)),
     # A warm page-check run reads no stage-cache entry, so only this check proves that a cached
-    # stage publishes what an uncached conversion does (#185).
+    # stage publishes what an uncached conversion does.
     Area("Stage cache", ("src/reflow/stagecache.py", "tests/stage_equivalence.py"), ("unit",),
          ("tests/pages/test_stage_equivalence.py",)),
     Area("Viewer CSS and JS", ("src/reflow/viewer/**",), ("capture",)),

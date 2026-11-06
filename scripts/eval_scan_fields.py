@@ -62,7 +62,7 @@ CSV_COLUMNS = ("form", "model", "kind", "page", "seconds", "answer")
 PAD = 3.0            # points a detected box is grown by before it must contain a label's centre
 KINDS = ("text", "checkbox")
 RECORD_MAX_CALLS = 200
-# Pages of the real scans kept out of tuning (issue #76). The rules were tuned on the other pages,
+# Pages of the real scans kept out of tuning. The rules were tuned on the other pages,
 # so these are the check on whether a rule generalizes. Their misses and false fields are not
 # listed unless --show-holdout is given; only the counts are.
 PROSE_PDFS = ("samples/naca-ocr.pdf",)          # a real scanned report: text, tables, charts, no form

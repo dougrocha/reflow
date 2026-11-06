@@ -1,4 +1,4 @@
-"""Precision and recall of page-complexity routing (#220): the page-vision pass (#219) and the
+"""Precision and recall of page-complexity routing: the page-vision pass and the
 rules' own signals, per class, against the held-out labels in tests/complexity/labels.json.
 
 The labels come from the written definitions in docs/research/complexity-labels.md, never from a
@@ -310,7 +310,7 @@ def report(rows: list[Page], model: str, pages: bool = False) -> str:
     out.append("")
     out += table(rows, "All pages")
     unseen = [r for r in rows if not r.seen]
-    out += table(unseen, f"Pages #210 and #219 never saw ({len(unseen)})")
+    out += table(unseen, f"Pages the page-vision pass never saw ({len(unseen)})")
     if pages:
         out += ["## Every page a predictor gets wrong", "",
                 "Rules: the signals of the class that fired. n/a: the pass asked nothing.", "",

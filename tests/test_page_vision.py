@@ -1,4 +1,4 @@
-"""Page vision (#218): a local vision model's answers become proposals, and only a reviewer's
+"""Page vision: a local vision model's answers become proposals, and only a reviewer's
 accept lets one change the output. Nothing here loads a model: the provider is a stub or the
 cache is replayed. These test the contract (closed answers, proposals, review, the text check),
 not what a model says."""
@@ -147,7 +147,7 @@ def test_heading_disagreements_become_proposals_and_change_nothing():
 
 
 def test_a_promotion_a_check_rejects_is_not_proposed_and_is_listed(monkeypatch):
-    # #222: legislation p9's `court.` and appeal p1's form identifier, as the #210 model read them
+    # legislation p9's `court.` and appeal p1's form identifier, as the page-vision model read them
     doc = document(para("BOE-305-AH (P1) REV. 12 (05-24)", (72, 40, 300, 52)),
                    para("a writ of garnishment returnable to the clerk's", (72, 60, 500, 72)),
                    para("court.", (72, 80, 120, 92)),
@@ -317,7 +317,7 @@ VISION_FACTS = {"vision-block", "vision-complexity", "vision-dense-tables"}
 
 
 def _strip(value):
-    """`value` without the facts the pass records for review (#219), and without their codes'
+    """`value` without the facts the pass records for review, and without their codes'
     labels (a layout page lists the label of each code it uses). A page leaves out an empty
     list of facts, so one emptied here goes too."""
     if isinstance(value, dict):
@@ -357,8 +357,8 @@ def version(out: Path) -> str:
 
 
 def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_path):
-    """Done when (#218): a rejected or unreviewed proposal leaves the output identical to a run
-    without the pass, apart from the facts the pass records for review (#219), which change no
+    """Done when: a rejected or unreviewed proposal leaves the output identical to a run
+    without the pass, apart from the facts the pass records for review, which change no
     role, text or order; an accepted one is applied after the text check."""
     pdf = make_pdf(tmp_path / "report.pdf")
     off = tmp_path / "off"
@@ -469,7 +469,7 @@ def test_a_block_inside_a_box_is_offered_but_never_proposed():
     assert pv.proposals_for(doc, q, answer, model="stub") == []
 
 
-# -- #219: complexity flags as one review item per page; block readings for the inspector only ----
+# -- complexity flags as one review item per page; block readings for the inspector only ----
 
 
 def pages_doc(*kinds):
@@ -587,7 +587,7 @@ def test_a_flagged_page_adds_one_review_item_and_leaves_the_transcript_alone(tmp
         {k: v for k, v in files(off).items() if k != "review.json"}
 
 
-# -- #221: an unread crop, when the model calls OCR text junk and a rule already doubts it -------
+# -- an unread crop, when the model calls OCR text junk and a rule already doubts it -------
 
 
 def ocr_para(text, box, page=1, **attrs):
@@ -711,7 +711,7 @@ def layer_text(pdf: Path) -> str:
 
 def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one_keeps_the_layer(
         tmp_path):
-    """Done when (#221, with #218's test): an unreviewed or rejected unread crop leaves every
+    """Done when: an unreviewed or rejected unread crop leaves every
     output file as a run without the pass writes it; an accepted one takes out exactly its
     paragraph's text, which stays in the PDF's text layer and in the crop's `ocr_guess`."""
     pdf = make_scan(tmp_path / "scan.pdf")

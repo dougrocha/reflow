@@ -228,7 +228,7 @@ def test_a_bad_mark_in_a_document_fails_its_load():
         Document.from_dict(d)
 
 
-# -- the fix mark: a reviewer's correction (#103) ----------------------------------------------
+# -- the fix mark: a reviewer's correction ----------------------------------------------
 
 
 def test_a_fix_mark_needs_its_reading_and_a_doubt_may_have_one():

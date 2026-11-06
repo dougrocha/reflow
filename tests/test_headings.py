@@ -591,7 +591,7 @@ def test_a_title_case_word_is_not_a_callout_label():
     "LINE 11", "LINE 1a LINE 2", "LINE33", "J. LI N E 24a", "LINE 25 LINE 28 LINE 33",
     "Insured\u2019s name (LINE 4)", "ID number (LINE 1a)"])
 def test_the_label_of_a_line_of_a_form_is_text_not_a_heading(text):
-    # az-claim-form-instruction-booklet p3 and p4 (#281): the red "LINE 11" labels beside the
+    # az-claim-form-instruction-booklet p3 and p4: the red "LINE 11" labels beside the
     # picture of a claim form and in the list under it, bold and set large, as OCR reads them
     label = Block([line(100, text, size=14.0, bold=True)])
     body = Block([line(130, "Your diagnosis, found on the statement from your provider.", size=10.0)])
@@ -650,7 +650,7 @@ def test_a_chapter_numeral_with_body_text_under_it_is_not_joined():
     assert len(joined([numeral, text], body=8.0)) == 2
 
 
-# --- L7: #22, #24, #28 ---------------------------------------------------------------------
+# --- stacked titles, bold sentences, index letters ---------------------------------------------------------------------
 
 def test_a_part_title_stacked_in_a_narrow_column_is_a_heading():
     # p17 p94: "Standard / Deduction, / Itemized / Deductions, and / Other / Deductions" at 17.5 pt
@@ -869,7 +869,7 @@ def test_a_heavy_ocr_line_with_a_doubtful_word_is_not_a_heading():
 
 
 def test_a_heavy_line_its_text_refuses_keeps_its_ink_cue_for_review_and_its_rank():
-    # #154: naca's bold head "APPARATU A D PROCEDUR E", which a sure reading contradicts, may not
+    # naca's bold head "APPARATU A D PROCEDUR E", which a sure reading contradicts, may not
     # be navigation, but the reviewer must still be told it looks like a heading (refused_ink).
     # A size heading the gate refuses still ranks its style: the levels follow the type, not how
     # well OCR read it.
@@ -952,7 +952,7 @@ def test_an_unranked_style_takes_the_level_of_the_ranked_style_closest_in_size()
 
 
 def test_a_section_number_line_that_holds_the_title_is_a_heading():
-    # legislation p34 (#223): OCR reads the justified row as two lines, and the added section's
+    # legislation p34: OCR reads the justified row as two lines, and the added section's
     # body, opened by its printed label, sits beside the title on the same row.
     title = Block([line(745, "Sec. 25A.00111.", size=11.0, x0=124, width=80),
                    line(745, "JUDGE'S EXPENSES; OFFICIAL DUTIES.", size=11.0, x0=215, width=270)])
@@ -961,7 +961,7 @@ def test_a_section_number_line_that_holds_the_title_is_a_heading():
 
 
 def test_a_section_number_line_that_opens_an_amendment_sentence_is_not_a_heading():
-    # legislation p5 and p24 (#223): the SECTION line holds no title.
+    # legislation p5 and p24: the SECTION line holds no title.
     opener = Block([line(300, "SECTION 6. Section 30.015(a), Civil Practice and Remedies",
                          size=11.0, x0=124, width=420),
                     line(323, "Code, is amended to read as follows:", size=11.0, x0=78, width=250)])
@@ -969,7 +969,7 @@ def test_a_section_number_line_that_opens_an_amendment_sentence_is_not_a_heading
 
 
 def test_a_section_title_wrapped_onto_the_next_row_is_one_heading():
-    # legislation p30 (#223): the title runs to the row's end, and its last word is the next row,
+    # legislation p30: the title runs to the row's end, and its last word is the next row,
     # beside the body's printed label.
     top = Block([line(792, "Sec. 25A.0041.", x0=123, width=80),
                  line(792, "RULES RELATED TO JURISDICTIONAL", x0=215, width=330)])

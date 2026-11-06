@@ -1,4 +1,4 @@
-"""Do cached stages publish what an uncached conversion publishes? (#185)
+"""Do cached stages publish what an uncached conversion publishes?
 
 The page-check harness serves a document whole from its conversion cache when it can, so a warm
 run never reads the stage cache (reflow.stagecache) and nothing there checks it. This module

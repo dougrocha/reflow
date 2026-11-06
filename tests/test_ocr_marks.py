@@ -1,4 +1,4 @@
-"""OCR word grades on the tree and in the outputs (#83): text_evidence.flag_ocr_marks, the review
+"""OCR word grades on the tree and in the outputs: text_evidence.flag_ocr_marks, the review
 items of its page facts, the page note, data-source, the passages' doubtful ranges, the title."""
 
 import json
@@ -247,7 +247,7 @@ def test_an_omitted_word_a_crop_shows_leaves_the_page_error_and_one_outside_stay
 
 
 def test_a_heading_of_kept_layer_words_nothing_confirms_goes_through_the_lexical_gate():
-    # Sol's review of #147: a kept layer's unconfirmed words get no doubt mark, so a heading made
+    # A kept layer's unconfirmed words get no doubt mark, so a heading made
     # of them ("El B o") passed node_gate on any engine that hands the tree nodes. Its text is
     # judged as an ungraded layer's was; a heading of real words keeps its role.
     from dataclasses import replace
