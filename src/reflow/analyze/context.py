@@ -1,12 +1,14 @@
-"""What the page stages decide about one page, kept together.
+"""What the page stages decide about one page, kept together, and what they share across the
+document.
 
 analyze() plans every page first (blocks, figures, tables, reading order), because heading
 styles are ranked and lists are linked across pages, and only then builds the nodes. A
-PageContext is that plan for one page.
+PageContext is that plan for one page; a Document is what every page's planning reads and adds to.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 
 from reflow.analyze.blocks import Block
@@ -32,3 +34,16 @@ class PageContext:
     label_turned: set[int] = field(default_factory=set)  # id() of rotated lines figures keep as labels
     guarded_lines: list[Line] = field(default_factory=list)  # the lines `guarded` holds, so they can cross a process boundary
     forms: list[FormGrid] = field(default_factory=list)  # ruled grids read as forms, not tables (analyze.form_grid)
+
+
+@dataclass
+class Document:
+    """What the page stages share across the whole document."""
+    body: float
+    reasons: dict[int, str]  # id(line) → why it was dropped
+    artifacts: set[int]  # id() of dropped lines
+    legend: object
+    marks: dict[int, str] = field(default_factory=dict)  # id(line) → what the icon beside it means
+    # Hanging indents across the whole document, by marker x (see text_offset).
+    offsets: Counter[tuple[int, float]] = field(default_factory=Counter)
+    styles: Counter[tuple[float, bool]] = field(default_factory=Counter)
