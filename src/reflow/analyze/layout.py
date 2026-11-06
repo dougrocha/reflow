@@ -14,7 +14,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 
 from reflow.patterns import CAPTION_BLOCK, CAPTION_KEPT
 from reflow.extract.drawings import MIN_RULED_RULES
@@ -34,7 +34,7 @@ from reflow.analyze.constants import (
     SHORT_BLOCK_WORDS,
     SPLIT_NAMES,
 )
-from reflow.analyze.context import PageContext
+from reflow.analyze.context import Document, PageContext
 from reflow.analyze.figures import (
     FigureCandidate,
     chart_labels,
@@ -240,19 +240,6 @@ def _place_rotated(nodes: list[Node], rotated: list[Node]) -> list[Node]:
     return nodes[:at] + rotated + nodes[at:]
 
 
-@dataclass
-class _Document:
-    """What the page stages share across the whole document."""
-    body: float
-    reasons: dict[int, str]  # id(line) → why it was dropped
-    artifacts: set[int]  # id() of dropped lines
-    legend: object
-    marks: dict[int, str] = field(default_factory=dict)  # id(line) → what the icon beside it means
-    # Hanging indents across the whole document, by marker x (see text_offset).
-    offsets: Counter[tuple[int, float]] = field(default_factory=Counter)
-    styles: Counter[tuple[float, bool]] = field(default_factory=Counter)
-
-
 def analyze(pages: list[PageContent],
             tables: dict[int, list[TableData]] | None = None,
             info: dict | None = None, trace: dict | None = None,
@@ -273,9 +260,9 @@ def analyze(pages: list[PageContent],
     doc = _prepare(pages, pooled, jobs)
     # First pass: a context per page, so heading styles can be ranked across the document.
     if pooled is not None:
-        contexts = pageplan.plan_pages(pages, tables, doc, trace, pooled, jobs, on_planning)
+        contexts = pageplan.plan_pages(plan_page, pages, tables, doc, trace, pooled, jobs, on_planning)
     else:
-        contexts = [_plan_page(page, doc, tables.get(page.number, []), info, trace)
+        contexts = [plan_page(page, doc, tables.get(page.number, []), info, trace)
                     for page in pages]
     link_pages(contexts)
     continue_roman_items(contexts)
@@ -292,7 +279,7 @@ def analyze(pages: list[PageContent],
 
 
 def _prepare(pages: list[PageContent], executor: Executor | None = None,
-             jobs: int = 1) -> _Document:
+             jobs: int = 1) -> Document:
     """Clean the text layer and find what is shared across pages: the body size, the running
     artifacts, the icon legend, and the document's hanging indents."""
     # Map PUA bullets to the bullets they show before anything reads the text. Other PUA
@@ -305,7 +292,7 @@ def _prepare(pages: list[PageContent], executor: Executor | None = None,
         snap_ocr_sizes(page.lines)  # before body_size, so it and the heading styles see one size
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
-    doc = _Document(body, reasons, set(reasons), find_legend(pages))
+    doc = Document(body, reasons, set(reasons), find_legend(pages))
     if executor is not None:
         doc.offsets += pageplan.offsets_of(pages, reasons, body, executor, jobs)
         return doc
@@ -315,7 +302,7 @@ def _prepare(pages: list[PageContent], executor: Executor | None = None,
     return doc
 
 
-def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
+def plan_page(page: PageContent, doc: Document, page_tables: list[TableData],
                info: dict | None, trace: dict | None) -> PageContext:
     """Find a page's figures and tables, take their text out of the flow, and cut the rest into
     blocks in reading order."""
@@ -456,7 +443,7 @@ def _covered(figure: BBox, tables: Sequence[TableData]) -> bool:
                for t in tables)
 
 
-def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: list[TableData],
+def _find_figures(page: PageContent, lines: list[Line], doc: Document, ruled: list[TableData],
                   grids: list[BBox], held_boxes: Sequence[BBox] = ()) -> tuple[list[FigureCandidate], set[int]]:
     """The page's figures, each with why it is one and the lines it keeps as labels, and the
     ids of the rotated lines that became labels."""
@@ -514,7 +501,7 @@ def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: l
     return figures, turned
 
 
-def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData],
+def _find_tables(page: PageContent, doc: Document, ruled: list[TableData],
                  figures: list[FigureCandidate],
                  held: frozenset[int] = frozenset()) -> tuple[list[TableData], list[Line]]:
     """The page's tables (ruled ones completed by aligned ones) and the lines still in play."""
@@ -540,7 +527,7 @@ def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData],
     return page_tables, kept
 
 
-def _record(ctx: PageContext, content: list[Line], doc: _Document, chart_grids: list[dict],
+def _record(ctx: PageContext, content: list[Line], doc: Document, chart_grids: list[dict],
             calendars: list[dict], unheld: dict[int, TableData], info: dict | None, trace: dict | None) -> None:
     """Fill the caller's `info` and `trace` with what this page's steps saw."""
     page, blocks = ctx.page, ctx.blocks
@@ -566,7 +553,7 @@ def _record(ctx: PageContext, content: list[Line], doc: _Document, chart_grids: 
         }
 
 
-def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
+def _page_nodes(ctx: PageContext, doc: Document, levels: dict) -> list[Node]:
     """Build a page's nodes: artifacts, then blocks with the tables, figures, form fields and
     rotated text placed among them."""
     page, blocks = ctx.page, ctx.blocks
