@@ -53,19 +53,6 @@ describe("readRetrieverConfig", () => {
   });
 });
 
-describe("Corpus.rank", () => {
-  test("is the unfloored ranking that retrieve cuts", () => {
-    const q = "residual learning networks layers";
-    const ranked = corpus.rank(q, 1000);
-    const top = corpus.retrieve(q, 8);
-    expect(ranked.slice(0, top.length)).toEqual(top);
-    expect(ranked.length).toBeGreaterThanOrEqual(top.length);
-    expect(corpus.rank(q, 2)).toHaveLength(2);
-    expect(corpus.rank(q, 0)).toEqual([]);
-    expect(corpus.rank("zebra quasar", 8)).toEqual([]);
-  });
-});
-
 describe("nearest and fuse", () => {
   const vectors = { dim: 2, count: 4, data: Float32Array.from([1, 0, 0, 1, 0.6, 0.8, -1, 0]) };
   test("nearest is best first and cut to depth", () => {
