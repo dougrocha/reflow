@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import NewType
 
 from reflow.analyze.constants import CONF_FIGURE_NO_ALT
+from reflow.analyze.decisions import Verdict
 from reflow.analyze.figures import UNREAD_KINDS
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
@@ -58,11 +59,6 @@ APPLIES_TO: dict[Change, frozenset[Role]] = {
     Change.PROMOTE_HEADING: frozenset({Role.P}),
     Change.UNREAD_CROP: frozenset({Role.P}),
 }
-
-
-class Verdict(StrEnum):
-    ACCEPT = "accept"
-    REJECT = "reject"
 
 
 class Status(StrEnum):
@@ -307,5 +303,5 @@ def save_decisions(path: Path, decisions: Decisions) -> None:
 
 
 __all__ = ["DECISIONS_JSON", "Accepted", "Change", "Decided", "Decisions", "Proposal",
-           "ProposalId", "Reviewed", "Status", "TextDigest", "Verdict", "apply", "load_decisions",
+           "ProposalId", "Reviewed", "Status", "TextDigest", "apply", "load_decisions",
            "review", "save_decisions", "text_digest"]
