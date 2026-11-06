@@ -639,12 +639,12 @@ def test_born_digital_text_is_never_cropped():
 def test_the_second_witnesses_beside_the_ocr_grade():
     unique = ocr_para("Quetzal Wombat", (72, 160, 200, 172))
     doc = junk_doc(unique)
-    lexicon = pv.document_lexicon(pr.flatten(doc.root.children))
+    lexicon = pv.document_lexicon(doc.flow())
     assert pv.unread_doubt(unique, [], lexicon) == \
         "no word of it is printed elsewhere in the document"
     known = ocr_para("The budget", (72, 300, 200, 312))
     doc = junk_doc(known)
-    lexicon = pv.document_lexicon(pr.flatten(doc.root.children))
+    lexicon = pv.document_lexicon(doc.flow())
     assert pv.unread_doubt(known, [], lexicon) is None
     assert pv.unread_doubt(known, [(210, 290, 400, 400)], lexicon) == "it is beside a figure"
     assert pv.unread_doubt(known, [(240, 290, 400, 400)], lexicon) is None   # 28 pt away

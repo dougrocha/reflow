@@ -1,6 +1,6 @@
 """Opt-in transcription after OCR, preserving its baseline and recording every draft.
 
-The provider is injectable: only LocalProvider uses torch. Cache identity includes the
+The provider is injectable: only analyze.local_model uses torch. Cache identity includes the
 image bytes, model and prompt. A draft's bbox is the crop sent to the model, not an
 invented word-level alignment. Markdown is stored as text with its line breaks intact.
 """
@@ -17,10 +17,12 @@ from typing import TYPE_CHECKING, Protocol
 
 import pypdfium2 as pdfium
 
-from reflow.analyze import sections
-from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage, first_json_object
-from reflow.ingest.ocr import MIN_LETTER_SHARE, _letter_share
-from reflow.model import BBox, Document, Fact, Node, PageKind, Role, Source, make_id
+from reflow.analyze import ask, sections
+from reflow.analyze.vision import (OCR_PROMPT, OllamaVision, ProviderError, VisionImage,
+                                   first_json_object)
+from reflow.ingest.ocr import MIN_LETTER_SHARE, letter_share
+from reflow.model import (FACT_OCR_MISSING, FACT_OCR_PAGE, FACT_SCAN_NOISY, BBox, Document, Fact, Node, PageKind, Role, Source, ai_draft_attrs,
+                          make_id, mark_ai_draft)
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -33,6 +35,7 @@ Return a JSON object with only these fields:
 The handwritten field is metadata, never add editorial labels to the transcription."""
 PROMPT_VERSION = 1
 SCALE = 2.0
+TRANSCRIBE_TOKENS = 4096
 
 
 @dataclass(frozen=True)
@@ -50,45 +53,42 @@ class Transcriber(Protocol):
 TRANSCRIPTION_SCHEMA = {"type": "object", "required": ["text", "handwritten"],
                         "properties": {"text": {"type": "string"},
                                        "handwritten": {"type": "boolean"}}}
-OCR_PROMPT = "Text Recognition:"   # MiniCPM-OCR's prompt for a text region (OpenBMB's docs)
+
+
+def transcribe_with(client, image: bytes, media_type: str,
+                    max_tokens: int = TRANSCRIBE_TOKENS) -> Transcription:
+    """The transcription `client` (anything with `ask`) gives of the picture: TRANSCRIPTION_PROMPT
+    and its JSON answer. A draft that reached the token limit is discarded."""
+    reply = client.ask(TRANSCRIPTION_PROMPT, "Transcribe this image.",
+                       VisionImage(image, media_type), TRANSCRIPTION_SCHEMA, max_tokens)
+    if reply.truncated:
+        raise ProviderError(f"transcription reached the {max_tokens}-token limit; "
+                            "draft discarded")
+    return parse_transcription(reply.text)
 
 
 class OllamaTranscriber:
     """Experimental (#209): transcription through a local Ollama server. By default it asks
-    TRANSCRIPTION_PROMPT for the same JSON answer as LocalProvider, so only the model changes.
+    TRANSCRIPTION_PROMPT for the same JSON answer as the local model, so only the model changes.
     With `ocr_prompt`, it asks as an OCR model is asked (OCR_PROMPT, plain text back); such a
     model cannot report handwriting, so `handwritten` stays False and the region's flag
     decides. Either way the text is a draft that assist.draft adds next to OCR's reading."""
 
     def __init__(self, model: str, host: str | None = None, ocr_prompt: bool = False,
-                 max_tokens: int = 4096) -> None:
+                 max_tokens: int = TRANSCRIBE_TOKENS) -> None:
         self.client = OllamaVision(model, host=host)
         self.ocr_prompt, self.max_tokens = ocr_prompt, max_tokens
         self.cache_id = f"ollama:{model}" + (":ocr" if ocr_prompt else "")
 
     def transcribe(self, image: bytes, media_type: str) -> Transcription:
-        picture = VisionImage(image, media_type)
         if not self.ocr_prompt:
-            reply = self.client.ask_json(TRANSCRIPTION_PROMPT, "Transcribe this image.", picture,
-                                         TRANSCRIPTION_SCHEMA, self.max_tokens)
-            if reply.truncated:
-                raise ProviderError(f"transcription reached the {self.max_tokens}-token limit; "
-                                    "draft discarded")
-            return parse_transcription(reply.text)
-        payload = self.client.chat_payload("", OCR_PROMPT, picture, {}, self.max_tokens)
-        payload["messages"] = payload["messages"][1:]   # no system turn: the prompt is the turn
-        del payload["format"]
-        payload["options"].update(top_k=1)
-        data = self.client.post(payload)
-        if isinstance(data, dict):
-            self.client.last_stats = {k: v for k, v in data.items()
-                                      if k.endswith(("_count", "_duration"))}
-        if not isinstance(data, dict) or data.get("done_reason") == "length":
+            return transcribe_with(self.client, image, media_type, self.max_tokens)
+        reply = self.client.ask("", OCR_PROMPT, VisionImage(image, media_type), None,
+                                self.max_tokens)
+        if reply.truncated:
             raise ProviderError(f"transcription reached the {self.max_tokens}-token limit; "
                                 "draft discarded")
-        message = data.get("message")
-        text = message.get("content", "") if isinstance(message, dict) else ""
-        return Transcription(str(text).strip(), False)
+        return Transcription(reply.text.strip(), False)
 
 
 def parse_transcription(answer: str) -> Transcription:
@@ -139,7 +139,7 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
     try:
         for info in doc.pages:
             scan = (info.kind == PageKind.SCANNED or info.image_coverage >= 0.5 or
-                    any(f.code in ("ocr-page", "ocr-missing") for f in info.facts))
+                    any(f.code in (FACT_OCR_PAGE, FACT_OCR_MISSING) for f in info.facts))
             if (not scan and info.number not in flagged and info.number not in unread
                     and not _handwritten(info.facts)):
                 continue
@@ -156,13 +156,13 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
                         region_text = textpage.get_text_bounded(left, bottom, right, top)
                         if (len(region_text.strip()) >= 12 and
                                 any(c.isalpha() for c in region_text) and
-                                _letter_share(region_text) < MIN_LETTER_SHARE):
+                                letter_share(region_text) < MIN_LETTER_SHARE):
                             poor_regions = True
                 finally:
                     textpage.close()
                 image = page.render(scale=SCALE).to_pil()
                 full = (0.0, 0.0, page.get_width(), height)
-                if scan and _letter_share(text) < MIN_LETTER_SHARE:
+                if scan and letter_share(text) < MIN_LETTER_SHARE:
                     targets = [Region(info.number, full, "ocr-empty" if not text.strip()
                                       else "ocr-low-letter-share")]
                 elif scan and poor_regions:
@@ -171,7 +171,7 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
                     targets = [Region(info.number, full, "ocr-handwriting", True)]
                 elif flagged.get(info.number) or unread.get(info.number):
                     targets = flagged.get(info.number, []) + unread.get(info.number, [])
-                elif scan and any(f.code == "scan-noisy" for f in info.facts):
+                elif scan and any(f.code == FACT_SCAN_NOISY for f in info.facts):
                     targets = [Region(info.number, full, "scan-noisy")]
                 else:
                     targets = []
@@ -193,27 +193,22 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
           cache_path: Path,
           on_progress: Callable[[int, int], None] | None = None) -> dict[str, int]:
     """Apply successful drafts and review facts; failed/empty replies never replace OCR."""
-    cache = {}
-    if cache_path.exists():
-        try:
-            value = json.loads(cache_path.read_text(encoding="utf-8"))
-            cache = value if isinstance(value, dict) else {}
-        except (ValueError, OSError):
-            pass
+    store = ask.Store(cache_path)
     stats = {"drafted": 0, "cached": 0, "failed": 0}
     pages = {p.number: p for p in doc.pages}
     for i, (region, image) in enumerate(candidates):
         key = cache_key(image, provider)
         try:
-            cached = key in cache
+            entry = store.get(key)
+            cached = entry is not None
             if cached:
                 try:
-                    result = parse_transcription(json.dumps(cache[key]))
+                    result = parse_transcription(json.dumps(entry))
                 except ProviderError:
                     cached = False
             if not cached:
                 result = provider.transcribe(image, "image/png")
-                cache[key] = asdict(result)
+                store.put(key, "transcription", model=provider.cache_id, **asdict(result))
             stats["cached" if cached else "drafted"] += 1
             # Empty is a valid result for drawings without text and is cached as well.
             after = region.node
@@ -223,14 +218,14 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
                 node = Node(Role.P, page=region.page, bbox=region.bbox, text=paragraph,
                             id=f"{make_id(region.page, region.bbox, key)}:ai-{j}", source=Source.LLM,
                             confidence=0.5,
-                            attrs={"provenance": "ai-drafted", "reviewed": False,
+                            attrs={**ai_draft_attrs(),
                                    "handwritten": result.handwritten or region.handwritten,
                                    "format": "markdown", "lines": paragraph.splitlines(),
                                    "assist_reason": region.reason})
                 if region.node is not None:
                     node.attrs["assist_for"] = region.node
-                node.fact("ai-drafted", Source.LLM, "AI-drafted, not reviewed",
-                          model=provider.cache_id, image_sha256=hashlib.sha256(image).hexdigest())
+                mark_ai_draft(node, "AI-drafted, not reviewed", model=provider.cache_id,
+                              image_sha256=hashlib.sha256(image).hexdigest())
                 if any(n.id == node.id for n in doc.root.walk()):
                     continue
                 # Keep the engine's baseline intact: a draft of an unread figure goes right
@@ -244,7 +239,7 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
             pages[region.page].facts.append(Fact("ai-assist-failed", Source.LLM, str(error)))
         if on_progress:
             on_progress(i + 1, len(candidates))
-    cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+    store.save(force=True)
     return stats
 
 

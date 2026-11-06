@@ -43,23 +43,22 @@ server gets one PNG of the page with the blocks outlined, and the JSON of PageQu
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NewType, Protocol
+from typing import TYPE_CHECKING, NewType, Protocol
 
 from reflow.providers import PAGE_VISION_MAX_PAGES, PAGE_VISION_MODEL
 from reflow.names import PROPOSALS_JSON
 from reflow import geometry
 from reflow.analyze import decisions as dec
-from reflow.analyze import label_assist as la
+from reflow.analyze import ask
 from reflow.analyze import proposals as pr
 from reflow.analyze import vision_gates as vg
 from reflow.analyze.ocr_words import WORD, Lexicon, document_lexicon
-from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage
+from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage, loads_unique
 from reflow.model import BBox, Document, Fact, HEADING_ROLES, Node, PageInfo, PageKind, Role, Source
 from reflow.text_quality import node_gate
 
@@ -73,8 +72,8 @@ MAX_BLOCKS = 90             # a page with more blocks is skipped (cost), and cou
 SNIPPET = 60                # characters of each block's text sent to help the model match it
 TIMEOUT = 300.0             # seconds per page
 MAX_TOKENS = 3000
-# Ollama's default context is 4,096 tokens, and a longer prompt is cut without a word. A page
-# picture and a 90-block proposal run past that, so the request asks for this much.
+# A page picture and a 90-block proposal run past Ollama's default context of 4,096 tokens, so the
+# request asks for this much (see OllamaVision.chat_payload).
 NUM_CTX = 16384
 
 BlockId = NewType("BlockId", str)
@@ -160,6 +159,9 @@ class PageQuestion:
     page: int
     size: tuple[float, float]
     blocks: tuple[Block, ...]
+
+    def crop_box(self, page_size: tuple[float, float]) -> BBox:
+        return (0.0, 0.0, *page_size)
 
     def prompt(self) -> str:
         """The text part of the request: exactly what the model is told besides the picture."""
@@ -304,7 +306,7 @@ def proposals_for(doc: Document, question: PageQuestion, answer: PageAnswer, mod
     only as context). A promotion that a check in vision_gates.ON rejects is not proposed, and
     goes to `gated` instead. Nothing in the document changes."""
     digest = pr.text_digest(doc)
-    flat = pr.flatten(doc.root.children)
+    flat = list(doc.flow())
     reachable = {n.id for n in flat}
     nodes = {n.id: n for n in doc.root.walk()}
     figures = [n.bbox for n in nodes.values()
@@ -358,60 +360,31 @@ class OllamaPageProvider:
         self.vision = OllamaVision(model, host, timeout)
         self.cache_id = self.model = model
 
-    def payload(self, question: PageQuestion, image: bytes) -> dict:
-        payload = self.vision.chat_payload(SYSTEM_PROMPT, question.prompt(),
-                                           VisionImage(image, "image/png"), question.schema(),
-                                           MAX_TOKENS)
-        payload["options"]["num_ctx"] = NUM_CTX
-        return payload
-
     def check(self, question: PageQuestion, image: bytes) -> object:
-        data = self.vision.post(self.payload(question, image))
-        if not isinstance(data, dict):
-            raise ProviderError("reply is not a JSON object")
-        if data.get("done_reason") == "length":
+        reply = self.vision.ask(SYSTEM_PROMPT, question.prompt(), VisionImage(image, "image/png"),
+                                question.schema(), MAX_TOKENS, NUM_CTX)
+        if reply.truncated:
             raise ProviderError("model stopped: max_tokens")
-        message = data.get("message")
-        text = message.get("content", "") if isinstance(message, dict) else ""
         try:
-            return json.loads(text, object_pairs_hook=_unique_keys)
+            return loads_unique(reply.text)
         except ValueError as e:   # prose around the JSON, or a key given twice
             raise ProviderError(f"reply is not one JSON value: {e}") from None
-
-
-def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    """json.loads keeps the last of a repeated key; a reply that repeats one is refused."""
-    keys = [k for k, _ in pairs]
-    if len(set(keys)) != len(keys):
-        raise ValueError(f"a key given twice in {keys}")
-    return dict(pairs)
 
 
 def make_provider(model: str | None = None) -> PageProvider:
     return OllamaPageProvider(model or PAGE_VISION_MODEL)
 
 
-class PageRenderer:
+class PageRenderer(ask.CropRenderer):
     """Renders the page the model sees: the page at SCALE (capped at MAX_SIDE), with each
-    offered block outlined and labelled with its id. Callers hold the pdfium lock."""
+    offered block outlined and labelled with its id."""
 
-    def __init__(self, pdf: Path) -> None:
-        self.path = pdf
-        self.pdf: Any = None   # a pypdfium2.PdfDocument once the first page is rendered
+    def scale_for(self, page_size: tuple[float, float]) -> float:
+        return min(SCALE, MAX_SIDE / max(page_size))
 
-    def render(self, question: PageQuestion) -> bytes:
-        import pypdfium2 as pdfium
+    def mark(self, image, question: PageQuestion, box: BBox, scale: float) -> None:
         from PIL import ImageDraw, ImageFont
 
-        if self.pdf is None:
-            self.pdf = pdfium.PdfDocument(self.path)
-        page = self.pdf[question.page - 1]
-        try:
-            w, h = page.get_width(), page.get_height()
-            scale = min(SCALE, MAX_SIDE / max(w, h))
-            image = page.render(scale=scale).to_pil().convert("RGB")
-        finally:
-            page.close()
         draw = ImageDraw.Draw(image)
         font = ImageFont.load_default(size=13)
         for b in question.blocks:
@@ -421,14 +394,6 @@ class PageRenderer:
             draw.rectangle((x0, top, x0 + draw.textlength(b.id, font=font) + 4, top + 15),
                            fill=(220, 30, 30))
             draw.text((x0 + 2, top), b.id, fill="white", font=font)
-        buf = io.BytesIO()
-        image.save(buf, "PNG")
-        return buf.getvalue()
-
-    def close(self) -> None:
-        if self.pdf is not None:
-            self.pdf.close()
-            self.pdf = None
 
 
 # -- the pass ----------------------------------------------------------------------------------
@@ -454,15 +419,16 @@ def propose(doc: Document, provider: PageProvider | None, cache_path: Path, *,
     the counts, the parsed answers (for `flag`) and the promotions the checks rejected. With
     `unread`, unread crops are proposed too (proposals_for). `provider` None replays the cache
     only. The document is not changed."""
-    cache = la.load_cache(cache_path)
-    lexicon = document_lexicon(pr.flatten(doc.root.children)) if unread else None
+    lexicon = document_lexicon(doc.flow()) if unread else None
     sha = str(doc.meta.get("sha256", ""))
     stats = {"pages": 0, "cached": 0, "calls": 0, "skipped": 0, "too_many_blocks": 0,
              "failed": 0, "answers_rejected": 0}
     found: list[pr.Proposal] = []
     answered: list[tuple[PageQuestion, PageAnswer]] = []
     gated: list[Gated] = []
-    try:
+    with ask.Store(cache_path).saving() as store:
+        asker = ask.Asker(store, provider, kind="page-vision", model=model, version=PROMPT_VERSION,
+                          max_calls=max_pages, stats=stats)
         for info in doc.pages:
             if progress:
                 progress(1)
@@ -472,36 +438,23 @@ def propose(doc: Document, provider: PageProvider | None, cache_path: Path, *,
             if len(question.blocks) > MAX_BLOCKS:
                 stats["too_many_blocks"] += 1
                 continue
-            key = cache_key(sha, question, model)
-            entry = cache.get(key)
-            if isinstance(entry, dict) and "reply" in entry:
-                reply = entry["reply"]
-                stats["cached"] += 1
-            elif provider is None or stats["calls"] >= max_pages:
+            got = asker.fetch(cache_key(sha, question, model), page=info.number,
+                              valid=lambda e: "reply" in e,
+                              call=lambda q=question: {"reply": provider.check(q, image_for(q))})
+            if got.status is ask.Status.SKIPPED:
                 stats["skipped"] += 1
                 continue
-            else:
-                stats["calls"] += 1
-                try:
-                    reply = provider.check(question, image_for(question))
-                except ProviderError:
-                    stats["failed"] += 1
-                    continue
-                cache[key] = {"kind": "page-vision", "reply": reply, "model": model,
-                              "prompt_version": PROMPT_VERSION, "page": info.number}
+            if got.status is ask.Status.FAILED:
+                continue
             stats["pages"] += 1
             try:
-                answer = parse_answer(question, reply)
+                answer = parse_answer(question, got.entry["reply"])
             except AnswerRejected:
                 stats["answers_rejected"] += 1
                 continue
             found += proposals_for(doc, question, answer, model, gated, unread=unread,
                                    lexicon=lexicon)
             answered.append((question, answer))
-    finally:
-        if stats["calls"]:
-            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
-                                  encoding="utf-8")
     return found, stats, answered, gated
 
 
@@ -598,21 +551,16 @@ def run_pass(run: Run, provider: PageProvider | None) -> dict[str, int]:
         decisions = pr.Decisions({**decisions.by_id, **{
             pr.ProposalId(v.proposal): pr.Decided(pr.Verdict(v.verdict.value),
                                                   pr.TextDigest(v.text)) for v in stored}})
-    renderer = PageRenderer(run.working)
-
-    def image_for(question: PageQuestion) -> bytes:
-        with run.workers.pdfium:
-            return renderer.render(question)
+    renderer = PageRenderer(run.working, run.workers.pdfium)
 
     with run.step("page_vision", "AI page check", total=len(run.doc.pages)) as tick:
         try:
             found, stats, answered, gated = propose(run.doc, provider, run.stage / ASSIST_CACHE,
-                                   image_for=image_for, model=model,
+                                   image_for=lambda q: renderer.crop(q)[0], model=model,
                                    max_pages=opts.assist_page_vision_max_pages, progress=tick,
                                    unread=opts.assist_page_vision_unread)
         finally:
-            with run.workers.pdfium:
-                renderer.close()
+            renderer.close()
         status = settle(run.doc, found, decisions)
         flagged = flag(run.doc, answered, model)
     counts = {s.value: 0 for s in pr.Status}

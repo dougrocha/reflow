@@ -8,7 +8,7 @@ import pytest
 
 from reflow.analyze import structure_assist as sa
 from reflow.analyze.confidence import CODES
-from reflow.analyze.vision import ProviderError
+from reflow.analyze.vision import ProviderError, Reply
 from reflow.analyze.review import queue
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, PageInfo, Role, Source
@@ -38,6 +38,7 @@ def document(*nodes):
 class FakeProvider:
     """Answers from a function of the question; records every call. Not a model."""
     cache_id = "fake-model"
+    confidence = None
 
     def __init__(self, answer):
         self.answer = answer
@@ -45,7 +46,8 @@ class FakeProvider:
 
     def choose(self, question, image, crop):
         self.calls.append((question, image, crop))
-        return self.answer(question) if callable(self.answer) else self.answer
+        answer = self.answer(question) if callable(self.answer) else self.answer
+        return Reply(answer, confidence=self.confidence)
 
 
 def run(doc, provider, tmp_path, **kw):
@@ -186,11 +188,11 @@ def test_a_failed_question_changes_nothing_and_an_unoffered_answer_is_an_error(t
     stats = run(doc, Failing("x"), tmp_path)
     assert stats["failed"] == 2 and ("Mail:", "h3") in heading_roles(doc)
     q = sa.questions(form())[0]
-    from reflow.analyze import label_assist as la
-    assert la.parse_answer('{"kind": "label"}', q) == "label"
+    from reflow.analyze import ask
+    assert ask.parse_choice('{"kind": "label"}', q) == "label"
     for bad in ('{"kind": "title"}', '{"candidate": "c1"}', "label"):
         with pytest.raises(ProviderError):
-            la.parse_answer(bad, q)
+            ask.parse_choice(bad, q)
 
 
 def test_the_cache_key_changes_with_the_prompt_version_and_the_model():
@@ -207,7 +209,7 @@ def test_the_cache_key_changes_with_the_prompt_version_and_the_model():
 
 def test_a_decision_model_confidence_is_recorded_on_the_fact_and_in_the_cache(tmp_path):
     class Confident(FakeProvider):
-        last_confidence = 0.9137
+        confidence = 0.9137
 
     doc = form()
     run(doc, Confident(lambda q: "label" if q.text == "Mail:" else "heading"), tmp_path)

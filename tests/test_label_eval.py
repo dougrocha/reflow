@@ -14,6 +14,7 @@ import pytest
 
 from reflow.providers import ASSIST_MODELS
 from reflow.analyze import label_assist as la
+from reflow.analyze.vision import Reply
 from reflow.convert import convert
 from reflow.model import Document
 
@@ -76,8 +77,8 @@ def test_replaying_scripted_answers_changes_only_the_asked_fields(tmp_path):
                 if page == question.page and question.name.endswith(name):
                     for c in question.candidates:
                         if ev.norm(label["caption"]) in ev.norm(c.text):
-                            return c.id
-            return "none"
+                            return Reply(c.id)
+            return Reply("none")
 
     out = tmp_path / "fw9"
     convert(ROOT / "samples/fw9.pdf", out, page_images=False, jobs=1)

@@ -171,17 +171,6 @@ def review(proposals: Iterable[Proposal], decisions: Decisions) -> Reviewed:
     return Reviewed(status, accepted)
 
 
-def flatten(nodes: list[Node]) -> list[Node]:
-    """The reading order without its SECTION wrappers (each section's heading is its first child)."""
-    out: list[Node] = []
-    for node in nodes:
-        if node.role == Role.SECTION:
-            out.extend(flatten(node.children))
-        else:
-            out.append(node)
-    return out
-
-
 def _promoted_role(flat: list[Node], node: Node) -> Role:
     """A promoted paragraph is a sibling of the heading before it (h2 with none)."""
     before = None
@@ -229,7 +218,7 @@ def apply(doc: Document, accepted: Accepted, seen: TextDigest | None = None) -> 
     before = text_digest(doc)
     if (seen or before) != accepted.reviewed_text:
         return Status.STALE
-    flat = flatten(doc.root.children)
+    flat = list(doc.flow())
     node = next((n for n in flat if n.id == p.node), None)
     if node is None or node.role not in APPLIES_TO[p.change]:
         return Status.STALE

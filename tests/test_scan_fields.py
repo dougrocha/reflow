@@ -19,8 +19,10 @@ from PIL import Image
 
 from reflow.providers import ASSIST_MODELS
 from reflow.prepare import prepare
+from reflow.analyze import ask
 from reflow.analyze import label_assist as la
 from reflow.analyze import scan_fields as sf
+from reflow.analyze.vision import Reply
 from reflow.analyze import scan_rules as sr
 from reflow.analyze.confidence import CODES
 from reflow.convert import convert
@@ -77,7 +79,6 @@ class FakeProvider:
     """Answers scan-field questions from `answer` (a string or a function of the question) and
     every other question with "none"; records every call. Not a model."""
     cache_id = "fake-model"
-    last_confidence = None
 
     def __init__(self, answer="field"):
         self.answer = answer
@@ -88,8 +89,8 @@ class FakeProvider:
         self.calls.append(question)
         self.images.append(image)
         if not isinstance(question, sf.ScanFieldQuestion):
-            return "none"
-        return self.answer(question) if callable(self.answer) else self.answer
+            return Reply("none")
+        return Reply(self.answer(question) if callable(self.answer) else self.answer)
 
     def scan_calls(self):
         return [q for q in self.calls if isinstance(q, sf.ScanFieldQuestion)]
@@ -448,7 +449,7 @@ def test_a_rerun_replays_the_cache_and_makes_no_call(tmp_path, monkeypatch):
     def refuse(self, *a, **k):
         raise AssertionError("the network provider must not be asked")
 
-    monkeypatch.setattr(la.OllamaLabelProvider, "choose", refuse)
+    monkeypatch.setattr(ask.OllamaChoiceProvider, "choose", refuse)
     second = convert_scan(tmp_path, assist_scan_fields=True)   # the output folder's cache answers
     assert second.scan_fields["calls"] == 0 and second.scan_fields["cached"] == 1
     assert second.scan_fields["injected"] == first.scan_fields["injected"] == 2
@@ -471,7 +472,7 @@ def test_a_failed_question_leaves_the_candidate_out(tmp_path, monkeypatch):
         def choose(self, question, image, crop):
             if isinstance(question, sf.ScanFieldQuestion):
                 raise ProviderError("bad reply")
-            return "none"
+            return Reply("none")
 
     found(monkeypatch, LAST)
     summary = convert_scan(tmp_path, assist_scan_fields=True, label_provider=Failing())
@@ -553,15 +554,15 @@ def test_the_label_pass_names_a_detected_field_the_rules_could_not(tmp_path, mon
 
     class Labelling(FakeProvider):
         def choose(self, question, image, crop):
-            if isinstance(question, la.Question):
+            if isinstance(question, la.LabelQuestion):
                 self.calls.append(question)
-                return question.candidates[0].id
+                return Reply(question.candidates[0].id)
             return super().choose(question, image, crop)
 
     provider = Labelling()
     summary = convert(pdf, tmp_path / "out", ocr="none", page_images=False,
                       assist_scan_fields=True, label_provider=provider)
-    asked = [q for q in provider.calls if isinstance(q, la.Question)]
+    asked = [q for q in provider.calls if isinstance(q, la.LabelQuestion)]
     assert summary.label_assist["calls"] == len(asked) == 1
     node = next(n for n in fields(document_json(tmp_path)) if n["attrs"]["fid"] == "f1-1")
     assert node["attrs"]["label"] == "assist" and node["attrs"]["aria"] == "Telephone number"
