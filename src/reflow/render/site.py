@@ -37,6 +37,9 @@ from reflow.render.pagenames import page_count_text
 from reflow.render.toc import drop_repeats, nest_toc, toc_entries
 from reflow.run import PAGE_WIDTH
 
+VIEWER_CSS = f"{ASSETS_DIR}/viewer.css"
+VIEWER_JS = f"{ASSETS_DIR}/viewer.js"
+
 # Headings up to this level appear in the inline contents; toc.json has all of them.
 TOC_DEPTH = 3
 
@@ -78,6 +81,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                       autoescape=select_autoescape(["html"]), trim_blocks=True,
                       lstrip_blocks=True)
     env.filters["pages"] = page_count_text
+    env.globals.update(viewer_css=VIEWER_CSS, viewer_js=VIEWER_JS, index_html=INDEX_HTML,
+                       toc_json=TOC_JSON)
     common = dict(title=title, lang=lang, rtl=rtl, page_count=len(doc.pages),
                   original_pdf=original_pdf, version=version)
 
@@ -113,15 +118,14 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
             "dismissed": len(ledger["dismissed"]), "orphaned": len(ledger["orphaned"])}
     (out_dir / MANIFEST_JSON).write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    assets = out_dir / ASSETS_DIR
-    assets.mkdir(exist_ok=True)
+    (out_dir / ASSETS_DIR).mkdir(exist_ok=True)
     viewer = resources.files("reflow.viewer")
     # One stylesheet: the transcript's rules, shared with the web viewer, then the page's own.
-    (assets / "viewer.css").write_text(
+    (out_dir / VIEWER_CSS).write_text(
         (viewer / "transcript.css").read_text(encoding="utf-8") + "\n"
         + (viewer / "viewer.css").read_text(encoding="utf-8"), encoding="utf-8")
     with resources.as_file(viewer / "viewer.js") as src:
-        shutil.copyfile(src, assets / "viewer.js")
+        shutil.copyfile(src, out_dir / VIEWER_JS)
 
     return {"chunks": len(chunks), "index_bytes": len(index.encode()),
             "largest_chunk_bytes": max(len(c.html.encode()) for c in chunks),
