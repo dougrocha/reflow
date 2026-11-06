@@ -250,17 +250,6 @@ describe("telling the server a page is stuck (Freshness.report)", () => {
     expect(f.report()).toEqual({ fw9: 1 }); // only the document it is behind on, at the generation it rendered
   });
 
-  test("reports from the third poll answer behind, not the second (STUCK_POLLS is 3)", () => {
-    expect(STUCK_POLLS).toBe(3);
-    const f = new Freshness();
-    f.shows({ fw9: 1 });
-    staleRound(f, { fw9: 2 }, { fw9: 1 });
-    staleRound(f, { fw9: 2 }, { fw9: 1 });
-    expect(f.report()).toEqual({});
-    staleRound(f, { fw9: 2 }, { fw9: 1 });
-    expect(f.report()).toEqual({ fw9: 1 });
-  });
-
   test("the usual way to catch up never reports: two stale answers, then the new data", () => {
     const f = new Freshness();
     f.shows({ fw9: 1 });

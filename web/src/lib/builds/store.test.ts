@@ -85,8 +85,6 @@ describe("enqueue and the per-slug lock", () => {
     await store.enqueue("fw9", "cli", { state: "running", pid: ref.pid, pidStart: ref.start });
     procs.alive.set(77, ref.start + 1); // same pid, other process
     expect((await store.enqueue("fw9", "ui")).created).toBe(true);
-    procs.alive.set(78, 1); // alive but not the build
-    procs.builds.delete(78);
   });
 
   test("a claim whose job file is gone is taken over", async () => {
