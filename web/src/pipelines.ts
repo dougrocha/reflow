@@ -1,9 +1,9 @@
 // The ways a document can be built (pipelines), and its variants: one transcript of the document's
-// PDF per pipeline (#262). A document is one entry in the site (SAMPLE_DOCS); its variants live
+// PDF per pipeline. A document is one entry in the site (SAMPLE_DOCS); its variants live
 // under its slug. The default variant is the document's own build (its slug); another variant's
 // storage key is `<slug>~<pipeline>`, used wherever a build is stored or tracked: DATA_ROOT/<key>,
 // public/docs/<key>, its provenance record, its build jobs and its decisions. Each variant keeps
-// its options in its provenance, and its build info (#261) beside its transcript.
+// its options in its provenance, and its build info beside its transcript.
 
 import { sampleDoc, type ConvertOptions, type SampleDoc } from "./docs";
 
@@ -35,7 +35,7 @@ const anthropic = (model: string): ConvertOptions => ({
   assist_provider: "anthropic", assist_model: model,
 });
 
-/** A model transcribes every page itself, with none of reflow's rules (#276, docs/direct.md). */
+/** A model transcribes every page itself, with none of reflow's rules (docs/direct.md). */
 const direct = (model: string, prompt?: string): ConvertOptions =>
   ({ engine: "direct", direct_model: model, ...(prompt ? { direct_prompt: prompt } : {}) });
 
@@ -51,7 +51,7 @@ export const PIPELINES: Pipeline[] = [
   { name: "direct-sonnet", label: "Sonnet, direct", where: "api", options: direct(SONNET) },
   { name: "direct-opus", label: "Opus, direct", where: "api", options: direct(OPUS) },
   { name: "direct-glm-ocr", label: "GLM-OCR, direct", where: "local", options: direct("glm-ocr") },
-  // #280: the heuristics with a Haiku polish pass, and Haiku direct with each prompt variant.
+  // The heuristics with a Haiku polish pass, and Haiku direct with each prompt variant.
   { name: "polish-haiku", label: "Heuristics + Haiku polish", where: "api", options: { polish: true, polish_model: HAIKU } },
   { name: "direct-haiku-complete", label: "Haiku, direct (every entry)", where: "api", options: direct(HAIKU, "complete") },
   { name: "direct-haiku-forms", label: "Haiku, direct (form rules)", where: "api", options: direct(HAIKU, "forms") },

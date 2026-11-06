@@ -29,7 +29,7 @@ export type CompareColumn = {
 type Hover = { from: string; id: string | null; role: string; bbox: number[] } | null;
 
 /**
- * The compare screen (#262). The original page image is the first column; each variant is a column
+ * The compare screen. The original page image is the first column; each variant is a column
  * of the same page's blocks, matched by where they sit. The first variant column is the reference:
  * the others mark what differs from it (words, a heading's level, a field's label, alt text), and
  * every column marks the words the PDF's own text does not have. Hovering or focusing a block

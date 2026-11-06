@@ -12,7 +12,7 @@ import { builtVariants } from "@/lib/variants/built";
 import { pageImageSet } from "@/reflow/core";
 import { docBase, pageImagePath } from "@/lib/urls";
 
-// The compare screen (#262): one page of a document, its original image, then a column per built
+// The compare screen: one page of a document, its original image, then a column per built
 // variant. ?cols= names the columns (pipelines) in order, ?page= the page.
 
 export function generateStaticParams() {
