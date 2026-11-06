@@ -13,7 +13,8 @@ from collections import Counter
 
 import pytest
 
-from corpus import DOCUMENTS, Corpus, load_specs
+from corpus import DOCUMENTS, Corpus
+from specs import load_specs
 from reflow.model import ACCENTS, HEADING_ROLES, Document, Role, Source
 
 pytestmark = pytest.mark.pages

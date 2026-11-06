@@ -58,8 +58,9 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "tests" / "pages"))
 
-from checks import CheckFailed, run_check  # noqa: E402
-from corpus import Corpus, DocOutput, PageSpec, load_specs, source, source_text  # noqa: E402
+from checks import CheckFailed  # noqa: E402
+from corpus import Corpus, DocOutput, source  # noqa: E402
+from specs import PageSpec, load_specs, run_assertion  # noqa: E402
 
 from reflow import providers  # noqa: E402
 from reflow.analyze import direct, vision  # noqa: E402
@@ -204,17 +205,10 @@ def score_page(score: Score, spec: PageSpec, doc: DocOutput | None, unread: bool
     except KeyError:
         pg = None
     for a in spec.assertions:
-        if a.check == "heading" and isinstance(a.value, dict):
-            a = replace(a, value={k: v for k, v in a.value.items() if k != "levels"})
         ok = False
         if pg is not None:
-            def pdf_text(a=a) -> str:
-                if a.check == "min_recall" and isinstance(a.value, dict):
-                    ref = a.value["reference"]
-                    return source_text(ref["doc"], ref["page"])
-                return doc.pdf_text(spec.page)
             try:
-                run_check(a, pg, pdf_text, doc.shell, doc, spec.page)
+                run_assertion(spec, replace(a, xfail=None), doc, pg)   # the eval knows no open defects
                 ok = True
             except (CheckFailed, KeyError) as e:
                 score.failures.append(f"{spec.id} {a.index} {a.check}: {e}")

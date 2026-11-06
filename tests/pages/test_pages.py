@@ -7,12 +7,11 @@ pass, pytest reports XPASS and the spec must be updated (see README.md).
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import pytest
 
-from checks import CheckFailed, run_check
-from corpus import Corpus, load_specs, source_text
+from checks import CheckFailed
+from corpus import Corpus
+from specs import load_specs, run_assertion
 
 pytestmark = pytest.mark.pages
 
@@ -51,19 +50,7 @@ def test_page(corpus: Corpus, spec_id: str, index: int) -> None:
     spec = SPECS[spec_id]
     a = spec.assertions[index]
     doc = corpus.doc(spec.doc)
-    pg = doc.page(spec.page)
-    if doc.page_map is not None and a.check == "heading" and not a.xfail:
-        # A quick excerpt ranks font sizes over its own pages, not the document's, so heading
-        # levels can shift: check the heading itself here, its level in the full suite.
-        a = replace(a, value={k: v for k, v in a.value.items() if k != "levels"})
-
-    def pdf_text() -> str:
-        if a.check == "min_recall" and isinstance(a.value, dict):
-            ref = a.value["reference"]
-            return source_text(ref["doc"], ref["page"])
-        return doc.pdf_text(spec.page)
-
     try:
-        run_check(a, pg, pdf_text, doc.shell, doc, spec.page)
+        run_assertion(spec, a, doc)
     except CheckFailed as e:
         raise CheckFailed(f"{spec_id} {a.check}: {e}" + (f" [{a.why}]" if a.why else "")) from None

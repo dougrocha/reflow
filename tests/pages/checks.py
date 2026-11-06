@@ -5,8 +5,9 @@ written by reflow) plus the page's text layer from the PDF. Checks are deliberat
 about structure and words, never about exact markup, so a legitimate improvement only
 breaks the page checks that describe what was wrong before.
 
-Stdlib only: the HTML is parsed with html.parser into a small tree of Node objects. The doc
-checks (DOC_CHECKS) also read reflow's fact codes, to tell which facts are review items.
+The HTML is parsed with html.parser into a small tree of Node objects. The module imports only the
+standard library (scripts/affected imports assertion_kind); one doc check imports reflow's fact
+codes when it runs, to tell which facts are review items.
 """
 
 from __future__ import annotations
@@ -169,6 +170,15 @@ class Assertion:
     why: str | None = None
     index: int = 0
     spec_id: str = ""
+
+
+# The keys of an assertion entry in a spec file that are not its check: {"links": [...], "xfail": "why"}.
+ASSERTION_NOTES = ("xfail", "xfail_without_ocr", "why")
+
+
+def assertion_kind(entry: dict) -> str:
+    """The check an assertion entry of a spec file names."""
+    return next(k for k in entry if k not in ASSERTION_NOTES)
 
 
 class CheckFailed(AssertionError):
@@ -1197,7 +1207,7 @@ def _alt_has(values, pg, pdf_text):
 
 def _alt_not(values, pg, pdf_text):
     """No `<img alt>` on the page matches any pattern. A spec that uses it also counts the
-    page's figures (see corpus.load_specs), so a page that lost every picture cannot pass."""
+    page's figures (see specs.load_specs), so a page that lost every picture cannot pass."""
     for alt in _alts(pg):
         for pattern in values:
             if _alt_matches(pattern, alt):
