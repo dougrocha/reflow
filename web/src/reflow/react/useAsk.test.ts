@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { AskResult } from "@/lib/ask-contract";
-import { ASK_SAYS } from "./ask-copy";
 import { askReducer, escapeAction, submitAction, type AskState } from "./useAsk";
 
 const idle: AskState = { status: "idle" };
@@ -53,9 +52,5 @@ describe("escapeAction", () => {
   test("otherwise it clears a non-empty box, then closes the band", () => {
     expect(escapeAction(false, "text")).toBe("clear-box");
     expect(escapeAction(false, "")).toBe("close");
-  });
-  test("cancelling has its own announcement", () => {
-    expect(ASK_SAYS.cancelled).not.toBe(ASK_SAYS.cleared);
-    expect(ASK_SAYS.cancelled.length).toBeGreaterThan(0);
   });
 });

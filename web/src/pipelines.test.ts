@@ -61,7 +61,7 @@ describe("per-variant convert options", () => {
     expect(usesAnthropic({ engine: "direct", direct_model: "glm-ocr" })).toBe(false);
   });
 
-  test("a direct variant has a model transcribe every page (#276)", () => {
+  test("a direct variant has a model transcribe every page", () => {
     const v = variantOf("fw9~direct-opus")!;
     expect(variantOptions(v)).toEqual({ engine: "direct", direct_model: "claude-opus-5-5" });
     expect(convertArgs(variantOptions(v))).toEqual(["--engine", "direct", "--direct-model", "claude-opus-5-5"]);

@@ -40,7 +40,7 @@ describe("fillPdf", () => {
   });
 
   test("a multi-widget checkbox ticks the widget with the chosen export value", async () => {
-    const src = await formPdf((form, page, doc) => {
+    const src = await formPdf((form, page) => {
       const box = form.createCheckBox("pick");
       box.addToPage(page, { x: 10, y: 10, width: 12, height: 12 });
       box.addToPage(page, { x: 10, y: 40, width: 12, height: 12 });
@@ -52,7 +52,6 @@ describe("fillPdf", () => {
       ap.set(PDFName.of("Maybe"), on!);
       second.dict.set(PDFName.of("AS"), PDFName.of("Off"));
       first.dict.set(PDFName.of("AS"), PDFName.of("Off"));
-      void doc;
     });
     const fill: FieldFill = { id: "f1-1", field: "pick", kind: "checkbox", exportValue: "Maybe", checked: true };
     const out = await PDFDocument.load((await fillPdf(src, [fill])).bytes);
