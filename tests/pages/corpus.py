@@ -525,7 +525,8 @@ class Corpus:
     def _convert(self, todo: list[str], *, jobs: int | None, max_docs: int | None,
                  fresh: bool) -> None:
         """Convert `todo`, whose cache keys this run holds, and publish each result."""
-        from reflow.convert import convert_many, default_jobs
+        from reflow import budget
+        from reflow.convert import convert_many
 
         # Biggest first, so the long documents don't start last and run alone at the end.
         todo.sort(key=lambda s: len(self._pages.get(s, ())) or source(s).stat().st_size,
@@ -544,7 +545,7 @@ class Corpus:
         # Within the machine's worker budget, shared with every other agent converting now.
         with budget.lease() as lease:
             results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
-                                   jobs=jobs or min(4, default_jobs()),
+                                   jobs=jobs or min(4, budget.cpu_slots()),
                                    max_docs=max_docs or max(2, (os.cpu_count() or 1) // 2),
                                    lease=lease, page_images=False, stage_cache=STAGE_ROOT,
                                    reuse_model=not fresh)   # fresh: real timings

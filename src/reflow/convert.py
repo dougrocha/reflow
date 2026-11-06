@@ -5,7 +5,6 @@ owns; the Document and its fact ledger are all they change, and `Summary` is der
 from __future__ import annotations
 
 import multiprocessing
-import os
 import pickle
 import threading
 from collections import Counter
@@ -19,17 +18,13 @@ from reflow import budget, output, pipeline, saved
 from reflow.analyze import direct, label_assist, page_vision, prefetch, review
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
+from reflow.pageimages import PAGE_WIDTH
 from reflow.prepare import prepare
 from reflow.model import Role
 from reflow.run import Options, Progress, Run, workers_for
 from reflow.steps import STEPS
 
-__all__ = ["DocResult", "Summary", "convert", "convert_many", "default_jobs"]
-
-
-def default_jobs() -> int:
-    """Worker processes when the caller doesn't say: CPU count minus 2, at least 1."""
-    return max(1, (os.cpu_count() or 1) - 2)
+__all__ = ["DocResult", "Summary", "convert", "convert_many"]
 
 
 def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | None = None,
@@ -101,7 +96,7 @@ class Summary:
     """What a conversion produced, for the CLI and DocResult. Every field is computed from the
     Document, its ledger or the publisher's measurements; nothing is carried by hand."""
     title: str                     # root.attrs["title"]
-    title_origin: str; title_suspect: bool   # "meta"/"heading"/"filename" (U18c: the "title" fact); a title-suspect fact
+    title_origin: str; title_suspect: bool   # "meta"/"heading"/"filename" (the "title" fact); a title-suspect fact
     engine: str; pages: int; figures: int; tables: int   # FIGURE nodes with a bbox; TABLE nodes
     chunks: int; headings: int; index_bytes: int; largest_chunk_bytes: int   # SiteStats
     review: dict[str, int]         # review.summary(items): errors, warnings, pages
@@ -127,7 +122,7 @@ class Summary:
     device: str = ""               # the device models ran on; "" when no model ran
     device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
     srcset_cutoff: int | None = None   # the page limit that dropped the large page image width, if it did
-    base_width: int = 800              # the page image width written when the large one is dropped
+    base_width: int = PAGE_WIDTH       # the page image width written when the large one is dropped
     model: str = ""   # with the stage cache: "built, kept", "previous output", "stage cache", or why not kept
 
     @classmethod
