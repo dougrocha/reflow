@@ -10,6 +10,11 @@ from collections.abc import Iterable
 from reflow.model import BBox
 
 
+def rounded(box: Iterable[float], places: int = 2) -> list[float]:
+    """The box's numbers rounded, as a list: what a fact, a prompt or a cache key records."""
+    return [round(v, places) for v in box]
+
+
 def area(b: BBox) -> float:
     """Width × height, 0 for an inverted box."""
     return max(b[2] - b[0], 0) * max(b[3] - b[1], 0)

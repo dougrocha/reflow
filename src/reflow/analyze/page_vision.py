@@ -167,7 +167,7 @@ class PageQuestion:
         return json.dumps({"page": {"width": round(self.size[0], 1),
                                     "height": round(self.size[1], 1)},
                            "blocks": [{"id": b.id, "role": b.role.value,
-                                       "box": [round(v, 1) for v in b.bbox], "text": b.snippet}
+                                       "box": geometry.rounded(b.bbox, 1), "text": b.snippet}
                                       for b in self.blocks]}, ensure_ascii=False, indent=1)
 
     def schema(self) -> dict:

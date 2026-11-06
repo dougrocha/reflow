@@ -120,11 +120,11 @@ class LabelQuestion(ask.Question):
     def prompt(self, crop: BBox) -> str:
         return json.dumps({
             "control": {"kind": self.kind, "pdf_name": self.name, "pdf_tooltip": self.tooltip,
-                        "box": [round(v, 1) for v in self.bbox]},
-            "image": {"page": self.page, "box_in_page_points": [round(v, 1) for v in crop],
+                        "box": geometry.rounded(self.bbox, 1)},
+            "image": {"page": self.page, "box_in_page_points": geometry.rounded(crop, 1),
                       "pixels_per_point": ask.SCALE},
             "candidates": [{"id": c.id, "text": ask.clip_ends(c.text, SENT_CANDIDATE_CHARS),
-                            "box": [round(v, 1) for v in c.bbox]} for c in self.candidates],
+                            "box": geometry.rounded(c.bbox, 1)} for c in self.candidates],
         }, ensure_ascii=False, indent=1)
 
 

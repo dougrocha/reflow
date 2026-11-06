@@ -139,12 +139,12 @@ class ScanFieldQuestion(ask.Question):
         c = self.candidate
         return json.dumps({
             "candidate": {"shape": c.shape.value,
-                          "box": [round(v, 1) for v in c.bbox],
+                          "box": geometry.rounded(c.bbox, 1),
                           "doubts": [DOUBT_TEXT[d] for d in sorted(c.doubts)]},
-            "image": {"page": self.page, "box_in_page_points": [round(v, 1) for v in crop],
+            "image": {"page": self.page, "box_in_page_points": geometry.rounded(crop, 1),
                       "pixels_per_point": ask.SCALE},
             "nearby": [{"text": ask.clip_ends(n.text, NEAR_CHARS),
-                        "box": [round(v, 1) for v in n.bbox]} for n in self.near],
+                        "box": geometry.rounded(n.bbox, 1)} for n in self.near],
         }, ensure_ascii=False, indent=1)
 
 
