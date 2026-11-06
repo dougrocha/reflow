@@ -135,8 +135,11 @@ AREAS = [
     Area("Docling and hybrid engines (opt-in)", ("src/reflow/analyze/docling_layout.py",
                                                  "src/reflow/analyze/hybrid.py"), ("unit",),
          ("tests/pages/test_docling_order.py",)),
-    Area("Transcription, vision, page vision and polish (opt-in)", (
+    Area("Models, transcription, vision, page vision and polish (opt-in)", (
         "src/reflow/analyze/assist.py", "src/reflow/analyze/vision.py",
+        "src/reflow/analyze/vision_gates.py", "src/reflow/analyze/ask.py",
+        "src/reflow/analyze/local_model.py", "src/reflow/analyze/direct.py",
+        "src/reflow/analyze/direct_html.py", "src/reflow/analyze/form_repair.py",
         "src/reflow/analyze/page_vision.py", "src/reflow/analyze/proposals.py",
         "src/reflow/analyze/polish.py"), ("unit",)),
     Area("Progress-line protocol (read by the web build)", ("src/reflow/progress_lines.py",),
@@ -220,8 +223,9 @@ FEATURES = [
     Feature("tables", (*(f"src/reflow/extract/tables/{m}.py" for m in ("__init__", "cells", "ruled")),
                        *(f"src/reflow/analyze/tables/{m}.py" for m in
                          ("__init__", "cells", "rows", "scanned", "aligned", "repair", "vetoes")),
-                       "src/reflow/extract/grid.py",
-                       "src/reflow/analyze/row_headers.py", "src/reflow/analyze/table_evidence.py"),
+                       "src/reflow/extract/grid.py", "src/reflow/render/tables.py",
+                       "src/reflow/analyze/row_headers.py", "src/reflow/analyze/table_evidence.py",
+                       "src/reflow/analyze/table_nodes.py"),
             ("table", "tables"), seconds=36.5),
     Feature("lists", ("src/reflow/analyze/lists.py",), ("list_items", "nested_list"), seconds=25.3),
     Feature("contents pages", ("src/reflow/leaders.py",), ("toc_on_page", "toc_lacks"), seconds=12.3),
