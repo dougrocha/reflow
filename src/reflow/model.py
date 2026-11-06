@@ -92,7 +92,7 @@ class PageKind(StrEnum):
 
 @dataclass(frozen=True)
 class Fact:
-    """One piece of evidence about a node, a page or the document (design: phase-next.md).
+    """One piece of evidence about a node, a page or the document.
 
     A fact says *who* found *what*; it never says what it is worth. The code's meaning
     (label, severity, effect on confidence) lives once, in reflow.analyze.confidence.CODES,
@@ -417,7 +417,7 @@ class Node:
     source: Source
     # Evidence about this node (see Fact). The engines append; reflow.analyze.confidence is
     # the one writer of `confidence` from it, and reflow.analyze.review the one reader for
-    # review.json. Empty until the phase-next units land.
+    # review.json.
     facts: list[Fact]
     # Inline links and note references over `text` (see Span), in offset order.
     spans: list[Span]
@@ -678,6 +678,12 @@ class Document:
     root: Node
     pages: list[PageInfo] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)  # title, lang, sha256, producer...
+
+    @property
+    def decisions_ledger(self) -> dict | None:
+        """What a reviewer's decisions did (applied, dismissed, orphaned), or None when the
+        conversion was given no decisions file (written by analyze.decisions_apply)."""
+        return (self.meta.get("decisions") or {}).get("ledger")
 
     def ensure_unique_ids(self) -> None:
         """Disambiguate the rare collision (same text, same rounded bbox, same page)."""

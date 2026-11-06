@@ -56,7 +56,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from reflow import identity
-from reflow.names import MANIFEST_JSON, WORKING_PDF
+from reflow.names import DECISIONS_LEDGER, DOCUMENT_JSON, MANIFEST_JSON, MODEL_JSON, WORKING_PDF
 from reflow.providers import ALT_TEXT_MODELS
 from reflow.steps import STEPS
 
@@ -65,8 +65,6 @@ if TYPE_CHECKING:
 
 SCHEMA = 1
 PACKAGE_DIR = Path(__file__).resolve().parent   # the reflow package this process runs
-RECORD_DIR = ".provenance"   # in DATA_ROOT; a slug never starts with a dot
-STATUSES = ("current", "unverifiable", "stale", "missing")   # least to most severe
 BUILD_INFO = "build-info.json"   # build_info, published in the site's copy of a document only
 
 
@@ -177,10 +175,6 @@ def make_record(before: dict[str, Any], after: dict[str, Any] | None, version: s
     return record
 
 
-def record_path(data_root: Path, slug: str) -> Path:
-    return data_root / RECORD_DIR / f"{slug}.json"
-
-
 def write_record(path: Path, record: dict[str, Any]) -> None:
     """Write `record` under a name of this writer's own, then rename it in, so a reader sees the
     old record or the new one."""
@@ -232,7 +226,7 @@ class Published:
 @dataclass(frozen=True)
 class Verdict:
     slug: str
-    status: str          # one of STATUSES
+    status: str          # current, unverifiable, stale or missing (web/scripts/freshness.ts)
     reasons: tuple[str, ...]
 
     def to_json(self) -> dict[str, Any]:
@@ -376,12 +370,10 @@ def _document_meta(path: Path) -> dict[str, Any]:
 def model_run(data: Path, key: str = "direct") -> dict[str, Any] | None:
     """What the page-by-page model run `key` (a steps.STEPS entry with `run`) of the conversion in
     `data` read and cost: "direct" (--engine direct, analyze.direct) or "polish" (--polish,
-    analyze.polish). Its model, provider
-    and prompt, the pages it read (from the cache too) and left unread, and the tokens, dollars
+    analyze.polish). Its model, provider and prompt, the pages it read (from the cache too) and left unread, and the tokens, dollars
     and seconds per page and in all; a polish run adds the edits applied and rejected. None when
     the conversion has no such run. A cached page keeps the numbers of the request that made it,
     so this is what the run cost to make."""
-    from reflow.names import DOCUMENT_JSON
     meta = _document_meta(data / DOCUMENT_JSON).get(key)
     if not isinstance(meta, dict):
         return None
@@ -408,7 +400,6 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
     engine, the pages OCR ran on, each AI step with its provider, resolved model, the answers it
     gave and the questions it was sent against the cap, the alt text, the reviewer's decisions
     applied, and the converter commit ("+edits" when its tree was dirty) and the build time."""
-    from reflow.names import DECISIONS_LEDGER, DOCUMENT_JSON, MODEL_JSON
     opts = record["options"]
     model = read_json(data / MODEL_JSON) or {}
     meta = _document_meta(data / DOCUMENT_JSON)
@@ -468,7 +459,7 @@ def _published(spec: dict) -> list[Published]:
                       path(d.get("site")), path(d.get("pdfCopy"))) for d in spec["docs"]]
 
 
-def run(command: str, spec: dict) -> Any:
+def _dispatch(command: str, spec: dict) -> Any:
     from reflow.run import Options
     expected = spec.get("src")
     if expected and Path(expected).resolve() != PACKAGE_DIR:
@@ -514,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         print(USAGE, file=sys.stderr)
         return 2
     spec = json.loads(Path(args[1]).read_text(encoding="utf-8"))
-    print(json.dumps(run(args[0], spec)))
+    print(json.dumps(_dispatch(args[0], spec)))
     return 0
 
 

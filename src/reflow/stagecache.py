@@ -413,11 +413,10 @@ class CachedRunner:
     def __init__(self, inner, root: Path, pdf: Path) -> None:
         self.inner, self.root, self.pdf = inner, root, pdf
         self.name = inner.name
-        self.grades = getattr(inner, "grades", False)
+        self.grades = inner.grades
 
     def run(self, src: Path, dst: Path, plan, langs: tuple[str, ...], evidence: Path) -> None:
-        environment = getattr(self.inner, "environment", None)
-        data = environment(tuple(langs)) if environment is not None else None
+        data = self.inner.environment(tuple(langs))
         if data is None:
             self.inner.run(src, dst, plan, langs, evidence)
             return
@@ -462,10 +461,6 @@ def _extract_parts(working: Path) -> tuple[str, str]:
     return identity.file_sha256(working), identity.file_sha256(sidecar) if sidecar.is_file() else "no grades"
 
 
-def _extract_entry(root: Path, pdf: Path, working: Path) -> Path:
-    return _pickled_entry(root, "extract", EXTRACT_ENTRIES, pdf, _extract_parts(working))
-
-
 def _unpickle(entry: Path):
     with entry.open("rb") as f:
         return pickle.load(f)
@@ -476,22 +471,11 @@ def _pickle(tmp: Path, value) -> None:
         pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
 
 
-def load(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, *parts):
-    """The value saved under `kind` for this source PDF, the code `entries` run and `parts`
-    (anything else the result depends on), or None. A corrupt or truncated entry is a miss and
-    is removed."""
-    value = _read(_pickled_entry(root, kind, entries, pdf, parts), _unpickle)
-    return None if value is _MISS else value
-
-
-def save(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, value, *parts) -> None:
-    """Save `value` for `load` to find: written beside the entry, then renamed into place."""
-    _write(_pickled_entry(root, kind, entries, pdf, parts), _pickle, value)
-
-
 def cached(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, build, *parts):
-    """(value, hit): what `load` finds, or `build()`, saved for `load`; see `_cached`. `build`
-    must run code in the closure of `entries` (`_check_build`)."""
+    """(value, hit): the value saved under `kind` for this source PDF, the code `entries` run and
+    `parts` (anything else the result depends on), or `build()`, saved; see `_cached`. A corrupt
+    or truncated entry is a miss and is removed. `build` must run code in the closure of
+    `entries` (`_check_build`)."""
     _check_build(entries, build)
     return _cached(_pickled_entry(root, kind, entries, pdf, parts), _unpickle, build, _pickle)
 

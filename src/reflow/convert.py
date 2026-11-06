@@ -18,9 +18,9 @@ from reflow import budget, output, pipeline, saved
 from reflow.analyze import ask, direct, page_vision, prefetch, review
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
+from reflow.model import Document, Role
 from reflow.pageimages import PAGE_WIDTH
 from reflow.prepare import prepare
-from reflow.model import Role
 from reflow.run import Options, Progress, Run, workers_for
 from reflow.steps import STEPS
 
@@ -101,10 +101,10 @@ class Summary:
     chunks: int; headings: int; index_bytes: int; largest_chunk_bytes: int   # SiteStats
     review: dict[str, int]         # review.summary(items): errors, warnings, pages
     facts: dict[str, int]          # count per fact code over the document, pages and nodes
-    ocr: OcrResult                 # runner, attempted, done, failed
-    ocr_missing: int               # facts.get("ocr-missing", 0)
+    ocr: OcrResult
+    ocr_missing: int
     docling_pages: dict[int, list[str]]
-    alt_text: dict[str, int | str]  # provider, described, cached, decorative, failed
+    alt_text: dict[str, int | str]
     alt_text_errors: list[str]
     # The AI steps' stats (reflow.steps.STEPS: the Summary attribute is the step's key; {} when
     # it did not run). `page_vision` comes from the model facts, the others from doc.meta.
@@ -161,10 +161,10 @@ class Summary:
             base_width=run.options.page_widths[0], model=reused, **device_report(run.options))
 
 
-def _decisions_counts(doc) -> dict[str, int]:
+def _decisions_counts(doc: Document) -> dict[str, int]:
     """How many of a reviewer's decisions applied, were dismissed or no longer match, from the
     ledger (analyze.decisions); empty when the conversion was given no decisions file."""
-    ledger = (doc.meta.get("decisions") or {}).get("ledger")
+    ledger = doc.decisions_ledger
     if ledger is None:
         return {}
     return {"applied": len(ledger["applied"]), "dismissed": len(ledger["dismissed"]),

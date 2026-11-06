@@ -42,6 +42,7 @@ W, H = 612, 792
 class FakeRunner:
     """Copies src to dst after stamping a text object onto the requested (1-based) pages."""
     name = "fake"
+    grades = False
 
     def __init__(self, text="Recognized words"):
         self.text = text
@@ -104,6 +105,10 @@ class GradingRunner(FakeRunner):
 
 class BrokenRunner:
     name = "broken"
+    grades = False
+
+    def environment(self, langs):
+        return None
 
     def run(self, src, dst, plan, langs, evidence):
         dst.write_bytes(b"half a file")
@@ -112,6 +117,10 @@ class BrokenRunner:
 
 class AbsentRunner:
     name = "absent"
+    grades = False
+
+    def environment(self, langs):
+        return None
 
     def run(self, src, dst, plan, langs, evidence):
         raise OcrUnavailable("no engine")

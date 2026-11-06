@@ -22,6 +22,7 @@ def _pdf(path: Path, pages: int = 1) -> Path:
 
 class FakeRunner:
     name = "fake"
+    grades = False
 
     def __init__(self) -> None:
         self.calls = 0
@@ -81,10 +82,15 @@ def test_real_stage_closure_excludes_analysis_and_render():
     assert not {n for n in names if n.startswith(("reflow/analyze/engine", "reflow/analyze/headings", "reflow/render"))}
 
 
+def _extract_entry(root: Path, pdf: Path) -> Path:
+    return stagecache._pickled_entry(root, "extract", stagecache.EXTRACT_ENTRIES, pdf,
+                                     stagecache._extract_parts(pdf))
+
+
 def test_corrupt_extract_entry_is_ignored(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
-    entry = stagecache._extract_entry(root, pdf, pdf)
+    entry = _extract_entry(root, pdf)
     entry.write_bytes(entry.read_bytes()[:5])   # truncated
     assert extract_cached(root, pdf, pdf)[1] is False   # read again, entry rewritten
     assert extract_cached(root, pdf, pdf)[1] is True
@@ -95,7 +101,7 @@ def test_corrupt_extract_entry_is_ignored(tmp_path):
 def test_partial_temp_files_are_not_entries(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
-    entry = stagecache._extract_entry(root, pdf, pdf)
+    entry = _extract_entry(root, pdf)
     assert not [p for p in entry.parent.iterdir() if p.name.startswith(".") and p.suffix != ".lock"]
 
 

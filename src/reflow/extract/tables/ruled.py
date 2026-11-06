@@ -19,7 +19,7 @@ import pypdfium2 as pdfium
 from reflow import geometry
 from reflow.extract import pagecontent
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
-from reflow.extract.grid import find_ruled_tables
+from reflow.extract.grid import find_ruled_tables, wider_rule_groups
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.model import BBox
 
@@ -152,16 +152,8 @@ def _extract(page, table) -> list[list[str | None]]:
 
 def _complete_open_sides(page, table):
     """Recover borderless outside columns from repeated horizontal-rule endpoints."""
-    x0, top, x1, bottom = table.bbox
-    rules = [e for e in page.edges if e.get("orientation") == "h"
-             and top - 1 <= e["top"] <= bottom + 1
-             and e["x0"] <= x0 + 1 and e["x1"] >= x1 - 1]
-    groups: dict[tuple[float, float], list] = {}
-    for rule in rules:
-        groups.setdefault((round(rule["x0"], 1), round(rule["x1"], 1)), []).append(rule)
-    for (left, right), group in sorted(groups.items(), key=lambda item: -len(item[1])):
-        if len(group) < 3 or left >= x0 - 1 and right <= x1 + 1:
-            continue
+    _, top, _, bottom = table.bbox
+    for _, _, group in wider_rule_groups(page.edges, table.bbox):
         if abs(min(e["top"] for e in group) - top) > 1 \
                 or abs(max(e["top"] for e in group) - bottom) > 1:
             continue

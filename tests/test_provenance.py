@@ -10,11 +10,15 @@ from pathlib import Path
 import pytest
 
 from reflow import identity, output, provenance
-from reflow.provenance import Published, check, environment, inputs, make_record, record_path
+from reflow.provenance import Published, check, environment, inputs, make_record
 from reflow.pageimages import LARGE_WIDTH_MAX_PAGES
 from reflow.run import Options
 
 VERSION = "0123456789ab"
+
+
+def record_path(data: Path, slug: str) -> Path:
+    return data / ".provenance" / f"{slug}.json"
 
 
 def _package(root: Path) -> Path:

@@ -53,8 +53,3 @@ CARRIED = (ALT_CACHE, ASSIST_CACHE, DECISIONS_JSON)
 # trace, the figure crops, and the working copy with its OCR word grades.
 MODEL_NAMES = (DOCUMENT_JSON, REVIEW_JSON, MODEL_JSON, TRACE_DIR, FIGURES_DIR, WORKING_PDF,
                OCR_WORDS)
-
-
-def is_public(name: str) -> bool:
-    """True for a top-level output name the reader is meant to see (not a working file)."""
-    return name in PUBLIC_NAMES

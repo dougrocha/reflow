@@ -95,7 +95,7 @@ def identify(pdf: Path, opts: Options) -> Identity:
     why = unprovable(opts)
     ocr = "none"
     if not why and (runner := make_runner(opts.ocr)) is not None:
-        data = runner.environment(LANGS_DEFAULT) if hasattr(runner, "environment") else None
+        data = runner.environment(LANGS_DEFAULT)
         if data is None:
             why.append(f"the data of the {runner.name} OCR runner can't be identified")
         ocr = f"{runner.name}:{data}"

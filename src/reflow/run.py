@@ -153,7 +153,7 @@ class Options:
         None,
         help=("The model --alt-text uses, instead of its default (ollama: "
             f"{ALT_TEXT_MODELS['ollama']}; anthropic: {ALT_TEXT_MODELS['anthropic']})."),
-    )   # None: the alt-text provider's default model
+    )
     assist: str = option(
         "none",
         help=('none (default) or local: transcribe hard scans/handwriting after OCR with an '
@@ -181,12 +181,12 @@ class Options:
         None,
         help=("Model for --assist-labels, --assist-structure and --assist-scan-fields (default: "
             f"{ASSIST_MODELS['ollama']} for ollama, {ASSIST_MODELS['anthropic']} for anthropic)."),
-    )   # both assist steps; None: the provider's default model
+    )
     assist_labels_max_calls: int = option(
         LABEL_MAX_CALLS,
         help='Most uncached questions asked per document by --assist-labels.',
         min=0,
-    )   # uncached questions asked per document
+    )
     # Opt-in AI choice of whether a low-confidence heading on a form is a heading, a label or a
     # value (analyze.structure_assist). Shares assist_model with assist_labels.
     assist_structure: bool = option(
@@ -200,7 +200,7 @@ class Options:
         STRUCTURE_MAX_CALLS,
         help='Most uncached questions asked per document by --assist-structure.',
         min=0,
-    )   # uncached questions asked per document
+    )
     # Fields on scanned forms with no AcroForm (analyze.scan_fields). scan_fields: the rules read
     # the page image and keep the places they are sure of; no model. assist_scan_fields: also asks
     # the model about the doubtful ones (and implies scan_fields). Shares assist_model.
@@ -223,7 +223,7 @@ class Options:
         SCAN_FIELDS_MAX_CALLS,
         help='Most uncached questions asked per document by --assist-scan-fields.',
         min=0,
-    )   # uncached questions asked per document
+    )
     # Opt-in page vision (analyze.page_vision, #218): a local vision model (Ollama) reads each
     # page and proposes heading changes, applied only once a reviewer accepts them.
     assist_page_vision: bool = option(
@@ -238,7 +238,7 @@ class Options:
         PAGE_VISION_MAX_PAGES,
         help='Most uncached pages asked per document by --assist-page-vision.',
         min=0,
-    )   # uncached pages asked per document
+    )
     assist_page_vision_model: str = option(
         PAGE_VISION_MODEL,
         help='The Ollama model --assist-page-vision asks.',
@@ -270,7 +270,7 @@ class Options:
         help=('Most uncached model calls per document by --assist-form-repair, rereads '
             'included.'),
         min=0,
-    )   # uncached calls per document, rereads included
+    )
     assist_form_repair_model: str = option(
         FORM_REPAIR_MODEL,
         help='The Ollama model --assist-form-repair asks.',
@@ -292,7 +292,7 @@ class Options:
         help=('With --engine direct: the prompt variant (docs/direct.md). base (the default); '
             'complete: transcribe every entry, never summarize; forms: stricter form rules; '
             'example: a short example of the HTML wanted.'),
-    )   # DIRECT_PROMPTS: the prompt variant (#280)
+    )
     direct_max_dollars: float = option(
         DIRECT_MAX_DOLLARS,
         help=('With --engine direct: the most a run spends on uncached pages. At the cap it '
@@ -329,7 +329,7 @@ class Options:
         help=('OCR for image-only pages: auto, none, ocrmypdf. auto (default) runs OCRmyPDF '
             'when it is installed and flags the pages otherwise; none never runs it; ocrmypdf'
             ' requires it (see reflow doctor).'),
-    )   # ingest.ocr.OCR_MODES
+    )
     allow_restricted: bool = option(
         False,
         help=('Convert a PDF whose owner forbids text extraction, and flag it in review.json. '
@@ -344,7 +344,7 @@ class Options:
             'screens (about 2.25x the image pixels with 800,1200). A single width turns '
             'srcset off.'),
         render=True,
-    )   # srcset candidates; the first keeps the plain name
+    )
     stage_cache: Path | None = option(
         None,
         help=('Off by default. Keep the reading of each PDF (the working copy, OCR, text '
@@ -355,14 +355,14 @@ class Options:
             ' and age (reflow.stagecache).'),
         args={'file_okay': False},
         compare=False, repr=False,
-    )   # reflow.stagecache; opt-in
+    )
     srcset_max_pages: int | None = option(
         LARGE_WIDTH_MAX_PAGES,
         help=('Documents with more pages than this get only the first page width, to bound '
             'storage. 0 means no limit.'),
         render=True,
         min=0,
-    )   # longer documents get the first only; None/0: no limit
+    )
     # With stage_cache: render from a saved model whose identity is proved (reflow.saved); False
     # builds the model again, and keeps it (the page-check harness's timing runs).
     reuse_model: bool = field(default=True, compare=False, repr=False)
@@ -529,7 +529,7 @@ class RunState:
 class Run:
     """One conversion in flight. Built by reflow.prepare; read by every pass; never shared.
     Invariants: `working` is written only inside prepare and is immutable after it returns;
-    every file a pass writes goes under `stage` with a name from reflow.output;
+    every file a pass writes goes under `stage` with a name from reflow.names;
     `seconds` and `gpu_wait` are append-only through `step`."""
     pdf: Path                  # the file the user gave: copied byte for byte, read for meta
     stage: Path                # the staging folder from output.staged
@@ -537,7 +537,7 @@ class Run:
     workers: Workers
     progress: Progress
     doc: Document
-    working: Path              # stage / output.WORKING_PDF
+    working: Path              # stage / names.WORKING_PDF
     ocr: OcrResult
     seconds: dict[str, float] = field(default_factory=dict)
     gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds[name], waiting for the GPU lease

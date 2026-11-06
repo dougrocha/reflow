@@ -15,7 +15,7 @@ import pypdfium2 as pdfium
 from reflow.extract.chars import Char, read_chars
 from reflow.extract.fonts import GlyphNames, font_family
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
-from reflow.extract.rtl import _logical_joined_arabic, _logical_rtl_runs, _normalize_presentation
+from reflow.extract.rtl import logical_order
 from reflow.leaders import REPLACEMENT, normalize_text
 
 # Characters further apart than this many font sizes start a new segment, so text
@@ -521,11 +521,7 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: GlyphNames | None = No
     chars = _visible_chars(list(read_chars(page, glyphs, number)))
     if omit:
         chars = [c for c in chars if c is None or c.index not in omit]
-    _logical_joined_arabic(chars)
-    _logical_rtl_runs(chars)
-    for c in chars:
-        if c is not None:
-            c.ch = _normalize_presentation(c.ch)  # after the reorder: NFKC of U+FEFB is "لا"
+    logical_order(chars)
     wide = _wide_f(chars)
     for i, c in enumerate(chars):
         if c is None:
