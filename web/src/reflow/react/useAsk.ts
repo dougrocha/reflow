@@ -10,7 +10,7 @@ export type AskState =
   | { status: "asking"; question: string }
   | { status: "done"; question: string; result: AskResult };
 
-export type AskAction =
+type AskAction =
   | { type: "submit"; question: string }
   | { type: "result"; result: AskResult }
   | { type: "clear" };

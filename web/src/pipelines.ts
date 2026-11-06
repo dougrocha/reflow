@@ -5,7 +5,7 @@
 // public/docs/<key>, its provenance record, its build jobs and its decisions. Each variant keeps
 // its options in its provenance, and its build info (#261) beside its transcript.
 
-import { SAMPLE_DOCS, type ConvertOptions, type SampleDoc } from "./docs";
+import { sampleDoc, type ConvertOptions, type SampleDoc } from "./docs";
 
 export type Pipeline = {
   /** The variant's short name: [a-z0-9_-], unique per document. */
@@ -16,8 +16,17 @@ export type Pipeline = {
   options: ConvertOptions;
 };
 
+/** The Claude models the API pipelines run on. */
+export const HAIKU = "claude-haiku-5-5";
+const SONNET = "claude-sonnet-5-5";
+const OPUS = "claude-opus-5-5";
+
 export const DEFAULT_PIPELINE = "default";
 export const KEY_SEPARATOR = "~";
+
+/** The shape of a storage key. The last guard before a key is used in a file name, so it can never
+ *  hold a separator or a dot. Whether it names a document is variantOf's to say. */
+export const SLUG_RE = new RegExp(`^[a-z0-9][a-z0-9-]{0,79}(${KEY_SEPARATOR}[a-z0-9][a-z0-9._-]{0,79})?$`);
 
 /** Every assist step and the alt text, on one model through the Anthropic API. */
 const anthropic = (model: string): ConvertOptions => ({
@@ -35,18 +44,18 @@ export const PIPELINES: Pipeline[] = [
   { name: DEFAULT_PIPELINE, label: "Default", where: "local", options: {} },
   { name: "docling", label: "Docling", where: "local", options: { engine: "docling" } },
   { name: "hybrid", label: "Hybrid", where: "local", options: { engine: "hybrid" } },
-  { name: "haiku", label: "Haiku", where: "api", options: anthropic("claude-haiku-5-5") },
-  { name: "sonnet", label: "Sonnet", where: "api", options: anthropic("claude-sonnet-5-5") },
-  { name: "opus", label: "Opus", where: "api", options: anthropic("claude-opus-5-5") },
-  { name: "direct-haiku", label: "Haiku, direct", where: "api", options: direct("claude-haiku-5-5") },
-  { name: "direct-sonnet", label: "Sonnet, direct", where: "api", options: direct("claude-sonnet-5-5") },
-  { name: "direct-opus", label: "Opus, direct", where: "api", options: direct("claude-opus-5-5") },
+  { name: "haiku", label: "Haiku", where: "api", options: anthropic(HAIKU) },
+  { name: "sonnet", label: "Sonnet", where: "api", options: anthropic(SONNET) },
+  { name: "opus", label: "Opus", where: "api", options: anthropic(OPUS) },
+  { name: "direct-haiku", label: "Haiku, direct", where: "api", options: direct(HAIKU) },
+  { name: "direct-sonnet", label: "Sonnet, direct", where: "api", options: direct(SONNET) },
+  { name: "direct-opus", label: "Opus, direct", where: "api", options: direct(OPUS) },
   { name: "direct-glm-ocr", label: "GLM-OCR, direct", where: "local", options: direct("glm-ocr") },
   // #280: the heuristics with a Haiku polish pass, and Haiku direct with each prompt variant.
-  { name: "polish-haiku", label: "Heuristics + Haiku polish", where: "api", options: { polish: true, polish_model: "claude-haiku-5-5" } },
-  { name: "direct-haiku-complete", label: "Haiku, direct (every entry)", where: "api", options: direct("claude-haiku-5-5", "complete") },
-  { name: "direct-haiku-forms", label: "Haiku, direct (form rules)", where: "api", options: direct("claude-haiku-5-5", "forms") },
-  { name: "direct-haiku-example", label: "Haiku, direct (example)", where: "api", options: direct("claude-haiku-5-5", "example") },
+  { name: "polish-haiku", label: "Heuristics + Haiku polish", where: "api", options: { polish: true, polish_model: HAIKU } },
+  { name: "direct-haiku-complete", label: "Haiku, direct (every entry)", where: "api", options: direct(HAIKU, "complete") },
+  { name: "direct-haiku-forms", label: "Haiku, direct (form rules)", where: "api", options: direct(HAIKU, "forms") },
+  { name: "direct-haiku-example", label: "Haiku, direct (example)", where: "api", options: direct(HAIKU, "example") },
 ];
 
 const OLLAMA = "ollama-";
@@ -82,21 +91,21 @@ export const variantKey = (slug: string, name: string = DEFAULT_PIPELINE) =>
 
 export type Variant = { key: string; doc: SampleDoc; pipeline: Pipeline };
 
+/** Whether `key` is the key of a variant of the document `slug`, the default's included. */
+export const isKeyOf = (slug: string, key: string) => key === slug || key.startsWith(slug + KEY_SEPARATOR);
+
 /** The document and pipeline of a storage key, or null when it names no variant of a sample. */
 export function variantOf(key: string): Variant | null {
   const at = key.indexOf(KEY_SEPARATOR);
   const slug = at < 0 ? key : key.slice(0, at);
   const name = at < 0 ? DEFAULT_PIPELINE : key.slice(at + 1);
   if (at >= 0 && name === DEFAULT_PIPELINE) return null; // the default's key is the slug alone
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = sampleDoc(slug);
   const pipeline = pipelineOf(name);
   return doc && pipeline ? { key, doc, pipeline } : null;
 }
 
 export const isVariantKey = (key: string) => variantOf(key) !== null;
-
-/** Where a variant's published files are served: /docs/<key>/. */
-export const variantBase = (key: string) => `/docs/${key}/`;
 
 /** "Dental Claim Form (Haiku)" for a variant's key; the title alone for the default; null for no variant. */
 export function variantTitle(key: string): string | null {
@@ -111,10 +120,3 @@ export const variantOptions = (v: Variant): ConvertOptions => ({ ...v.doc.option
 /** The variant keys among folder names (of public/docs or DATA_ROOT): the default's are not here. */
 export const variantKeysIn = (names: string[]) =>
   names.filter((n) => n.includes(KEY_SEPARATOR) && isVariantKey(n));
-
-/** The AZBlue documents the owner compares with Haiku (#261): `docs:build --variant haiku`. */
-export const HAIKU_CANDIDATES = [
-  "az-dental-claim-form", "az-nurse-on-call-flyer", "az-maternal-risk-assessment", "az-tier-1a-rx-list",
-  "az-claim-form-instruction-booklet", "az-remittance-advice-medical", "az-medical-claim-es", "az-psych-pa-form",
-  "az-pediatric-nicu-case-management-referral-form", "az-pharmacy-claim",
-];

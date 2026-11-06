@@ -21,6 +21,7 @@ beforeEach(async () => {
   await mkdir(join(web, "src/lib"), { recursive: true });
   await cp(join(WEB, "src/lib/builds"), join(web, "src/lib/builds"), { recursive: true });
   await cp(join(WEB, "src/lib/decisions"), join(web, "src/lib/decisions"), { recursive: true });
+  await copyFile(join(WEB, "src/lib/paths.ts"), join(web, "src/lib/paths.ts"));
   for (const name of ["docs.ts", "pipelines.ts"]) await copyFile(join(WEB, "src", name), join(web, "src", name));
   for (const name of ["build-docs.ts", "build-process.py", "freshness.ts"]) await copyFile(join(WEB, "scripts", name), join(web, "scripts", name));
   await mkdir(join(root, "samples"));

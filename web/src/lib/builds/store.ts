@@ -2,13 +2,15 @@ import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   cancelRequested, compareQueue, isActive, isFinished, listJobs, markCancel, newJob, prune, readJob, readPublications,
-  SLUG_RE, writeAtomic, writeJob, type JobKind, type JobRecord, type JobState, type Publications, type Who,
+  writeAtomic, writeJob, type JobKind, type JobRecord, type JobState, type Publications, type Who,
 } from "./record";
+import { SLUG_RE } from "../../pipelines";
+import { claimsDir, publicationsFile } from "../paths";
 import { transaction } from "./lock";
 import { realProcs, type Procs, type ProcRef } from "./proc";
 import type { Child, Spawn } from "./runner";
 
-export const HISTORY_LIMIT = 50;
+const HISTORY_LIMIT = 50;
 export type Snapshot = { active: JobRecord[]; recent: JobRecord[] };
 export type EnqueueResult = { job: JobRecord; created: boolean };
 type Options = { dir: string; procs?: Procs; now?: () => number; historyLimit?: number };
@@ -32,8 +34,8 @@ export class BuildStore {
     this.historyLimit = opts.historyLimit ?? HISTORY_LIMIT;
   }
 
-  private claimPath = (slug: string) => join(this.dir, "claims", `${slug}.json`);
-  private publicationsPath = () => join(this.dir, "publications.json");
+  private claimPath = (slug: string) => join(claimsDir(this.dir), `${slug}.json`);
+  private publicationsPath = () => publicationsFile(this.dir);
   get(id: string) { return readJob(this.dir, id); }
 
   async snapshot(recentLimit = 20): Promise<Snapshot> {
@@ -90,7 +92,7 @@ export class BuildStore {
    *  if the hint looked only at claims and publications. A writer racing this read is seen by the
    *  next pump. */
   async needsTransaction(concurrency: number): Promise<boolean> {
-    const claims = (await readdir(join(this.dir, "claims")).catch(() => [] as string[]))
+    const claims = (await readdir(claimsDir(this.dir)).catch(() => [] as string[]))
       .filter((n) => n.endsWith(".json") && SLUG_RE.test(n.slice(0, -5)));
     const publishing = Object.values(await this.publications()).flatMap((p) => p.publishing === null ? [] : [p.publishing]);
     const jobs = await listJobs(this.dir);
@@ -147,7 +149,7 @@ export class BuildStore {
         return { job: holder, created: false };
       }
       const job = newJob(slug, who, this.now(), fields);
-      await mkdir(join(this.dir, "claims"), { recursive: true });
+      await mkdir(claimsDir(this.dir), { recursive: true });
       // The claim is published first. A crash before the job write leaves a stale claim;
       // a runnable record without its claim is never intentionally published.
       await writeAtomic(this.claimPath(slug), JSON.stringify({ job: job.id }));
@@ -267,7 +269,7 @@ export class BuildStore {
       });
       if (done) changed.push(done);
     }
-    const claims = await readdir(join(this.dir, "claims")).catch(() => []);
+    const claims = await readdir(claimsDir(this.dir)).catch(() => []);
     for (const name of claims.filter((n) => n.endsWith(".json"))) {
       const slug = name.slice(0, -5);
       if (!SLUG_RE.test(slug)) continue;

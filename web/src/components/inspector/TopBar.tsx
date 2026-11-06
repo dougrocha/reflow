@@ -22,10 +22,11 @@ import {
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { pageText as formatPage, parsePage } from "@/lib/pages";
-import { inspectUrl } from "@/lib/review";
+
 import type { ReviewBar } from "@/lib/inspect";
 import type { PanelId } from "./panels";
 import { PANEL_LABELS } from "./panels";
+import { inspectUrl } from "@/lib/urls";
 
 type Pages = { page: number; count: number; label: string | null }[];
 

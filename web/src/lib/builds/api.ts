@@ -1,8 +1,7 @@
 import { stat } from "node:fs/promises";
-import { join } from "node:path";
-import { connection } from "next/server";
+import { manifestPath } from "../published";
 import { buildsEnabled } from "./gate";
-import { crossSite, fail, json, notFound, readJsonObject } from "./http";
+import { crossSite, fail, json, notFound, perRequest, readJsonObject } from "../http";
 import { isFinished, isJobId, type JobKind, type JobRecord } from "./record";
 import { getBuilds, type Builds } from "./system";
 import { parseBehind } from "./view";
@@ -12,16 +11,6 @@ import { isVariantKey } from "../../pipelines";
 // handler but the probe first checks the gate (404 when off), then that the request is from this site.
 
 type Handler = (req: Request, b: Builds) => Promise<Response>;
-
-/** Make this a per-request handler, so the gate is read at request time and `next build` cannot
- *  bake a 404 into the route. Outside a Next request (the unit tests) there is nothing to wait for. */
-async function perRequest(): Promise<void> {
-  try {
-    await connection();
-  } catch (e) {
-    if (!(e instanceof Error && e.message.includes("outside a request scope"))) throw e;
-  }
-}
 
 async function guarded(req: Request, handler: Handler): Promise<Response> {
   await perRequest();
@@ -35,7 +24,7 @@ async function guarded(req: Request, handler: Handler): Promise<Response> {
 async function builtTimes(b: Builds): Promise<Record<string, number | null>> {
   const entries = await Promise.all(b.slugs().map(async (slug) => {
     try {
-      return [slug, Math.round((await stat(join(b.docsRoot, slug, "manifest.json"))).mtimeMs)] as const;
+      return [slug, Math.round((await stat(manifestPath(b.docsRoot, slug))).mtimeMs)] as const;
     } catch {
       return [slug, null] as const;
     }

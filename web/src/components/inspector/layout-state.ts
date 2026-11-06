@@ -4,7 +4,7 @@ import { readStored, removeStored, writeStored } from "@/lib/storage";
 export const LAYOUT_KEY = "reflow:inspect-layout";
 const OLD_PANELS_KEY = "reflow:inspect-panels"; // the three-column layout, before v2
 
-export type InspectorLayout = {
+type InspectorLayout = {
   v: 2;
   /** Shown panels, in PANEL_ORDER; never empty. Where they sit on a desktop is the dock's own
    *  saved layout (DockLayout). */

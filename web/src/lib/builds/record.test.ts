@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  compareQueue, isFinished, listJobs, newJob, parseJob, prune, readJob, SLUG_RE, writeAtomic, writeJob,
+  compareQueue, isFinished, listJobs, newJob, parseJob, prune, readJob, writeAtomic, writeJob,
 } from "./record";
+import { SLUG_RE } from "../../pipelines";
 import { removeDir, tempDir } from "./testkit";
 
 let dir: string;

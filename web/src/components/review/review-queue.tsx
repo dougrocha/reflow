@@ -6,7 +6,7 @@ import { buttonVariants } from "@/components/ui/button-variants";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { DocumentSummary } from "@/lib/documents";
 import { pageCountText } from "@/lib/pages";
-import { inspectUrl } from "@/lib/review";
+import { inspectUrl, overviewUrl } from "@/lib/urls";
 
 const HEAD = "h-11 px-3 first:pl-4 last:pr-4 type-label text-muted-foreground";
 const CELL = "px-3 py-3 align-top first:pl-4 last:pr-4 whitespace-normal";
@@ -29,7 +29,7 @@ export function ReviewQueue({ docs }: { docs: DocumentSummary[] }) {
           <li key={d.slug}>
             <DocumentCard
               doc={d}
-              titleHref={`/docs/${d.slug}`}
+              titleHref={overviewUrl(d.slug)}
               headingLevel={3}
               footer={<p className="type-small"><span className="text-muted-foreground">Most common: </span>{mostCommon(d)}</p>}
               actions={
@@ -37,7 +37,7 @@ export function ReviewQueue({ docs }: { docs: DocumentSummary[] }) {
                   <Link href={startHref(d)} className={buttonVariants({ size: "lg" })}>
                     Start review<span className="sr-only">, {d.title}</span>
                   </Link>
-                  <Link href={`/docs/${d.slug}#issues`} className={buttonVariants({ variant: "outline", size: "lg" })}>
+                  <Link href={`${overviewUrl(d.slug)}#issues`} className={buttonVariants({ variant: "outline", size: "lg" })}>
                     All issues<span className="sr-only">, {d.title}</span>
                   </Link>
                 </>
@@ -63,7 +63,7 @@ export function ReviewQueue({ docs }: { docs: DocumentSummary[] }) {
             {docs.map((d) => (
               <TableRow key={d.slug}>
                 <TableCell className={`${CELL} min-w-56`}>
-                  <Link href={`/docs/${d.slug}`} className={LINK}>{d.title}</Link>
+                  <Link href={overviewUrl(d.slug)} className={LINK}>{d.title}</Link>
                   <p className="mt-1 type-small text-muted-foreground tabular-nums">{d.pages ? pageCountText(d.pages) : null}</p>
                 </TableCell>
                 <TableCell className={CELL}><IssueCounts errors={d.errors} warnings={d.warnings} /></TableCell>
@@ -74,7 +74,7 @@ export function ReviewQueue({ docs }: { docs: DocumentSummary[] }) {
                       Start review<span className="sr-only">, {d.title}</span>
                       <ArrowRight aria-hidden="true" data-icon="inline-end" />
                     </Link>
-                    <Link href={`/docs/${d.slug}#issues`} className={buttonVariants({ variant: "outline" })}>
+                    <Link href={`${overviewUrl(d.slug)}#issues`} className={buttonVariants({ variant: "outline" })}>
                       All issues<span className="sr-only">, {d.title}</span>
                     </Link>
                   </div>

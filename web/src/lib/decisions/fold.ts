@@ -111,12 +111,6 @@ export function fold(snapshot: Snapshot): Fold {
   };
 }
 
-/** The `pdf` values whose records may apply to the PDF with hash `current`: its own and those
- *  reattached to it. One hop: reattachments do not chain. */
-export function eligiblePdfs(f: Fold, current: string): Set<string> {
-  return new Set([current, ...f.reattach.filter((r) => r.to === current).map((r) => r.from)]);
-}
-
 /** The entries of `snapshot` a build whose ledger names `store` and `bytes` has not read: all of
  *  them when the store is another, else those whose line starts at or after `bytes`. */
 export function pending(snapshot: Snapshot, ledger: { store: string | null; bytes: number }) {
