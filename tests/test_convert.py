@@ -9,6 +9,7 @@ from reflow import run as run_module
 from reflow.analyze import review
 from reflow.convert import PDFIUM_LOCK, Summary, convert, convert_many
 from reflow.model import Document
+from reflow.names import ALT_CACHE
 
 
 def test_reconvert_removes_the_old_trace(tmp_path):
@@ -59,13 +60,13 @@ def test_reconvert_drops_files_the_new_output_does_not_have(tmp_path):
     assert (out / "pages" / "0002.webp").exists()
     (out / "figures").mkdir()
     (out / "figures" / "p0001-0.webp").write_bytes(b"old figure")
-    (out / "alt-text-cache.json").write_text('{"kept": true}')
+    (out / ALT_CACHE).write_text('{"kept": true}')
 
     convert(make_pdf(tmp_path / "one.pdf", ["only"]), out, page_images=False)
 
     assert not (out / "pages").exists()
     assert not (out / "figures" / "p0001-0.webp").exists()
-    assert (out / "alt-text-cache.json").exists()
+    assert (out / ALT_CACHE).exists()
 
 
 def test_refuses_an_output_holding_other_files(tmp_path):

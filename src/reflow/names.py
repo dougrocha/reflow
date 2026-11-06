@@ -6,7 +6,7 @@ code it runs, so an edit to the renderer must not change the model's key)."""
 
 ORIGINAL_PDF = "original.pdf"      # the input, byte for byte: the reader's copy
 WORKING_PDF = "working.pdf"        # qpdf's repaired, decrypted, linearized copy: what the passes read
-OCR_WORDS = "ocr-words.json"       # the working copy's OCR word grades (ingest.ocr_trust.SIDECAR_NAME)
+OCR_WORDS = "ocr-words.json"       # the working copy's OCR word grades (ingest.ocr_trust)
 DOCUMENT_JSON = "document.json"    # the whole model
 REVIEW_JSON = "review.json"        # the review queue (analyze.review)
 MODEL_JSON = "model.json"          # what the model passes know besides the Document (reflow.pipeline)
@@ -39,6 +39,10 @@ INTERNAL_NAMES = frozenset({
     WORKING_PDF, OCR_WORDS, DOCUMENT_JSON, MODEL_JSON, BUILD_JSON, ALT_CACHE, ASSIST_CACHE,
     PROPOSALS_JSON, FORM_REPAIR_JSON, DECISIONS_JSON, TRACE_JSON, TRACE_DIR, LAYOUT_DIR, PASSAGES_JSONL,
 })
+# The files that carry the version, and the directories served immutable at a versioned URL
+# (web/next.config.ts): together, everything the version must change with (reflow.output).
+VERSIONED = (INDEX_HTML, MANIFEST_JSON, TOC_JSON)
+IMMUTABLE_DIRS = (ASSETS_DIR, CHUNKS_DIR, FIGURES_DIR, PAGES_DIR)
 # Everything a conversion writes at the top of its output directory.
 OUTPUT_NAMES = PUBLIC_NAMES | INTERNAL_NAMES
 # Kept from the previous output: drafted alt text, so a rerun only describes changed figures,

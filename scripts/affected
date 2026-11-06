@@ -309,7 +309,7 @@ def coverage_files() -> list[str]:
 def stage_closures() -> dict[str, set[str]]:
     """The files each stage of the stage cache is keyed by, from reflow.stagecache itself."""
     sys.path.insert(0, str(REPO / "src"))
-    from reflow import stagecache   # standard library and reflow.cachedir only
+    from reflow import stagecache   # standard library, reflow.cachedir and reflow.names only
 
     def files(entries: tuple[str, ...]) -> set[str]:
         return {str(p.relative_to(REPO)) for p in stagecache.closure(entries, REPO / "src")}

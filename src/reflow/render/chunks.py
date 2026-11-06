@@ -10,6 +10,7 @@ from markupsafe import escape
 
 from reflow.analyze.sections import heading_of
 from reflow.model import HEADING_LEVEL, Document, Node, Role
+from reflow.names import CHUNKS_DIR
 from reflow.render.html import (
     BLANK_FORM_NOTE,
     DRAWN_FORM_NOTE,
@@ -52,7 +53,7 @@ class Chunk:
 
     @property
     def href(self) -> str:
-        return f"chunks/{self.number:04d}.html"
+        return f"{CHUNKS_DIR}/{self.number:04d}.html"
 
     @property
     def page_range(self) -> str:

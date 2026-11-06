@@ -12,6 +12,7 @@ import pytest
 
 from reflow.extract.forms import read_widgets
 from reflow.model import Document, Node, PageInfo, Role
+from reflow.names import ASSIST_CACHE
 
 ROOT = Path(__file__).parent.parent
 spec = importlib.util.spec_from_file_location("eval_scan_fields", ROOT / "scripts/eval_scan_fields.py")
@@ -255,7 +256,7 @@ def test_evaluate_converts_twice_and_replays_the_cache_through_a_refusing_provid
         doc = Document(Node(Role.DOC, children=fields), [PageInfo(1, 612, 792)], {"scan_fields": {"calls": 0}})
         (out / "document.json").write_text(doc.to_json())
         if "label_provider" in options:
-            assert (out / "ai-assist-cache.json").read_text() == cache.read_text()
+            assert (out / ASSIST_CACHE).read_text() == cache.read_text()
 
     cache = tmp_path / "cache.json"
     cache.write_text(json.dumps({"k": {"model": "m", "answer": "field"}}))

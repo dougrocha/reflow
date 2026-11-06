@@ -11,6 +11,7 @@ import pytest
 from reflow.providers import ASSIST_MODELS
 from reflow.analyze import structure_assist as sa
 from reflow.convert import convert
+from reflow.names import ASSIST_CACHE
 
 ROOT = Path(__file__).parent.parent
 spec = importlib.util.spec_from_file_location("eval_structure_assist", ROOT / "scripts/eval_structure_assist.py")
@@ -58,7 +59,7 @@ def test_convert_is_off_by_default_and_replays_the_cache_when_on(tmp_path):
     assert "structure-assisted" not in off.facts
     out = tmp_path / "on"
     out.mkdir()
-    (out / "ai-assist-cache.json").write_text(ev.CACHE.read_text())
+    (out / ASSIST_CACHE).write_text(ev.CACHE.read_text())
 
     class Refuse:
         """Replays the cache. The three section headings it does not hold were taken as the

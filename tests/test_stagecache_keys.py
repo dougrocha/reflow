@@ -288,7 +288,7 @@ ALLOWED = {
     },
     "extract": {
         "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py", "reflow/leaders.py",
-        "reflow/cachedir.py", "reflow/stagecache.py",
+        "reflow/cachedir.py", "reflow/stagecache.py", "reflow/names.py",
         "reflow/geometry.py", "reflow/text_quality.py",
         "reflow/extract/__init__.py", "reflow/extract/chars.py", "reflow/extract/drawings.py",
         "reflow/extract/fonts.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
@@ -302,7 +302,7 @@ ALLOWED = {
     # The pdfplumber parse reads none of the text extractor (#139 emptied extract/__init__.py).
     "pages": {
         "reflow/__init__.py", "reflow/model.py", "reflow/cachedir.py", "reflow/stagecache.py",
-        "reflow/geometry.py",
+        "reflow/names.py", "reflow/geometry.py",
         "reflow/extract/__init__.py", "reflow/extract/pagecontent.py", "reflow/extract/weights.py",
         "reflow/ingest/__init__.py", "reflow/ingest/ocr_trust.py",
     },

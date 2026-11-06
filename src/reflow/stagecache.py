@@ -54,6 +54,7 @@ from functools import lru_cache, partial
 from pathlib import Path
 
 from reflow import cachedir
+from reflow.names import WORKING_PDF
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent   # the directory holding reflow/
 # Each cached stage and the modules it runs. A stage's key holds the closure of its entries
@@ -424,9 +425,9 @@ def _read_ingest(working: Path):
     def read(entry: Path):
         with (entry / "doc.pkl").open("rb") as f:
             value = pickle.load(f)
-        if not _readable_pdf(entry / "working.pdf"):
+        if not _readable_pdf(entry / WORKING_PDF):
             raise ValueError("unreadable working copy")
-        shutil.copyfile(entry / "working.pdf", working)
+        shutil.copyfile(entry / WORKING_PDF, working)
         return value
     return read
 
@@ -434,7 +435,7 @@ def _read_ingest(working: Path):
 def _write_ingest(working: Path):
     def write(tmp: Path, value) -> None:
         tmp.mkdir()
-        shutil.copyfile(working, tmp / "working.pdf")
+        shutil.copyfile(working, tmp / WORKING_PDF)
         with (tmp / "doc.pkl").open("wb") as f:
             pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
     return write
@@ -485,10 +486,10 @@ class CachedRunner:
                         source_hash(src))
 
         def read(entry: Path) -> None:
-            if not (entry / "evidence").is_dir() or not _readable_pdf(entry / "working.pdf"):
+            if not (entry / "evidence").is_dir() or not _readable_pdf(entry / WORKING_PDF):
                 raise ValueError("incomplete entry")
             try:
-                shutil.copyfile(entry / "working.pdf", dst)
+                shutil.copyfile(entry / WORKING_PDF, dst)
                 for f in (entry / "evidence").iterdir():
                     shutil.copyfile(f, evidence / f.name)
             except OSError:
@@ -498,7 +499,7 @@ class CachedRunner:
 
         def write(tmp: Path, _) -> None:
             (tmp / "evidence").mkdir(parents=True)
-            shutil.copyfile(dst, tmp / "working.pdf")
+            shutil.copyfile(dst, tmp / WORKING_PDF)
             for f in evidence.iterdir():
                 shutil.copyfile(f, tmp / "evidence" / f.name)
 

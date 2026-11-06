@@ -30,6 +30,7 @@ from reflow.extract.forms import Detection, Widget
 from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
 from reflow.render.html import FORM_NOTE, SCAN_FORM_NOTE
 from reflow.run import Options, Workers
+from reflow.names import ASSIST_CACHE
 
 Shape, Doubt = sr.Shape, sr.Doubt
 
@@ -280,7 +281,7 @@ def test_certain_candidates_become_fields_and_are_never_asked(tmp_path, monkeypa
         assert n["attrs"]["detected"] == "rules" and n["attrs"]["name"] == ""
         assert "field-assisted" not in codes(n)
     assert doc["meta"]["scan_fields"] == stats
-    assert not (tmp_path / "out/ai-assist-cache.json").exists()
+    assert not (tmp_path / "out" / ASSIST_CACHE).exists()
 
 
 def test_a_page_with_detected_fields_carries_the_page_fact_and_a_review_item(tmp_path, monkeypatch):
@@ -398,7 +399,7 @@ def test_doubtful_candidates_are_asked_only_in_assist_mode(tmp_path, monkeypatch
     assert "field-assisted" not in codes(next(n for n in fields(doc) if n["attrs"]["fid"] == "f1-0"))
     page_fact = next(f for f in doc["pages"][0]["facts"] if f["code"] == "scan-fields")
     assert page_fact["data"] == {"fields": 3, "assisted": 2}
-    cache = json.loads((tmp_path / "out/ai-assist-cache.json").read_text())
+    cache = json.loads((tmp_path / "out" / ASSIST_CACHE).read_text())
     entries = [e for e in cache.values() if e["kind"] == "scan-field"]
     assert len(entries) == 2 and {e["answer"] for e in entries} == {"field", "checkbox"}
     assert all(e["prompt_version"] == sf.SCAN_PROMPT_VERSION and e["model"] == ASSIST_MODELS["ollama"]
@@ -432,7 +433,7 @@ def test_the_cap_leaves_the_rest_with_the_rules(tmp_path, monkeypatch):
     stats = summary.scan_fields
     assert (stats["calls"], stats["skipped"], stats["asked"]) == (1, 1, 1)
     assert stats["injected"] == 2 and len(provider.scan_calls()) == 1
-    (tmp_path / "out/ai-assist-cache.json").unlink()
+    (tmp_path / "out" / ASSIST_CACHE).unlink()
     zero = convert_scan(tmp_path, assist_scan_fields=True, assist_scan_fields_max_calls=0,
                         label_provider=FakeProvider())
     assert (zero.scan_fields["calls"], zero.scan_fields["skipped"]) == (0, 2)
@@ -475,8 +476,8 @@ def test_a_failed_question_leaves_the_candidate_out(tmp_path, monkeypatch):
     found(monkeypatch, LAST)
     summary = convert_scan(tmp_path, assist_scan_fields=True, label_provider=Failing())
     assert (summary.scan_fields["failed"], summary.scan_fields["injected"]) == (1, 0)
-    assert not (tmp_path / "out/ai-assist-cache.json").exists() or \
-        json.loads((tmp_path / "out/ai-assist-cache.json").read_text()) == {}
+    assert not (tmp_path / "out" / ASSIST_CACHE).exists() or \
+        json.loads((tmp_path / "out" / ASSIST_CACHE).read_text()) == {}
 
 
 def test_the_prompt_defines_a_checkbox_as_a_square_or_a_circle_and_the_version_moved():
@@ -518,7 +519,7 @@ def test_each_answer_has_its_count_and_effect(tmp_path, monkeypatch, answer, key
 def test_a_cached_answer_the_page_contradicts_is_rejected(tmp_path, monkeypatch):
     found(monkeypatch, LAST)
     convert_scan(tmp_path, assist_scan_fields=True, label_provider=FakeProvider("field"))
-    cache_path = tmp_path / "out/ai-assist-cache.json"
+    cache_path = tmp_path / "out" / ASSIST_CACHE
     cache = json.loads(cache_path.read_text())
     for entry in cache.values():
         entry["answer"] = "checkbox"
