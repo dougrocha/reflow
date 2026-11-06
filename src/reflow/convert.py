@@ -5,30 +5,26 @@ owns; the Document and its fact ledger are all they change, and `Summary` is der
 from __future__ import annotations
 
 import multiprocessing
-import os
 import pickle
 import threading
 from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Executor, ThreadPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from reflow import budget, output, pipeline, saved
 from reflow.analyze import direct, label_assist, page_vision, prefetch, review
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
+from reflow.pageimages import PAGE_WIDTH
 from reflow.prepare import prepare
 from reflow.model import Role
 from reflow.run import Options, Progress, Run, workers_for
+from reflow.steps import STEPS
 
-__all__ = ["DocResult", "Summary", "convert", "convert_many", "default_jobs"]
-
-
-def default_jobs() -> int:
-    """Worker processes when the caller doesn't say: CPU count minus 2, at least 1."""
-    return max(1, (os.cpu_count() or 1) - 2)
+__all__ = ["DocResult", "Summary", "convert", "convert_many"]
 
 
 def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | None = None,
@@ -77,8 +73,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
             reuse.close(run, model)                 # build.json; the model into the stage root
         finally:                                        # a failed run leaves nothing writing into the stage
             providers.close()                           # local models and their GPU lease
-            if (images := run.cache.pop("page_images", None)) is not None:
-                images.cancel()
+            if run.state.page_images is not None:
+                run.state.page_images.cancel()
             prefetch.abandon(run)
     return Summary.of(run, model, site, reuse.note)
 
@@ -100,7 +96,7 @@ class Summary:
     """What a conversion produced, for the CLI and DocResult. Every field is computed from the
     Document, its ledger or the publisher's measurements; nothing is carried by hand."""
     title: str                     # root.attrs["title"]
-    title_origin: str; title_suspect: bool   # "meta"/"heading"/"filename" (U18c: the "title" fact); a title-suspect fact
+    title_origin: str; title_suspect: bool   # "meta"/"heading"/"filename" (the "title" fact); a title-suspect fact
     engine: str; pages: int; figures: int; tables: int   # FIGURE nodes with a bbox; TABLE nodes
     chunks: int; headings: int; index_bytes: int; largest_chunk_bytes: int   # SiteStats
     review: dict[str, int]         # review.summary(items): errors, warnings, pages
@@ -110,21 +106,23 @@ class Summary:
     docling_pages: dict[int, list[str]]
     alt_text: dict[str, int | str]  # provider, described, cached, decorative, failed
     alt_text_errors: list[str]
+    # The AI steps' stats (reflow.steps.STEPS: the Summary attribute is the step's key; {} when
+    # it did not run). `page_vision` comes from the model facts, the others from doc.meta.
     assist: dict[str, int | str] = field(default_factory=dict)
-    label_assist: dict[str, int | str] = field(default_factory=dict)   # meta["label_assist"]
-    structure_assist: dict[str, int | str] = field(default_factory=dict)   # meta["structure_assist"]
-    scan_fields: dict[str, int | str] = field(default_factory=dict)   # meta["scan_fields"]
-    page_vision: dict[str, int] = field(default_factory=dict)   # page_vision.run_pass's counts
-    form_repair: dict[str, int | str] = field(default_factory=dict)   # meta["form_repair"]
-    direct: dict = field(default_factory=dict)   # meta["direct"]: the direct engine's model, pages, tokens, dollars
-    polish: dict = field(default_factory=dict)   # meta["polish"]: the polish model, edits, tokens, dollars
+    label_assist: dict[str, int | str] = field(default_factory=dict)
+    structure_assist: dict[str, int | str] = field(default_factory=dict)
+    scan_fields: dict[str, int | str] = field(default_factory=dict)
+    page_vision: dict[str, int] = field(default_factory=dict)
+    form_repair: dict[str, int | str] = field(default_factory=dict)
+    direct: dict = field(default_factory=dict)   # the direct engine's model, pages, tokens, dollars
+    polish: dict = field(default_factory=dict)   # the polish model, edits, tokens, dollars
     decisions: dict[str, int] = field(default_factory=dict)   # applied, dismissed, orphaned; {} without a decisions file
     seconds: dict[str, float] = field(default_factory=dict)
     gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds, waiting for the GPU lease
     device: str = ""               # the device models ran on; "" when no model ran
     device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
     srcset_cutoff: int | None = None   # the page limit that dropped the large page image width, if it did
-    base_width: int = 800              # the page image width written when the large one is dropped
+    base_width: int = PAGE_WIDTH       # the page image width written when the large one is dropped
     model: str = ""   # with the stage cache: "built, kept", "previous output", "stage cache", or why not kept
 
     @classmethod
@@ -153,18 +151,12 @@ class Summary:
             review=review.summary(items), facts=dict(facts), ocr=run.ocr,
             ocr_missing=facts["ocr-missing"], docling_pages=dict(known.docling_pages),
             alt_text=dict(known.alt_text), alt_text_errors=list(known.alt_text_errors),
-            assist=dict(doc.meta.get("ai_assist", {})),
-            label_assist=dict(doc.meta.get("label_assist", {})),
-            structure_assist=dict(doc.meta.get("structure_assist", {})),
-            scan_fields=dict(doc.meta.get("scan_fields", {})),
-            form_repair=dict(doc.meta.get("form_repair", {})),
-            direct=dict(doc.meta.get("direct", {})),
-            polish=dict(doc.meta.get("polish", {})),
+            **{step.key: dict(doc.meta.get(step.meta, {})) for step in STEPS if step.meta},
             page_vision=dict(known.page_vision), decisions=_decisions_counts(doc),
             seconds=dict(run.seconds), gpu_wait=dict(run.gpu_wait),
             srcset_cutoff=(run.options.srcset_max_pages
                            if run.options.page_images
-                           and len(output.page_widths(run, len(doc.pages))) < len(run.options.page_widths)
+                           and len(run.options.written_widths(len(doc.pages))) < len(run.options.page_widths)
                            else None),
             base_width=run.options.page_widths[0], model=reused, **device_report(run.options))
 
@@ -230,6 +222,16 @@ def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict) -> D
         except Exception:  # noqa: BLE001 - an exception that cannot cross the process boundary
             e = RuntimeError(f"{type(e).__name__}: {e}")
         return DocResult(pdf, out_dir, error=e)
+
+
+def _uses_model(options: dict) -> bool:
+    """Whether the documents run a model in this process (Options.uses_model). An option that
+    does not validate is left for `convert` to report, document by document."""
+    names = {f.name for f in fields(Options)}
+    try:
+        return Options(**{k: v for k, v in options.items() if k in names}).uses_model
+    except ValueError:
+        return False
 
 
 def _options_of(options: dict, decisions_dir: Path | None, out_dir: Path) -> dict:
@@ -331,13 +333,13 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
 
     `decisions_dir` gives each document the decisions file <decisions_dir>/<output folder
     name>.jsonl (reflow.analyze.decisions); a document with no file there reads an empty store."""
-    if isolate and options.get("engine", "heuristic") == "heuristic" \
-            and options.get("alt_text", "none") == "none":
+    in_parent = _uses_model(options)
+    if isolate and not in_parent:
         return _convert_many_isolated(docs, jobs=jobs, max_docs=max_docs, big_pages=big_pages,
                                       lease=lease, on_start=on_start, on_done=on_done, options=options,
                                       decisions_dir=decisions_dir)
     results: list[DocResult | None] = [None] * len(docs)
-    if options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none":
+    if in_parent:
         max_docs = 1  # models in the parent (GPU memory, pdfium) are not made for two at once
     holder = _PoolHolder(jobs) if jobs > 1 else None
 

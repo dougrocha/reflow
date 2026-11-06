@@ -15,7 +15,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.extract.parallel import make_pool
-from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTH
+from reflow.pageimages import PAGE_WIDTH
 
 QUALITY = 60
 BATCH = 16  # pages per task
@@ -24,13 +24,6 @@ BATCH = 16  # pages per task
 def page_filename(number: int, width: int | None = None) -> str:
     """NNNN.webp for the base width (None), NNNN-<width>.webp for a larger one."""
     return f"{number:04d}.webp" if width is None else f"{number:04d}-{width}.webp"
-
-
-def widths_for(widths: tuple[int, ...], page_count: int,
-               max_pages: int | None = LARGE_WIDTH_MAX_PAGES) -> tuple[int, ...]:
-    """The widths to write for a document of `page_count` pages: all of them, or only the first
-    (the base) when the document has more than `max_pages` pages. None or 0 means no limit."""
-    return widths[:1] if max_pages and page_count > max_pages else tuple(widths)
 
 
 def _render_batch(pdf: str, numbers: list[int], out_dir: str, width: int,

@@ -13,7 +13,7 @@ nothing the layout decides:
      tasks in the order they were submitted: a second request made after the first returned
      would queue behind the page images, which `convert` starts in between.
 
-Both leave their results in `run.cache` for the evidence pass ("walked", "links_scan") or in the
+Both leave their results in `run.state` for the evidence pass (`walked`, `links_scan`) or in the
 PageReader. The reader is not thread-safe: while the parse thread runs it is the only caller, and
 `finish` (before the evidence pass) joins it. A failure in either thread is not raised from it:
 the evidence pass does the same work itself and fails (or records "order-unchecked") as it always
@@ -28,8 +28,6 @@ from reflow.extract.links import scan_links
 from reflow.extract.pagecontent import reader_for
 from reflow.extract.tags import MAX_TAG_PAGES, Walked, walk_tags
 from reflow.run import Run
-
-EARLY, PARSE = "prefetch-early", "prefetch-parse"
 
 
 class _Early(threading.Thread):
@@ -62,48 +60,48 @@ class _Parse(threading.Thread):
 
 def early(run: Run) -> None:
     """Begin reading the tag tree and the links from the file, if the run has a pool."""
-    if run.workers.pool is not None and EARLY not in run.cache:
-        thread = run.cache[EARLY] = _Early(run)
-        thread.start()
+    if run.workers.pool is not None and run.state.early is None:
+        run.state.early = _Early(run)
+        run.state.early.start()
 
 
 def _collect(run: Run) -> None:
     """Join `early` and hand its results to the evidence pass."""
-    thread = run.cache.pop(EARLY, None)
+    thread, run.state.early = run.state.early, None
     if thread is None:
         return
     thread.join()
     if thread.walked is not None:
-        run.cache["walked"] = thread.walked
+        run.state.walked = thread.walked
     if thread.scan is not None:
-        run.cache["links_scan"] = thread.scan
+        run.state.links_scan = thread.scan
 
 
 def start(run: Run) -> None:
     """Begin parsing the pages the evidence pass will want, if there is a pool and a reason."""
-    if run.workers.pool is None or PARSE in run.cache:
+    if run.workers.pool is None or run.state.parse is not None:
         return
     _collect(run)
-    walked, scan = run.cache.get("walked"), run.cache.get("links_scan")
+    walked, scan = run.state.walked, run.state.links_scan
     if walked is None or scan is None:   # not read early (or it failed): the evidence pass reads
         return
     links, tagged = sorted(scan), walked.pages
     if links or tagged:
-        thread = run.cache[PARSE] = _Parse(run, links, tagged)
-        thread.start()
+        run.state.parse = _Parse(run, links, tagged)
+        run.state.parse.start()
 
 
 def finish(run: Run) -> None:
     """Wait for the parse to end, before the evidence pass uses the reader."""
     _collect(run)
-    thread = run.cache.pop(PARSE, None)
+    thread, run.state.parse = run.state.parse, None
     if thread is not None:
         thread.join()
 
 
 def abandon(run: Run) -> None:
     """Wait for both threads after a failure elsewhere, so nothing is left running."""
-    for key in (EARLY, PARSE):
-        thread = run.cache.pop(key, None)
+    for thread in (run.state.early, run.state.parse):
         if thread is not None:
             thread.join()
+    run.state.early = run.state.parse = None

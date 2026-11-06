@@ -37,11 +37,16 @@ from contextvars import ContextVar
 from pathlib import Path
 
 
+def cpu_slots() -> int:
+    """CPU count minus 2, at least 1: the default budget, and the workers a command starts."""
+    return max(1, (os.cpu_count() or 1) - 2)
+
+
 def size() -> int:
-    """The number of slots: REFLOW_WORKER_BUDGET, else CPU count minus 2, at least 1. 0 is off."""
+    """The number of slots: REFLOW_WORKER_BUDGET, else `cpu_slots`. 0 is off."""
     if (value := os.environ.get("REFLOW_WORKER_BUDGET", "").strip()):
         return max(0, int(value))
-    return max(1, (os.cpu_count() or 1) - 2)
+    return cpu_slots()
 
 
 def root() -> Path:

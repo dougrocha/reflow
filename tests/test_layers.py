@@ -13,11 +13,11 @@ from reflow import stagecache
 LAYERS = (
     # The base: the document model and the helpers every stage shares. They import no stage.
     "reflow", "model", "geometry", "text_quality", "leaders", "patterns", "pdfobjects", "names", "cachedir",
-    "budget", "providers",
+    "budget", "providers", "device", "pageimages", "identity",
     # The stages that read the PDF, and the cache that keys them.
     "ingest", "stagecache", "extract", "checks",
     # One conversion's options and workers, which every pass reads, and the pass that builds it.
-    "run", "prepare",
+    "run", "steps", "prepare",
     # The passes that build the tree and the order they run in (the model stage's key holds no
     # later unit), then the renderer and the published site.
     "analyze", "pipeline", "viewer", "render", "output",
@@ -78,8 +78,8 @@ def test_an_import_inside_a_function_is_caught(tmp_path):
 
 
 # Cycles between modules of one unit. The layers rule out a cycle between units, not one inside a
-# unit, like the ones through analyze.enrich that #138 broke. #139 splits the one left.
-KNOWN_CYCLES = [{"reflow.analyze.layout", "reflow.analyze.pageplan"}]
+# unit, like the ones through analyze.enrich that #138 broke. None is known.
+KNOWN_CYCLES: list[set[str]] = []
 
 
 def import_cycles(root: Path = stagecache.PACKAGE_ROOT) -> list[set[str]]:

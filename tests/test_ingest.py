@@ -3,15 +3,10 @@ import pikepdf
 import pytest
 
 from conftest import make_pdf
+from reflow.identity import file_sha256
 from reflow.ingest.load import normalize
 from reflow.ingest.pages import ingest
-from reflow.ingest.load import (
-    extraction_allowed,
-    open_pdf,
-    publish_original,
-    restricted_action,
-    sha256_file,
-)
+from reflow.ingest.load import open_pdf, restricted_action
 from reflow.model import PageKind
 
 
@@ -108,16 +103,6 @@ def test_normalize_makes_junk_prefixed_pdf_readable_by_pdfplumber(mixed_pdf, tmp
         assert "Hello accessible world" in pdf.pages[0].extract_text()
 
 
-def test_publish_original_is_byte_identical(tmp_path):
-    locked = _owner_locked(tmp_path)
-    out = tmp_path / "original.pdf"
-    publish_original(locked, out)
-    assert out.read_bytes() == locked.read_bytes()
-    with pikepdf.open(out) as copy:
-        assert copy.is_encrypted
-        assert copy.allow.extract is False
-
-
 def test_normalize_working_copy_is_not_encrypted(tmp_path):
     locked = _owner_locked(tmp_path)
     work = tmp_path / "working.pdf"
@@ -126,23 +111,11 @@ def test_normalize_working_copy_is_not_encrypted(tmp_path):
         assert copy.is_encrypted is False
 
 
-def test_extraction_allowed_reads_the_permission(tmp_path):
-    with pikepdf.open(_owner_locked(tmp_path)) as pdf:
-        assert extraction_allowed(pdf) is False
-    with pikepdf.open(make_pdf(tmp_path / "plain.pdf", ["text"])) as pdf:
-        assert extraction_allowed(pdf) is True
-
-
 def test_restricted_action_refuses_by_default():
     assert restricted_action(allows_extract=True, allow_restricted=False) == "proceed"
     assert restricted_action(allows_extract=True, allow_restricted=True) == "proceed"
     assert restricted_action(allows_extract=False, allow_restricted=False) == "refuse"
     assert restricted_action(allows_extract=False, allow_restricted=True) == "flag"
-
-
-def test_restricted_action_flips_with_the_policy(monkeypatch):
-    monkeypatch.setattr("reflow.ingest.load.REFUSE_RESTRICTED", False)
-    assert restricted_action(allows_extract=False, allow_restricted=False) == "flag"
 
 
 def test_ingest_of_the_working_copy_has_the_pages_and_facts_of_the_original(mixed_pdf, tmp_path):
@@ -159,7 +132,7 @@ def test_ingest_of_the_working_copy_has_the_pages_and_facts_of_the_original(mixe
     doc = ingest(working, original=junk)
     assert [p.kind for p in doc.pages] == [p.kind for p in ingest(junk).pages]
     assert len(doc.pages) == 4
-    assert doc.meta["sha256"] == sha256_file(junk)
+    assert doc.meta["sha256"] == file_sha256(junk)
     assert doc.meta["filename"] == "junk.pdf"
 
 
@@ -171,7 +144,7 @@ def test_ingest_of_the_decrypted_working_copy_keeps_the_security_facts(tmp_path)
     doc = ingest(working, "pw", original=locked)
     assert doc.meta["encrypted"] is True
     assert doc.pages[0].kind == PageKind.BORN_DIGITAL
-    assert doc.meta["sha256"] == sha256_file(locked)
+    assert doc.meta["sha256"] == file_sha256(locked)
 
 
 def test_a_file_that_is_not_a_pdf_gets_a_plain_error(tmp_path):

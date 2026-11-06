@@ -84,8 +84,8 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
         fix_heading_levels(doc.root.children)
     doc.root.attrs["title"] = choice.text
     doc.root.attrs["title_evidence"] = choice.evidence()
-    links = LinkWitness.open(run.working, reader=reader_for(run),
-                             scanned=run.cache.pop("links_scan", None))   # annotations → inline spans
+    scanned, run.state.links_scan = run.state.links_scan, None
+    links = LinkWitness.open(run.working, reader=reader_for(run), scanned=scanned)   # annotations → inline spans
     if links is not None:
         links.attach(doc.root.children, {p.number for p in doc.pages})
     doc.root.facts += choice.facts
