@@ -56,7 +56,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from reflow import identity
-from reflow.names import MANIFEST_JSON, WORKING_PDF
+from reflow.names import DECISIONS_LEDGER, DOCUMENT_JSON, MANIFEST_JSON, MODEL_JSON, WORKING_PDF
 from reflow.providers import ALT_TEXT_MODELS
 from reflow.steps import STEPS
 
@@ -370,12 +370,10 @@ def _document_meta(path: Path) -> dict[str, Any]:
 def model_run(data: Path, key: str = "direct") -> dict[str, Any] | None:
     """What the page-by-page model run `key` (a steps.STEPS entry with `run`) of the conversion in
     `data` read and cost: "direct" (--engine direct, analyze.direct) or "polish" (--polish,
-    analyze.polish). Its model, provider
-    and prompt, the pages it read (from the cache too) and left unread, and the tokens, dollars
+    analyze.polish). Its model, provider and prompt, the pages it read (from the cache too) and left unread, and the tokens, dollars
     and seconds per page and in all; a polish run adds the edits applied and rejected. None when
     the conversion has no such run. A cached page keeps the numbers of the request that made it,
     so this is what the run cost to make."""
-    from reflow.names import DOCUMENT_JSON
     meta = _document_meta(data / DOCUMENT_JSON).get(key)
     if not isinstance(meta, dict):
         return None
@@ -402,7 +400,6 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
     engine, the pages OCR ran on, each AI step with its provider, resolved model, the answers it
     gave and the questions it was sent against the cap, the alt text, the reviewer's decisions
     applied, and the converter commit ("+edits" when its tree was dirty) and the build time."""
-    from reflow.names import DECISIONS_LEDGER, DOCUMENT_JSON, MODEL_JSON
     opts = record["options"]
     model = read_json(data / MODEL_JSON) or {}
     meta = _document_meta(data / DOCUMENT_JSON)

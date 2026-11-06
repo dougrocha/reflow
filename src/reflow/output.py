@@ -26,6 +26,7 @@ from reflow.names import (
     VERSIONED,
 )
 from reflow.render.pages import render_pages
+from reflow.render.pages import start_page_images as start_images
 from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
 from reflow.render.site import render_html
@@ -99,9 +100,8 @@ def start_page_images(run: Run) -> None:
     need only the working PDF, so the pool renders them while the parent does its serial passes."""
     if not run.options.page_images or run.workers.pool is None or run.state.pages_carried:
         return
-    from reflow.render.pages import start_page_images as start
     widths = run.options.written_widths(len(run.doc.pages))
-    run.state.page_images = start(
+    run.state.page_images = start_images(
         run.working, run.stage / PAGES_DIR, len(run.doc.pages), run.workers.pool,
         width=widths[0], extra_widths=widths[1:], workers=run.workers.jobs)
 
