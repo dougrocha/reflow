@@ -41,7 +41,7 @@ from reflow.ingest.ocr import LANGS_DEFAULT, make_runner
 from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, PAGES_DIR, WORKING_PDF
 from reflow.pipeline import Model
 from reflow.render.pages import page_filename, widths_for
-from reflow.run import PAGES_CARRIED, RENDER, Options, Progress, Run, Workers
+from reflow.run import RENDER, Options, Progress, Run, RunState, Workers
 
 SCHEMA = 1                        # of BUILD_JSON
 KIND = "model"                    # the stage root's folder of saved models
@@ -260,12 +260,11 @@ class Reuse:
         self.origin = origin
         publish_original(self.pdf, stage / ORIGINAL_PDF)
         report: Progress = progress or (lambda *_: None)
+        carried = origin == "previous output" and self._carry_pages(stage, len(model.doc.pages))
         run = Run(pdf=self.pdf, stage=stage, options=self.opts, workers=workers, progress=report,
                   doc=model.doc, working=stage / WORKING_PDF, ocr=model.facts.ocr,
-                  seconds={"restore": round(time.monotonic() - start, 2)})
-        carried = origin == "previous output" and self._carry_pages(stage, len(model.doc.pages))
-        if carried:
-            run.cache[PAGES_CARRIED] = True
+                  seconds={"restore": round(time.monotonic() - start, 2)},
+                  state=RunState(pages_carried=carried))
         return run, pipeline.redecide(run, model)
 
     def _carry_pages(self, stage: Path, count: int) -> bool:

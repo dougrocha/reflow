@@ -77,8 +77,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
             reuse.close(run, model)                 # build.json; the model into the stage root
         finally:                                        # a failed run leaves nothing writing into the stage
             providers.close()                           # local models and their GPU lease
-            if (images := run.cache.pop("page_images", None)) is not None:
-                images.cancel()
+            if run.state.page_images is not None:
+                run.state.page_images.cancel()
             prefetch.abandon(run)
     return Summary.of(run, model, site, reuse.note)
 

@@ -316,12 +316,12 @@ class PageReader:
 
 
 def reader_for(run) -> PageReader:
-    """The conversion's one PageReader (kept in `run.cache`), so the tag tree and the links
+    """The conversion's one PageReader (kept in `run.state`), so the tag tree and the links
     share the pages they both need."""
-    if "pages" not in run.cache:
+    state = run.state
+    if state.reader is None:
         options = run.options
         stage = (options.stage_cache, run.pdf) if options.stage_cache is not None else None
-        run.cache["pages"] = PageReader(run.working, jobs=run.workers.jobs,
-                                        executor=run.workers.pool, stage=stage,
-                                        weights=run.cache.get("page_weights"))
-    return run.cache["pages"]
+        state.reader = PageReader(run.working, jobs=run.workers.jobs, executor=run.workers.pool,
+                                  stage=stage, weights=state.page_weights)
+    return state.reader

@@ -65,7 +65,7 @@ def _read_pages(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]
     # What each page weighs, to cut the chunks by. Read before `early` starts its thread: with the
     # thread running, the parent loop that reads them waits for the GIL on every call (0.7 s on p17).
     weights = page_weights(run.working, len(run.doc.pages)) if run.workers.pool is not None else None
-    run.cache["page_weights"] = weights   # the reader cuts its parse runs by them too
+    run.state.page_weights = weights   # the reader cuts its parse runs by them too
     prefetch.early(run)   # the tag tree and the links, read from the file while the pool extracts
     with run.step("extract", "Extracting text and tables", total=len(run.doc.pages)) as tick:
         # A partial, not a closure here: the stage cache keys extraction on the code of
