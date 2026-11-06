@@ -1,5 +1,4 @@
-import { connection } from "next/server";
-import { crossSite, fail, json, notFound, readJsonObject } from "../builds/http";
+import { crossSite, fail, json, notFound, perRequest, readJsonObject } from "../http";
 import { SLUG_RE } from "../builds/record";
 import { getBuilds, type Builds } from "../builds/system";
 import { decisionsEnabled } from "./gate";
@@ -16,16 +15,6 @@ import { buildRecords, mintId, needsPublished, parseRequest, stamp } from "./val
 // written before all of those pass. Every answer is `Cache-Control: no-store`.
 
 type Handler = (req: Request, b: Builds, slug: string) => Promise<Response>;
-
-/** Make this a per-request handler, so the gate is read at request time and `next build` cannot
- *  bake a 404 into the route. Outside a Next request (the unit tests) there is nothing to wait for. */
-async function perRequest(): Promise<void> {
-  try {
-    await connection();
-  } catch (e) {
-    if (!(e instanceof Error && e.message.includes("outside a request scope"))) throw e;
-  }
-}
 
 async function guarded(req: Request, slug: string, handler: Handler): Promise<Response> {
   await perRequest();
