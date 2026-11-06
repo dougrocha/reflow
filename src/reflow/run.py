@@ -17,9 +17,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from reflow import budget
+from reflow.device import DEVICES, resolve_device
 from reflow.extract.parallel import CHUNK_PAGES, make_pool
 from reflow.ingest.ocr import OCR_MODES, OcrResult
 from reflow.model import Document
+from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
 from reflow.providers import (
     ALT_TEXT_PROVIDERS,
     ASSIST_PROVIDERS,
@@ -47,22 +49,8 @@ type Tick = Callable[[int], None]
 # pdfium keeps process-wide state. convert_many runs documents on threads of one process, so
 # every pdfium call in this process (ingest, figure crops, later needs_ocr) holds this lock.
 # Pool workers are other processes and need no lock. One lock per process: Workers carries a
-# reference to it, never a copy, and reflow.convert re-exports the same object.
+# reference to it, never a copy.
 PDFIUM_LOCK = threading.RLock()
-
-# Page images: 800 px wide (about 94 dpi on letter) at WebP quality 60. Benchmarked on 60
-# sampled pages: 1000 px was ~112 KB/page; 800 px is ~80 KB (about -29%), with 8 pt text
-# still legible at native size. Quality 50 saves little more and costs visible text.
-PAGE_WIDTH = 800  # px
-# srcset: the viewer's page card is up to 1024 css px wide. 1200 px covers 1x fully and is
-# visibly sharper at 2x, for 2.25x the pixels of 800 px (4x for 1600 px) on a secondary surface.
-# Measured on a 142-page IRS publication: 17.5 MB at 800 px, 49.8 MB with 1200 px added (2.8x
-# the bytes).
-# The first width of a list keeps the plain name NNNN.webp, so older viewers and links still work.
-PAGE_WIDTHS = (PAGE_WIDTH, 1200)
-# Past this many pages only the first width is written: a long document would cost the large
-# images hundreds of MB. `reflow convert --srcset-max-pages` overrides it (0 = no limit).
-LARGE_WIDTH_MAX_PAGES = 300
 
 # The metadata key that marks an Options field as a render setting: read by the renderer only,
 # so it is in the render key and not the model key (reflow.saved). An unmarked field is a model
@@ -72,33 +60,6 @@ PAGES_CARRIED = "pages_carried"   # run.cache key: the stage holds the previous 
 
 ENGINES = ("heuristic", "docling", "hybrid", "direct")
 DIRECT_PROMPTS = ("base", "complete", "forms", "example")   # analyze.direct.PROMPTS asserts it matches   # analyze.engine asserts its dispatch table matches
-DEVICES = ("auto", "cuda", "mps", "cpu")       # docling_layout.make_converter accepts all four
-
-
-def resolve_device(requested: str = "auto") -> str:
-    """The concrete device ("cuda", "mps" or "cpu") a model runs on. The one place `auto` is
-    resolved: cuda when torch sees it, then mps, else cpu. A named GPU that is not there falls
-    not there raises ValueError before any work; only `auto` may land on cpu."""
-    if requested == "cpu":
-        return "cpu"
-    try:
-        import torch
-    except ImportError:
-        if requested != "auto":
-            raise ValueError(f"{requested.upper()} requested but torch is not installed; "
-                             "use --device auto or --device cpu.") from None
-        return "cpu"
-    mps = getattr(torch.backends, "mps", None)
-    has = {"cuda": torch.cuda.is_available(), "mps": bool(mps and mps.is_available())}
-    if requested in has:
-        if not has[requested]:
-            why = "torch.cuda.is_available() is False" if requested == "cuda" \
-                else "torch.backends.mps.is_available() is False"
-            raise ValueError(f"{requested.upper()} requested but not available ({why}); "
-                             "use --device auto or --device cpu.")
-        return requested
-    return next((d for d in ("cuda", "mps") if has[d]), "cpu")
-
 
 @dataclass(frozen=True)
 class Options:
