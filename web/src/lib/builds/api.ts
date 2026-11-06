@@ -1,5 +1,4 @@
-import { stat } from "node:fs/promises";
-import { manifestPath } from "../published";
+import { builtAt } from "../published";
 import { buildsEnabled } from "./gate";
 import { crossSite, fail, json, notFound, perRequest, readJsonObject } from "../http";
 import { isFinished, isJobId, type JobKind, type JobRecord } from "./record";
@@ -20,15 +19,9 @@ async function guarded(req: Request, handler: Handler): Promise<Response> {
   return handler(req, getBuilds());
 }
 
-/** When each document was last published: the modification time of public/docs/<slug>/manifest.json. */
+/** When each document was last published (null: not built). */
 async function builtTimes(b: Builds): Promise<Record<string, number | null>> {
-  const entries = await Promise.all(b.slugs().map(async (slug) => {
-    try {
-      return [slug, Math.round((await stat(manifestPath(b.docsRoot, slug))).mtimeMs)] as const;
-    } catch {
-      return [slug, null] as const;
-    }
-  }));
+  const entries = await Promise.all(b.slugs().map(async (slug) => [slug, await builtAt(b.docsRoot, slug)] as const));
   return Object.fromEntries(entries);
 }
 

@@ -6,7 +6,7 @@ import { BookOpenText, FileText, Keyboard, ListTree, X } from "lucide-react";
 import { chunkFor, resolve, type Manifest } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
 import { Button } from "@/components/ui/native-button";
-import { pageText } from "@/lib/pages";
+import { clampPage, pageText } from "@/lib/pages";
 import type { AnswerResult, Evidence } from "@/lib/ask-contract";
 import { sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { ViewModeToggle } from "./ViewModeToggle";
@@ -321,7 +321,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const goTo = useCallback(async (page: number, anchor?: string, label?: string) => {
     // A TOC entry with a bad page number (NaN, 1.5) is not a jump, so it starts no status.
     if (!manifest || !Number.isInteger(page)) return;
-    const target = Math.min(Math.max(page, 1), manifest.pageCount);
+    const target = clampPage(page, manifest.pageCount);
     say(`Going to page ${target}…`);
     try {
       await ensurePage(target);

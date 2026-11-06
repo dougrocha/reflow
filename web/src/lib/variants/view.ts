@@ -34,6 +34,14 @@ export type VariantsAnswer = {
   variants: VariantView[];
 };
 
+/** A variant's state from its newest job (if any) and whether it is published. A failed job shows
+ *  only while nothing is published. */
+export function variantState(job: Pick<JobRecord, "state"> | undefined, built: boolean): VariantState {
+  if (job?.state === "queued" || job?.state === "running") return job.state;
+  if (built) return "built";
+  return job?.state === "failed" ? "failed" : "not built";
+}
+
 /** The view of every variant of `slug`: the built ones, the ones in the builds queue, and (with
  *  `offer`) every pipeline it could be built with, `models` naming the Ollama ones. */
 export function variantViews(slug: string, built: Set<string>, jobs: JobRecord[], offer: boolean, models: string[] = []): VariantView[] {
@@ -57,10 +65,8 @@ export function variantViews(slug: string, built: Set<string>, jobs: JobRecord[]
   return [...pipelines.values()].map((p) => {
     const key = variantKey(slug, p.name);
     const job = latest.get(key);
-    const pending = job && (job.state === "queued" || job.state === "running") ? job : null;
-    const failed = !pending && job?.state === "failed" && !built.has(key) ? job : null;
-    const state: VariantState = pending ? pending.state as "queued" | "running" : built.has(key) ? "built" : failed ? "failed" : "not built";
-    const shown = pending ?? failed;
+    const state = variantState(job, built.has(key));
+    const shown = state === "queued" || state === "running" || state === "failed" ? job : undefined;
     return {
       name: p.name, label: p.label, where: p.where, key, state, steps: pipelineSteps(p), ...sendsOf(p),
       job: shown ? { id: shown.id, state: shown.state, stage: shown.stage, done: shown.done, total: shown.total, error: shown.error } : null,

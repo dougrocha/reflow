@@ -14,7 +14,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { COLUMN_DRAG, compareColsFrom } from "@/lib/compare";
-import type { VariantState, VariantTab, VariantView, VariantsAnswer } from "@/lib/variants/view";
+import { variantState, type VariantState, type VariantTab, type VariantView, type VariantsAnswer } from "@/lib/variants/view";
 import { cn } from "@/lib/utils";
 import { DEFAULT_PIPELINE, variantKey, variantOf } from "@/pipelines";
 import { compareUrl, inspectUrl, viewerUrl } from "@/lib/urls";
@@ -84,9 +84,8 @@ export function VariantTabs({ slug, active, built, view, page }: {
   // One document with no other variant, on a server that cannot build: no strip.
   if (!builds && tabs.size <= 1) return null;
   const stateOf = (key: string): VariantState | null => {
-    const job = jobs.find((j) => j.slug === key);
-    if (job) return job.state === "running" ? "running" : "queued";
-    return built.some((t) => t.key === key) || published[key] ? null : "not built";
+    const state = variantState(jobs.find((j) => j.slug === key), built.some((t) => t.key === key) || Boolean(published[key]));
+    return state === "built" ? null : state;
   };
 
   const builtNames = built.map((t) => t.name);
