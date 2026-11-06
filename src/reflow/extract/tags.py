@@ -34,7 +34,7 @@ import pikepdf
 
 from reflow import geometry
 from reflow.extract.claims import Claim, PageClaims
-from reflow.extract.pagecontent import PageContent, PageReader, reader_for
+from reflow.extract.pagecontent import PlumberPage, PageReader, reader_for
 from reflow.extract.pdfnav import Destinations, displayed_width, page_numbers
 from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, Role, Source
 
@@ -199,7 +199,7 @@ class _Walker:
                 self.standard_mcids.add((page, mcid))
 
 
-def _build(raw: _Raw, page: int, content: PageContent) -> TagElement | None:
+def _build(raw: _Raw, page: int, content: PlumberPage) -> TagElement | None:
     mcids = raw.by_page.get(page)
     if not mcids:
         return None

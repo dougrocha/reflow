@@ -54,7 +54,7 @@ def _leaves(items):
             yield item
 
 
-class PageContent:
+class PlumberPage:
     """The chars and graphics of one page, grouped by marked-content id, as plain tuples
     (so a worker process can return them): chars are (text, x0, top, x1, bottom, size).
     `words` is the page's words when they were asked for, else None."""
@@ -69,7 +69,7 @@ class PageContent:
         self._pieces: dict[int, _Piece] | None = None
 
     @classmethod
-    def from_page(cls, page, *, words: bool = False) -> PageContent:
+    def from_page(cls, page, *, words: bool = False) -> PlumberPage:
         """What this module keeps of a pdfplumber page, read from pdfminer's layout objects.
 
         `page.chars` and `page.objects` build a dict of some 25 attributes for every object, and
@@ -115,7 +115,7 @@ class PageContent:
         return cls(total, dict(chars), dict(graphics), found)
 
     @classmethod
-    def _from_objects(cls, page, words: bool) -> PageContent:
+    def _from_objects(cls, page, words: bool) -> PlumberPage:
         chars: dict[int, list[tuple]] = defaultdict(list)
         graphics: dict[int, list[BBox]] = defaultdict(list)
         for char in page.chars:
@@ -205,10 +205,10 @@ def _join(chars: list[tuple]) -> str:
     return " ".join(_piece(chars).raw.split()) if chars else ""
 
 
-def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[int, PageContent]:
+def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[int, PlumberPage]:
     """Parse these 1-based pages of `pdf` (pages beyond its end are left out)."""
     with pdfplumber.open(pdf) as plumber:
-        return {n: PageContent.from_page(
+        return {n: PlumberPage.from_page(
                     plumber.pages[n - 1],
                     words=words if isinstance(words, bool) else n in words)
                 for n in numbers if 1 <= n <= len(plumber.pages)}
@@ -274,10 +274,10 @@ class PageReader:
                  weights: list[int] | None = None):
         self.pdf, self.jobs, self.executor, self.stage = pdf, jobs, executor, stage
         self.weights = weights
-        self._pages: dict[int, PageContent] = {}
+        self._pages: dict[int, PlumberPage] = {}
         self._tried: set[tuple[int, bool]] = set()
 
-    def get(self, numbers: Iterable[int], words: WordsOf = False) -> dict[int, PageContent]:
+    def get(self, numbers: Iterable[int], words: WordsOf = False) -> dict[int, PlumberPage]:
         """The contents of these pages. `words` is True for the words of every page, or the
         pages among `numbers` whose words are wanted: one request can ask for the links' pages
         with their words and the tag tree's without, in one parse."""
@@ -294,13 +294,13 @@ class PageReader:
             self._tried.update((n, n in wordy) for n in missing)
         return {n: self._pages[n] for n in wanted if n in self._pages}
 
-    def seed(self, contents: dict[int, PageContent]) -> None:
+    def seed(self, contents: dict[int, PlumberPage]) -> None:
         """Keep pages parsed elsewhere (the table finder's parse of a page), so `get` does not
         parse them again. A page seeded without words is read again if words are asked for."""
         for n, content in contents.items():
             self._pages.setdefault(n, content)
 
-    def _load_or_read(self, numbers: list[int], words: WordsOf) -> dict[int, PageContent]:
+    def _load_or_read(self, numbers: list[int], words: WordsOf) -> dict[int, PlumberPage]:
         if self.stage is None:
             return dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
                                       self.weights))

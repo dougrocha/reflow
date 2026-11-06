@@ -35,11 +35,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from compare_tag_reads import sample_pdfs, spaced  # noqa: E402
 
-from reflow.extract.pagecontent import PageContent, _join  # noqa: E402
+from reflow.extract.pagecontent import PlumberPage, _join  # noqa: E402
 from reflow.extract.tags import TagWitness, read_tags, walk_tags  # noqa: E402
 
 
-def pdfium_content(page: pdfium.PdfPage) -> PageContent:
+def pdfium_content(page: pdfium.PdfPage) -> PlumberPage:
     left, _, _, top = page.get_cropbox()
     textpage = page.get_textpage()
     handle = textpage.raw
@@ -77,7 +77,7 @@ def pdfium_content(page: pdfium.PdfPage) -> PageContent:
             if mcid >= 0:
                 x0, y0, x1, y1 = obj.get_bounds()
                 graphics[mcid].append((x0 - left, top - y1, x1 - left, top - y0))
-    return PageContent(total, dict(chars), dict(graphics), None)
+    return PlumberPage(total, dict(chars), dict(graphics), None)
 
 
 class PdfiumReader:
@@ -100,7 +100,7 @@ class PlumberReader:
         self.plumber = pdfplumber.open(path)
 
     def get(self, numbers, words=False):
-        return {n: PageContent.from_page(self.plumber.pages[n - 1]) for n in numbers}
+        return {n: PlumberPage.from_page(self.plumber.pages[n - 1]) for n in numbers}
 
 
 def close(a, b, tolerance: float) -> bool:

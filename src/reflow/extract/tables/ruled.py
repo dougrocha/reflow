@@ -71,7 +71,7 @@ def candidate_pages(drawings_by_page: dict[int, list[Drawing]]) -> list[int]:
 
 
 def find_tables(path: Path, pages: Iterable[int],
-                contents: dict[int, pagecontent.PageContent] | None = None
+                contents: dict[int, pagecontent.PlumberPage] | None = None
                 ) -> dict[int, list[TableData]]:
     """The ruled tables on these pages. pdfplumber parses each page here (the cost of table
     finding); with a `contents` dict, the same parse also fills it with the page's
@@ -83,7 +83,7 @@ def find_tables(path: Path, pages: Iterable[int],
             page = pdf.pages[n - 1]
             try:
                 if contents is not None:
-                    contents[n] = pagecontent.PageContent.from_page(page, words=bool(page.page_obj.annots))
+                    contents[n] = pagecontent.PlumberPage.from_page(page, words=bool(page.page_obj.annots))
                 for table in find_ruled_tables(page):
                     complete = _complete_open_sides(page, table)
                     if complete is not table:

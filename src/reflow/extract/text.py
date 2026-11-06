@@ -8,13 +8,12 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection
-from functools import lru_cache
 from statistics import median
 
 import pypdfium2 as pdfium
 
-from reflow.extract.chars import _Char, _chars
-from reflow.extract.fonts import _GlyphNames
+from reflow.extract.chars import Char, read_chars
+from reflow.extract.fonts import GlyphNames, font_family
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.rtl import _logical_joined_arabic, _logical_rtl_runs, _normalize_presentation
 from reflow.leaders import REPLACEMENT, normalize_text
@@ -95,7 +94,7 @@ SUP_RAISE = 0.2
 SYMBOL_FONTS = ("wingdings", "webdings", "zapfdingbats", "symbol")
 
 
-def _tracking(chars: list[_Char | None], i: int) -> float:
+def _tracking(chars: list[Char | None], i: int) -> float:
     """The run's own letter spacing (tracking, the PDF Tc operator) near chars[i]: the median
     gap between neighbouring characters of the same text object on the same line, leaving out
     the gap being judged. Tracking is set per show operator, so gaps between separate text
@@ -119,7 +118,7 @@ def _tracking(chars: list[_Char | None], i: int) -> float:
     return max(median(gaps), 0.0) if gaps else 0.0
 
 
-def _run_break_is_space(prev: _Char, c: _Char) -> bool:
+def _run_break_is_space(prev: Char, c: Char) -> bool:
     """Whether two characters on one line, drawn by different text objects (runs), are
     separated by a word space. A run starts at its own position, so a space the author typed
     can fall between two runs of differing style (a bold or tracked label), and the gap is then
@@ -141,14 +140,14 @@ def _run_break_is_space(prev: _Char, c: _Char) -> bool:
     return c.x0 - prev.x1 > RUN_SPACE * size
 
 
-def _settle_gap_spaces(line: list[_Char]) -> None:
-    """Withdraw the word spaces _run_break_is_space inferred (_Char.gap_space) on a line set glyph
+def _settle_gap_spaces(line: list[Char]) -> None:
+    """Withdraw the word spaces _run_break_is_space inferred (Char.gap_space) on a line set glyph
     by glyph, where pdfium, which places the glyphs by their advances, saw none:
-    some run's boxes are even shares of its width (_Char.spread), or runs break inside words at
+    some run's boxes are even shares of its width (Char.spread), or runs break inside words at
     least SPLIT_RUNS times (one letter touching the next, from another text object). The gaps
     between runs there carry the letter spacing and the error of the boxes, so only a gap of
     SPLIT_RUN_SPACE font sizes is a space ("POL ICY HOL DER" and "Infor mation" are one word)."""
-    def gap(a: _Char, b: _Char) -> float:
+    def gap(a: Char, b: Char) -> float:
         return (b.x0 - a.x1) / max(a.size, b.size, 1.0)
 
     pairs = list(zip(line, line[1:]))
@@ -165,7 +164,7 @@ def _settle_gap_spaces(line: list[_Char]) -> None:
             b.space_before = b.gap_space = False
 
 
-def _ocr_cell_break(cur: list[_Char], c: _Char) -> bool:
+def _ocr_cell_break(cur: list[Char], c: Char) -> bool:
     """Whether OCR text `c` begins another cell, not the line `cur`: the text went back
     left by several font sizes, or the line has just drawn a rule of underscores and `c` is
     not part of it. Scanned tables are the only place both happen."""
@@ -186,7 +185,7 @@ def _ocr_cell_break(cur: list[_Char], c: _Char) -> bool:
     return False
 
 
-def _currency_slot(cur: list[_Char], c: _Char) -> int | None:
+def _currency_slot(cur: list[Char], c: Char) -> int | None:
     """Where in the line `cur` a currency sign `c` belongs, when it was drawn after the figures
     it stands before. A spreadsheet export draws a cell's "$" as a text object of its own, after
     the figure of the cell on its left, so the stream reads "8,426,474 $" for "$ 8,426,474".
@@ -209,7 +208,7 @@ def _currency_slot(cur: list[_Char], c: _Char) -> int | None:
 SIGN_GAP = 0.4
 
 
-def _is_next_cells_sign(prev: _Char, c: _Char, nxt: _Char | None) -> bool:
+def _is_next_cells_sign(prev: Char, c: Char, nxt: Char | None) -> bool:
     """Whether the currency sign `c` stands before the figure `nxt` that is drawn after it, not
     after the figure `prev`: spreadsheet exports draw each cell's "$" as an object of its own,
     in the cell's left edge, and it can come just after the figure of the cell to its left. A
@@ -238,7 +237,7 @@ FIGURE_TAIL = 3  # a figure's tail is at most this many characters
 TAIL_GAP = 0.5   # points: a tail starts this close to the figure's end, or is no tail of it
 
 
-def _jumps_back_in_a_figure(prev: _Char, c: _Char) -> bool:
+def _jumps_back_in_a_figure(prev: Char, c: Char) -> bool:
     """Whether `c`, the start of a figure drawn by another text object, lies wholly left of the
     end of the figure `prev` ends: the objects were drawn out of order, so the text before
     and after the jump are cells of their own, not one line read right to left. A currency sign
@@ -249,7 +248,7 @@ def _jumps_back_in_a_figure(prev: _Char, c: _Char) -> bool:
             and c.x1 <= prev.x0)
 
 
-def _is_tail_of(host: list[_Char], tail: list[_Char]) -> bool:
+def _is_tail_of(host: list[Char], tail: list[Char]) -> bool:
     """Whether the characters `tail` are the end of the figure that `host` ends: a few digits or
     marks on the same baseline, starting where the figure stops."""
     end, first = host[-1], tail[0]
@@ -260,7 +259,7 @@ def _is_tail_of(host: list[_Char], tail: list[_Char]) -> bool:
             > 0.5 * max(first.bottom - first.top, 0.1))
 
 
-def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
+def _starts_new_line(cur: list[Char], c: Char, tracking: float | Callable[[], float] = 0.0,
                      extent: tuple[float, float] | None = None) -> bool:
     """Whether `c` starts a new line after the characters `cur`. `tracking` is the run's
     letter spacing, or a function that reads it (only a gap wider than untracked text allows
@@ -300,7 +299,7 @@ def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], 
 MATH_BEFORE_SUP = "=+-\u2212\u00d7\u00f7*/^)]}"  # a raised letter right after these is an exponent
 
 
-def _raised_runs(chars: list[_Char], starts: list[int], size: float) -> tuple[tuple[int, int], ...]:
+def _raised_runs(chars: list[Char], starts: list[int], size: float) -> tuple[tuple[int, int], ...]:
     """Offsets in the line text of runs of footnote-marker glyphs set small and raised: at most
     SUP_SIZE of the line's size, with their bottom above the baseline of the line's other glyphs
     by more than SUP_RAISE of that size. A line made only of small glyphs has no baseline to
@@ -321,7 +320,7 @@ def _raised_runs(chars: list[_Char], starts: list[int], size: float) -> tuple[tu
     return tuple(r for r in runs if not _glued_letters(chars, starts, r))
 
 
-def _glued_letters(chars: list[_Char], starts: list[int], run: tuple[int, int]) -> bool:
+def _glued_letters(chars: list[Char], starts: list[int], run: tuple[int, int]) -> bool:
     """Whether a raised run of letters is not a note marker: an ordinal suffix (1st, 2nd, 3rd,
     4th) or a letter set against a digit or a math sign (an exponent: 10n, x=2a)."""
     first = next(i for i, st in enumerate(starts) if st == run[0])
@@ -333,13 +332,11 @@ def _glued_letters(chars: list[_Char], starts: list[int], run: tuple[int, int]) 
     return prev.isdigit() or prev in MATH_BEFORE_SUP
 
 
-@lru_cache(maxsize=None)
 def _symbol_font(font: str) -> bool:
-    family = re.sub(r"[^a-z0-9]", "", font.rpartition("+")[2].lower())
-    return family.startswith(SYMBOL_FONTS)
+    return font_family(font).startswith(SYMBOL_FONTS)
 
 
-def _style_runs(chars: list[_Char], starts: list[int], end: int) -> tuple[StyleRun, ...]:
+def _style_runs(chars: list[Char], starts: list[int], end: int) -> tuple[StyleRun, ...]:
     """The maximal runs of one (bold, italic, symbol-font, accent) style in a line's text. A
     space takes the style of the character before it. A line of one style has no runs, unless
     that style is a symbol font's or an accent."""
@@ -357,7 +354,7 @@ def _style_runs(chars: list[_Char], starts: list[int], end: int) -> tuple[StyleR
 LEGACY_FONT = re.compile(r"navajo", re.IGNORECASE)
 
 
-def _unicode_errors(text: str, chars: list[_Char]) -> int:
+def _unicode_errors(text: str, chars: list[Char]) -> int:
     """How many characters of a line cannot be trusted. pdfium flags the glyphs it could not
     map (`unicode_error`), but it also hands back a bare U+FFFD for a lost vowel sign or mark
     without flagging it, so a U+FFFD that is not part of a dot leader counts too. Every
@@ -370,7 +367,7 @@ def _unicode_errors(text: str, chars: list[_Char]) -> int:
     return flagged + lost + legacy
 
 
-def _make_line(page: int, chars: list[_Char]) -> Line:
+def _make_line(page: int, chars: list[Char]) -> Line:
     parts, starts, at = [], [], 0
     for i, c in enumerate(chars):
         lead = " " if c.space_before and i else ""
@@ -416,7 +413,7 @@ def _turn(angle: float) -> int:
     return 0
 
 
-def _starts_rotated_line(cur: list[_Char], c: _Char) -> bool:
+def _starts_rotated_line(cur: list[Char], c: Char) -> bool:
     """Whether a rotated character starts a new row of rotated text. Rotated text runs along its
     baseline, so rows are side by side: a character starts a row when it lies outside the
     row's columns, or when it sits beyond the row's end along the baseline (another run)."""
@@ -432,7 +429,7 @@ def _starts_rotated_line(cur: list[_Char], c: _Char) -> bool:
     return gap > SEGMENT_GAP * max(c.size, prev.size, 1.0)
 
 
-def _ends_marker(prev: _Char, c: _Char) -> bool:
+def _ends_marker(prev: Char, c: Char) -> bool:
     """Whether `c` starts the text that a footnote marker `prev` precedes: a digit or symbol set
     small and raised, right before a letter set larger ("4Deeper": the 6 pt "4" of a note sits
     above the 8 pt line). Only the space between them is at stake; the marker stays where it is."""
@@ -440,7 +437,7 @@ def _ends_marker(prev: _Char, c: _Char) -> bool:
             and prev.size <= 0.8 * c.size and prev.bottom < c.bottom - 0.15 * c.size)
 
 
-def _visible_chars(chars: list[_Char | None]) -> list[_Char | None]:
+def _visible_chars(chars: list[Char | None]) -> list[Char | None]:
     """Drop the glyphs no reader can see: tiny ones (see INVISIBLE_SIZE). Invisible text is
     removed only when the page also has visible text, so a page whose only text is tiny stays
     as it is. Text in render mode 3 (invisible, as in a scan's OCR layer) is never dropped:
@@ -459,7 +456,7 @@ WIDE_F = 1.25
 WIDE_F_MIN_USUAL = 4
 
 
-def _wide_f(chars: list[_Char | None]) -> set[int]:
+def _wide_f(chars: list[Char | None]) -> set[int]:
     """ids of the "f" characters drawn wider than their font's usual "f" at that size."""
     widths: dict[tuple[str, float], Counter] = {}
     for c in chars:
@@ -475,13 +472,13 @@ def _wide_f(chars: list[_Char | None]) -> set[int]:
             and c.x1 - c.x0 >= WIDE_F * usual[(c.font, round(c.size, 1))]}
 
 
-def _dropped_ligature_words(line: list[_Char], wide: set[int]) -> tuple[str, ...]:
+def _dropped_ligature_words(line: list[Char], wide: set[int]) -> tuple[str, ...]:
     """The lowercase words of `line` with a wide "f" not followed by the "i" or "f" an
     intact ligature would show. An "l" shows an intact fl only in the "f"'s own box: pdfium
     reads the glyph as two characters in one box, while a lost "i" leaves the next letter
     in a box of its own ("flled" for "filled")."""
     found: list[str] = []
-    word: list[_Char] = []
+    word: list[Char] = []
 
     def intact(i: int) -> bool:
         nxt = word[i + 1] if i + 1 < len(word) else None
@@ -504,13 +501,13 @@ def _dropped_ligature_words(line: list[_Char], wide: set[int]) -> tuple[str, ...
     return tuple(found)
 
 
-def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = None,
+def page_lines(page: pdfium.PdfPage, number: int, glyphs: GlyphNames | None = None,
                omit: Collection[int] = frozenset()) -> list[Line]:
     """The page's lines. `omit`: the textpage indices of the characters of the words of the
     page's own OCR layer that its grades leave out (unreadable_layer): they are not read, as
     reflow's own OCR never writes such a word into its layer (#147)."""
-    made: list[list[_Char]] = []  # the characters of each line, in order
-    cur: list[_Char] = []
+    made: list[list[Char]] = []  # the characters of each line, in order
+    cur: list[Char] = []
     top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it
     broke = False  # pdfium inserted a line break since the last char
     moved = False  # the last character went before others of the line (see _currency_slot)
@@ -521,7 +518,7 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             made.append(cur)
             cur = []
 
-    chars = _visible_chars(list(_chars(page, glyphs, number)))
+    chars = _visible_chars(list(read_chars(page, glyphs, number)))
     if omit:
         chars = [c for c in chars if c is None or c.index not in omit]
     _logical_joined_arabic(chars)
@@ -577,11 +574,11 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
 TAIL_LOOKBACK = 8  # lines: the figure a tail ends was drawn at most this many lines before it
 
 
-def _join_figure_tails(made: list[list[_Char]]) -> list[list[_Char]]:
+def _join_figure_tails(made: list[list[Char]]) -> list[list[Char]]:
     """The lines' characters with each stray tail of digits joined to the figure it continues
     (see _jumps_back_in_a_figure): the text object that ends a figure came after the next
     cell's objects, so a line of its own starts where the figure stops."""
-    out: list[list[_Char]] = []
+    out: list[list[Char]] = []
     for chars_of in made:
         host = next((h for h in reversed(out[-TAIL_LOOKBACK:]) if _is_tail_of(h, chars_of)), None)
         if host is None:

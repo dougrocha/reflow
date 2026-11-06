@@ -5,7 +5,7 @@ import pikepdf
 from pikepdf import Dictionary, Name
 
 from conftest import make_scan_pdf, make_text_pdf
-from reflow.extract.chars import _Char
+from reflow.extract.chars import Char
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.pages import extract_pages
 from reflow.extract.rtl import _logical_rtl_runs
@@ -47,9 +47,9 @@ def test_columns_side_by_side_are_separate_lines(tmp_path):
 
 
 def test_overlapping_run_that_restarts_left_at_display_size_starts_a_new_line():
-    logo = _Char("T", 570, 111, 581, 125, 14, True, False, "Univers-Bold",
+    logo = Char("T", 570, 111, 581, 125, 14, True, False, "Univers-Bold",
                  False, False, False, 1)
-    title = _Char("H", 35, 104, 63, 151, 39, True, False, "Univers-Bold",
+    title = Char("H", 35, 104, 63, 151, 39, True, False, "Univers-Bold",
                   False, False, False, 2)
 
     assert _starts_new_line([logo], title)
@@ -59,7 +59,7 @@ def test_a_colon_or_mark_drawn_against_an_rtl_letter_has_no_space_before_it():
     # az-hca-nondiscrim-multilang p3: pdfium reports "تنبيه :" and "مجان ًا". The colon and the
     # fathatan are runs of their own, drawn against the letter before them.
     def char(ch, x0, x1, run, space=False):
-        return _Char(ch, x0, 100, x1, 110, 10, False, False, "Arial", space, False, False, run)
+        return Char(ch, x0, 100, x1, 110, 10, False, False, "Arial", space, False, False, run)
 
     chars = [char("ب", 105, 110, 1), char("ه", 100, 105, 1), char(":", 97, 100.1, 2, True),
              char("ن", 80, 85, 3, True), char("\u064b", 81, 84, 4, True)]
@@ -70,7 +70,7 @@ def test_a_colon_or_mark_drawn_against_an_rtl_letter_has_no_space_before_it():
 
 def _ocr_chars(text, x, top=100.0, step=5.0, invisible=True):
     """Characters of `text`, one `step` wide each, from `x`; invisible ones are OCR."""
-    return [_Char(ch, x + i * step, top, x + (i + 1) * step, top + 10, 10, False, False, "OCR",
+    return [Char(ch, x + i * step, top, x + (i + 1) * step, top + 10, 10, False, False, "OCR",
                   False, False, False, 1, invisible=invisible) for i, ch in enumerate(text)]
 
 
@@ -357,7 +357,7 @@ def _runs(pieces, size=6.8, x=72.0, step=4.5):
     for run, (text, gap) in enumerate(pieces):
         x += gap
         for k, ch in enumerate(text):
-            c = _Char(ch, x, 100, x + step, 100 + size, size, False, False, "Arial", False,
+            c = Char(ch, x, 100, x + step, 100 + size, size, False, False, "Arial", False,
                       False, False, run)
             if k == 0 and chars and _run_break_is_space(chars[-1], c):
                 c.space_before = c.gap_space = True
@@ -389,7 +389,7 @@ def test_a_spread_run_makes_its_line_judged_glyph_by_glyph():
     chars = []
     for run, (text, x0, step) in enumerate([("nfor", 72.0, 4.73), ("mation", 92.1, 1.0)]):
         for k, ch in enumerate(text):
-            c = _Char(ch, x0 + k * step, 100, x0 + (k + 1) * step, 106.8, 6.8, False, False,
+            c = Char(ch, x0 + k * step, 100, x0 + (k + 1) * step, 106.8, 6.8, False, False,
                       "Arial", False, False, False, run, spread=k > 0)
             if k == 0 and chars and _run_break_is_space(chars[-1], c):
                 c.space_before = c.gap_space = True
@@ -517,7 +517,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
     import pypdfium2 as pdfium
     import pytest
 
-    from reflow.extract.fonts import _GlyphNames
+    from reflow.extract.fonts import GlyphNames
     from reflow.extract.text import page_lines
 
     root = Path(__file__).parent
@@ -525,7 +525,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
     if not pdf.exists():
         pytest.skip("samples/p17.pdf is not present")
     expected = json.loads((root / "fixtures" / "p17-lines-20.json").read_text())
-    doc, glyphs, got = pdfium.PdfDocument(pdf), _GlyphNames(pdf), []
+    doc, glyphs, got = pdfium.PdfDocument(pdf), GlyphNames(pdf), []
     try:
         for i in range(20):
             page = doc[i]
@@ -554,7 +554,7 @@ def _raised_line(text, raised):
     chars = []
     for i, ch in enumerate(text):
         small = i in raised
-        chars.append(_Char(ch, i * 5.0, 100 - (4 if small else 0), i * 5.0 + 5,
+        chars.append(Char(ch, i * 5.0, 100 - (4 if small else 0), i * 5.0 + 5,
                            110 - (4 if small else 0), 6 if small else 10, False, False, "F",
                            False, False, False, 1))
     return _make_line(1, chars)
@@ -580,7 +580,7 @@ def test_an_ordinal_suffix_is_not_a_marker():
 
 def test_a_lowered_subscript_is_not_raised():
     # The 2 of H2O is set small and lowered: its bottom sits below the baseline, not above it.
-    chars = [_Char(ch, i * 5.0, 100 + (3 if ch == "2" else 0), i * 5.0 + 5,
+    chars = [Char(ch, i * 5.0, 100 + (3 if ch == "2" else 0), i * 5.0 + 5,
                    110 + (3 if ch == "2" else 0), 6 if ch == "2" else 10, False, False, "F",
                    False, False, False, 1) for i, ch in enumerate("Pure H2O here")]
     assert _marked(_make_line(1, chars)) == []
@@ -601,7 +601,7 @@ def _styled_line(text, bold_from=None):
     for i, ch in enumerate(text):
         if ch == " ":
             continue
-        chars.append(_Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10,
+        chars.append(Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10,
                            bold_from is not None and i >= bold_from, False, "F",
                            text[i - 1] == " " if i else False, False, False, 1))
     return _make_line(1, chars)
@@ -699,14 +699,14 @@ def test_a_symbol_font_run_is_flagged():
     chars = []
     for i, (ch, font) in enumerate([("\u2610", "ABCDEF+Wingdings-Regular"), ("Y", "Arial"),
                                     ("e", "Arial"), ("s", "Arial")]):
-        chars.append(_Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
+        chars.append(Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
                            False, False, False, 1))
     line = _make_line(1, chars)
     assert [(r.start, r.end, r.symbol) for r in line.runs] == [(0, 1, True), (1, 4, False)]
 
 
 def _errors_of(text, font="Arial", flagged=()):
-    chars = [_Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
+    chars = [Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
                    False, i in flagged, False, 1) for i, ch in enumerate(text)]
     return _make_line(1, chars).unicode_errors
 
