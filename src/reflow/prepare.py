@@ -1,8 +1,6 @@
-"""The source pass of a conversion.
-
-`prepare` is the source pass of a conversion: it publishes the original, writes the working
-copy, refuses or flags a restricted PDF, OCRs the image-only pages and builds the Run that
-every later pass reads."""
+"""The source pass of a conversion: publishes the original, writes the working copy, refuses or
+flags a restricted PDF, OCRs the image-only pages and builds the Run that every later pass
+reads."""
 
 from __future__ import annotations
 

@@ -21,12 +21,12 @@ from reflow.names import (
     CARRIED,
     DECISIONS_LEDGER,
     IMMUTABLE_DIRS,
-    ORIGINAL_PDF,
     OUTPUT_NAMES,
     PAGES_DIR,
     VERSIONED,
 )
 from reflow.render.pages import render_pages
+from reflow.render.pages import start_page_images as start_images
 from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
 from reflow.render.site import render_html
@@ -100,9 +100,8 @@ def start_page_images(run: Run) -> None:
     need only the working PDF, so the pool renders them while the parent does its serial passes."""
     if not run.options.page_images or run.workers.pool is None or run.state.pages_carried:
         return
-    from reflow.render.pages import start_page_images as start
     widths = run.options.written_widths(len(run.doc.pages))
-    run.state.page_images = start(
+    run.state.page_images = start_images(
         run.working, run.stage / PAGES_DIR, len(run.doc.pages), run.workers.pool,
         width=widths[0], extra_widths=widths[1:], workers=run.workers.jobs)
 
@@ -136,7 +135,7 @@ def publish(run: Run, model: Model) -> SiteStats:
                              extra_widths=widths[1:], on_done=page_done,
                              executor=run.workers.pool, workers=run.workers.jobs)
         write_page_layouts(doc, stage)
-        if (ledger := (doc.meta.get("decisions") or {}).get("ledger")) is not None:
+        if (ledger := doc.decisions_ledger) is not None:
             (stage / DECISIONS_LEDGER).write_text(
                 json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
         run.progress("Writing HTML", 0, None)

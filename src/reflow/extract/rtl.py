@@ -15,7 +15,8 @@ RTL_WORD_GAP = 0.1
 
 
 # Unicode blocks of Arabic letters and of their presentation forms (U+FB50-FDFF, U+FE70-FEFF).
-ARABIC_BLOCKS = ((0x0600, 0x06FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
+PRESENTATION_FORMS = ((0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
+ARABIC_BLOCKS = ((0x0600, 0x06FF), *PRESENTATION_FORMS)
 
 
 _LAM, _ALEF = "ل", "ا"
@@ -25,7 +26,7 @@ def _normalize_presentation(ch: str) -> str:
     """NFKC for Arabic presentation forms only, so a lam-alef ligature (U+FEFB) reads as the
     logical "لا". Every other character is returned as it is."""
     code = ord(ch)
-    if 0xFB50 <= code <= 0xFDFF or 0xFE70 <= code <= 0xFEFF:
+    if any(lo <= code <= hi for lo, hi in PRESENTATION_FORMS):
         return unicodedata.normalize("NFKC", ch)
     return ch
 
@@ -35,6 +36,17 @@ def _is_arabic(text: str) -> bool:
     """Whether every character of `text` is an Arabic letter (digits and marks are not)."""
     return bool(text) and all(
         ch.isalpha() and any(lo <= ord(ch) <= hi for lo, hi in ARABIC_BLOCKS) for ch in text)
+
+
+def logical_order(chars: list[Char | None]) -> None:
+    """Put right-to-left text into logical order and Arabic presentation forms back to their
+    letters, in place. The letters are normalised last: reordering reads the ligature U+FEFB
+    as one glyph, and its NFKC is the two letters "لا"."""
+    _logical_joined_arabic(chars)
+    _logical_rtl_runs(chars)
+    for c in chars:
+        if c is not None:
+            c.ch = _normalize_presentation(c.ch)
 
 
 def _char_box(c: Char) -> BBox:

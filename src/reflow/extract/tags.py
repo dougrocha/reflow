@@ -1,9 +1,6 @@
-"""The PDF's own structure: tag tree, bookmarks (phase-next U4; #43).
-
-Thirteen of the 24 samples are tagged, and the heading issues #20-#26 re-derive what the
-tags or the bookmarks already state. This module reads them and offers them as a Witness
-(reflow.analyze.evidence) rather than as a second tree: the heuristics keep the text and the
-backbone; the tags confirm, dispute or fill.
+"""The PDF's own structure: tag tree, bookmarks. Offered as a Witness (reflow.analyze.evidence)
+rather than as a second tree: the heuristics keep the text and the backbone; the tags confirm,
+dispute or fill.
 
 How the chars are reached: pdfplumber >= 0.11 puts `mcid` and `tag` on every char (fw9
 page 1: 5,615 of 5,615 chars carry one). The struct tree is walked with pikepdf from

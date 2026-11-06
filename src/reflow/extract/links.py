@@ -1,13 +1,8 @@
-"""Link annotations → inline spans (phase-next U5; #43's links, #59's link-aware model).
+"""Link annotations → inline spans: reads the annotations, places each on the words its
+rectangle covers, and attaches them to the nodes that hold those words (`attach_links`).
 
-p17 has 2,958 /Link annotations in its first 200 pages (2,685 internal GoTo); the output
-keeps 37 links, all from linkify's URL regex. This module reads the annotations and places
-each on the words its rectangle covers, so `fuse` can turn them into Span annotations on
-the node that holds those words.
-
-Targets: /URI → the URL; /GoTo or /Dest → "#p{n}" for the destination page (a heading
-anchor when a heading starts within ANCHOR_TOLERANCE points of the destination's y, resolved
-in fuse because only the tree knows the anchors); /GoToR, /Launch, /JavaScript → dropped.
+Targets: /URI → the URL; /GoTo or /Dest → "#p{n}" for the destination page, with the
+destination's y on it (`Link.dest_top`); /GoToR, /Launch, /JavaScript → dropped.
 """
 
 from __future__ import annotations
@@ -27,7 +22,6 @@ from reflow.extract.pagecontent import PageReader, Word
 from reflow.extract.pdfnav import Destinations, frame_of, rect_to_model
 from reflow.model import BBox, HEADING_ROLES, Node, Role, Source, Span
 
-ANCHOR_TOLERANCE = 24.0  # points
 
 @dataclass(frozen=True)
 class Link:
@@ -135,7 +129,7 @@ def _target(annot: pikepdf.Dictionary, dests: Destinations
 class LinkWitness:
     """Links as claims with role None and attrs {"href": target, "words": words}. `attach`
     (called by evidence.witness) maps the words to offsets in the host node's text and
-    appends a Span; `fuse` is not given this witness."""
+    appends a Span; the claims are not fused."""
     source = Source.TAGS
     name = "link annotations"
 
