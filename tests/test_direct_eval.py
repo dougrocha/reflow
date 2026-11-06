@@ -91,21 +91,20 @@ def test_the_assist_tally_counts_each_request_and_refuses_one_past_the_cap(monke
     import pytest
     from reflow.analyze import vision
 
-    def fake(self, system, prompt, image, schema, max_tokens=2048):
-        self.last_stats = {"input_tokens": 1_000_000, "output_tokens": 0}   # $0.10 on Haiku
-        return vision.Reply("{}", False)
-    monkeypatch.setattr(vision.AnthropicVision, "ask_json", fake)
+    def fake(self, system, prompt, image, schema=None, max_tokens=2048):
+        return vision.Reply("{}", False, vision.Usage(1_000_000, 0))   # $0.10 on Haiku
+    monkeypatch.setattr(vision.AnthropicVision, "ask", fake)
     tally = ev.Tally()
     tally.cap, tally.on = 0.201, True   # room for two tally.cap, tally.on = 0.25, True.10 answers, not a third request
     client = vision.AnthropicVision("claude-haiku-5-5", client=object())
     image = vision.VisionImage(b"x", "image/png")
-    client.ask_json("s", "p", image, {})
-    client.ask_json("s", "p", image, {})
+    client.ask("s", "p", image, {})
+    client.ask("s", "p", image, {})
     assert tally.dollars == pytest.approx(0.2) and tally.reserved == 0
     with pytest.raises(vision.ProviderError):
-        client.ask_json("s", "p", image, {})
+        client.ask("s", "p", image, {})
     tally.on = False
-    client.ask_json("s", "p", image, {})          # not counted, not capped
+    client.ask("s", "p", image, {})          # not counted, not capped
     assert tally.dollars == pytest.approx(0.2)
 
 
@@ -113,13 +112,13 @@ def test_a_failed_assist_request_counts_the_most_it_could_cost(monkeypatch):
     import pytest
     from reflow.analyze import direct, vision
 
-    def refused(self, system, prompt, image, schema, max_tokens=2048):
+    def refused(self, system, prompt, image, schema=None, max_tokens=2048):
         raise vision.ProviderError("model stopped: refusal")
-    monkeypatch.setattr(vision.AnthropicVision, "ask_json", refused)
+    monkeypatch.setattr(vision.AnthropicVision, "ask", refused)
     tally = ev.Tally()
     tally.cap, tally.on = 1.0, True
     client = vision.AnthropicVision("claude-haiku-5-5", client=object())
     with pytest.raises(vision.ProviderError):
-        client.ask_json("s", "p", vision.VisionImage(b"x", "image/png"), {})
+        client.ask("s", "p", vision.VisionImage(b"x", "image/png"), {})
     assert tally.dollars == pytest.approx(direct.dollars("claude-haiku-5-5", direct.FIXED_INPUT_TOKENS + 2, 2048))
     assert tally.reserved == 0
