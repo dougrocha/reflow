@@ -280,10 +280,9 @@ def unscramble_cells(table: TableData, lines: Sequence[Line]) -> TableData:
 
 def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
     """The text lines inside a ruled table's box (by the middle of their height) that none of
-    its cells holds: the grid's
-    text extraction left them out (a cell the grid does not have, a row read as one line,
-    a spanning header). Each line must find its letters and digits in the cells it lies on.
-    A table with no cell boxes holds all."""
+    its cells holds: the grid's text extraction left them out (a cell the grid does not have, a
+    row read as one line, a spanning header). Each line must find its letters and digits in the
+    cells it lies on. A table with no cell boxes holds all."""
     if not table.grid:
         return []
     cells = [(box, " ".join(t.split()) if t else "")

@@ -62,7 +62,6 @@ def _at_box(line: Line, box: Widget) -> int | None:
 
 
 def _split_inside(line: Line, boxes: Sequence[Widget]) -> list[Line]:
-    """Cut at each box inside the line, left to right."""
     for box in sorted(boxes, key=lambda b: b.bbox[0]):
         if (_on_row(box, line) and line.x0 + 1 < box.bbox[0] and box.bbox[2] < line.x1 - 1
                 and (at := _at_box(line, box)) is not None):

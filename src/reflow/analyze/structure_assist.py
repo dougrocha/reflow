@@ -120,7 +120,6 @@ class StructureQuestion(ask.Question):
 
     @property
     def criteria(self) -> dict[str, str]:
-        """What each option means (the definitions of SYSTEM_PROMPT)."""
         return dict(KIND_CRITERIA)
 
     def boxes(self) -> list[BBox]:
@@ -141,7 +140,6 @@ class StructureQuestion(ask.Question):
 
 
 def formish(text: str) -> bool:
-    """Whether a heading's text reads like form content rather than a title."""
     t = " ".join(text.split())
     return bool(FORMISH.search(t) or t.endswith(":") or len(t) >= LONG_CHARS
                 or (t.endswith(".") and len(t.split()) >= 6))
@@ -157,7 +155,6 @@ def is_candidate(node: Node) -> bool:
 
 
 def questions(doc: Document) -> list[StructureQuestion]:
-    """One question per unconfirmed heading that reads like form content, in reading order."""
     flat = list(doc.flow())
     controls = [n for n in flat if n.role in CONTROLS and n.bbox and n.page]
     if not controls:
@@ -215,7 +212,6 @@ def cache_key(pdf_sha256: str, question: StructureQuestion, model: str) -> str:
 
 
 def has_subheadings(node: Node, root: Node) -> bool:
-    """Whether the heading opens a section that holds deeper headings."""
     def find(parent: Node) -> bool | None:
         for child in parent.children:
             if child.role == Role.SECTION:
@@ -245,7 +241,6 @@ def judge(node: Node, question: StructureQuestion, answer: str, doc: Document,
 
 def demote(doc: Document, ids: dict[str, str], model: str,
            confidences: dict[str, float | None] | None = None) -> None:
-    """Turn the accepted headings into paragraphs and rebuild the sections and levels."""
     flat = list(doc.flow())
     for node in flat:
         kind = ids.get(node.id)
@@ -300,7 +295,6 @@ def assist(doc: Document, provider: ChoiceProvider | None, cache_path: Path, *,
 
 
 def run_pass(run: Run, provider: ChoiceProvider | None) -> None:
-    """The pipeline pass (after structure.finish, before the label assist)."""
     from reflow.names import ASSIST_CACHE
 
     opts = run.options

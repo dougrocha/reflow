@@ -260,7 +260,7 @@ def list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             elif (not piece.item and len(piece.lines) == 1 and NUMBER.match(piece.text.strip())
                   and line.x0 < piece.first.x0 - 2 * piece.first.size):
                 # The value set at the end of the item's row ("Other coinsurance ... 50%") does
-                # not run on into the line under the item, which starts back at the left (#159).
+                # not run on into the line under the item, which starts back at the left.
                 out.append(piece)
                 piece = Block([line], why="a value ends the item's row: the next line starts to its left")
             else:

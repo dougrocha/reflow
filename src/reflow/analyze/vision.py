@@ -54,7 +54,6 @@ class ProviderError(Exception):
 
 
 def first_json_object(text: str) -> dict:
-    """The first {...} in a model's free-text answer."""
     match = re.search(r"\{.*\}", text, re.S)
     if not match:
         raise ProviderError("no JSON in answer")

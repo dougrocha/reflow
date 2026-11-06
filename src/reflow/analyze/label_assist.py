@@ -210,7 +210,6 @@ def questions(doc: Document, only_detected: bool = False) -> list[LabelQuestion]
 
 
 def geometry_ok(question: LabelQuestion, candidate: Candidate) -> bool:
-    """Whether the page allows this candidate to be the control's caption."""
     return geometry.edge_distance(question.bbox, candidate.bbox) <= ACCEPT_GAP
 
 

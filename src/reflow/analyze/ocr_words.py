@@ -1,4 +1,4 @@
-"""Two narrow OCR slips, and the reading the document's own evidence suggests for each (#99).
+"""Two narrow OCR slips, and the reading the document's own evidence suggests for each.
 
 OCR's reading stays the text: nothing here changes `node.text`. A suggestion is an `alt` on a
 `doubt` mark, which the reader shows as a doubtful word, and a review item, which shows what OCR

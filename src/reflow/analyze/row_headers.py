@@ -1,15 +1,13 @@
-"""Row headers and header ids for data tables (phase-next U8; #51).
+"""Row headers and header ids for data tables.
 
-A post-pass over TABLE nodes, whichever engine made them, so neither tables.py nor
-layout.table_node changes (both are being edited by the point-fix workers). It reads the
-cells themselves: a column is numeric when at least NUMERIC_SHARE of its data cells are
+A post-pass over TABLE nodes, whichever engine made them. It reads the cells themselves: a column is numeric when at least NUMERIC_SHARE of its data cells are
 numbers (table_evidence.is_number); when column 0 is text and a numeric column follows,
 the column-0 data cells become TH scope="row". Spanned header bands (a TH with colspan
 over a second header row) get ids and the data cells get `headers` listing them, so a
 screen reader announces both levels.
 
 Writes attrs only: cell.role = TH, cell.attrs["scope"] = "row"; cell.attrs["id"] on header
-cells of multi-row bands; cell.attrs["headers"] = [ids]. render.html reads them (U36).
+cells of multi-row bands; cell.attrs["headers"] = [ids]. The renderer reads them.
 """
 
 from __future__ import annotations

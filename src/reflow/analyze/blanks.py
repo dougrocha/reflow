@@ -1,5 +1,4 @@
-"""Paper blanks on pages that have a text layer: a printed fill-in line becomes a text field
-(issue #281, F7).
+"""Paper blanks on pages that have a text layer: a printed fill-in line becomes a text field.
 
 A form printed with no AcroForm draws its blanks as runs of underscores ("Mother's Name:______
 DOB:______"). The text layer holds the caption and the underscores, and the PDF names no field.

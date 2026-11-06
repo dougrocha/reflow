@@ -1,20 +1,19 @@
-"""Footnotes: NOTE nodes and their references (phase-next U22; #18 via #59).
+"""Footnotes: NOTE nodes and their references.
 
-Footnotes "stay inline where they fall" (TODO.md). A footnote block is a paragraph at the
-foot of a page, set smaller than the body, that starts with a marker (a number, *, †, a
-letter) which also appears as a reference in the page's body text (a superscript run, or a
-bracketed number). After U22:
+A footnote block is a paragraph at the foot of a page, set smaller than the body, that starts
+with a marker (a number, *, †, a letter) which also appears as a reference in the page's body
+text (a superscript run, or a bracketed number). Such a block is changed like this:
 
   * the block becomes Role.NOTE with attrs {"marker": "3"}, placed at the end of its page's
     flow (after the body, before the next page) so reading order is not interrupted;
   * the body node carrying the reference gets Span(start, end, "noteref", note.id);
   * the renderer emits <a role="doc-noteref" href="#n-<id>">3</a> and
-    <aside role="doc-footnote" id="n-<id>"> (DPUB-ARIA), see render.html.
+    <aside role="doc-footnote" id="n-<id>"> (DPUB-ARIA), see render.links.
 
 Signals come from the lines: font size (Line.size vs body size), position (the bottom
 FOOT_SHARE of the page), and a superscript (Line.sup: a run of small glyphs raised above the
 line's baseline, recorded by the extractor). The heuristic engine knows the body size
-(layout.body_size). Only a note and a reference that agree on the marker are changed.
+(headings.body_size). Only a note and a reference that agree on the marker are changed.
 """
 
 from __future__ import annotations

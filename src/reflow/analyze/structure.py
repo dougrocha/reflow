@@ -1,7 +1,7 @@
 """The structure pass: the tree post-passes, in the one order their data dependence allows.
 
-Pure over the model and the engine's lines: no file, no pdfium, no pool. Wave-2 units add
-their line here (U22 footnotes, U21 sections) rather than in reflow.convert."""
+Pure over the model and the engine's lines: no file, no pdfium, no pool. New tree passes go
+here, not in reflow.convert."""
 
 from __future__ import annotations
 
@@ -17,11 +17,11 @@ from reflow.run import Run
 def finish(run: Run, backbone: Backbone) -> None:
     """Make the backbone a finished tree. The order is data dependence: flag_structure reads
     tables as the engine built them → row_headers.apply after fuse filled authoritative /TH
-    scope (U20) so the heuristic only fills gaps → [U22 notes: needs backbone.pages; before
-    sections so NOTE nodes nest] → ocr_words.flag (#99), on the final text → [U21
-    nest_sections: last, every earlier pass reads the flat list] → fill_labels →
-    ensure_unique_ids after every node exists (SECTIONs included) → check_inline on every
-    node, which raises if a span or mark no longer fits its text (the renderer trusts them)."""
+    scope, so the heuristic only fills gaps → notes (need backbone.pages; before sections so
+    NOTE nodes nest) → ocr_words.flag, on the final text → nest_sections (last: every earlier
+    pass reads the flat list) → fill_labels → ensure_unique_ids after every node exists
+    (SECTIONs included) → check_inline on every node, which raises if a span or mark no
+    longer fits its text (the renderer trusts them)."""
     flag_structure(run.doc.root)
     flag_text(run.doc, backbone.pages)
     row_headers.apply(run.doc.root)

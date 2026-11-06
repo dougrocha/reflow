@@ -1,4 +1,4 @@
-"""Heuristics + AI polish (`--polish`, #280): after reflow's own pipeline, a model sees each page's
+"""Heuristics + AI polish (`--polish`): after reflow's own pipeline, a model sees each page's
 picture and reflow's transcript of that page, and proposes structural fixes as edits to reflow's
 nodes. It never writes HTML or text.
 
@@ -317,9 +317,8 @@ ANSWER_PREFIX = re.compile(r"^\s*```(?:json)?|```\s*$")
 
 
 def run_pass(run: Run, reader: direct.Reader | None = None) -> None:
-    """The pipeline pass (after the assist steps, before the alt text): each page read, its
-    edits checked and applied, the sections and heading levels rebuilt. Records
-    doc.meta["polish"]."""
+    """Each page read, its edits checked and applied, the sections and heading levels rebuilt.
+    Records doc.meta["polish"]."""
     from reflow.analyze.headings import fix_heading_levels
     from reflow.analyze.sections import nest_sections
 

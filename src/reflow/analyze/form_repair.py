@@ -1,5 +1,5 @@
-"""Reading the regions analyze.form_regions routes, as typed proposals checked against the page
-(#253). Nothing here changes the document: a checked proposal waits for review, beside the
+"""Reading the regions analyze.form_regions routes, as typed proposals checked against the page.
+Nothing here changes the document: a checked proposal waits for review, beside the
 baseline text it would add to, which stays as the PDF and OCR have it.
 
 The question is narrow and typed by the region's task:
@@ -206,7 +206,6 @@ def _letters(text: str) -> int:
 
 
 def known_ids(region: Region) -> list[str]:
-    """The field numbers the text layer already read inside the region."""
     return [m.group(1) for line in region.known for m in KNOWN_ID.finditer(line)]
 
 
@@ -447,7 +446,7 @@ def flag(doc: Document, outcomes: list[Outcome], model: str) -> None:
 
 def run_pass(run: Run, reader: RegionReader | None) -> dict[str, int]:
     """The pipeline pass (after structure and the other assists, before review): route, read,
-    check, flag, and write PROPOSALS_JSON. Returns the counts. The document's text and
+    check, flag, and write FORM_REPAIR_JSON. Returns the counts. The document's text and
     structure are those of a run without the pass."""
     from reflow.names import ASSIST_CACHE, FORM_REPAIR_JSON
 

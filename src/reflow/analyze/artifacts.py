@@ -233,8 +233,8 @@ def _is_text_block(page: PageContent, line: Line, repeated: Collection[int] = ()
     against it in its column, or the stack of margin lines it sits in is longer than
     MAX_HEADER_LINES (a table's header or a list, not a running head or foot). A taller stack
     whose every line is in `repeated` (the bold running lines at body size or larger, past their
-    first appearance) is a running head: a title block of three rows printed on every page
-    (#159), not the rows of a table."""
+    first appearance) is a running head: a title block of three rows printed on every page,
+    not the rows of a table."""
     stack, frontier = {id(line)}, [line]
     band = _margin_band(page)
     while frontier:
@@ -278,7 +278,6 @@ STAMP_EDGE_SHARE = 0.15
 
 
 def _near(a: Line, b: Line, gap: float) -> bool:
-    """Whether two boxes lie within `gap` points of each other."""
     return max(a.x0 - b.x1, b.x0 - a.x1, a.top - b.bottom, b.top - a.bottom) < gap
 
 
@@ -431,7 +430,7 @@ def _margin_number_ids(page: PageContent) -> set[int]:
 
 def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
     """id(Line) → why the line is dropped: running header/footer, page number, rotated or
-    no letters or digits (see artifact_reasons for the rules).
+    no letters or digits.
 
     A margin line (digits ignored) is running text when it repeats at the same height (see
     _repeats_in_place) and is not text of its own column (see _is_text_block). Its first
