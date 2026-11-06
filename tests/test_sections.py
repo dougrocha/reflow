@@ -9,7 +9,7 @@ from reflow.analyze import sections
 from reflow.analyze.sections import heading_of, nest_sections, section_of, section_region
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import chunks as render_chunks
-from reflow.render import html as render
+from reflow.render.links import anchor
 from reflow.render.sidecars import page_sidecar
 from reflow.render.site import render_html
 
@@ -103,8 +103,8 @@ def test_rendering_wraps_each_section_and_splits_it_per_page(tmp_path):
     nodes = [h2, n(Role.P, text="a1"), h3, n(Role.P, page=1, text="b1"),
              n(Role.P, page=2, text="b2"), n(Role.H2, page=2, text="Gamma")]
     index, toc = convert(tmp_path, doc_of(nodes, 2))
-    assert f'<section aria-labelledby="{render.anchor(h2)}">' in index
-    assert f'<section aria-labelledby="{render.anchor(h3)}">' in index
+    assert f'<section aria-labelledby="{anchor(h2)}">' in index
+    assert f'<section aria-labelledby="{anchor(h3)}">' in index
     page2 = index[index.index('id="p2"'):]
     # Alpha and Beta continue onto page 2 as unnamed groupings; Gamma opens a named section.
     assert page2.count("<section>") == 2
@@ -134,7 +134,7 @@ def test_chunks_split_where_a_top_level_section_starts(tmp_path, monkeypatch):
     render_html(doc_of(nodes, 3), "T", tmp_path, page_widths=())
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert [(c["first"], c["last"]) for c in manifest["chunks"]] == [(1, 1), (2, 2), (3, 3)]
-    assert manifest["chunks"][2]["heading"] == "Two"
+    assert "Continue reading: pages 3 (Two)" in (tmp_path / "index.html").read_text()
 
 
 def test_the_sidecar_lists_the_sections_whose_heading_is_on_the_page():

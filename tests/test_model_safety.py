@@ -7,9 +7,10 @@ import pytest
 
 from reflow.analyze.sections import heading_of
 from reflow.model import Node, NodeAttrs, Role
-from reflow.render import html
+from reflow.model import Document
+from reflow.render import chunks, html, links
 from reflow.render.links import attribute
-from reflow.render.passages import _walk
+from reflow.render.passages import passages
 
 
 class Tags(HTMLParser):
@@ -58,8 +59,8 @@ def test_sections_require_heading(children):
     section = Node(Role.SECTION, children=children)
     for action in (lambda: heading_of(section),
                    lambda: html.NodeRenderer({}, {}).render(section),
-                   lambda: html.split_by_page([section], {1: []}),
-                   lambda: list(_walk([section], [], ""))):
+                   lambda: chunks.split_by_page([section], {1: []}),
+                   lambda: list(passages(Document(root=Node(Role.DOC, children=[section]))))):
         with pytest.raises(ValueError, match="must have a heading as its first child"):
             action()
 
@@ -74,13 +75,14 @@ def test_attributes_round_trip_special_characters(name):
 def test_dynamic_quoted_attributes_use_writer():
     # Check the actual f-string AST, including multiline and nested expressions.
     # Constants may contain literal attributes; interpolated values use attribute().
-    tree = ast.parse(inspect.getsource(html))
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.JoinedStr):
-            continue
-        for before, value in zip(node.values, node.values[1:]):
-            if isinstance(before, ast.Constant) and isinstance(value, ast.FormattedValue):
-                assert not re.search(r"""[\w-]+=(?:"[^"]*|'[^']*)$""", before.value), ast.unparse(node)
+    for module in (html, chunks, links):
+        tree = ast.parse(inspect.getsource(module))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.JoinedStr):
+                continue
+            for before, value in zip(node.values, node.values[1:]):
+                if isinstance(before, ast.Constant) and isinstance(value, ast.FormattedValue):
+                    assert not re.search(r"""[\w-]+=(?:"[^"]*|'[^']*)$""", before.value), ast.unparse(node)
 
 
 def test_validation_does_not_depend_on_assert():
