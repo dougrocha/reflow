@@ -433,7 +433,7 @@ def print_summary(summary: dict, rows: list[dict], items_by_id: dict) -> None:
     print("\nmodel | runs | labels/51 | structure/36 | run-median latency s (median, range) | p95 s |"
           " cold first request s (median, range) | peak VRAM above idle MiB | failed (timeout/http/malformed)"
           " | rejected | Wh/q gross, net | $/1000q gross | nondeterministic questions")
-    for model, s in summary.items():
+    for model in summary:
         pr = s["pr"]
         meds = s["run_medians"]
         gross = statistics.median(p["wh_per_question_gross"] for p in pr)
@@ -453,7 +453,7 @@ def print_summary(summary: dict, rows: list[dict], items_by_id: dict) -> None:
     print("\nrules only:", {k: v for k, v in list(summary.values())[0]["scores"][0].items()
                             if k.endswith("_rules") or k.endswith("_total")})
     print("\nrequests: server POSTs vs client requests per run (must match)")
-    for model, s in summary.items():
+    for model in summary:
         print(f"  {model}: " + ", ".join(f"{p['server_posts']}/{p['client_posts']}" for p in s["pr"]))
     print("\nlimiter (chat models, mean over timed questions): prompt eval vs generation")
     by_model = defaultdict(lambda: defaultdict(list))
@@ -475,7 +475,7 @@ def print_summary(summary: dict, rows: list[dict], items_by_id: dict) -> None:
         print(f"  {model}: wall {mean(d['wall']):.3f}s; prompt eval {pe:.3f}s ({mean(d['pt']):.0f} tokens);"
               f" generation {ev:.3f}s ({mean(d['ot']):.1f} tokens)")
     print("\nnondeterminism (questions whose answers differ across runs):")
-    for model, s in summary.items():
+    for model in summary:
         print(f"  {model}: re-asked {s['repeat_n']} sampled questions right after the pass, "
               f"{len(s['repeat_diffs'])} answered differently; across passes {len(s['differing'])} differ " + "; ".join(
             f"{qid} -> {sorted(set(map(str, s['answers'][qid])))}" for qid in s["differing"][:6]))
@@ -542,7 +542,7 @@ def ground_truth(data: dict, items_by_id: dict) -> dict:
 
 def record(summary: dict, rows: list[dict], items_by_id: dict) -> None:
     """Merge each model's answers (its first run with no failed question) into the replay caches."""
-    for model, s in summary.items():
+    for model in summary:
         mrows = sorted((r for r in rows if r["model"] == model), key=lambda r: r["run"])
         pick = next((r for r in mrows if all(x["status"] == "ok" for x in r["results"])), mrows[0])
         cache = build_cache(items_by_id, pick["results"], model)
