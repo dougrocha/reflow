@@ -2,6 +2,7 @@
  "manifest": {
   "v": "0123456789ab",
   "title": "Contract sample",
+  "titleOnPage": true,
   "lang": "en-US",
   "dir": "ltr",
   "pageCount": 4,
@@ -70,14 +71,14 @@
   "textBase": 1.1,
   "text": [
    [
-    39,
-    15,
-    15
+    47,
+    19,
+    19
    ],
    [
-    30,
-    12,
-    12
+    34,
+    17,
+    17
    ],
    [
     31,
@@ -101,9 +102,9 @@
    "image": "pages/0001.webp",
    "chunk": "chunks/0001.html",
    "text": {
-    "chars": 40,
-    "blocks": 3,
-    "lines": 3
+    "chars": 87,
+    "blocks": 5,
+    "lines": 5
    }
   },
   {
@@ -114,9 +115,9 @@
    "image": "pages/0002.webp",
    "chunk": "chunks/0002.html",
    "text": {
-    "chars": 16,
-    "blocks": 2,
-    "lines": 2
+    "chars": 25,
+    "blocks": 4,
+    "lines": 4
    }
   },
   {
@@ -158,6 +159,10 @@
   [
    "2:a50069ef9300",
    "n2-a50069ef9300"
+  ],
+  [
+   "2:ad466a294c5e",
+   "n2-ad466a294c5e"
   ],
   [
    "4:a99c16549d65",

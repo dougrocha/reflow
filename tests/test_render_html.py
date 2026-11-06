@@ -14,7 +14,7 @@ from reflow.render import html as render
 from reflow.render.chunks import Chunk, resolve_links
 from reflow.render.manifest import TEXT_SIZE_BASE, decode_size, encode_size, make_manifest
 from reflow.render.toc import nest_toc, toc_entries
-from reflow.render.links import linkify
+from reflow.render.links import anchor, linkify
 from reflow.render.site import render_html
 
 
@@ -398,7 +398,8 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
 
 def manifest_of(doc, **kw):
     return make_manifest(doc, **{"title": "T", "lang": "en", "rtl": False, "ltr_lang": None,
-                                 "chunks": [], "toc": [], "toc_complete": True, "labels": {},
+                                 "chunks": [], "toc": [], "toc_complete": True, "title_on_page": False,
+                                 "labels": {},
                                  "page_widths": (800,), "version": "", **kw})
 
 
@@ -1210,7 +1211,7 @@ def test_a_form_bar_heading_is_rendered_in_its_cell_and_listed_in_the_contents()
     assert [(e["text"], e["level"]) for e in toc_entries(doc, [Chunk()])] == [
         ("PATIENT INFORMATION", 2)]
     html = render.NodeRenderer({}, {}, {}).render(table)
-    assert f'<td><h2 id="{render.anchor(bar)}"' in html and "PATIENT INFORMATION</h2></td>" in html
+    assert f'<td><h2 id="{anchor(bar)}"' in html and "PATIENT INFORMATION</h2></td>" in html
 
 
 def test_a_fix_renders_as_a_reviewed_span_that_keeps_ocrs_reading():
@@ -1303,3 +1304,12 @@ def test_an_accent_is_left_off_a_link_and_the_text_stays():
     html = strip_nodes(render.NodeRenderer({}, {}).render(node))
     assert "ink-red" not in html
     assert ">www.example.gov</a>" in html and ">480-827-5780</a>" in html
+
+
+def test_manifest_says_when_page_one_opens_with_a_title(tmp_path):
+    cover = [Node(Role.H1, page=1, text="Annual Report"), Node(Role.H2, page=1, text="Overview")]
+    render_html(doc_with(cover, pages=1), "Annual Report", tmp_path / "a", page_widths=())
+    assert json.loads((tmp_path / "a" / "manifest.json").read_text())["titleOnPage"] is True
+    later = [Node(Role.H2, page=1, text="Overview"), Node(Role.H1, page=2, text="Part two")]
+    render_html(doc_with(later), "Annual Report", tmp_path / "b", page_widths=())
+    assert "titleOnPage" not in json.loads((tmp_path / "b" / "manifest.json").read_text())
