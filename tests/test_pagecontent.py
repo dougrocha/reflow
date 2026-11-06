@@ -1,4 +1,4 @@
-"""PageContent: from_page reads pdfminer's layout directly and must give what pdfplumber's dicts
+"""PlumberPage: from_page reads pdfminer's layout directly and must give what pdfplumber's dicts
 give; summary joins the pieces of a page's MCIDs and must give what the chars one by one give."""
 
 import random
@@ -11,18 +11,18 @@ from conftest import make_tagged_pdf
 from pikepdf import Dictionary, Name
 
 from reflow import geometry
-from reflow.extract.pagecontent import PageContent
+from reflow.extract.pagecontent import PlumberPage
 
 FW9 = Path(__file__).resolve().parent.parent / "samples" / "fw9.pdf"
 
 
-def same_content(path: Path, pages: range) -> list[PageContent]:
+def same_content(path: Path, pages: range) -> list[PlumberPage]:
     found = []
     with pdfplumber.open(path) as plumber:
         for n in pages:
             page = plumber.pages[n - 1]
-            lean = PageContent.from_page(page, words=True)
-            dicts = PageContent._from_objects(page, True)
+            lean = PlumberPage.from_page(page, words=True)
+            dicts = PlumberPage._from_objects(page, True)
             assert lean.chars, f"page {n} has no tagged chars to compare"
             assert (lean.total, lean.chars, lean.graphics, lean.words) == \
                    (dicts.total, dicts.chars, dicts.graphics, dicts.words)
@@ -80,7 +80,7 @@ def test_one_marked_content_id_with_rects_and_an_image(tmp_path):
     assert len(content.graphics[1]) == 3
 
 
-def reference_summary(content: PageContent, mcids: list[int]):
+def reference_summary(content: PlumberPage, mcids: list[int]):
     """The box and text of the chars under these MCIDs, taken char by char in content order."""
     chars = [c for m in mcids for c in content.chars.get(m, ())]
     boxes = [(c[1], c[2], c[3], c[4]) for c in chars]
@@ -97,7 +97,7 @@ def reference_summary(content: PageContent, mcids: list[int]):
     return geometry.union(boxes), " ".join("".join(out).split())
 
 
-def random_content(rng: random.Random) -> PageContent:
+def random_content(rng: random.Random) -> PlumberPage:
     texts = ["a", "b", "W", " ", "  ", "", "fi", "(cid:7)", " ", "-", "x\n", "ا"]
     chars, graphics = {}, {}
     for mcid in range(rng.randint(0, 7)):
@@ -114,7 +114,7 @@ def random_content(rng: random.Random) -> PageContent:
         if rng.random() < 0.4:
             graphics[mcid] = [(rng.uniform(0, 100), rng.uniform(0, 100), 150.0, 160.0)
                               for _ in range(rng.randint(1, 3))]
-    return PageContent(0, chars, graphics)
+    return PlumberPage(0, chars, graphics)
 
 
 def test_summary_is_what_the_chars_give_one_by_one():

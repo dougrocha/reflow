@@ -11,7 +11,7 @@ Two checks, each run once on the code to compare against (BASE, a `src` folder, 
         Equal or not, page by page.
 
     scripts/compare_tag_reads.py content BASE_SRC SRC [--pages N]
-        PageContent.from_page of BASE_SRC against SRC on the same pages, with the words: the
+        PlumberPage.from_page of BASE_SRC against SRC on the same pages, with the words: the
         total, the chars and graphics by MCID, and the words must be equal field by field.
 
 Each prints what it compared and exits 1 on the first kind of difference it finds.
@@ -110,7 +110,7 @@ def load_pagecontent(src: str, name: str):
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
-    return module.PageContent
+    return module.PlumberPage
 
 
 def check_content(job: tuple[str, str, str, int]) -> tuple[str, int, int, int, list]:

@@ -13,7 +13,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from reflow.model import BBox
-from reflow.pdfobjects import displayed, iter_placed, to_top_left
+from reflow.pdfobjects import displayed, fill_colour, iter_placed, to_top_left
 
 # Drawing operations closer than this many points belong to the same figure. Only shapes that
 # touch (or nearly do) are one drawing: a side tab 4 pt from a banner is a separate shape, not
@@ -305,9 +305,8 @@ def _closed_curve(obj: pdfium.PdfObject) -> bool:
 
 def _light(obj: pdfium.PdfObject, fill_mode: int) -> bool:
     if fill_mode:
-        r, g, b, a = (ctypes.c_uint() for _ in range(4))
-        pdfium_c.FPDFPageObj_GetFillColor(obj.raw, r, g, b, a)
-        if a.value and min(r.value, g.value, b.value) < FILL_WHITE:
+        colour = fill_colour(obj.raw)
+        if colour and colour[3] and min(colour[:3]) < FILL_WHITE:
             return False
     return True
 
@@ -354,10 +353,9 @@ def page_drawings_and_fills(page: pdfium.PdfPage,
         straight = is_stroke and pdfium_c.FPDFPath_CountSegments(obj.raw) <= 2
         rule = straight or min(x1 - x0, bottom - top) <= RULE_THICKNESS
         if fill_mode.value and len(fills) < MAX_FILLS:
-            r, g, b, a = (ctypes.c_uint() for _ in range(4))
-            pdfium_c.FPDFPageObj_GetFillColor(obj.raw, r, g, b, a)
-            rgb = (r.value, g.value, b.value)
-            if a.value and min(rgb) < FILL_WHITE:
+            colour = fill_colour(obj.raw)
+            rgb = colour[:3] if colour else (0, 0, 0)
+            if colour and colour[3] and min(rgb) < FILL_WHITE:
                 fills += _fills(_subpaths(obj, matrix, to_top), rgb, k)[:MAX_FILLS - len(fills)]
         clusters.append([x0, top, x1, bottom, 1, int(rule), int(fill_mode.value != 0),
                          int(is_stroke), int(is_stroke and not rule), [(obj, matrix)]])

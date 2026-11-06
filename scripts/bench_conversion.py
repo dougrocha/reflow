@@ -39,7 +39,7 @@ def free_read_pages(path, numbers, words=False):
     """pagecontent.read_pages, except that a page without a link annotation is not parsed."""
     from reflow.extract import pagecontent
     found = read_pages_of_main(path, [n for n in numbers if n in linked], words)
-    return {n: found.get(n, pagecontent.PageContent(0, {}, {})) for n in numbers}
+    return {n: found.get(n, pagecontent.PlumberPage(0, {}, {})) for n in numbers}
 
 
 def patch(src: str, pdf: str, free: bool) -> None:

@@ -1025,10 +1025,10 @@ def test_a_page_of_scattered_ocr_text_tries_only_a_few_stub_columns():
 
 
 def test_zapf_dingbats_letters_read_as_the_marks_they_draw():
-    from reflow.extract.chars import _symbol_box
-    assert _symbol_box("ZTYYXD+ZapfDingbatsITC", "l") == "●"
-    assert _symbol_box("ZapfDingbats", "4") == "✔"
-    assert _symbol_box("Helvetica", "l") is None
+    from reflow.extract.chars import symbol_box
+    assert symbol_box("ZTYYXD+ZapfDingbatsITC", "l") == "●"
+    assert symbol_box("ZapfDingbats", "4") == "✔"
+    assert symbol_box("Helvetica", "l") is None
 
 
 def _checklist(top=100.0, label_x1=None):

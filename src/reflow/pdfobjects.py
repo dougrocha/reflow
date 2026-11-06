@@ -7,6 +7,7 @@ charts and images in the wrong place (usually the bottom-left corner).
 
 from __future__ import annotations
 
+import ctypes
 import math
 from collections.abc import Iterator
 
@@ -140,3 +141,12 @@ def layer_word_chars(page: pdfium.PdfPage
     finally:
         textpage.close()
     return words
+
+
+def fill_colour(obj) -> tuple[int, int, int, int] | None:
+    """The (r, g, b, a) of a raw pdfium page object's fill colour, each 0..255; None when it
+    has none of its own."""
+    r, g, b, a = (ctypes.c_uint() for _ in range(4))
+    if not pdfium_c.FPDFPageObj_GetFillColor(obj, r, g, b, a):
+        return None
+    return r.value, g.value, b.value, a.value

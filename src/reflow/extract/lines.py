@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from reflow.extract.ocrwords import GradedWord
 from reflow.model import BBox
+
+if TYPE_CHECKING:
+    from reflow.extract.ocrwords import GradedWord
 
 SOFT_HYPHEN = "­"
 
