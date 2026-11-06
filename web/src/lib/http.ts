@@ -11,6 +11,16 @@ export const fail = (status: number, error: string): Response => json({ error },
 /** Empty, like a route that does not exist. */
 export const notFound = (): Response => new Response(null, { status: 404, headers: NO_STORE });
 
+/** Whether an `Origin` header names `host`, a `Host` header (compared without case). One reading
+ *  of "the same site" for every route's check. */
+export function originIsHost(origin: string, host: string): boolean {
+  try {
+    return new URL(origin).host === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * An error sentence when the request is not from this site, else null. `Sec-Fetch-Site`, when
  * present, must be same-origin (a GET typed into the address bar sends "none", allowed for GET);
@@ -21,13 +31,8 @@ export function crossSite(req: Request): string | null {
   const allowed = req.method === "GET" || req.method === "HEAD" ? ["same-origin", "none"] : ["same-origin"];
   if (site !== null && !allowed.includes(site)) return "Cross-site requests are refused.";
   const origin = req.headers.get("origin");
-  if (origin !== null) {
-    let host: string | null = null;
-    try {
-      host = new URL(origin).host;
-    } catch { /* not a URL */ }
-    const want = req.headers.get("host") ?? new URL(req.url).host;
-    if (host !== want) return "Cross-origin requests are refused.";
+  if (origin !== null && !originIsHost(origin, req.headers.get("host") ?? new URL(req.url).host)) {
+    return "Cross-origin requests are refused.";
   }
   return null;
 }

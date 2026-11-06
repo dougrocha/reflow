@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readCapped, readJsonObject } from "./http";
+import { crossSite, originIsHost, readCapped, readJsonObject } from "./http";
 
 describe("readJsonObject", () => {
   const post = (body: string, type = "application/json") =>
@@ -28,5 +28,20 @@ describe("readCapped", () => {
     const req = new Request("http://localhost/x", { method: "POST", body, duplex: "half" } as RequestInit);
     expect(await readCapped(req, 1000)).toBeNull();
     expect((await readCapped(new Request("http://localhost/x", { method: "POST", body: "abc" }), 1000))?.byteLength).toBe(3);
+  });
+});
+
+describe("the same-site rule", () => {
+  test("an Origin is the host asked, without case; anything else, and a non-URL, is not", () => {
+    expect(originIsHost("http://localhost:3000", "Localhost:3000")).toBe(true);
+    expect(originIsHost("http://localhost:3001", "localhost:3000")).toBe(false);
+    expect(originIsHost("null", "localhost:3000")).toBe(false);
+  });
+
+  test("a request with no Origin is let through by crossSite, which is what a script sends", () => {
+    const get = (headers: Record<string, string>) => new Request("http://localhost:3000/x", { method: "POST", headers });
+    expect(crossSite(get({}))).toBeNull();
+    expect(crossSite(get({ origin: "http://evil.test" }))).toBe("Cross-origin requests are refused.");
+    expect(crossSite(get({ "sec-fetch-site": "cross-site" }))).toBe("Cross-site requests are refused.");
   });
 });
