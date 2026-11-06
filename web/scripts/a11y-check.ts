@@ -30,7 +30,7 @@
 // load over its soft target only warns); 1 otherwise
 // (or when a page could not be scanned); 2 the base is not a reflow server; 64 bad arguments.
 //
-// Requires the dev or production server to be running at --base (default http://localhost:3000)
+// Requires the dev or production server to be running at --base (default http://localhost:, else :3000)
 // and a Chromium binary: $CHROME_PATH, else /usr/bin/chromium, else Playwright's own.
 
 import { writeFileSync } from "node:fs";
@@ -39,15 +39,13 @@ import type { Browser, BrowserContext, Page } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 import { SAMPLE_DOCS, type SampleDoc } from "../src/docs";
 import { docBase } from "../src/lib/urls";
-import { launchChromium } from "./lib/browser";
+import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
 const TRANSFER_BUDGET_BYTES = 200 * 1024; // SPEC §6: initial transfer < 200 KB
 const FIRST_LOAD_BUDGET_BYTES = 200 * 1024; // soft target: over it only warns
 const FIRST_LOAD_WARN_BYTES = 180 * 1024; // early warning before the soft target
-// A page card (data-page) holds its transcript (data-transcript); the card exists before its text.
-const READY_SELECTOR = "[data-page] [data-transcript]";
 const READY_TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
 const NAV_TIMEOUT_MS = 120_000;
 
@@ -114,7 +112,7 @@ type DocResult = {
 type Args = { base: string; json?: string; slugs: string[] };
 
 function parseArgs(argv: string[]): Args {
-  let base = "http://localhost:3000";
+  let base = `http://localhost:${process.env.REFLOW_PORT ?? 3000}`;
   let json: string | undefined;
   const slugs: string[] = [];
   const known = new Set(SAMPLE_DOCS.map((d) => d.slug));
@@ -314,7 +312,7 @@ async function main() {
       }
       const pages: PageResult[] = [];
       const transcript = await scanPage(
-        browser, args.base, `/view/${doc.slug}`, READY_SELECTOR, countsTowardsFirstLoad(`${args.base}${docBase(doc.slug)}`),
+        browser, args.base, `/view/${doc.slug}`, TRANSCRIPT_READY, countsTowardsFirstLoad(`${args.base}${docBase(doc.slug)}`),
       );
       pages.push(transcript.result);
       const docPage = await scanPage(browser, args.base, `/docs/${doc.slug}`);

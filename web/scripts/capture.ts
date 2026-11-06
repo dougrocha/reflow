@@ -5,7 +5,7 @@
 //   bun run capture reference
 //
 // capture: opens /view/<slug> of every document in DOCS on a running server (default
-// http://localhost:3417) and saves the transcript view at 1440x900 and at 390x844 (DPR 2), then
+// http://localhost:$REFLOW_PORT, else :3417; --port picks another) and saves the transcript view at 1440x900 and at 390x844 (DPR 2), then
 // clicks "Download transcript (HTML)", keeps the file and saves it rendered at the same two sizes.
 // The folder is .captures/<label>/ in the web/ folder of the main checkout, shared by every
 // worktree. The label defaults to the short commit, with "-dirty" when the checkout has changes.
@@ -33,7 +33,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Page } from "playwright";
 import { checkFreshness, formatVerdicts, type Verdict } from "./freshness";
-import { launchChromium } from "./lib/browser";
+import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
 import { mainCheckout } from "./lib/checkout";
 
 type Doc = {
@@ -67,8 +67,7 @@ const SIZES: { width: Width; height: number; scale: number }[] = [
 ];
 const VIEWS = ["view", "download"] as const;
 
-const DEFAULT_PORT = 3417;
-const READY_SELECTOR = "[data-page] [data-transcript]";
+const DEFAULT_PORT = 3417; // a server this script starts for `compare`
 const TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
 // Next's dev indicator would sit on top of the transcript in every screenshot.
 const HIDE_DEV_OVERLAY = "nextjs-portal { display: none !important; }";
@@ -107,7 +106,7 @@ async function settle(page: Page) {
 
 async function checkServer(base: string) {
   const res = await fetch(`${base}/`).catch(() => null);
-  if (!res) fail(`nothing answers at ${base}. Start one with \`bun run dev -p ${DEFAULT_PORT}\`, or pass --base.`, 2);
+  if (!res) fail(`nothing answers at ${base}. Start one with \`scripts/dev start\`, or pass --base.`, 2);
   const title = /<title>([^<]*)/.exec(await res.text())?.[1] ?? "";
   if (!res.ok || !/reflow/i.test(title)) fail(`${base} is not a reflow server (status ${res.status}, title "${title}")`, 2);
 }
@@ -132,7 +131,7 @@ async function capture(base: string, label: string, docs: Doc[], freshness?: Ver
         try {
           await page.goto(`${base}/view/${doc.slug}`, { timeout: TIMEOUT_MS });
           await page.addStyleTag({ content: HIDE_DEV_OVERLAY });
-          await page.locator(READY_SELECTOR).first().waitFor();
+          await page.locator(TRANSCRIPT_READY).first().waitFor();
           await settle(page);
           await page.screenshot({ path: join(out, shotName(doc.slug, "view", size.width)) });
           console.log(`  ${doc.slug} view ${size.width}`);
@@ -376,7 +375,8 @@ async function main() {
     const unknown = rest.filter((s) => !known.has(s));
     if (unknown.length) fail(`not in the capture set: ${unknown.join(", ")} (the set is ${[...known.keys()].join(", ")})`, 64);
     const docs = rest.length ? rest.map((s) => known.get(s)!) : DOCS;
-    const base = (flags.base ?? `http://localhost:${port}`).replace(/\/$/, "");
+    // The worktree's own dev server (scripts/dev, REFLOW_PORT) unless told otherwise.
+    const base = (flags.base ?? `http://localhost:${flags.port ?? process.env.REFLOW_PORT ?? DEFAULT_PORT}`).replace(/\/$/, "");
     const freshness = checkDocuments(docs, flags["allow-stale"] === "1");
     await capture(base, flags.label ?? checkoutLabel(), docs, freshness);
   }

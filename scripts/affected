@@ -75,7 +75,7 @@ CHECKS = {
     "eval-scan": Check("scan-field eval", "{py} scripts/eval_scan_fields.py", 120,
                        "compare the accuracy it prints with main's"),
     "capture": Check("captures", "cd web && bun run capture", 21,
-                     "needs a dev server on port 3417 and its five documents current (see Testing). "
+                     "needs this worktree's dev server (`scripts/dev start`) and its five documents current (see Testing). "
                      "`docs:build --stale --stage-cache` of the five took 9 s"),
 }
 # The quick suite by what the stage cache still holds: "warm" (a change to analysis or
