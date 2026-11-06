@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 from reflow import checkout, providers  # noqa: E402
+from reflow.analyze import ask  # noqa: E402
 from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import page_vision as pv  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
@@ -155,7 +156,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
     """Convert each labelled document (only those whose file stem is in `only`, when given) with
     the pass on, its provider a SetProvider, and score every labelled page."""
     spec = json.loads(labels_path.read_text())["pages"]
-    cache = la.load_cache(cache_path)
+    cache = ask.load_cache(cache_path)
     real = pv.make_provider(model) if record else None
     by_doc: dict[str, list[dict]] = {}
     for entry in spec:

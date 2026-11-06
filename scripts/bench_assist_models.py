@@ -2,7 +2,7 @@
 
 One harness for every model. It asks every question of the label eval (fw9, I-9, DocAccess
 appeal form) and of the structure eval (appeal form, I-9, five AZ Blue forms) straight through
-`OllamaLabelProvider.choose`, with the crops and candidates the converter produces, so the
+`OllamaChoiceProvider.choose`, with the crops and candidates the converter produces, so the
 timing is the model's and not the conversion's. It never touches the replay cache.
 
     scripts/bench_assist_models.py extract [--work DIR]    # convert once, keep the questions
@@ -44,9 +44,10 @@ import eval_label_assist as ela  # noqa: E402
 import eval_structure_assist as esa  # noqa: E402
 
 from reflow import checkout, providers  # noqa: E402
+from reflow.analyze import ask  # noqa: E402
 from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import structure_assist as sa  # noqa: E402
-from reflow.analyze.vision import ProviderError, ProviderUnavailable  # noqa: E402
+from reflow.analyze.vision import ProviderError, ProviderUnavailable, Reply  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document  # noqa: E402
 
@@ -65,14 +66,12 @@ SERVE_LOG = Path("/tmp/bench/serve.log")
 
 class Capture:
     """A provider that records what the converter would send and answers "changes nothing"."""
-    last_confidence = None
-
     def __init__(self, cache_id: str, neutral: str) -> None:
         self.cache_id, self.neutral, self.items = cache_id, neutral, []
 
     def choose(self, question, image, crop):
         self.items.append((question, image, crop))
-        return self.neutral
+        return Reply(self.neutral)
 
 
 def extract(work: Path) -> None:
@@ -162,18 +161,18 @@ def classify(error: Exception) -> str:
     return "malformed"
 
 
-def ask(provider: la.OllamaLabelProvider, item: dict) -> dict:
+def put_question(provider: ask.OllamaChoiceProvider, item: dict) -> dict:
     started = time.perf_counter()
-    out = {"id": item["id"], "answer": None, "confidence": None, "status": "ok", "error": ""}
+    out = {"id": item["id"], "answer": None, "confidence": None, "status": "ok", "error": "",
+           "stats": {}}
     try:
-        out["answer"] = provider.choose(item["question"], item["image"], item["crop"])
-        out["confidence"] = provider.last_confidence
+        reply = provider.choose(item["question"], item["image"], item["crop"])
+        out.update(answer=reply.text, confidence=reply.confidence, stats=dict(reply.usage.stats))
     except ProviderUnavailable as e:
         out.update(status="unavailable", error=str(e)[:200])
     except ProviderError as e:
         out.update(status=classify(e), error=str(e)[:200])
     out["wall"] = time.perf_counter() - started
-    out["stats"] = dict(provider.last_stats)
     return out
 
 
@@ -187,7 +186,7 @@ def run_one(sampler: benchlib.GpuSampler, model: str, run: int, position: int, i
     t_idle0 = time.time()
     time.sleep(4.0)
     idle = sampler.window(t_idle0, time.time())
-    provider = la.OllamaLabelProvider(model, timeout=TIMEOUT, keep_alive="30m")
+    provider = ask.OllamaChoiceProvider(model, timeout=TIMEOUT, keep_alive="30m")
     requests_before = served_requests()
     t_cold0 = time.time()
     # The load: one question that is not in the set (the first one with its field name changed,
@@ -195,16 +194,16 @@ def run_one(sampler: benchlib.GpuSampler, model: str, run: int, position: int, i
     first = items[0]
     warm_item = {**first, "id": "warmup", "question": dataclasses.replace(
         first["question"], name="warm-up", tooltip="")}
-    warm = ask(provider, warm_item)
+    warm = put_question(provider, warm_item)
     t_cold1 = time.time()
     ps = {m["name"]: m for m in api("/api/ps").get("models", [])}.get(model, {})
     t0 = time.time()
-    results = [ask(provider, item) for item in items]
+    results = [put_question(provider, item) for item in items]
     t1 = time.time()
     # Determinism: ask a fixed seeded sample again, right after the pass. Not timed (an identical
     # prompt may be answered from Ollama's prompt cache); only the answers are compared.
     sample = sorted(random.Random(SAMPLE_SEED).sample(range(len(items)), REPEATS))
-    repeats = [ask(provider, items[i]) for i in sample]
+    repeats = [put_question(provider, items[i]) for i in sample]
     time.sleep(0.5)
     requests_after = served_requests()
     window = sampler.window(t0, t1)
@@ -538,7 +537,7 @@ def ground_truth(data: dict, items_by_id: dict) -> dict:
                 continue
             wants = [ela.norm(w) for w in [hit["caption"], *hit.get("accept", [])]]
             ok = [c.id for c in q.candidates if any(w in ela.norm(c.text) for w in wants)]
-            truth[qid] = ok[0] if ok else la.NONE
+            truth[qid] = ok[0] if ok else ask.NONE
     return truth
 
 
@@ -549,7 +548,7 @@ def record(summary: dict, rows: list[dict], items_by_id: dict) -> None:
         pick = next((r for r in mrows if all(x["status"] == "ok" for x in r["results"])), mrows[0])
         cache = build_cache(items_by_id, pick["results"], model)
         for path, kind in ((ela.CACHE, "label"), (esa.CACHE, "structure")):
-            current = la.load_cache(path)
+            current = ask.load_cache(path)
             mine = {k: v for k, v in cache.items() if v["kind"] == kind}
             current.update(mine)
             path.write_text(json.dumps(current, ensure_ascii=False, indent=1), encoding="utf-8")

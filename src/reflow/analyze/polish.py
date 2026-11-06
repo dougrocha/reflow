@@ -43,7 +43,7 @@ from reflow.providers import POLISH_MODEL
 from reflow import geometry
 from reflow.analyze import direct
 from reflow.analyze.vision import AnthropicVision, VisionImage
-from reflow.model import HEADING_BY_LEVEL, Node, Role, Source
+from reflow.model import HEADING_BY_LEVEL, Node, Role, Source, mark_ai_draft
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -101,37 +101,21 @@ class PolishReader:
     def __init__(self, model: str = POLISH_MODEL, client: object | None = None) -> None:
         self.model = model
         self.prompt = PROMPT_ID
-        self.vision = AnthropicVision(model, client, flag="--polish",
-                                      off="rerun without --polish",
-                                      fallback="no --polish")
-        self._lock = threading.Lock()   # last_stats is per call
+        self.vision = AnthropicVision(model, client, flag="--polish")
 
     def read(self, page: direct.PageInput) -> direct.Reading:
         start = time.monotonic()
         prompt = f"Page {page.number} of {page.count}. Its transcript:\n{page.text}"
-        with self._lock:
-            reply = self.vision.ask_json(SYSTEM_PROMPT, prompt, VisionImage(page.image, "image/png"),
-                                         EDIT_SCHEMA, MAX_TOKENS)
-            stats = dict(self.vision.last_stats)
-        tokens_in = int(stats.get("input_tokens") or 0)
-        tokens_out = int(stats.get("output_tokens") or 0)
-        cost = direct.dollars(self.model, tokens_in, tokens_out)
-        if reply.truncated or not reply.text.strip():
-            raise direct.BilledError("the answer stopped at its length limit" if reply.truncated
-                                     else "the answer has no text", cost)
-        return direct.Reading(reply.text, False, tokens_in, tokens_out, cost,
-                              time.monotonic() - start)
+        reply = self.vision.ask(SYSTEM_PROMPT, prompt, VisionImage(page.image, "image/png"),
+                                EDIT_SCHEMA, MAX_TOKENS)
+        usage = reply.usage
+        cost = direct.dollars(self.model, usage.tokens_in, usage.tokens_out)
+        if reply.truncated:
+            raise direct.BilledError("the answer stopped at its length limit", cost)
+        return direct.reading_of(self.model, reply, False, start)
 
 
 # ---------------------------------------------------------------------------- the page
-
-def flatten(nodes: list[Node]) -> list[Node]:
-    """The reading order without its SECTION wrappers."""
-    out: list[Node] = []
-    for node in nodes:
-        out.extend(flatten(node.children) if node.role == Role.SECTION else [node])
-    return out
-
 
 def _clip(text: str | None) -> str:
     t = " ".join((text or "").split())
@@ -205,10 +189,8 @@ class Edit:
 
 
 def _draft(node: Node, why: str, model: str) -> None:
-    node.attrs.update(provenance="ai-drafted", reviewed=False)
+    mark_ai_draft(node, "AI-drafted, not reviewed")
     node.attrs.setdefault("why", []).append(why)
-    if not any(f.code == "ai-drafted" for f in node.facts):
-        node.fact("ai-drafted", Source.LLM, "AI-drafted, not reviewed")
     node.fact("ai-polished", Source.LLM, why, model=model)
 
 
@@ -344,7 +326,7 @@ def run_pass(run: Run, reader: direct.Reader | None = None) -> None:
     opts = run.options
     reader = reader or PolishReader(opts.polish_model)
     doc = run.doc
-    flat = flatten(doc.root.children)
+    flat = list(doc.flow())
     by_page: dict[int, list[int]] = {}
     for i, node in enumerate(flat):
         if node.page is not None and node.role != Role.ARTIFACT:

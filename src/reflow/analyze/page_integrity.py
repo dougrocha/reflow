@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pypdfium2 as pdfium
 
-from reflow.model import Document, Fact, Role, Source
+from reflow.model import FACT_SCAN_NOISY, Document, Fact, Role, Source
 
 if TYPE_CHECKING:
     from reflow.extract.pages import PageContent
@@ -49,8 +49,8 @@ def flag_scan_noisy(doc: Document, contents: list[PageContent] | None) -> None:
         return
     noisy = {p.number for p in contents if p.scan.status == "noisy"}
     for info in doc.pages:
-        if info.number in noisy and not any(f.code == "scan-noisy" for f in info.facts):
-            info.facts.append(Fact("scan-noisy", Source.HEURISTIC,
+        if info.number in noisy and not any(f.code == FACT_SCAN_NOISY for f in info.facts):
+            info.facts.append(Fact(FACT_SCAN_NOISY, Source.HEURISTIC,
                                    "Grain covers most of the page image, so no picture was "
                                    "looked for in it; check for missing figures"))
 

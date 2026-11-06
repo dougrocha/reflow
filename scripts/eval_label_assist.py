@@ -24,7 +24,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
-from reflow.analyze import label_assist  # noqa: E402
+from reflow.analyze import ask, label_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402
 from reflow import checkout, providers  # noqa: E402
@@ -78,7 +78,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
              model: str = providers.ASSIST_MODELS[providers.DEFAULT_ASSIST_PROVIDER], work: Path | None = None,
              forms: set[str] | None = None) -> list[Row]:
     spec = json.loads(labels_path.read_text())["forms"]
-    cache = label_assist.load_cache(cache_path)
+    cache = ask.load_cache(cache_path)
     rows: list[Row] = []
     with tempfile.TemporaryDirectory() as tmp:
         for form, entry in spec.items():
@@ -114,7 +114,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str]
     Ollama server by default), merge the answers into the cache file and return the
     per-form assist stats. Entries recorded under an older prompt version are dropped."""
     spec = json.loads(labels_path.read_text())["forms"]
-    cache = {k: v for k, v in label_assist.load_cache(cache_path).items()
+    cache = {k: v for k, v in ask.load_cache(cache_path).items()
              if v.get("prompt_version") == label_assist.PROMPT_VERSION}
     stats = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -125,7 +125,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str]
             out = Path(tmp) / form
             summary = convert(pdf, out, page_images=False, jobs=1, assist_labels=True, **assist_options)
             stats[form] = summary.label_assist
-            cache.update(label_assist.load_cache(out / ASSIST_CACHE))
+            cache.update(ask.load_cache(out / ASSIST_CACHE))
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     return stats
 

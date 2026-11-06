@@ -130,10 +130,10 @@ class Tally:
         self.cap = 0.0
         self.on = False
         self._lock = threading.Lock()
-        original = vision.AnthropicVision.ask_json
+        original = vision.AnthropicVision.ask
         tally = self
 
-        def ask_json(self, system, prompt, image, schema, max_tokens=2048):
+        def ask(self, system, prompt, image, schema=None, max_tokens=2048):
             if not tally.on:
                 return original(self, system, prompt, image, schema, max_tokens)
             most = direct.dollars(self.model, direct.FIXED_INPUT_TOKENS
@@ -145,15 +145,13 @@ class Tally:
             cost = most   # a failed request (a refusal) may be billed: count the most it could cost
             try:
                 reply = original(self, system, prompt, image, schema, max_tokens)
-                stats = self.last_stats or {}
-                cost = direct.dollars(self.model, int(stats.get("input_tokens") or 0),
-                                      int(stats.get("output_tokens") or 0))
+                cost = direct.dollars(self.model, reply.usage.tokens_in, reply.usage.tokens_out)
                 return reply
             finally:
                 with tally._lock:
                     tally.reserved -= most
                     tally.dollars += cost
-        vision.AnthropicVision.ask_json = ask_json
+        vision.AnthropicVision.ask = ask
 
 
 def family(kind: str) -> str:

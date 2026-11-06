@@ -11,6 +11,7 @@ import pypdfium2 as pdfium
 import pytest
 
 from reflow import checkout
+from reflow.analyze.vision import Reply
 from reflow.extract.forms import read_widgets
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.names import ASSIST_CACHE
@@ -211,16 +212,15 @@ def test_the_timed_provider_writes_one_row_per_call_even_when_it_fails():
 
     class Inner:
         cache_id = "m"
-        last_confidence = 0.5
 
         def choose(self, question, image, crop):
             if image == b"bad":
                 raise ev.ProviderError("no")
-            return "field"
+            return Reply("field", confidence=0.5)
 
     rows: list[dict] = []
     timed = ev.TimedProvider(Inner(), "w4-scan", rows)
-    assert timed.choose(Q(), b"", None) == "field" and timed.last_confidence == 0.5
+    assert timed.choose(Q(), b"", None) == Reply("field", confidence=0.5)
     with pytest.raises(ev.ProviderError):
         timed.choose(Q(), b"bad", None)
     assert [(r["form"], r["model"], r["kind"], r["page"], r["answer"]) for r in rows] == [

@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
-from reflow.analyze import label_assist, structure_assist  # noqa: E402
+from reflow.analyze import ask, structure_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import HEADING_ROLES, Document, Node, Role  # noqa: E402
 from reflow import checkout, providers  # noqa: E402
@@ -83,7 +83,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
             rules_doc, assisted_doc = Document.from_json(text), Document.from_json(text)
             sha = str(rules_doc.meta.get("sha256", ""))
             asked = {q.node for q in structure_assist.questions(rules_doc)
-                     if structure_assist.cache_key(sha, q, model) in label_assist.load_cache(cache_path)}
+                     if structure_assist.cache_key(sha, q, model) in ask.load_cache(cache_path)}
             # Replay only: provider None never calls out; image_for is never reached.
             structure_assist.assist(assisted_doc, None, cache_path, model=model,
                                     image_for=lambda q: (_ for _ in ()).throw(AssertionError("no call")))
@@ -101,7 +101,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str]
     """Convert each labelled form with the assist on and REAL model calls, rewrite the cache from
     the answers and return the per-form stats."""
     spec = json.loads(labels_path.read_text())["forms"]
-    cache = {k: v for k, v in label_assist.load_cache(cache_path).items()
+    cache = {k: v for k, v in ask.load_cache(cache_path).items()
              if v.get("prompt_version") == structure_assist.STRUCTURE_PROMPT_VERSION}
     stats = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -112,7 +112,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str]
             summary = convert(checkout.sample(REPO, entry["pdf"]), out, page_images=False, jobs=1,
                               assist_structure=True, **options)
             stats[form] = summary.structure_assist
-            cache.update(label_assist.load_cache(out / ASSIST_CACHE))
+            cache.update(ask.load_cache(out / ASSIST_CACHE))
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     return stats
 

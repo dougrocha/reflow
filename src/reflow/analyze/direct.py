@@ -41,8 +41,8 @@ from typing import TYPE_CHECKING, Protocol
 
 from reflow.providers import PRICES, provider_of
 from reflow.analyze import direct_html
-from reflow.analyze.vision import (OllamaVision, ProviderError, ProviderUnavailable,
-                                   VisionImage)
+from reflow.analyze.vision import (OCR_PROMPT, AnthropicVision, OllamaVision, ProviderError,
+                                   Reply, VisionImage)
 from reflow.model import Fact, Node, Role, Source
 from reflow.run import DIRECT_PROMPTS
 
@@ -56,6 +56,8 @@ MAX_TOKENS = 16000      # the longest answer: a dense table page runs to about 1
 MAX_TEXT_CHARS = 40000  # of a page's text layer sent
 RETRIES = 2             # more requests for a page whose answer failed
 TIMEOUT = 600.0         # seconds per Ollama request
+OLLAMA_MAX_TOKENS = 8192   # the longest answer a local model is asked for
+OLLAMA_NUM_CTX = 16384     # Ollama's default 4,096 would cut the picture and the text layer
 # The most one request can send besides its text layer: the picture (at most 1568 x 1568 px,
 # 750 px a token: 3,278) and the prompts. A token is at least one byte, so the text layer adds at
 # most its UTF-8 length. The cap reserves this, and MAX_TOKENS out, for each request in flight,
@@ -148,8 +150,6 @@ def prompt_id(variant: str) -> str:
     id #276's answers were cached under), "html-forms-1" for another."""
     return f"html-{PROMPT_VERSION}" if variant == "base" else f"html-{variant}-{PROMPT_VERSION}"
 
-OCR_PROMPT = "Text Recognition:"   # glm-ocr's own task prompt; it answers in markdown
-
 
 class BilledError(ProviderError):
     """An answer that was paid for but cannot be used (a refusal, an empty answer)."""
@@ -221,101 +221,62 @@ def user_text(page: PageInput) -> str:
     return f"{where} Its text layer:\n<text-layer>\n{page.text}\n</text-layer>"
 
 
+def reading_of(model: str, reply: Reply, markdown: bool, start: float) -> Reading:
+    """The page's Reading from a model's reply; an empty answer is billed all the same."""
+    usage = reply.usage
+    cost = dollars(model, usage.tokens_in, usage.tokens_out)
+    if not reply.text.strip():
+        raise BilledError("the answer has no text", cost)
+    return Reading(reply.text, markdown, usage.tokens_in, usage.tokens_out, cost,
+                   time.monotonic() - start, reply.truncated)
+
+
 class AnthropicReader:
-    """A Claude model through the Messages API (the `anthropic` SDK, imported on the first
-    request), with the user's own ANTHROPIC_API_KEY."""
+    """A Claude model through the Messages API (analyze.vision.AnthropicVision), with the user's
+    own ANTHROPIC_API_KEY."""
     provider = "anthropic"
     reads_text = True
 
     def __init__(self, model: str, client: object | None = None,
                  variant: str = DEFAULT_PROMPT) -> None:
         self.model = model
+        self.vision = AnthropicVision(model, client, flag="--engine direct with a Claude model")
         self.system = PROMPTS[variant]
         self.prompt = prompt_id(variant)
-        self._client = client
-        self._lock = threading.Lock()
-
-    def _sdk_client(self):
-        try:
-            import anthropic
-        except ImportError:
-            raise ProviderUnavailable(
-                "--engine direct with a Claude model needs the anthropic package (uv sync "
-                "--extra anthropic) and ANTHROPIC_API_KEY.") from None
-        with self._lock:
-            if self._client is None:
-                if not os.environ.get("ANTHROPIC_API_KEY"):
-                    raise ProviderUnavailable(
-                        "--engine direct with a Claude model needs ANTHROPIC_API_KEY, which is "
-                        "not set. Put it in the checkout's .env and run with env $(cat .env).")
-                self._client = anthropic.Anthropic()
-        return anthropic, self._client
 
     def read(self, page: PageInput) -> Reading:
-        anthropic, client = self._sdk_client()
         start = time.monotonic()
         try:
-            response = client.messages.create(
-                model=self.model, max_tokens=MAX_TOKENS, system=self.system,
-                output_config={"effort": "low"},
-                messages=[{"role": "user", "content": [
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                                 "data": VisionImage(page.image, "image/png").b64()}},
-                    {"type": "text", "text": user_text(page)}]}])
-        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
-            raise ProviderUnavailable(f"Anthropic rejected the credentials: {e}") from e
-        except anthropic.AnthropicError as e:
-            raise ProviderError(f"Anthropic request failed: {e}") from e
-        usage = response.usage
-        tokens_in = int(getattr(usage, "input_tokens", 0) or 0)
-        tokens_out = int(getattr(usage, "output_tokens", 0) or 0)
-        cost = dollars(self.model, tokens_in, tokens_out)
-        if response.stop_reason == "refusal":
-            raise BilledError("model stopped: refusal", cost)
-        text = "".join(b.text for b in response.content if b.type == "text")
-        if not text.strip():
-            raise BilledError("the answer has no text", cost)
-        return Reading(text, False, tokens_in, tokens_out, cost, time.monotonic() - start,
-                       response.stop_reason == "max_tokens")
+            reply = self.vision.ask(self.system, user_text(page),
+                                    VisionImage(page.image, "image/png"), None, MAX_TOKENS)
+        except ProviderError as e:
+            if e.usage is None:
+                raise
+            raise BilledError(str(e), dollars(self.model, e.usage.tokens_in,
+                                              e.usage.tokens_out)) from e
+        return reading_of(self.model, reply, False, start)
 
 
 class OllamaReader:
-    """A model on the local Ollama server (stdlib HTTP, under the GPU lease). glm-ocr gets the
-    picture alone with its own task prompt and answers in markdown; any other model gets the
-    system prompt, the picture and the text layer, and answers in HTML."""
+    """A model on the local Ollama server (analyze.vision.OllamaVision, under the GPU lease).
+    glm-ocr gets the picture alone with its own task prompt and answers in markdown; any other
+    model gets the system prompt, the picture and the text layer, and answers in HTML."""
     provider = "ollama"
 
     def __init__(self, model: str, host: str | None = None, variant: str = DEFAULT_PROMPT) -> None:
         self.model = model
-        self.vision = OllamaVision(model, host, TIMEOUT, keep_alive="10m")
+        self.vision = OllamaVision(model, host, TIMEOUT)
         self.ocr = model.split(":", 1)[0].lower() == "glm-ocr"
         self.reads_text = not self.ocr
         self.system = PROMPTS[variant]
         self.prompt = f"glm-ocr-{PROMPT_VERSION}" if self.ocr else prompt_id(variant)
 
-    def payload(self, page: PageInput) -> dict:
-        image = VisionImage(page.image, "image/png").b64()
-        if self.ocr:
-            messages = [{"role": "user", "content": OCR_PROMPT, "images": [image]}]
-        else:
-            messages = [{"role": "system", "content": self.system},
-                        {"role": "user", "content": user_text(page), "images": [image]}]
-        return {"model": self.model, "stream": False, "think": False, "keep_alive": "10m",
-                "options": {"temperature": 0, "seed": 0, "num_ctx": 16384,
-                            "num_predict": 8192},
-                "messages": messages}
-
     def read(self, page: PageInput) -> Reading:
         start = time.monotonic()
-        data = self.vision.post(self.payload(page))
-        message = data.get("message") if isinstance(data, dict) else None
-        text = message.get("content", "") if isinstance(message, dict) else ""
-        if not text.strip():
-            raise ProviderError("the answer has no text")
-        tokens_in = int(data.get("prompt_eval_count") or 0)
-        tokens_out = int(data.get("eval_count") or 0)
-        return Reading(text, self.ocr, tokens_in, tokens_out, 0.0, time.monotonic() - start,
-                       data.get("done_reason") == "length")
+        system, prompt = ("", OCR_PROMPT) if self.ocr else (self.system, user_text(page))
+        reply = self.vision.ask(system, prompt, VisionImage(page.image, "image/png"), None,
+                                OLLAMA_MAX_TOKENS, OLLAMA_NUM_CTX)
+        return reading_of(self.model, reply, self.ocr, start)
 
 
 def make_reader(model: str, variant: str = DEFAULT_PROMPT) -> Reader:

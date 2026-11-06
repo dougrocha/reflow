@@ -11,6 +11,7 @@ import pytest
 from reflow import checkout
 from reflow.providers import ASSIST_MODELS
 from reflow.analyze import structure_assist as sa
+from reflow.analyze.vision import Reply
 from reflow.convert import convert
 from reflow.names import ASSIST_CACHE
 
@@ -71,7 +72,7 @@ def test_convert_is_off_by_default_and_replays_the_cache_when_on(tmp_path):
 
         def choose(self, question, *a):
             assert question.text in self.NEW, "a replayed answer must not call the provider"
-            return "heading"
+            return Reply("heading")
 
     on = convert(PDF, out, page_images=False, assist_structure=True,
                   assist_provider="anthropic", label_provider=Refuse())

@@ -39,7 +39,8 @@ from reflow.analyze.layout import analyze, caption_for
 from reflow.analyze.table_evidence import compare, node_text
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
-from reflow.model import HEADING_BY_LEVEL, HEADING_ROLES, Node, PageInfo, PageKind, Role, Source
+from reflow.model import (FACT_SCAN_FIELDS, HEADING_BY_LEVEL, HEADING_ROLES, Node, PageInfo, PageKind,
+                          Role, Source)
 
 # Routing rules (see the module docstring).
 MIN_VECTOR_FIGURES = 1
@@ -75,7 +76,7 @@ def route(info: dict, page_infos: list[PageInfo]) -> Routing:
     kinds = {p.number: p.kind for p in page_infos}
     # A scan OCR recognized is re-read as MIXED, so its kind does not keep it from Docling; the
     # fields found on it (analyze.scan_fields) exist only in the heuristic layout.
-    fielded = {p.number for p in page_infos if any(f.code == "scan-fields" for f in p.facts)}
+    fielded = {p.number for p in page_infos if any(f.code == FACT_SCAN_FIELDS for f in p.facts)}
     routing = Routing()
     for n, s in info.get("pages", {}).items():
         if kinds.get(n) in (PageKind.SCANNED, PageKind.EMPTY) or n in fielded:

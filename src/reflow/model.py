@@ -66,6 +66,13 @@ class Source(StrEnum):
     HUMAN = "human"
 
 
+# Codes of the page facts that one pass writes and a later one reads by name.
+FACT_OCR_PAGE = "ocr-page"          # OCR read the page (ingest.ocr)
+FACT_OCR_MISSING = "ocr-missing"    # an image-only page nobody read
+FACT_SCAN_NOISY = "scan-noisy"      # a grainy scan no figure was looked for in (page_integrity)
+FACT_SCAN_FIELDS = "scan-fields"    # fields found on a scan by reading its image (scan_fields)
+
+
 class PageKind(StrEnum):
     BORN_DIGITAL = "born_digital"
     SCANNED = "scanned"
@@ -260,6 +267,33 @@ def figure_role(node: Node) -> FigureRole:
     if node.attrs.get("kind") == "logo":
         return "logo"
     return "content"
+
+
+# A node a model wrote or changed carries attrs["provenance"] AI_DRAFTED and attrs["reviewed"]
+# False until a reviewer settles it (decisions then set "reviewer" and True), and an AI_DRAFTED
+# fact that review shows as a warning.
+AI_DRAFTED = "ai-drafted"
+
+
+def ai_draft_attrs() -> dict[str, Any]:
+    return {"provenance": AI_DRAFTED, "reviewed": False}
+
+
+def mark_ai_draft(node: Node, detail: str = "", **data: Any) -> None:
+    """Label `node` as a model's draft, with its AI_DRAFTED fact unless it has one."""
+    node.attrs.update(ai_draft_attrs())
+    if not any(f.code == AI_DRAFTED for f in node.facts):
+        node.fact(AI_DRAFTED, Source.LLM, detail, **data)
+
+
+def is_ai_draft(node: Node) -> bool:
+    return node.attrs.get("provenance") == AI_DRAFTED
+
+
+def is_model_text(node: Node) -> bool:
+    """Whether the text is a model's, not the document's own: a draft, or anything marked
+    unreviewed."""
+    return is_ai_draft(node) or node.attrs.get("reviewed") is False
 
 
 NodeAttrs = TypedDict("NodeAttrs", {

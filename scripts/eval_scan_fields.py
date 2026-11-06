@@ -48,7 +48,7 @@ sys.path.insert(0, str(REPO / "tests"))
 from eval_label_assist import norm  # noqa: E402
 from prosepage import PROSE_EDGES, list_page, prose_page  # noqa: E402
 
-from reflow.analyze import label_assist, scan_rules  # noqa: E402
+from reflow.analyze import ask, label_assist, scan_rules  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
@@ -217,7 +217,6 @@ class Refuse:
     """The provider of a replay: a question the cache cannot answer fails and nothing is sent."""
 
     cache_id = ""
-    last_confidence = None
 
     def choose(self, question, image, crop):
         raise ProviderError("replay only: a call would reach a model")
@@ -238,7 +237,7 @@ def _read(out: Path) -> Document:
 
 
 def cached_for(cache_path: Path, model: str) -> int:
-    return sum(1 for e in label_assist.load_cache(cache_path).values()
+    return sum(1 for e in ask.load_cache(cache_path).values()
                if isinstance(e, dict) and e.get("model") == model)
 
 
@@ -279,16 +278,13 @@ class TimedProvider:
         self.inner, self.form, self.rows = inner, form, rows
         self.cache_id = inner.cache_id
 
-    @property
-    def last_confidence(self):
-        return getattr(self.inner, "last_confidence", None)
-
     def choose(self, question, image, crop):
-        kind = "label" if isinstance(question, label_assist.Question) else "scan-field"
+        kind = "label" if isinstance(question, label_assist.LabelQuestion) else "scan-field"
         start, answer = time.perf_counter(), "error"
         try:
-            answer = self.inner.choose(question, image, crop)
-            return answer
+            reply = self.inner.choose(question, image, crop)
+            answer = reply.text
+            return reply
         finally:
             self.rows.append({"form": self.form, "model": self.cache_id, "kind": kind, "page": question.page,
                               "seconds": round(time.perf_counter() - start, 3), "answer": answer})
@@ -300,7 +296,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, calls_csv: Path
     """Convert each labelled form with the assist on and REAL model calls; append the calls to the CSV and
     merge the answers into the cache file. Returns the per-form scan-field stats."""
     model = providers.resolve_model(provider, model)
-    cache = label_assist.load_cache(cache_path)
+    cache = ask.load_cache(cache_path)
     rows: list[dict] = []
     stats = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -310,9 +306,9 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, calls_csv: Path
             out = Path(tmp) / form
             summary = convert(checkout.sample(REPO, entry["pdf"]), out, page_images=False, jobs=1, assist_scan_fields=True,
                               assist_provider=provider, assist_model=model, assist_scan_fields_max_calls=max_calls,
-                              label_provider=TimedProvider(label_assist.make_provider(provider, model), form, rows))
+                              label_provider=TimedProvider(ask.make_provider(provider, model), form, rows))
             stats[form] = getattr(summary, "scan_fields", {})
-            cache.update(label_assist.load_cache(out / ASSIST_CACHE))
+            cache.update(ask.load_cache(out / ASSIST_CACHE))
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     fresh = not calls_csv.exists()
     calls_csv.parent.mkdir(parents=True, exist_ok=True)

@@ -1,8 +1,8 @@
 """Asking a vision model one question about one picture: the transport, and nothing about forms
 or figures.
 
-Both opt-in AI routes use it: the form-label assist (analyze.label_assist) and figure alt text
-(analyze.enrich). OllamaVision talks to a local Ollama server over HTTP (stdlib only), so nothing
+Every opt-in AI route that sends a picture uses it: the assists (label, structure, page vision,
+form repair, transcription), figure alt text, polish and the direct engine. OllamaVision talks to a local Ollama server over HTTP (stdlib only), so nothing
 leaves the machine. AnthropicVision uses the Anthropic Messages API with the user's own key; the
 `anthropic` SDK is imported only on the first request, so the package is optional, and a fully
 cached run needs neither the SDK nor the key. Neither does any I/O when it is constructed.
@@ -17,9 +17,10 @@ import base64
 import json
 import os
 import re
+import threading
 import urllib.parse
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from reflow import budget
 
@@ -33,6 +34,9 @@ DECISION_QUESTION = "answer"   # the name of the one question sent to a decision
 # answers. An assistant turn that closes an empty think block makes it answer at once.
 EMPTY_THINK_MODELS = frozenset({"qwen3-vl"})
 EMPTY_THINK = "<think>\n\n</think>\n\n"
+# The task prompt of the OCR models (glm-ocr, MiniCPM-OCR, per OpenBMB's docs): a plain-text or
+# markdown answer, no system turn.
+OCR_PROMPT = "Text Recognition:"
 OLLAMA_TIMEOUT = 180.0   # seconds per question; a cold model load is the slow part
 
 
@@ -42,7 +46,11 @@ class ProviderUnavailable(Exception):
 
 class ProviderError(Exception):
     """One question to a model went unanswered (a figure keeps its placeholder, a form label
-    stays the rules' choice)."""
+    stays the rules' choice). `usage` is what a request that was paid for but refused used."""
+
+    def __init__(self, message: str, usage: Usage | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
 
 
 def first_json_object(text: str) -> dict:
@@ -56,6 +64,18 @@ def first_json_object(text: str) -> dict:
         raise ProviderError(f"invalid JSON: {e}") from e
 
 
+def loads_unique(text: str) -> object:
+    """json.loads, but a key given twice (which json.loads would resolve to its last value) is
+    an error. Raises ValueError."""
+    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        keys = [k for k, _ in pairs]
+        if len(set(keys)) != len(keys):
+            raise ValueError(f"a key given twice in {keys}")
+        return dict(pairs)
+
+    return json.loads(text, object_pairs_hook=unique)
+
+
 @dataclass(frozen=True)
 class VisionImage:
     data: bytes
@@ -66,9 +86,22 @@ class VisionImage:
 
 
 @dataclass(frozen=True)
+class Usage:
+    tokens_in: int = 0
+    tokens_out: int = 0
+    stats: Mapping[str, object] = field(default_factory=dict)   # what the server reported, whole
+
+
+@dataclass(frozen=True)
 class Reply:
-    text: str          # the model's answer, constrained by the schema
-    truncated: bool    # the answer stopped at the token limit
+    text: str                       # the model's answer: the schema's JSON, or raw text
+    truncated: bool = False         # the answer stopped at the token limit
+    usage: Usage = Usage()
+    confidence: float | None = None   # a decision model's confidence in its choice
+
+
+def _count(value: object) -> int:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
 def is_decision_model(model: str) -> bool:
@@ -87,17 +120,15 @@ class OllamaVision:
     """A local Ollama server (stdlib urllib). Chat models use `POST {OLLAMA_HOST}/api/chat`: the
     picture goes in the message's `images` and the answer schema in `format`; thinking is off.
     Decision models (DECISION_MODELS) use `POST /v1/systemone`: one `choice` question, answered
-    with the chosen option and a confidence, kept in `last_confidence`. Temperature 0 and a fixed
-    seed make a run repeatable. `last_stats` holds the numbers Ollama reported for the last
-    request (token counts and durations), for benchmarks."""
+    with the chosen option and a confidence. Temperature 0 and a fixed seed make a run
+    repeatable. Each answer is a Reply that carries the tokens used and the numbers Ollama
+    reported (counts and durations), for benchmarks."""
 
     def __init__(self, model: str, host: str | None = None, timeout: float = OLLAMA_TIMEOUT,
                  keep_alive: str = "10m") -> None:
         self.cache_id = self.model = model
         self.host, self.timeout, self.keep_alive = host, timeout, keep_alive
         self.decision = is_decision_model(model)
-        self.last_confidence: float | None = None
-        self.last_stats: dict = {}
 
     def url(self) -> str:
         host = (self.host or os.environ.get("OLLAMA_HOST") or "").strip() or "localhost:11434"
@@ -115,17 +146,25 @@ class OllamaVision:
         host = urllib.parse.urlsplit(self.url()).hostname or ""
         return host in ("localhost", "127.0.0.1", "::1") or host.startswith("127.")
 
-    def chat_payload(self, system: str, prompt: str, image: VisionImage, schema: dict,
-                     max_tokens: int | None = None) -> dict:
-        messages = [{"role": "system", "content": system},
-                    {"role": "user", "content": prompt, "images": [image.b64()]}]
+    def chat_payload(self, system: str, prompt: str, image: VisionImage, schema: dict | None = None,
+                     max_tokens: int | None = None, num_ctx: int | None = None) -> dict:
+        """The /api/chat body. `schema` None asks for raw text; an empty `system` sends no system
+        turn (an OCR model's own task prompt is the user turn). `num_ctx` raises Ollama's
+        context past its 4,096-token default, which cuts a longer prompt without a word."""
+        messages = [{"role": "system", "content": system}] if system else []
+        messages.append({"role": "user", "content": prompt, "images": [image.b64()]})
         if needs_empty_think(self.model):
             messages.append({"role": "assistant", "content": EMPTY_THINK})
         options: dict = {"temperature": 0, "seed": 0}
         if max_tokens:
             options["num_predict"] = max_tokens
-        return {"model": self.model, "stream": False, "think": False, "format": schema,
-                "keep_alive": self.keep_alive, "options": options, "messages": messages}
+        if num_ctx:
+            options["num_ctx"] = num_ctx
+        payload = {"model": self.model, "stream": False, "think": False,
+                   "keep_alive": self.keep_alive, "options": options, "messages": messages}
+        if schema is not None:
+            payload["format"] = schema
+        return payload
 
     def decision_payload(self, instructions: str, state: str, image: VisionImage,
                          criteria: Mapping[str, str]) -> dict:
@@ -140,8 +179,6 @@ class OllamaVision:
         import urllib.error
         import urllib.request
 
-        self.last_confidence = None
-        self.last_stats = {}
         request = urllib.request.Request(self.url(), json.dumps(payload).encode(),
                                          {"Content-Type": "application/json"})
         try:
@@ -166,35 +203,37 @@ class OllamaVision:
         except ValueError as e:
             raise ProviderError(f"Ollama sent a reply that is not JSON: {e}") from e
 
-    def ask_json(self, system: str, prompt: str, image: VisionImage, schema: dict,
-                 max_tokens: int | None = None) -> Reply:
-        """A chat model's answer, constrained to `schema`."""
-        data = self.post(self.chat_payload(system, prompt, image, schema, max_tokens))
-        if isinstance(data, dict):
-            self.last_stats = {k: v for k, v in data.items() if k.endswith(("_count", "_duration"))}
-        message = data.get("message") if isinstance(data, dict) else None
+    def ask(self, system: str, prompt: str, image: VisionImage, schema: dict | None = None,
+            max_tokens: int | None = None, num_ctx: int | None = None) -> Reply:
+        """A chat model's answer, constrained to `schema` (raw text when it is None)."""
+        data = self.post(self.chat_payload(system, prompt, image, schema, max_tokens, num_ctx))
+        if not isinstance(data, dict):
+            raise ProviderError("Ollama's reply is not a JSON object")
+        message = data.get("message")
         text = message.get("content", "") if isinstance(message, dict) else ""
-        truncated = isinstance(data, dict) and data.get("done_reason") == "length"
-        return Reply(text or "", truncated)
+        stats = {k: v for k, v in data.items() if k.endswith(("_count", "_duration"))}
+        usage = Usage(_count(data.get("prompt_eval_count")), _count(data.get("eval_count")), stats)
+        return Reply(text or "", data.get("done_reason") == "length", usage)
 
     def choose(self, instructions: str, state: str, image: VisionImage,
-               criteria: Mapping[str, str]) -> str:
-        """A decision model's chosen option, one of `criteria`, with its confidence kept."""
+               criteria: Mapping[str, str]) -> Reply:
+        """A decision model's chosen option, one of `criteria` (the reply's text), with its
+        confidence."""
         data = self.post(self.decision_payload(instructions, state, image, criteria))
         answers = data.get("answers") if isinstance(data, dict) else None
         answer = answers.get(DECISION_QUESTION) if isinstance(answers, dict) else None
         if not isinstance(answer, dict) or answer.get("type") != "choice":
             raise ProviderError("Ollama's decision reply has no choice answer")
-        usage = data.get("usage") if isinstance(data, dict) else None
-        self.last_stats = {"usage": usage if isinstance(usage, dict) else {},
-                           "probabilities": answer.get("probabilities")}
+        used = data.get("usage") if isinstance(data, dict) else None
+        used = used if isinstance(used, dict) else {}
+        usage = Usage(_count(used.get("input_tokens")), _count(used.get("output_tokens")),
+                      {"usage": used, "probabilities": answer.get("probabilities")})
         choice = answer.get("choice")
         if choice not in criteria:
             raise ProviderError(f"reply names {choice!r}, which was not offered")
         confidence = answer.get("confidence")
-        if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
-            self.last_confidence = float(confidence)
-        return choice
+        known = isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
+        return Reply(choice, False, usage, float(confidence) if known else None)
 
 
 def unload_ollama(host: str | None = None) -> None:
@@ -220,19 +259,16 @@ def unload_ollama(host: str | None = None) -> None:
 
 
 class AnthropicVision:
-    """Structured output from the Anthropic Messages API (official SDK, imported lazily), with the
-    user's own ANTHROPIC_API_KEY. `flag` and `off` name the option that chose it and how to
-    turn it off, for the messages a missing package or key raises."""
+    """Answers from the Anthropic Messages API (official SDK, imported lazily), with the user's
+    own ANTHROPIC_API_KEY. `flag` names the option that chose it, for the messages a missing
+    package or key raises."""
 
     def __init__(self, model: str, client: object | None = None, *,
-                 flag: str = "--assist-provider anthropic",
-                 off: str = "rerun without --assist-labels/--assist-structure",
-                 fallback: str = "the default --assist-provider ollama") -> None:
+                 flag: str = "--assist-provider anthropic") -> None:
         self.cache_id = self.model = model
         self._client = client
-        self.flag, self.off, self.fallback = flag, off, fallback
-        self.last_confidence: float | None = None
-        self.last_stats: dict = {}
+        self.flag = flag
+        self._lock = threading.Lock()
 
     def _sdk(self):
         try:
@@ -240,24 +276,27 @@ class AnthropicVision:
         except ImportError:
             raise ProviderUnavailable(
                 f"{self.flag} needs the anthropic package, which is not installed. Install it "
-                f"(paru -S python-anthropic) and set ANTHROPIC_API_KEY, or use {self.fallback}."
-            ) from None
-        if not self._client and not os.environ.get("ANTHROPIC_API_KEY"):
-            raise ProviderUnavailable(
-                f"{self.flag} needs ANTHROPIC_API_KEY, which is not set. Export your Anthropic "
-                f"API key, or {self.off}.")
-        return anthropic
+                "(paru -S python-anthropic) and set ANTHROPIC_API_KEY.") from None
+        with self._lock:
+            if not self._client:
+                if not os.environ.get("ANTHROPIC_API_KEY"):
+                    raise ProviderUnavailable(
+                        f"{self.flag} needs ANTHROPIC_API_KEY, which is not set. Export your "
+                        "Anthropic API key.")
+                self._client = anthropic.Anthropic()
+        return anthropic, self._client
 
-    def ask_json(self, system: str, prompt: str, image: VisionImage, schema: dict,
-                 max_tokens: int = 2048) -> Reply:
-        anthropic = self._sdk()
+    def ask(self, system: str, prompt: str, image: VisionImage, schema: dict | None = None,
+            max_tokens: int = 2048) -> Reply:
+        """The model's answer, constrained to `schema` (raw text when it is None). A refusal
+        raises ProviderError carrying the usage it was billed."""
+        anthropic, client = self._sdk()
+        output = {"effort": "low"}
+        if schema is not None:
+            output["format"] = {"type": "json_schema", "schema": schema}
         try:
-            client = self._client or anthropic.Anthropic()
-            self._client = client
             response = client.messages.create(
-                model=self.model, max_tokens=max_tokens, system=system,
-                output_config={"effort": "low",
-                               "format": {"type": "json_schema", "schema": schema}},
+                model=self.model, max_tokens=max_tokens, system=system, output_config=output,
                 messages=[{"role": "user", "content": [
                     {"type": "image", "source": {"type": "base64", "media_type": image.media_type,
                                                  "data": image.b64()}},
@@ -266,11 +305,12 @@ class AnthropicVision:
             raise ProviderUnavailable(f"Anthropic rejected the credentials: {e}") from e
         except anthropic.AnthropicError as e:
             raise ProviderError(f"Anthropic request failed: {e}") from e
+        used = getattr(response, "usage", None)
+        tokens_in = _count(getattr(used, "input_tokens", None))
+        tokens_out = _count(getattr(used, "output_tokens", None))
+        usage = Usage(tokens_in, tokens_out,
+                      {"input_tokens": tokens_in, "output_tokens": tokens_out})
         if response.stop_reason == "refusal":
-            raise ProviderError("model stopped: refusal")
-        usage = getattr(response, "usage", None)
-        self.last_stats = ({"input_tokens": getattr(usage, "input_tokens", None),
-                            "output_tokens": getattr(usage, "output_tokens", None)}
-                           if usage is not None else {})
-        text = next((b.text for b in response.content if b.type == "text"), "")
-        return Reply(text, response.stop_reason == "max_tokens")
+            raise ProviderError("model stopped: refusal", usage)
+        text = "".join(b.text for b in response.content if b.type == "text")
+        return Reply(text, response.stop_reason == "max_tokens", usage)

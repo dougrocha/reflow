@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from reflow.analyze import (
+    ask,
     assist,
     confidence,
     decisions,
@@ -49,18 +50,18 @@ SCHEMA = 1   # of MODEL_JSON
 class Providers:
     """The models a conversion may ask, made before anything is written, so ProviderUnavailable
     comes first. Transcription (assist, local only) and figure description (alt_text) share one
-    LocalProvider, one copy of the model, when both are local. `label` and `page_vision` replace
+    ModelProvider, one copy of the model, when both are local. `label` and `page_vision` replace
     the assist provider and the local page-vision model (tests)."""
     transcriber: enrich.Provider | None
     alt: enrich.Provider
     options: Options
-    label: label_assist.LabelProvider | None = None
+    label: ask.ChoiceProvider | None = None
     page_vision: page_vision.PageProvider | None = None
     direct: direct.Reader | None = None       # replaces the direct engine's model (tests)
     polish: direct.Reader | None = None       # replaces the polish model (tests)
 
     @classmethod
-    def make(cls, opts: Options, label: label_assist.LabelProvider | None = None,
+    def make(cls, opts: Options, label: ask.ChoiceProvider | None = None,
              page_vision: page_vision.PageProvider | None = None,
              direct: direct.Reader | None = None,
              polish: direct.Reader | None = None) -> Providers:
@@ -74,15 +75,15 @@ class Providers:
             alt = make_provider(opts.alt_text, **model)
         return cls(transcriber, alt, opts, label, page_vision, direct, polish)
 
-    def ask(self) -> label_assist.LabelProvider:
-        return self.label or label_assist.make_provider(self.options.assist_provider,
+    def ask(self) -> ask.ChoiceProvider:
+        return self.label or ask.make_provider(self.options.assist_provider,
                                                         self.options.assist_model_id)
 
     def vision(self) -> page_vision.PageProvider:
         return self.page_vision or page_vision.make_provider(self.options.assist_page_vision_model)
 
     def close(self) -> None:
-        """Unload the local models and give back their GPU lease (enrich.LocalProvider.close).
+        """Unload the local models and give back their GPU lease (analyze.local_model.LocalModel.close).
         Idempotent: `finish` closes each once it is done with it, and convert again at the end."""
         for provider in (self.transcriber, self.alt):
             _close(provider)

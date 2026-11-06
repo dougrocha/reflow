@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING
 
 from reflow import geometry
 from reflow.analyze import scan_rules
-from reflow.model import BBox, Document, PageInfo, Role, Source
+from reflow.model import FACT_OCR_PAGE, BBox, Document, PageInfo, Role, Source
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -100,6 +100,9 @@ class Region:
     inked: int = 0                  # of those cells, the ones that hold ink, read or not
     controls: tuple[Control, ...] = ()
 
+    def crop_box(self, page_size: tuple[float, float]) -> BBox:
+        return self.bbox
+
 
 @dataclass(frozen=True)
 class Skip:
@@ -126,7 +129,7 @@ class Text:
 
 def origin(info: PageInfo, ocr_nodes: bool) -> Origin | None:
     """Where the page's text came from, or None for a born-digital page's own text."""
-    if any(f.code in ("ocr-page", "ocr-band-missing") for f in info.facts):
+    if any(f.code in (FACT_OCR_PAGE, "ocr-band-missing") for f in info.facts):
         return Origin.OCR
     if ocr_nodes:
         return Origin.OCR_LAYER
