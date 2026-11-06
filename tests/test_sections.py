@@ -1,4 +1,4 @@
-"""Sections in the tree (phase-next U21; #59)."""
+"""Sections in the tree."""
 
 from __future__ import annotations
 

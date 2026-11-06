@@ -554,7 +554,7 @@ def test_a_spanning_heading_outside_the_cells_is_added_with_a_colspan():
 
 def test_cell_words_take_the_case_of_the_text_lines():
     # ADA dental claim form p1: the cells' reader maps small-capital glyphs one by one and
-    # gave "OTHER COVERAgE"; the text layer's /ActualText says "other coverage" (#164).
+    # gave "OTHER COVERAgE"; the text layer's /ActualText says "other coverage".
     grid = [[(100, 100, 250, 130), (250, 100, 400, 130)]]
     table = _ruled([["OTHER COVERAgE (Mark box) 4. Dental?", "Medical?"]], grid,
                    bbox=(100, 100, 400, 130))

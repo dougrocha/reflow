@@ -1,4 +1,4 @@
-"""Docling's real output against the heuristic engine's geometry and order (#58).
+"""Docling's real output against the heuristic engine's geometry and order.
 
 The unit tests of the Docling order comparison use made-up nodes. These run Docling itself
 (hybrid.docling_nodes, the call analyze_hybrid makes) on one page of an untagged sample and
@@ -57,8 +57,9 @@ def test_docling_geometry_and_pages_line_up(converter):
     nodes, ours, theirs = _page_blocks(converter, "resnet.pdf", 1)
     assert nodes and {part.page for node in nodes for part in node.walk()} == {1}
     assert ours and theirs
-    matched = sum(oe._match(block, theirs) is not None for block in ours)
-    assert matched >= MATCHED_SHARE * len(ours), f"{matched} of {len(ours)} blocks matched"
+    verdict = oe.compare_page(1, Source.DOCLING, ours, theirs)
+    assert verdict is not None, "too few matched blocks to compare"
+    assert verdict.matched >= MATCHED_SHARE * len(ours), f"{verdict.matched} of {len(ours)} blocks matched"
 
 
 def test_docling_order_agrees_on_a_single_column_page(converter):

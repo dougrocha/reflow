@@ -1,4 +1,4 @@
-"""Heuristics + AI polish (analyze.polish, #280): the page the model reads, each edit and its
+"""Heuristics + AI polish (analyze.polish): the page the model reads, each edit and its
 checks, the AI-drafted label, and a whole conversion with a fake model."""
 
 from __future__ import annotations

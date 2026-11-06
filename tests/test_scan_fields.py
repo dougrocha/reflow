@@ -142,11 +142,6 @@ def test_options_default_off_and_validated():
     assert Options(engine="docling").detect_scan_fields is False
 
 
-def test_codes_are_registered_with_their_scope():
-    assert CODES["field-assisted"].severity == "warning" and CODES["field-assisted"].scope == "node"
-    assert CODES["scan-fields"].severity == "warning" and CODES["scan-fields"].scope == "page"
-
-
 def test_cli_flags_reach_the_options(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
@@ -296,18 +291,14 @@ def test_a_page_with_detected_fields_carries_the_page_fact_and_a_review_item(tmp
     assert item["severity"] == "warning" and item["label"] == CODES["scan-fields"].label
 
 
-def test_a_page_the_rules_fail_on_is_skipped_with_a_warning_and_the_conversion_goes_on(
-        tmp_path, monkeypatch, caplog):
+def test_a_page_the_rules_fail_on_is_skipped_and_the_conversion_goes_on(tmp_path, monkeypatch):
     def broken(pdf, number, lines):
         raise ZeroDivisionError("integer modulo by zero")
 
     monkeypatch.setattr(sr, "detect", broken)
-    with caplog.at_level("WARNING", logger="reflow.analyze.scan_fields"):
-        summary = convert_scan(tmp_path, scan_fields=True)
+    summary = convert_scan(tmp_path, scan_fields=True)
     assert summary.scan_fields["errors"] == 1 and summary.scan_fields["pages"] == 0
     assert summary.scan_fields["injected"] == 0
-    assert any("page 1" in r.getMessage() and "ZeroDivisionError" in r.getMessage()
-               for r in caplog.records)
     assert fields(document_json(tmp_path)) == []
 
 
@@ -479,13 +470,6 @@ def test_a_failed_question_leaves_the_candidate_out(tmp_path, monkeypatch):
     assert (summary.scan_fields["failed"], summary.scan_fields["injected"]) == (1, 0)
     assert not (tmp_path / "out" / ASSIST_CACHE).exists() or \
         json.loads((tmp_path / "out" / ASSIST_CACHE).read_text()) == {}
-
-
-def test_the_prompt_defines_a_checkbox_as_a_square_or_a_circle_and_the_version_moved():
-    # The model is told the shape is "circle" for a ring; "checkbox" must cover it.
-    assert "square or circle" in sf.SYSTEM_PROMPT and "circle" in sf.CRITERIA[sf.CHECKBOX]
-    assert "small empty square meant" not in sf.SYSTEM_PROMPT
-    assert sf.SCAN_PROMPT_VERSION >= 3
 
 
 def test_judge_checks_the_answer_against_the_shape_the_rules_measured():

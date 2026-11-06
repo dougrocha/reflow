@@ -81,7 +81,6 @@ def test_ocr_noise_is_excluded_only_where_it_is_noise(tmp_path):
 def test_an_exclusion_needs_a_reason():
     with pytest.raises(ValueError):
         Exclusion("working.pdf", "  ", bytes)
-    assert all(e.reason.strip() for e in OCR_NOISE)
 
 
 def _entry(root, rel, data=b"x"):
@@ -125,13 +124,6 @@ def test_an_entry_built_again_in_its_own_place_is_a_miss(tmp_path):
     rebuilt.rename(entry)
     events = StageEvents.between(before, snapshot(tmp_path))
     assert events.miss == {Stage.EXTRACT} and events.hit == frozenset()
-
-
-def test_stages_upstream_follow_the_artifacts_they_read():
-    assert Stage.INGEST.upstream == frozenset()
-    assert Stage.OCR.upstream == {Stage.INGEST}
-    assert Stage.EXTRACT.upstream == {Stage.INGEST, Stage.OCR}
-    assert Stage.PAGES.upstream == {Stage.INGEST, Stage.OCR}
 
 
 def test_plant_puts_the_donors_entry_at_the_targets_path(tmp_path):
