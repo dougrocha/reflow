@@ -17,6 +17,7 @@ from reflow.analyze.rhythm import ocr_page
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.patterns import CODE_START, NUMBER
+from reflow.text_quality import squash
 
 
 # Running headers/footers live in the outer MARGIN fraction of the page height; on a scan, of
@@ -86,7 +87,7 @@ def _margin_key(line: Line, band: Band) -> str | None:
     like one running header."""
     if line.top > band[0] and line.bottom < band[1]:
         return None
-    text = " ".join(line.text.lower().split())
+    text = squash(line.text.lower())
     digits = sum(c.isdigit() for c in text)
     letters = sum(c.isalpha() for c in text)
     if digits <= MAX_DIGIT_SHARE * (digits + letters):
@@ -97,7 +98,7 @@ def _margin_key(line: Line, band: Band) -> str | None:
 def _rotated_key(text: str) -> str:
     """Key for comparing rotated lines across pages: lower case, digits ignored ("Page 3" and
     "Page 4" are one stamp)."""
-    return re.sub(r"\d+", "#", " ".join(text.lower().split()))
+    return re.sub(r"\d+", "#", squash(text.lower()))
 
 
 class Folio(NamedTuple):
@@ -131,7 +132,7 @@ def _is_table_text(line: Line) -> bool:
     """Margin text that is a table's, not a running head's: a figure (a value, a dash) or a
     row that starts with a row code ("4000 Budget authority, gross"). "Chapter 13 How To…" and
     "REPORT NO. 914 …" are running heads."""
-    text = " ".join(line.text.split())
+    text = squash(line.text)
     return bool(NUMBER.match(text)) or bool(CODE_START.match(text))
 
 

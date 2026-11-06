@@ -15,6 +15,7 @@ from reflow.extract.lines import Line
 from reflow.extract.tables.cells import TableData
 from reflow.analyze.tables.rows import split_merged
 from reflow.model import BBox
+from reflow.text_quality import squash
 
 MIN_LOSS_SHARE = 0.1  # a ruled table that loses this share of its lines is read again
 
@@ -128,7 +129,7 @@ def adopt_unheld(table: TableData, lost: Sequence[Line]) -> TableData:
         i, j = at
         if rows[i][j] or j >= len(rows[i]):
             continue
-        rows[i][j] = " ".join(line.text.split())
+        rows[i][j] = squash(line.text)
         grid[i][j] = line.bbox
         added.append(rows[i][j])
     if not added:
@@ -190,7 +191,7 @@ def refill_ruled(table: TableData, lines: Sequence[Line]) -> TableData | None:
             found = put.get((i, j))
             if found:
                 found.sort(key=lambda l: (round(l.top), l.x0))
-                out.append(" ".join(" ".join(l.text.split()) for l in found))
+                out.append(" ".join(squash(l.text) for l in found))
                 right = max(hi, max(l.x1 for l in found))
                 out_boxes.append((lo, top, right, bottom))
             elif (i, j) in merged:
@@ -268,7 +269,7 @@ def unscramble_cells(table: TableData, lines: Sequence[Line]) -> TableData:
                           key=lambda l: (round(l.top), l.x0))
             if len(held) < 2:
                 continue
-            read = " ".join(" ".join(l.text.split()) for l in held)
+            read = " ".join(squash(l.text) for l in held)
             if _letters(read) != _letters(text) and _alnum(read) == _alnum(text):
                 rows[i][j] = read
                 changed = True
@@ -285,7 +286,7 @@ def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
     cells it lies on. A table with no cell boxes holds all."""
     if not table.grid:
         return []
-    cells = [(box, " ".join(t.split()) if t else "")
+    cells = [(box, squash(t) if t else "")
              for boxes, row in zip(table.grid, table.rows) for box, t in zip(boxes, row)
              if box is not None]
     have_in = [_alnum(t) for _, t in cells]

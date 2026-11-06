@@ -45,6 +45,7 @@ from reflow.model import (Document, HEADING_ROLES, Node, PageInfo, Role, Source,
 from reflow.names import ALT_CACHE, FIGURES_DIR
 from reflow.providers import ALT_TEXT_MODELS, ALT_TEXT_PROVIDERS
 from reflow.run import Run
+from reflow.text_quality import squash
 
 # node id → (file name under names.FIGURES_DIR, width, height)
 type Figures = dict[str, tuple[str, int, int]]
@@ -133,6 +134,8 @@ class Provider(Protocol):
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult: ...
 
+    def close(self) -> None: ...
+
 
 MIN_CUT = 20  # a shortened alt keeps at least this many characters
 ABBREVIATIONS = {"vs", "etc", "e.g", "i.e", "approx", "fig", "no", "dr", "mr", "mrs", "ms", "st"}
@@ -161,7 +164,7 @@ def shorten_alt(text: str, limit: int = MAX_ALT) -> tuple[str, bool]:
     Never appends an ellipsis. `changed` is True whenever the text was shortened or lost a
     trailing ellipsis from the model, so the caller can flag it for a person to check.
     """
-    text = " ".join(text.split())
+    text = squash(text)
     changed = False
     if TRAILING_ELLIPSIS.search(text):  # the model's own ellipsis: the alt was left unfinished
         text = TRAILING_ELLIPSIS.sub("", text).rstrip(" ,;:")
@@ -207,8 +210,8 @@ def parse_result(data: dict) -> AltResult:
     try:
         kind = data["kind"] if data["kind"] in KINDS else "other"
         result = AltResult(kind=kind, decorative=_flag(data["decorative"]),
-                           alt=" ".join(str(data["alt"]).split()),
-                           description=" ".join(str(data.get("description", "")).split()),
+                           alt=squash(str(data["alt"])),
+                           description=squash(str(data.get("description", ""))),
                            uncertain=_flag(data.get("uncertain", False)))
     except (KeyError, TypeError) as e:
         raise ProviderError(f"malformed answer: {e}") from e
@@ -259,6 +262,9 @@ class NoneProvider:
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
         raise ProviderError("no provider")
+
+    def close(self) -> None:
+        pass
 
 
 class ModelProvider:
@@ -322,7 +328,7 @@ def _printed_nearby(figure: Node, texts: list[Node]) -> str:
     own = {id(n) for n in figure.walk()}
     near = [n.text for n in texts if n.page == figure.page and n.text and n.bbox
             and id(n) not in own and geometry.axis_gap(n.bbox, figure.bbox) <= NEARBY_PT]
-    return " ".join(" ".join(t.split()) for t in [*labels, *near])
+    return " ".join(squash(t) for t in [*labels, *near])
 
 
 def figure_contexts(doc: Document) -> dict[str, FigureContext]:
@@ -535,7 +541,7 @@ def _numbers(text: str) -> set[str]:
 
 
 def _fold(text: str) -> str:
-    return " ".join(text.replace("’", "'").replace("‘", "'").split()).casefold()
+    return squash(text.replace("’", "'").replace("‘", "'")).casefold()
 
 
 def ground(result: AltResult, ctx: FigureContext) -> AltResult:

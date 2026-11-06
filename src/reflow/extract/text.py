@@ -505,7 +505,7 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: GlyphNames | None = No
                omit: Collection[int] = frozenset()) -> list[Line]:
     """The page's lines. `omit`: the textpage indices of the characters of the words of the
     page's own OCR layer that its grades leave out (unreadable_layer): they are not read, as
-    reflow's own OCR never writes such a word into its layer (#147)."""
+    reflow's own OCR never writes such a word into its layer."""
     made: list[list[Char]] = []  # the characters of each line, in order
     cur: list[Char] = []
     top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it

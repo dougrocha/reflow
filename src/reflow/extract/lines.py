@@ -50,12 +50,12 @@ class Line:
     # The line's style runs, when its characters differ in style (bold/italic as `bold` and
     # `italic` collapse them to one boolean each). Empty when every character has one style.
     runs: tuple[StyleRun, ...] = ()
-    # The graded words of an OCR line (extract.ocrwords, #83): None when it is ungraded (no
+    # The graded words of an OCR line (extract.ocrwords): None when it is ungraded (no
     # current grades for its page, or they did not match its text); a tuple, even empty, when
     # every word OCR kept on it was graded.
     grades: tuple[GradedWord, ...] | None = None
     # The stroke weight of an OCR line on a scanned page over the page's median
-    # (scan.stroke_ratios, #93): about 2 for bold type; None when it was not measured.
+    # (scan.stroke_ratios): about 2 for bold type; None when it was not measured.
     stroke: float | None = None
 
     def cut(self, start: int, end: int, *, strip: bool = False) -> Line:

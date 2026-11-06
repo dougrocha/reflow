@@ -1,4 +1,4 @@
-"""`reflow audit`: the SRC-* checks on the original PDF (#64, SPEC §7).
+"""`reflow audit`: the SRC-* checks on the original PDF (SPEC §7).
 
 Each check reads what ingest already collects (read_meta, page classification) plus tag
 coverage, link annotations and widget tooltips. The report is JSON or a

@@ -32,6 +32,7 @@ from reflow.convert import convert  # noqa: E402
 from reflow.model import HEADING_ROLES, Document, Node, Role  # noqa: E402
 from reflow import checkout, providers  # noqa: E402
 from reflow.names import ASSIST_CACHE  # noqa: E402
+from reflow.text_quality import squash  # noqa: E402
 
 LABELS = REPO / "tests/label_assist/structure.json"
 CACHE = REPO / "tests/label_assist/structure-cache.json"
@@ -41,7 +42,7 @@ def find(doc: Document, line: dict) -> Node | None:
     for node in doc.root.walk():
         if (node.page == line["page"] and node.bbox and node.text and node.role != Role.SECTION
                 and abs(node.bbox[0] - line["at"][0]) <= 3 and abs(node.bbox[1] - line["at"][1]) <= 3
-                and " ".join(node.text.split()).startswith(line["text"][:30])):
+                and squash(node.text).startswith(line["text"][:30])):
             return node
     return None
 

@@ -13,6 +13,7 @@ from itertools import combinations
 from reflow.patterns import CAPTION_START, CODE_START, NUMBER, YEAR_HEADING_START
 from reflow.extract.lines import Line
 from reflow.analyze.tables.cells import CELL_MARKS, LABEL_GROUP, Cell, Row, cluster, read_cell
+from reflow.text_quality import squash
 
 CURRENCY_SIGNS = frozenset("$€£¥")
 
@@ -36,22 +37,22 @@ CODE_COLUMN_TOL = 2.0  # codes this close to one left edge are one code column
 def split_codes(lines: list[Line]) -> list[Line]:
     """A line that starts with a row code ("0799 Total direct obligations") gets the code split
     off as its own segment, when several lines start with codes at the same left edge."""
-    starts = [l for l in lines if CODE_START.match(" ".join(l.text.split()))]
+    starts = [l for l in lines if CODE_START.match(squash(l.text))]
     edges = [e for group in cluster((l.x0 for l in starts), CODE_COLUMN_TOL)
              if len(group) >= 3 for e in group]
     if not edges:
         return lines
     out: list[Line] = []
     for line in lines:
-        m = CODE_START.match(" ".join(line.text.split()))
-        if m and YEAR_HEADING_START.match(" ".join(line.text.split())[m.end():]):
+        m = CODE_START.match(squash(line.text))
+        if m and YEAR_HEADING_START.match(squash(line.text)[m.end():]):
             m = None  # "2023 actual": a column heading, not a row code
-        if m and not " ".join(line.text.split())[m.end():][:1].isupper():
+        if m and not squash(line.text)[m.end():][:1].isupper():
             m = None  # "1992 and beyond …", "504 very low-income": running text, not a row
         if m and any(abs(line.x0 - e) <= CODE_COLUMN_TOL for e in edges):
             code = m.group(1)
             x1 = round(line.x0 + 0.56 * len(code) * line.size, 2)
-            rest = " ".join(line.text.split())[m.end():]
+            rest = squash(line.text)[m.end():]
             out.append(replace(line, bbox=(line.x0, line.top, x1, line.bottom), text=code))
             out.append(replace(line, bbox=(min(line.x1, x1 + 0.3 * line.size), line.top,
                                            line.x1, line.bottom), text=rest))

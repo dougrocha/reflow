@@ -1,4 +1,5 @@
-"""Conservative checks for OCR text used as navigation or a document title."""
+"""Conservative checks for OCR text used as navigation or a document title, and the whitespace
+normaliser the passes compare text with."""
 
 from __future__ import annotations
 
@@ -11,6 +12,11 @@ from reflow.model import Node, Source
 if TYPE_CHECKING:
     from reflow.extract.lines import Line
     from reflow.extract.ocrwords import GradedWord
+
+
+def squash(text: str) -> str:
+    """The text with each run of whitespace made one space, and no space at either end."""
+    return " ".join(text.split())
 
 
 def ocr_noise_reason(text: str, unicode_errors: int = 0) -> str | None:
@@ -87,7 +93,7 @@ def ocr_gate(lines: Iterable[Line], ranking: bool = False) -> str | None:
       * a graded line (`grades` a tuple) fails when at least half its words are struck through
         (`struck_text`), on a word graded doubtful (but a kept layer's word that is doubtful
         only because no reading confirms it, `unconfirmed`, sends its line to the lexical gate
-        instead, #147), and on a word left alone
+        instead), and on a word left alone
         on its OCR line when OCR could not read most of that line (`GradedWord.remnant`: the
         confident letters of a scrawl, the word before a struck-out passage), and passes
         otherwise: its words were read confidently, whatever their spelling;
@@ -95,7 +101,7 @@ def ocr_gate(lines: Iterable[Line], ranking: bool = False) -> str | None:
         through the lexical gate, `ocr_text_reason`;
       * a born-digital line always passes.
     With `ranking` (headings.ranked_style: may this heading's type rank its style), a kept
-    layer's word doubtful because a sure reading contradicts it (`contradicted`, #154) counts as
+    layer's word doubtful because a sure reading contradicts it (`contradicted`) counts as
     unconfirmed: the contradiction keeps it out of navigation, not its style out of the ranking."""
     for i, line in enumerate(lines):
         if not line.ocr:
@@ -130,7 +136,7 @@ def node_gate(node: Node) -> str | None:
          (`attrs["ocr_struck"]`, likewise);
       4. else an OCR node whose words were not graded (`attrs["ocr"] == "ungraded"`, which
          flag_ocr_marks writes; or a Source.OCR node it has not seen), or that holds a kept
-         layer's doubtful word no reading confirms (`attrs["ocr_unconfirmed"]`, #147):
+         layer's doubtful word no reading confirms (`attrs["ocr_unconfirmed"]`):
          `ocr_text_reason`;
       5. else None: born-digital, or OCR with every word graded and none doubtful."""
     mark = next((m for m in node.marks if m.kind == "doubt"), None)

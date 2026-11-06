@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from reflow.model import HEADING_ROLES, Node, Role
+from reflow.text_quality import squash
 
 # Punctuation around a value that isn't part of it: "(12.5)," → "12.5". Signs, decimal
 # points, percent and currency marks inside or leading a value are kept.
@@ -198,7 +199,7 @@ def heading_warnings(siblings: Sequence[Node]) -> dict[int, str]:
     headings = [n for n in siblings if n.role in HEADING_ROLES]
     warnings: dict[int, str] = {}
     for heading in headings:
-        text = " ".join((heading.text or "").split())
+        text = squash(heading.text or "")
         normalized = text.casefold().strip(" .:;–—-")
         if ((normalized in {"tip", "caution"} and _callout_label(heading, siblings))
                 or re.fullmatch(r"\d+(?:\.\d+)*", normalized)):

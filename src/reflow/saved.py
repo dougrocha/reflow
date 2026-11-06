@@ -1,4 +1,4 @@
-"""Reusing a conversion's model after a change that only the renderer reads (#184).
+"""Reusing a conversion's model after a change that only the renderer reads.
 
 Two identities describe a conversion:
 
@@ -207,7 +207,7 @@ class Reuse:
     @classmethod
     def open(cls, pdf: Path, out_dir: Path, opts: Options) -> Reuse:
         # A conversion with a decisions file records its identity even without the stage cache, so
-        # its own output can be rerendered when only the store changes (Apply decisions, #105).
+        # its own output can be rerendered when only the store changes (Apply decisions).
         keyed = opts.stage_cache is not None or opts.decisions is not None
         return cls(pdf, out_dir, opts, identify(pdf, opts) if keyed else None)
 

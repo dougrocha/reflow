@@ -1,4 +1,4 @@
-"""Box arithmetic, defined once for every analysis and extraction module (#56).
+"""Box arithmetic, defined once for every analysis and extraction module.
 
 Boxes are the model's BBox: PDF points, top-left origin, (x0, top, x1, bottom).
 """
@@ -8,6 +8,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from reflow.model import BBox
+
+
+def rounded(box: Iterable[float], places: int = 2) -> list[float]:
+    """The box's numbers rounded, as a list: what a fact, a prompt or a cache key records."""
+    return [round(v, places) for v in box]
 
 
 def area(b: BBox) -> float:

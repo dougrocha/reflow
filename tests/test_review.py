@@ -175,7 +175,7 @@ def test_a_dismissed_page_fact_does_not_rank_its_page():
                 p1=[Fact("scan-noisy", Source.OCR)])
     page_item = queue(doc)[0]
     assert page_item["id"] == "page:1"
-    doc.meta["decisions"] = {"dismissed": [f["id"] for f in page_item["findings"]]}
+    doc.meta["decisions"] = {"ledger": {"dismissed": [{"finding": f["id"]} for f in page_item["findings"]]}}
     assert pages_of(doc) == [2, 1]
 
 

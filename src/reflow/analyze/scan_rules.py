@@ -32,7 +32,7 @@ from PIL import ImageChops, ImageFilter
 from PIL.Image import Resampling, Transpose
 
 from reflow import geometry
-from reflow.analyze.forms import ABOVE_GAP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
+from reflow.analyze.constants import ABOVE_GAP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
 from reflow.model import BBox
 
 if TYPE_CHECKING:
@@ -111,7 +111,7 @@ LEADER_TOKEN = re.compile(r"[.…·•_\-–]+")
 # What OCR reads an empty checkbox square as: a token made only of these.
 BOX_GLYPHS = re.compile(r"[\[\]|()Oo0D£¢©®]{1,2}")
 ROUND_NOISE = "OoDQ0"  # what OCR makes of a ring
-MARKER = "□"       # matches forms.OPTION_MARKER, so the planner splits the row's labels
+MARKER = "□"       # matches constants.OPTION_MARKER, so the planner splits the row's labels
 if not (OPTION_MARKER.fullmatch(MARKER)):
     raise RuntimeError('scan_rules: expected OPTION_MARKER.fullmatch(MARKER)')
 
@@ -1109,7 +1109,7 @@ def scrub(lines: Sequence[Line], candidates: Sequence[Candidate]) -> list[Line]:
     OCR reads a checkbox square as ("O", "]", "[") and leader dots before an underline, so the
     form rules can bind the captions. Lines that touch no candidate come back unchanged.
 
-    A row's square glyphs become MARKER, which forms.OPTION_MARKER splits the row's option
+    A row's square glyphs become MARKER, which OPTION_MARKER splits the row's option
     labels at, when there are as many of them as squares on the row; a line made only of
     leader dots (or the dash between a comb's runs) just left of a candidate is dropped, as is
     a scrap of dots and box glyphs ("- o") right before a square."""

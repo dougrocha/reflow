@@ -2,7 +2,7 @@
 
 The main checkout holds what worktrees share: the venv, the gitignored samples, the page-check
 caches. The standard library only, so a script runs it before anything is installed. The web
-scripts have the same helper in web/scripts/paths.ts."""
+scripts have the same helper in web/scripts/lib/checkout.ts."""
 
 from __future__ import annotations
 

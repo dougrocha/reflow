@@ -41,6 +41,9 @@ class FakeModel:
         self.alt_calls.append(context)
         return AltResult("photo", False, "A tree beside a house.", "", False)
 
+    def close(self):
+        pass
+
 
 def document():
     return Document(Node(Role.DOC, children=[
@@ -375,16 +378,16 @@ def test_cpu_out_of_memory_leaves_the_figure_for_review_and_other_errors_propaga
     no_gpu(monkeypatch)
     provider = enrich.make_provider("local", device="cpu").client
     picture = VisionImage(_png(), "image/png")
-    monkeypatch.setattr(provider, "_load", lambda: (_Model(RuntimeError(
+    monkeypatch.setattr(provider, "load", lambda: (_Model(RuntimeError(
         "[enforce fail] DefaultCPUAllocator: can't allocate memory: you tried to allocate 9 bytes")),
         _Processor()))
     with pytest.raises(ProviderError, match="out of memory on cpu"):
         provider.ask("s", "p", picture, None, 8)
-    monkeypatch.setattr(provider, "_load", lambda: (_Model(RuntimeError("MPS backend out of memory")),
+    monkeypatch.setattr(provider, "load", lambda: (_Model(RuntimeError("MPS backend out of memory")),
                                                     _Processor()))
     with pytest.raises(ProviderError):
         provider.ask("s", "p", picture, None, 8)
-    monkeypatch.setattr(provider, "_load", lambda: (_Model(RuntimeError("shape mismatch")),
+    monkeypatch.setattr(provider, "load", lambda: (_Model(RuntimeError("shape mismatch")),
                                                     _Processor()))
     with pytest.raises(RuntimeError, match="shape mismatch"):
         provider.ask("s", "p", picture, None, 8)

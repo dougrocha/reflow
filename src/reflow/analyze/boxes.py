@@ -186,7 +186,7 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
             return nodes, False
         first.fact("ruled-box-doubt", Source.HEURISTIC,
                    f"A ruled {box.shape} around this text was not published as a group: {doubt}",
-                   bbox=[round(v, 2) for v in rect])
+                   bbox=geometry.rounded(rect))
         return nodes, False
     opening = min(held, key=lambda l: (l.bbox[1], l.bbox[0]))
     name = opening.text.replace(SOFT_HYPHEN, "").strip()

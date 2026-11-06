@@ -12,9 +12,9 @@ and pages. It never rewrites the tree; it only:
     node has none: `alt` from a tag tree's /Alt, `scope` from /TH, link `spans` from link
     annotations, heading `level` from a bookmark that names the same text.
 
-Witnesses: the tag tree (reflow.extract.tags), the bookmarks (headings only) and the link
-annotations (reflow.extract.links). Adding a witness is one class with `claims()`; no consumer
-changes. Docling's reading order is compared in reflow.analyze.order_evidence.
+Witnesses: the tag tree (reflow.extract.tags) and the bookmarks (headings only). Adding a
+witness is one class with `claims()`; no consumer changes. Link annotations are not fused: they
+become spans (reflow.extract.links.attach_links). Docling's reading order is compared in reflow.analyze.order_evidence.
 """
 
 from __future__ import annotations
@@ -28,9 +28,9 @@ from reflow import geometry
 from reflow.analyze import title
 from reflow.analyze.marks import drop_emphasis
 from reflow.analyze.headings import fix_heading_levels, is_section_heading, is_sentence
-from reflow.text_quality import node_gate
+from reflow.text_quality import node_gate, squash
 from reflow.extract.claims import Claim, PageClaims, Witness
-from reflow.extract.links import LinkWitness
+from reflow.extract.links import attach_links, read_links
 from reflow.extract.pagecontent import reader_for
 from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
 from reflow.model import BBox, Document, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, HEADING_ROLES, Node, Role, Source
@@ -85,9 +85,9 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     doc.root.attrs["title"] = choice.text
     doc.root.attrs["title_evidence"] = choice.evidence()
     scanned, run.state.links_scan = run.state.links_scan, None
-    links = LinkWitness.open(run.working, reader=reader_for(run), scanned=scanned)   # annotations → inline spans
-    if links is not None:
-        links.attach(doc.root.children, {p.number for p in doc.pages})
+    links = read_links(run.working, reader=reader_for(run), scanned=scanned)   # annotations → inline spans
+    if links:
+        attach_links(doc.root.children, links, {p.number for p in doc.pages})
     doc.root.facts += choice.facts
     doc.root.facts.append(Fact("title", Source.HEURISTIC, f"from the {choice.origin}",
                                {"origin": choice.origin, "score": round(choice.score, 2),
@@ -362,7 +362,7 @@ def _demote_body_lines(doc: Document, tags) -> int:
         if claims is None or not by_page.get(number):
             continue
         for match in match_claims(by_page[number], claims.order):
-            node, text = match.node, " ".join((match.node.text or "").split())
+            node, text = match.node, squash(match.node.text or "")
             if not text[:1].islower():
                 continue            # a heading may open a list item; a continuation never starts in lower case
             for claim in match.claims:
@@ -406,7 +406,7 @@ def _join(parts: list[Node]) -> None:
     """Fold the blocks after the first into it: text joined, boxes united."""
     first = parts[0]
     kept = [p for p in parts if p.text]
-    text = " ".join(" ".join(p.text.split()) for p in kept)
+    text = " ".join(squash(p.text) for p in kept)
     first.join_inline(kept)
     first.set_text(text)
     merge_ocr(first, parts)
@@ -451,7 +451,7 @@ def outline_toc(doc: Document, bookmarks: list) -> int:
     if len(usable) < OUTLINE_MIN or len(found) < OUTLINE_MATCH_SHARE * len(usable):
         return 0
     for node, bookmark in found:
-        node.attrs["outline"] = {"title": " ".join(bookmark.title.split()),
+        node.attrs["outline"] = {"title": squash(bookmark.title),
                                  "level": bookmark.level}
     doc.root.attrs["toc"] = "bookmarks"
     return len(found)
@@ -508,7 +508,7 @@ def _level(role: Role) -> int | None:
 
 
 def _fold(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return squash(text).casefold()
 
 
 def _outline_key(text: str) -> str:
@@ -683,7 +683,7 @@ def useful_alt(alt: object) -> str | None:
     not a file name, not "untitled" or "image 3"."""
     if not isinstance(alt, str):
         return None
-    text = " ".join(alt.split())
+    text = squash(alt)
     plain = re.sub(r"[\W_]+", " ", text).strip().casefold()
     plain = re.sub(r"\s*\d+$", "", plain)         # "Image 3", "figure_12"
     if not plain or plain in JUNK_ALT or _FILE_ALT.match(text):

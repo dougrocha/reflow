@@ -51,6 +51,14 @@ TERMINAL = (".", ":", ";", "?", "!", ",")
 
 BULLET_GLYPHS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨"  # unambiguous bullets: a list on their own
 LIST_BULLETS = BULLET_GLYPHS + "-–—*·"  # a bullet when a space follows: a dash, a star, a middle dot
+OPTION_MARKER = re.compile(r"[\uf000-\uf8ff" + BULLET_GLYPHS + "]")  # what starts a row's option label
+
+# Where a form's label sits against its field, in points (analyze.forms, analyze.form_grid, and
+# the scan detector, analyze.scan_rules, which places its boxes by the same reach).
+ABOVE_GAP = 14.0  # a label above a field ends at most this far over it
+LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
+RIGHT_GAP = 24.0  # a checkbox's label starts at most this far right of it
+HANG = 16.0  # in a form grid's box, the second line of a caption may be indented this far
 
 # Bullets, "1." / "12)", "(1)", "a." / "(a)", "iv." / "(iv)". Parenthesized numbers stop
 # at two digits so phone area codes like "(520) 555-0100" aren't list markers. The bullet

@@ -36,6 +36,7 @@ from reflow.render.links import (
     ref_id,
 )
 from reflow.render.tables import header_rows
+from reflow.text_quality import squash
 
 
 
@@ -650,7 +651,7 @@ class NodeRenderer:
         to the last before any other control (a group, a table or a lone check box), are one
         fieldset named by that heading, when there are two or more (the legend is hidden from
         sight: the heading is on the page right above). Text between them stays inside it."""
-        text = " ".join((heading.text or "").split()) if heading is not None else ""
+        text = squash(heading.text or "") if heading is not None else ""
 
         def role(item) -> Role | None:
             return item.role if isinstance(item, Node) else None
