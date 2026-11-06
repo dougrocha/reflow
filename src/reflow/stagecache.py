@@ -472,8 +472,10 @@ def _pickle(tmp: Path, value) -> None:
 
 
 def cached(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, build, *parts):
-    """(value, hit): what `load` finds, or `build()`, saved for `load`; see `_cached`. `build`
-    must run code in the closure of `entries` (`_check_build`)."""
+    """(value, hit): the value saved under `kind` for this source PDF, the code `entries` run and
+    `parts` (anything else the result depends on), or `build()`, saved; see `_cached`. A corrupt
+    or truncated entry is a miss and is removed. `build` must run code in the closure of
+    `entries` (`_check_build`)."""
     _check_build(entries, build)
     return _cached(_pickled_entry(root, kind, entries, pdf, parts), _unpickle, build, _pickle)
 

@@ -4,38 +4,38 @@ from __future__ import annotations
 
 import dataclasses
 import inspect as pyinspect
+import json
 import sys
 import threading
 import time
 import typing
-from contextlib import contextmanager
 from collections import Counter
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 
 import pikepdf
 import typer
-from typer.core import TyperCommand
 from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
+from typer.core import TyperCommand
 
 from reflow import budget, progress_lines
 from reflow.analyze.vision import ProviderUnavailable
+from reflow.checks.doctor import probes
+from reflow.checks.source import audit as run_audit
 from reflow.convert import DocResult, Summary, convert_many
 from reflow.convert import convert as run_convert
-from reflow.ingest.pages import ingest
-from reflow.prepare import RestrictedPdf
 from reflow.ingest.ocr import OcrUnavailable
+from reflow.ingest.pages import ingest
 from reflow.model import Document
 from reflow.names import PROPOSALS_JSON
+from reflow.prepare import RestrictedPdf
 from reflow.render.pagenames import page_count_text
 from reflow.run import FLAG, Options
 from reflow.steps import STEPS
-import json
-from reflow.checks.doctor import probes
-from reflow.checks.source import audit as run_audit
 
 app = typer.Typer(no_args_is_help=True, help="Turn PDFs into accessible HTML.")
 err = Console(stderr=True)

@@ -92,7 +92,7 @@ class PageKind(StrEnum):
 
 @dataclass(frozen=True)
 class Fact:
-    """One piece of evidence about a node, a page or the document (design: phase-next.md).
+    """One piece of evidence about a node, a page or the document.
 
     A fact says *who* found *what*; it never says what it is worth. The code's meaning
     (label, severity, effect on confidence) lives once, in reflow.analyze.confidence.CODES,
@@ -417,7 +417,7 @@ class Node:
     source: Source
     # Evidence about this node (see Fact). The engines append; reflow.analyze.confidence is
     # the one writer of `confidence` from it, and reflow.analyze.review the one reader for
-    # review.json. Empty until the phase-next units land.
+    # review.json.
     facts: list[Fact]
     # Inline links and note references over `text` (see Span), in offset order.
     spans: list[Span]
