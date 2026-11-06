@@ -137,6 +137,8 @@ AREAS = [
         "src/reflow/analyze/assist.py", "src/reflow/analyze/vision.py",
         "src/reflow/analyze/page_vision.py", "src/reflow/analyze/proposals.py",
         "src/reflow/analyze/polish.py"), ("unit",)),
+    Area("Progress-line protocol (read by the web build)", ("src/reflow/progress_lines.py",),
+         ("unit", "web", "web-test")),
     Area("CLI, audit, worker budget, caches, provenance, checkout lookup", (
         "src/reflow/cli.py", "src/reflow/checks/**", "src/reflow/budget.py",
         "src/reflow/cachedir.py", "src/reflow/provenance.py", "src/reflow/checkout.py"), ("unit",)),
