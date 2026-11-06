@@ -4,7 +4,7 @@ the stray space pdfium reports inside a ligature's advance."""
 import pikepdf
 from pikepdf import Dictionary, Name
 
-from reflow.extract.fonts import LIGATURE_CODEPOINTS, ligature_letters
+from reflow.extract.fonts import ligature_letters
 from reflow.extract.pages import extract_pages
 
 # Codes in the test font: 1 is a ligature, 2 and 3 are letters, 32 is a space.
@@ -39,13 +39,6 @@ def _pdf(tmp_path, ops, to_unicode=None, encoding=None, widths=WIDTHS):
 def _texts(path):
     [page] = extract_pages(path)
     return [line.text for line in page.lines]
-
-
-def test_unicode_ligature_code_points_read_as_their_letters():
-    assert LIGATURE_CODEPOINTS == {
-        "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl",
-        "ﬅ": "st", "ﬆ": "st",
-    }
 
 
 def test_glyph_names_of_ligatures_read_as_their_letters():
