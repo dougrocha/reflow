@@ -4,7 +4,7 @@ alone), found from the text lines.
 Consecutive rows whose cells line up in columns make a table. Numbers align on their right edge,
 labels on their left edge, and dot leaders after a label are ignored. Layout columns of the page
 are kept apart, so two schedules side by side never merge into one table. A scanned page's
-grids come from reflow.extract.tables.scanned.
+grids come from reflow.analyze.tables.scanned.
 """
 
 from __future__ import annotations
@@ -17,35 +17,32 @@ from collections.abc import Sequence
 from reflow.patterns import CAPTION_START
 from reflow import geometry
 from reflow.extract.lines import Line
-from reflow.extract.tables.cells import (
+from reflow.analyze.tables.cells import (
     CELL_MARKS,
     HEADER_TOL,
     LABEL_GROUP,
-    MIN_FILL,
     MIN_NUMBER_CELLS,
-    NUMBER,
     ROW_OVERLAP,
-    TableData,
-    _assign,
-    _Cell,
-    _cell,
-    _Column,
-    _columns,
-    _looks_numeric,
-    _Row,
-    _rows,
+    Cell,
+    Column,
+    Row,
+    assign_column,
+    find_columns,
+    group_rows,
+    read_cell,
 )
-from reflow.extract.tables.rows import (
+from reflow.analyze.tables.rows import (
     CURRENCY_SIGNS,
     NEIGHBOUR_GAP,
-    _merge_centred_values,
-    _join_signs,
-    _merge_stacked,
-    _split_codes,
-    _split_glued,
-    _split_merged,
+    join_signs,
+    merge_centred_values,
+    merge_stacked,
+    split_codes,
+    split_glued,
+    split_merged,
 )
-from reflow.extract.tables.scanned import MAX_CELL_WORDS, ocr_grid_tables
+from reflow.analyze.tables.scanned import MAX_CELL_WORDS, ocr_grid_tables
+from reflow.extract.tables.cells import MIN_FILL, NUMBER, TableData, looks_numeric
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox
 
@@ -122,7 +119,7 @@ YEAR_LABEL = re.compile(r"^(19|20)\d{2}\s+(actual|est\.?|enacted)$", re.I)  # "2
 CODE_CELL = re.compile(r"^(?!(?:19|20)\d{2}$)\d{4,6}$")  # a budget line code (not a year)
 
 
-def _layout_gutter(lines: Sequence[Line], width: float,
+def layout_gutter(lines: Sequence[Line], width: float,
                    rules: Sequence[BBox] = ()) -> tuple[float, float] | None:
     """The gap between the page's two layout columns: a central strip that (almost) no line
     crosses, with lines on both sides. A table never spans it, but a ruled table's own column
@@ -234,7 +231,7 @@ def _layout_regions(lines: list[Line], width: float, rules: Sequence[BBox] = ()
     band of the page, and each band is split at the gutter found within it, if it has one.
     Full-width table rows have cells beside them, so they stay in their band; where a band
     is split, a row goes to the side its left edge is on, with its labels."""
-    gutter = _layout_gutter(lines, width, rules)
+    gutter = layout_gutter(lines, width, rules)
     if gutter is not None:
         return _split_at(lines, gutter)
     full = [l for l in lines if _crosses_centre(l, width)]
@@ -254,7 +251,7 @@ def _layout_regions(lines: list[Line], width: float, rules: Sequence[BBox] = ()
     # The layout columns are the same down the page: the band with most lines sets the
     # gutter, and a band whose gutter lies elsewhere is one column (a gap between a table's
     # stub labels and its figures, ResNet Table 9: the table rows are all the band holds).
-    gutters = {k: _layout_gutter(band, width, rules) for k, band in bands.items()}
+    gutters = {k: layout_gutter(band, width, rules) for k, band in bands.items()}
     found = [k for k, g in gutters.items() if g is not None]
     page_mid = None
     if found:
@@ -304,11 +301,11 @@ YEAR = re.compile(r"^(19|20)\d{2}$")
 
 def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox], width: float = 0.0
                    ) -> list[TableData]:
-    lines = [l for l in _split_codes(_split_merged(_join_signs(lines)))
+    lines = [l for l in split_codes(split_merged(join_signs(lines)))
              if not is_contents_entry(l.text)]  # TOC lines: prose
-    cells = [c for c in (_cell(l) for l in lines) if c is not None]
-    rows = _merge_centred_values(_split_glued(_merge_stacked(_rows(cells))))
-    units: list[_Row] = []  # rows that can belong to a table, and the rows that end one
+    cells = [c for c in (read_cell(l) for l in lines) if c is not None]
+    rows = merge_centred_values(split_glued(merge_stacked(group_rows(cells))))
+    units: list[Row] = []  # rows that can belong to a table, and the rows that end one
     for i, row in enumerate(rows):
         above = rows[i - 1] if i else None
         if len(row.cells) >= 2 and units and above is not None and _wraps_row(row, above):
@@ -331,18 +328,18 @@ def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox], width: f
     return _runs(page, units, rules, width)
 
 
-def _label(row: _Row) -> _Cell | None:
+def _label(row: Row) -> Cell | None:
     """The row's label: its leftmost cell that is text, not a number (a row code is a number)."""
     return min((c for c in row.cells if not c.numeric), key=lambda c: c.x0, default=None)
 
 
-def _values(row: _Row) -> list[_Cell]:
+def _values(row: Row) -> list[Cell]:
     """Numbers to the right of the label: the figures of the row. A row code sits left of it."""
     label = _label(row)
     return [c for c in row.cells if c.numeric and label is not None and c.x0 > label.x1]
 
 
-def _wraps_row(row: _Row, above: _Row) -> bool:
+def _wraps_row(row: Row, above: Row) -> bool:
     """A row that is the second line of the label above it, with its values beside it. Two
     shapes: a line that starts in lower case under a label (values or not), or, with values on
     this line only, a label that starts in capitals under a label-only row of the table (a
@@ -374,7 +371,7 @@ def _wraps_row(row: _Row, above: _Row) -> bool:
     return not above_label.text.rstrip().endswith((":", ".", ";"))
 
 
-def _heads_same_columns(row: _Row, above: _Row) -> bool:
+def _heads_same_columns(row: Row, above: Row) -> bool:
     """Both rows carry cells beyond their labels, and a cell of this row shares its horizontal
     span with a cell of the row above: two header lines of one table, not a wrapped label."""
     label, above_label = _label(row), _label(above)
@@ -383,7 +380,7 @@ def _heads_same_columns(row: _Row, above: _Row) -> bool:
     return any(min(c.x1, a.x1) - max(c.x0, a.x0) > 0 for c in beyond for a in above_beyond)
 
 
-def _is_heading(cell: _Cell) -> bool:
+def _is_heading(cell: Cell) -> bool:
     """A label on a line of its own inside a table: a few words, no sentence. Captions and
     sentences are prose, which ends a table."""
     text = cell.text
@@ -393,7 +390,7 @@ def _is_heading(cell: _Cell) -> bool:
     return not (text.endswith(".") and words > 2)
 
 
-def _is_continuation(row: _Row, prev: _Row) -> bool:
+def _is_continuation(row: Row, prev: Row) -> bool:
     """A single text cell right under a row, close enough to be its wrapped text: it starts in
     lower case, or the row above was cut off mid-phrase (no closing punctuation)."""
     cell = row.cells[0]
@@ -416,13 +413,13 @@ def _is_continuation(row: _Row, prev: _Row) -> bool:
     return not label.text.rstrip().endswith((":", ".", ")", ";"))
 
 
-def _runs(page: int, units: list[_Row], rules: Sequence[BBox], width: float = 0.0
+def _runs(page: int, units: list[Row], rules: Sequence[BBox], width: float = 0.0
           ) -> list[TableData]:
     """Split the rows into runs: consecutive rows with no prose between them and no large gap.
     Each run is one candidate table, with its own columns."""
-    runs: list[list[_Row]] = []
-    current: list[_Row] = []
-    prev: _Row | None = None
+    runs: list[list[Row]] = []
+    current: list[Row] = []
+    prev: Row | None = None
     for row in units:
         if row.kind == "prose":
             if current:
@@ -446,14 +443,14 @@ def _runs(page: int, units: list[_Row], rules: Sequence[BBox], width: float = 0.
 SCHEDULE_HEAD = re.compile(r"(\bactual|\best\.?|\benacted)$|^identification code", re.I)
 
 
-def _is_schedule_header(row: _Row) -> bool:
+def _is_schedule_header(row: Row) -> bool:
     """The heading row of a schedule: "Identification code …" and the year labels above its
     columns. A schedule is one table, so a new heading starts a new one."""
     return not any(c.numeric for c in row.cells) and any(
         SCHEDULE_HEAD.search(c.text) for c in row.cells)
 
 
-def _coded_rows(run: list[_Row]) -> int:
+def _coded_rows(run: list[Row]) -> int:
     """Table rows that open with a budget line code ("234011 Guaranteed …", "3510 Budget
     authority …"): a schedule continued from the page before, whose column headings are not on
     this page. The code is the leftmost cell of the row, so a figure further right is not one."""
@@ -464,14 +461,14 @@ def _coded_rows(run: list[_Row]) -> int:
     return count
 
 
-def _heading_rows(head: list[_Row], columns: list[_Column]) -> list[dict[int, list[_Cell]]]:
+def _heading_rows(head: list[Row], columns: list[Column]) -> list[dict[int, list[Cell]]]:
     """Label-only lines above a table's first row, as header rows of its grid. They are header
     rows only when one of them spans two or more columns ("top-5 localization err" over the
     val and test columns). Lines that share no column share a header row ("method" beside it).
     A column a heading spans, but does not start, maps to no cells: a colspan."""
-    placed: list[list[tuple[_Cell, list[int]]]] = []
+    placed: list[list[tuple[Cell, list[int]]]] = []
     for row in head:
-        line: list[tuple[_Cell, list[int]]] = []
+        line: list[tuple[Cell, list[int]]] = []
         for cell in row.cells + row.extra:  # a heading's second line joins it as a continuation
             # A sentence above the table (running text that ends a paragraph) is not a heading.
             if len(cell.text.split()) > HEADING_MAX_WORDS or SENTENCE_BREAK.search(cell.text):
@@ -479,7 +476,7 @@ def _heading_rows(head: list[_Row], columns: list[_Column]) -> list[dict[int, li
             over = [i for i, col in enumerate(columns)
                     if min(cell.x1, col.hi) - max(cell.x0, col.lo) > 0]
             if len(over) < 2:
-                k = _assign(cell, columns)
+                k = assign_column(cell, columns)
                 if k is None:
                     return []
                 over = [k]
@@ -487,8 +484,8 @@ def _heading_rows(head: list[_Row], columns: list[_Column]) -> list[dict[int, li
         placed.append(line)
     if not any(len(over) >= 2 for line in placed for _, over in line):
         return []
-    rows: list[dict[int, list[_Cell]]] = []
-    current: dict[int, list[_Cell]] = {}
+    rows: list[dict[int, list[Cell]]] = []
+    current: dict[int, list[Cell]] = {}
     for line in placed:
         keys = {k for _, over in line for k in over}
         if current and keys & set(current):
@@ -503,10 +500,10 @@ def _heading_rows(head: list[_Row], columns: list[_Column]) -> list[dict[int, li
     return rows
 
 
-def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0) -> TableData | None:
+def _table(page: int, run: list[Row], rules: Sequence[BBox], width: float = 0.0) -> TableData | None:
     # A heading ending in a colon ("Total:") over the figures labels them.
     lead_label = bool(run) and run[0].kind == "sub" and run[0].cells[0].text.endswith(":")
-    head: list[_Row] = []  # label-only lines above the first row of the table
+    head: list[Row] = []  # label-only lines above the first row of the table
     while run and run[0].kind == "sub":
         head.append(run[0])
         run = run[1:]
@@ -530,7 +527,7 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
         return None  # a short block of words in two columns is a layout, not a table
     # Figures on a wrapped line of a row (its extra cells) define columns too: a label that
     # wraps before its figures puts them on the wrapped line.
-    columns = _columns([c for r in run if r.kind == "table"
+    columns = find_columns([c for r in run if r.kind == "table"
                         for c in r.cells + [e for e in r.extra if e.numeric]],
                        years=[c for c in run[0].cells if YEAR_LABEL.match(c.text.strip())]
                        if schedule else ())
@@ -541,9 +538,9 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
         first_figure = min((col.lo for col in columns if col.kind == "num"), default=None)
         for cell in run[0].cells:
             if cell.numeric or YEAR_LABEL.match(cell.text.strip()) or first_figure is None \
-                    or cell.x1 > first_figure or _assign(cell, columns) is not None:
+                    or cell.x1 > first_figure or assign_column(cell, columns) is not None:
                 continue
-            columns.append(_Column("text", [cell.x0], [cell]))
+            columns.append(Column("text", [cell.x0], [cell]))
         columns.sort(key=lambda col: col.lo)
     # A number column is a column of figures: filled in a fair share of the rows. Stray
     # numbers at a line end (footnotes, years, list numbers) don't make one.
@@ -558,10 +555,10 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
         return None
     placed = _heading_rows(head, columns)
     for row in run:
-        by: dict[int, list[_Cell]] = {}
-        spanning: list[_Cell] = []
+        by: dict[int, list[Cell]] = {}
+        spanning: list[Cell] = []
         for cell in row.cells + row.extra:
-            k = _assign(cell, columns)
+            k = assign_column(cell, columns)
             if k is not None:
                 by.setdefault(k, []).append(cell)
             elif any(ch.isalnum() for ch in cell.text):
@@ -603,13 +600,13 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
     cells_total = sum(len(line) for line in grid)
     if cells_total and sum(1 for line in grid for t in line if t) < MIN_FILL * cells_total:
         return None  # mostly empty cells: a layout of text blocks, not a table
-    words = [len(t.split()) for line in grid for t in line if t and not _looks_numeric(t)]
+    words = [len(t.split()) for line in grid for t in line if t and not looks_numeric(t)]
     if words and sum(words) / len(words) > MAX_CELL_WORDS:
         return None  # long sentences in columns: running text, not a table
     # A label column of sentences is running text beside the table, even when its figures
     # sit in the rows (a paragraph's lines share the rows of a table on the right).
     # A numbered or lettered item ("6. Sole proprietorship …") is a list entry, not a sentence.
-    labels = [line[0].split() for line in grid if line[0] and not _looks_numeric(line[0])
+    labels = [line[0].split() for line in grid if line[0] and not looks_numeric(line[0])
               and not LIST_LABEL.match(line[0]) and not LIST_NUMBER.match(line[0])]
     if cols[0].kind == "text" and labels and sum(map(len, labels)) / len(labels) > MAX_CELL_WORDS:
         return None
@@ -618,14 +615,14 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
     marked = any(t in CELL_MARKS for line in grid for t in line if t)
     for line in grid:  # year labels over the numbers: rows with no number, above the body
         if any(line[i] and cols[i].kind == "num" for i in range(len(cols))) \
-                and not any(_looks_numeric(v) and not YEAR.match(v) or v in CELL_MARKS
+                and not any(looks_numeric(v) and not YEAR.match(v) or v in CELL_MARKS
                             for v in line):
             header_rows += 1
-        elif marked and not line[0] and all(not v or _looks_numeric(v) for v in line[1:]):
+        elif marked and not line[0] and all(not v or looks_numeric(v) for v in line[1:]):
             header_rows += 1
         else:
             break
-    if header_rows == 0 and grid and not any(_looks_numeric(v) for v in grid[0]):
+    if header_rows == 0 and grid and not any(looks_numeric(v) for v in grid[0]):
         header_rows = 1
     labelled = any(grid[0][i] and cols[i].kind == "num" for i in range(len(cols))) if grid else False
     coded = _coded_rows(run)
@@ -653,7 +650,7 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
                      why=_describe(grid, cols, header_rows))
 
 
-def _looks_like_prose(run: list[_Row], grid: list[list[str | None]]) -> bool:
+def _looks_like_prose(run: list[Row], grid: list[list[str | None]]) -> bool:
     """Columns of running text: most rows start mid-sentence (lower case), or the cells are
     fragments and stray marks. Labels and figures in a table don't look like that."""
     labels: list[str] = []
@@ -717,7 +714,7 @@ def _looks_like_bullets(grid: list[list[str | None]]) -> bool:
     return sum(1 for line in grid for t in line if t and t.startswith("•")) >= 2
 
 
-def _describe(grid: list[list[str | None]], cols: list[_Column], header_rows: int) -> str:
+def _describe(grid: list[list[str | None]], cols: list[Column], header_rows: int) -> str:
     edges = [col.edges[-1] for col in cols if col.kind == "num"]
     right = f"; numbers right-aligned at x {', '.join(f'{e:g}' for e in edges)}" if edges else ""
     headers = f"{header_rows} header row{'' if header_rows == 1 else 's'}"

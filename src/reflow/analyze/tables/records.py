@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from reflow import geometry
-from reflow.extract.tables.cells import TableData, _looks_numeric
+from reflow.extract.tables.cells import TableData, looks_numeric
 
 MAX_LABEL_WORDS = 6   # a label of a record's field is this long at most
 MAX_RECORD_BANDS = 6  # a record is this many rows of the grid (labels over blanks) at most
@@ -25,7 +25,7 @@ def _is_label_band(row: Sequence[str | None]) -> bool:
     """A row of short labels and nothing else: no figure, no sentence."""
     texts = [c for c in row if c and c.strip()]
     return (bool(texts) and all(len(c.split()) <= MAX_LABEL_WORDS and any(ch.isalpha() for ch in c)
-                                and not _looks_numeric(c) for c in texts))
+                                and not looks_numeric(c) for c in texts))
 
 
 def _find_record(rows: Sequence[Sequence[str | None]]) -> tuple[int, int, int] | None:

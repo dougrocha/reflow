@@ -15,7 +15,8 @@ from reflow.extract.drawings import Drawing, SubPath, chart_marks
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent, extract_pages
 from reflow.extract.tables.cells import TableData
-from reflow.extract.tables.ruled import chart_grid, find_tables
+from reflow.analyze.tables.vetoes import chart_grid
+from reflow.extract.tables.ruled import find_tables
 from reflow.model import Role
 
 H = 792.0  # LETTER height: PDF y is measured from the bottom
