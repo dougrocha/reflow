@@ -30,9 +30,10 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { checkFreshness, formatVerdicts, type Verdict } from "./freshness";
+import { mainCheckout } from "./lib/checkout";
 
 type Doc = {
   slug: string;
@@ -83,7 +84,7 @@ function git(args: string[], cwd = process.cwd()): string {
 }
 
 /** The main checkout: every worktree shares its captures and the local research folders. */
-const MAIN = dirname(git(["rev-parse", "--path-format=absolute", "--git-common-dir"]));
+const MAIN = mainCheckout(resolve(import.meta.dir, "../.."));
 const ROOT = process.env.REFLOW_CAPTURES ?? join(MAIN, "web", ".captures");
 const WEB = resolve(import.meta.dir, "..");
 
