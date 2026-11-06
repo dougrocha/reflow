@@ -7,10 +7,10 @@ import { SAMPLE_DOCS, sampleDoc } from "@/docs";
 import { DEFAULT_PIPELINE, variantKey } from "@/pipelines";
 import { SIDECAR_TEXT_LIMIT, blocksOf, parseCols } from "@/lib/compare";
 import { readDocument, readFullTexts, readPage, shownTitle } from "@/lib/docs-data";
-import { clampPage, parsePage } from "@/lib/pages";
+import { clampPage, pageImagePath, parsePage } from "@/lib/pages";
 import { builtVariants } from "@/lib/variants/built";
 import { pageImageSet } from "@/reflow/core";
-import { docBase, pageImagePath } from "@/lib/urls";
+import { docBase } from "@/lib/urls";
 
 // The compare screen: one page of a document, its original image, then a column per built
 // variant. ?cols= names the columns (pipelines) in order, ?page= the page.

@@ -1,4 +1,4 @@
-import type { JobRecord } from "@/lib/builds/record";
+import type { JobRecord } from "@/lib/builds/view";
 import { DEFAULT_PIPELINE, HAIKU, PIPELINES, ollamaPipeline, variantKey, variantOf, type Pipeline } from "@/pipelines";
 
 // A document's variants (src/pipelines.ts) as the build dropdown shows them: which pipelines are

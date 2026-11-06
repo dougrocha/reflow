@@ -1,7 +1,8 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
-import { join } from "node:path";
-import { isFinished, logFile, type JobKind, type JobRecord } from "./record";
+import { jobsDir } from "../paths";
+import { isFinished, logFile } from "./record";
+import type { JobKind, JobRecord } from "./view";
 import { BuildStore, type EnqueueResult } from "./store";
 
 // The runner: takes the page's queued jobs and runs them, `concurrency` at a time, as
@@ -106,7 +107,7 @@ export function buildArgs(job: JobRecord, bun: string): string[] {
 /** The real spawn: `nice -n 19 <bun> scripts/build-docs.ts <slug>` in `web/`, output to the job's log file. */
 export function nodeSpawnBuild(opts: { webDir: string; buildsDir: string; env?: NodeJS.ProcessEnv }): Spawn {
   return (job) => {
-    mkdirSync(join(opts.buildsDir, "jobs"), { recursive: true });
+    mkdirSync(jobsDir(opts.buildsDir), { recursive: true });
     const log = openSync(logFile(opts.buildsDir, job.id), "a");
     const env = opts.env ?? process.env;
     const bun = env.REFLOW_BUILDS_BUN || "bun";

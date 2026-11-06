@@ -32,9 +32,11 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Page } from "playwright";
+import { dataRoot, docsRoot, pdfsRoot } from "../src/lib/paths";
 import { checkFreshness, formatVerdicts, type Verdict } from "./freshness";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
 import { mainCheckout } from "./lib/checkout";
+import { waitFor } from "./lib/net";
 
 type Doc = {
   slug: string;
@@ -205,16 +207,6 @@ function reference(): string {
   return out;
 }
 
-async function waitForServer(base: string, server: ChildProcess) {
-  const deadline = Date.now() + TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (server.exitCode !== null) throw new Error(`the dev server exited with ${server.exitCode}`);
-    if (await fetch(`${base}/`).then((r) => r.ok, () => false)) return;
-    await Bun.sleep(1000);
-  }
-  throw new Error(`the dev server did not answer at ${base} in ${TIMEOUT_MS / 1000} s`);
-}
-
 /**
  * Capture a commit from a temporary worktree: its own dependencies, the converted output of the
  * main checkout, and its own dev server, which is stopped and removed afterwards.
@@ -235,7 +227,7 @@ async function captureCommit(sha: string, port: number): Promise<string> {
     if (install.status !== 0) throw new Error(`bun install failed in ${web}`);
     console.log(`${sha}: starting a dev server on :${port}`);
     server = spawn("bun", ["run", "dev", "-p", String(port)], { cwd: web, detached: true, stdio: "ignore" });
-    await waitForServer(base, server);
+    await waitFor(`${base}/`, { timeoutMs: TIMEOUT_MS, intervalMs: 1000, ok: (r) => r.ok, failed: () => (server?.exitCode != null ? `the dev server exited with ${server.exitCode}` : undefined) });
     return await capture(base, sha, DOCS);
   } finally {
     if (server?.pid) await stopGroup(server.pid);
@@ -326,7 +318,7 @@ function checkDocuments(docs: Doc[], allowStale: boolean): Verdict[] {
   let verdicts: Verdict[];
   try {
     verdicts = checkFreshness(docs.map((d) => d.slug),
-      { data: join(WEB, ".reflow"), site: join(WEB, "public", "docs"), pdfs: join(WEB, "public", "pdfs") });
+      { data: dataRoot(process.env, WEB), site: docsRoot(WEB), pdfs: pdfsRoot(WEB) });
   } catch (e) {
     const why = `the freshness check could not run: ${e instanceof Error ? e.message : String(e)}`;
     verdicts = docs.map((d) => ({ slug: d.slug, status: "unverifiable", reasons: [why] }));

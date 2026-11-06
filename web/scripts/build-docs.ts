@@ -4,7 +4,7 @@
 // to public/pdfs/<slug>.pdf (what the test page links to).
 //
 //   bun scripts/build-docs.ts [--parallel N] [--out DIR] [--data DIR] [--pdfs DIR] [slug ...]
-//   bun scripts/build-docs.ts --check [--summary] [--present | slug ...]   (bun run docs:check)
+//   bun scripts/build-docs.ts --check [--summary | --json] [--present | slug ...]   (bun run docs:check)
 //   bun scripts/build-docs.ts --stale [slug ...]
 //   bun scripts/build-docs.ts --stage-cache [--stale] [slug ...]
 //   bun scripts/build-docs.ts --rerender <slug>
@@ -27,6 +27,8 @@
 //   --check        build nothing: say whether each document is current, stale, missing or
 //                  unverifiable against this checkout, and why. Exits 1 unless all are current.
 //                  It takes no claim and writes nothing. --summary prints counts, not every reason.
+//                  --json prints the verdicts as a JSON array of { slug, status, reasons }, which
+//                  the web app reads (src/lib/variants/stale.ts).
 //                  --present checks the documents of the corpus that have a conversion here, and
 //                  prints nothing when there are none.
 //   --stale        build only the documents that are not current (all of them, or the slugs).
@@ -68,9 +70,10 @@ import { SAMPLE_DOCS } from "../src/docs";
 import { variantKey } from "../src/pipelines";
 import { CANNOT_RERENDER, parseLine } from "../src/lib/builds/lines";
 import { processHelper } from "../src/lib/builds/lock";
-import { buildsDir, decisionsDir } from "../src/lib/paths";
+import { buildsDir, dataRoot, decisionsDir, docsRoot, pdfsRoot } from "../src/lib/paths";
 import { realProcs } from "../src/lib/builds/proc";
-import { writeAtomic, type JobKind, type JobRecord } from "../src/lib/builds/record";
+import { writeAtomic } from "../src/lib/builds/record";
+import type { JobKind, JobRecord } from "../src/lib/builds/view";
 import { BuildStore } from "../src/lib/builds/store";
 import {
   anthropicKey, buildDocOf, buildOptions, checkFreshness, convertArgs, docOptions, formatVerdicts, usesAnthropic, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
@@ -78,13 +81,14 @@ import {
 } from "./freshness";
 
 let parallel = 4; // measured: 4 builds about 6% faster than 2, for about 0.5 GB more memory
-let outRoot = process.env.REFLOW_DOCS_OUT ?? join(web, "public/docs");
-let dataRoot: string | undefined = process.env.REFLOW_DATA_ROOT;
-let pdfsRoot: string | undefined = process.env.REFLOW_PDFS_OUT;
+let outRoot = process.env.REFLOW_DOCS_OUT ?? docsRoot(web);
+let dataFlag: string | undefined;
+let pdfsFlag: string | undefined = process.env.REFLOW_PDFS_OUT;
 const slugs: string[] = [];
 let checkOnly = false;
 let staleOnly = false;
 let summary = false;
+let json = false;
 let present = false;
 let stageCache = false;
 let rerendering = false;
@@ -96,13 +100,14 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--check") checkOnly = true;
   else if (a === "--stale") staleOnly = true;
   else if (a === "--summary") summary = true;
+  else if (a === "--json") json = true;
   else if (a === "--present") present = true;
   else if (a === "--stage-cache") stageCache = true;
   else if (a === "--rerender") rerendering = true;
   else if (a === "--variant") variant = argv[++i];
   else if (a === "--out") outRoot = argv[++i];
-  else if (a === "--data") dataRoot = argv[++i];
-  else if (a === "--pdfs") pdfsRoot = argv[++i];
+  else if (a === "--data") dataFlag = argv[++i];
+  else if (a === "--pdfs") pdfsFlag = argv[++i];
   else if (a.startsWith("--")) {
     console.error(`unknown option ${a}`);
     process.exit(2);
@@ -110,6 +115,10 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (!Number.isInteger(parallel) || parallel < 1) {
   console.error("--parallel needs a whole number of at least 1");
+  process.exit(2);
+}
+if (json && (!checkOnly || summary)) {
+  console.error("--json goes with --check, not --summary");
   process.exit(2);
 }
 if (present && (!checkOnly || slugs.length)) {
@@ -123,10 +132,11 @@ if (rerendering && (slugs.length !== 1 || checkOnly || staleOnly)) {
 const kind: JobKind = rerendering ? "rerender" : "build";
 outRoot = resolve(outRoot);
 // With a custom output root the PDF copies go next to it, never into the real public/pdfs.
-const customOut = outRoot !== resolve(join(web, "public/docs"));
-const pdfsDir = resolve(pdfsRoot ?? (customOut ? join(dirname(outRoot), "pdfs") : join(web, "public/pdfs")));
+const customOut = outRoot !== resolve(docsRoot(web));
+const pdfsDir = resolve(pdfsFlag ?? (customOut ? join(dirname(outRoot), "pdfs") : pdfsRoot(web)));
 // DATA_ROOT holds what is not served; a custom --out gets its own, never the real web/.reflow.
-const data = resolve(dataRoot ?? (customOut ? join(dirname(outRoot), ".reflow") : join(web, ".reflow")));
+const siblingData = customOut && !process.env.REFLOW_DATA_ROOT ? join(dirname(outRoot), ".reflow") : undefined;
+const data = resolve(dataFlag ?? siblingData ?? dataRoot(process.env, web));
 
 const roots: Roots = { data, site: outRoot, pdfs: pdfsDir };
 const options = buildOptions();
@@ -209,7 +219,7 @@ if (checkOnly || staleOnly) {
   }
   const behind = verdicts.filter((v) => v.status !== "current");
   if (checkOnly) {
-    console.log(summary ? summarizeVerdicts(verdicts) : formatVerdicts(verdicts));
+    console.log(json ? JSON.stringify(verdicts) : summary ? summarizeVerdicts(verdicts) : formatVerdicts(verdicts));
     process.exit(behind.length ? 1 : 0);
   }
   // Every reason for a few documents; the counts for many, such as the whole corpus.

@@ -92,7 +92,7 @@ Missing pieces:
 
 **How a worktree's viewer gets documents.** `DOCS_ROOT` is fixed at `<cwd>/public/docs`
 (`web/src/lib/docs-data.ts:42`). `REFLOW_DATA_ROOT` moves only `.reflow`
-(`web/src/lib/builds/paths.ts:8-10`). Symlinks and hard links to main are unsafe, because
+(`web/src/lib/paths.ts`). Symlinks and hard links to main are unsafe, because
 nothing makes a symlink read-only:
 - `build-docs.ts` deletes `audit.json` and replaces public output
   (`web/scripts/build-docs.ts:92-101, 277-285`), so a worktree's rebuild would overwrite

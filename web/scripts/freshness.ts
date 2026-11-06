@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import type { ConvertOptions } from "../src/docs";
 import { mainCheckout, samplePath } from "./lib/checkout";
+import { buildsDir, claimsDir } from "../src/lib/paths";
 import { variantOf, variantOptions } from "../src/pipelines";
 
 export const web = resolve(import.meta.dir, "..");
@@ -17,7 +18,7 @@ export const repo = resolve(web, "..");
 
 // The venv lives in the main checkout, which every worktree shares. Use it when it is there;
 // `uv run --frozen` otherwise, because uv.lock can be stale and a plain `uv run` would sync.
-export const mainRepo = mainCheckout(repo);
+const mainRepo = mainCheckout(repo);
 const venvBin = join(mainRepo, ".venv/bin");
 export const reflowCmd = existsSync(join(venvBin, "reflow"))
   ? [join(venvBin, "reflow")]
@@ -46,7 +47,7 @@ export function buildOptions(env: NodeJS.ProcessEnv = process.env): ConvertOptio
 /** One build docs:build can make: a variant of a sample (src/pipelines.ts). `slug` is its storage
  *  key (the sample's slug for the default variant), `base` the sample's slug, whose PDF it reads
  *  and whose PDF copy it shares, and `options` its own (the sample's, then its pipeline's). */
-export type BuildDoc = { slug: string; base: string; source: string; options: ConvertOptions };
+type BuildDoc = { slug: string; base: string; source: string; options: ConvertOptions };
 
 /** The build of a variant key, or null when it names no variant of a sample. */
 export function buildDocOf(key: string): BuildDoc | null {
@@ -116,7 +117,7 @@ export type Verdict = { slug: string; status: Status; reasons: string[] };
 /** Where the documents are: DATA_ROOT, and the public copies when they are to be checked too. */
 export type Roots = { data: string; site?: string; pdfs?: string };
 
-export function recordPath(data: string, slug: string): string {
+function recordPath(data: string, slug: string): string {
   return join(data, ".provenance", `${slug}.json`);
 }
 
@@ -154,7 +155,7 @@ export function checkFreshness(slugs: string[], roots: Roots, options: ConvertOp
     if (r.status !== 0) throw new Error(`the freshness check failed: ${(r.stderr || r.error?.message || "").trim()}`);
     const verdicts = JSON.parse(r.stdout) as Verdict[];
     for (const v of verdicts) {
-      if (existsSync(join(roots.data, ".builds", "claims", `${v.slug}.json`))) v.reasons.push("a build of it is queued or running");
+      if (existsSync(join(claimsDir(buildsDir(roots.data)), `${v.slug}.json`))) v.reasons.push("a build of it is queued or running");
     }
     return verdicts;
   } finally {
