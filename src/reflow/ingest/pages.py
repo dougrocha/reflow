@@ -5,7 +5,7 @@ result on this reading code alone: `read_source` is the whole of the cached inge
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import Executor
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
@@ -58,50 +58,47 @@ def ingest(
     meta["sha256"] = file_sha256(source)
     meta["filename"] = source.name
 
+    pages = None
     if executor is not None:
         with open_pdf(path, password) as counted:
             total = len(counted.pages)
         if total >= PARALLEL_MIN_PAGES:
             pages = _read_pages_on(executor, jobs, path, password, total, on_page)
-            root = Node(Role.DOC, attrs={k: meta[k] for k in ("title", "lang") if meta.get(k)})
-            return Document(root=root, pages=pages, meta=meta)
-
-    pages = []
-    with lock or nullcontext():
-        doc = pdfium.PdfDocument(path, password=password or None)
-        try:
-            total = len(doc)
-            for i in range(total):
-                page = doc[i]
-                try:
-                    info = page_info(page, i + 1)
-                finally:
-                    page.close()
-                info.label = doc.get_page_label(i) or ""
-                pages.append(info)
-                if on_page:
-                    on_page(i + 1, total)
-        finally:
-            doc.close()
-
+    if pages is None:
+        with lock or nullcontext():
+            doc = pdfium.PdfDocument(path, password=password or None)
+            try:
+                pages = page_infos(doc, range(1, len(doc) + 1), on_page)
+            finally:
+                doc.close()
     root = Node(Role.DOC, attrs={k: meta[k] for k in ("title", "lang") if meta.get(k)})
     return Document(root=root, pages=pages, meta=meta)
 
 
+def page_infos(doc: pdfium.PdfDocument, numbers: Iterable[int],
+               on_page: Callable[[int, int], None] | None = None) -> list[PageInfo]:
+    """PageInfo (with its label) of the pages `numbers` (1-based) of an open document.
+    `on_page(done, total)` is called after each."""
+    numbers = list(numbers)
+    infos = []
+    for done, n in enumerate(numbers, 1):
+        page = doc[n - 1]
+        try:
+            info = page_info(page, n)
+        finally:
+            page.close()
+        info.label = doc.get_page_label(n - 1) or ""
+        infos.append(info)
+        if on_page:
+            on_page(done, len(numbers))
+    return infos
+
+
 def read_page_infos(path: Path, password: str, first: int, last: int) -> list[PageInfo]:
-    """PageInfo (with its label) of pages first..last, 1-based inclusive."""
+    """`page_infos` of pages first..last of the file, 1-based inclusive."""
     doc = pdfium.PdfDocument(path, password=password or None)
     try:
-        infos = []
-        for i in range(first - 1, last):
-            page = doc[i]
-            try:
-                info = page_info(page, i + 1)
-            finally:
-                page.close()
-            info.label = doc.get_page_label(i) or ""
-            infos.append(info)
-        return infos
+        return page_infos(doc, range(first, last + 1))
     finally:
         doc.close()
 
