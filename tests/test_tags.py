@@ -175,6 +175,26 @@ class TestReadBookmarks:
         assert [b.top for b in read_bookmarks(tagged)] == [72.0, 92.0, 192.0]
         assert {b.width for b in read_bookmarks(tagged)} == {612.0}
 
+    def test_destination_tops_follow_the_crop_box(self, tagged, tmp_path):
+        path = tmp_path / "cropped.pdf"
+        with pikepdf.open(tagged) as pdf:
+            pdf.pages[1].obj.CropBox = pikepdf.Array([0, 100, 612, 692])
+            pdf.save(path)
+        # /FitH 700 and /FitH 600 on page 2, whose crop box starts 100 pt above the bottom
+        # edge and ends 100 pt below the top: 692 - 700 is above the page, 692 - 600 is 92.
+        assert [b.top for b in read_bookmarks(path)] == [72.0, -8.0, 92.0]
+
+    def test_destination_tops_and_widths_follow_the_rotation(self, tagged, tmp_path):
+        path = tmp_path / "rotated.pdf"
+        with pikepdf.open(tagged) as pdf:
+            pdf.pages[1].obj.Rotate = 90
+            pdf.save(path)
+        marks = read_bookmarks(path)
+        # A page turned a quarter shows its height as its width, and the destination's
+        # distance from its left edge as the distance from the top.
+        assert [b.width for b in marks] == [612.0, 792.0, 792.0]
+        assert [b.top for b in marks] == [72.0, 0.0, 0.0]
+
     def test_no_outline(self, tmp_path):
         assert read_bookmarks(make_pdf(tmp_path / "plain.pdf", ["text"])) == []
 
