@@ -2,8 +2,8 @@ from PIL import Image
 
 import reflow.render.pages as pages_module
 from reflow.extract.crops import render_figures
-from reflow.render.pages import page_filename, render_pages, widths_for
-from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
+from reflow.render.pages import page_filename, render_pages
+from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS, widths_for
 
 
 def test_render_pages_writes_one_webp_per_page(mixed_pdf, tmp_path):

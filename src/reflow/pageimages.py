@@ -14,3 +14,10 @@ PAGE_WIDTHS = (PAGE_WIDTH, 1200)
 # Past this many pages only the first width is written: a long document would cost the large
 # images hundreds of MB. `reflow convert --srcset-max-pages` overrides it (0 = no limit).
 LARGE_WIDTH_MAX_PAGES = 300
+
+
+def widths_for(widths: tuple[int, ...], page_count: int,
+               max_pages: int | None = LARGE_WIDTH_MAX_PAGES) -> tuple[int, ...]:
+    """The widths to write for a document of `page_count` pages: all of them, or only the first
+    (the base) when the document has more than `max_pages` pages. None or 0 means no limit."""
+    return widths[:1] if max_pages and page_count > max_pages else tuple(widths)

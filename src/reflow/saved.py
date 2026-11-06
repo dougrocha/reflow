@@ -39,7 +39,7 @@ from reflow import cachedir, identity, pipeline, stagecache
 from reflow.ingest.ocr import LANGS_DEFAULT, make_runner
 from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, PAGES_DIR, WORKING_PDF
 from reflow.pipeline import Model
-from reflow.render.pages import page_filename, widths_for
+from reflow.render.pages import page_filename
 from reflow.run import RENDER, Options, Progress, Run, RunState, Workers
 
 SCHEMA = 1                        # of BUILD_JSON
@@ -271,7 +271,7 @@ class Reuse:
             return False
         if not (same and self.opts.page_images and src.is_dir()):
             return False
-        widths = widths_for(self.opts.page_widths, count, self.opts.srcset_max_pages)
+        widths = self.opts.written_widths(count)
         want = {page_filename(n, None if w == widths[0] else w)
                 for n in range(1, count + 1) for w in widths}
         if {p.name for p in src.iterdir()} != want:
