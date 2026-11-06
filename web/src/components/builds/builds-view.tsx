@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { BuildProgress } from "./build-status";
 import { useBuilds } from "./context";
 import type { JobRecord } from "@/lib/builds/record";
-import { doing, formatAgo, formatDuration, progressOf, queuePosition } from "@/lib/builds/view";
+import { doing, formatAgo, progressOf, queuePosition } from "@/lib/builds/view";
+import { formatDuration } from "@/lib/format";
 import { variantTitle } from "@/pipelines";
 import { overviewUrl } from "@/lib/urls";
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   answersLine, altTextLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, engineLabel, ocrLine, pageRanges,
-  parseBuildInfo, perThousandLabel, perThousandPages, polishCostLine, polishLine, secondsLabel, usedAi, type BuildInfo,
+  parseBuildInfo, perThousandLabel, perThousandPages, polishCostLine, polishLine, usedAi, type BuildInfo,
   type DirectRun, type PolishRun,
 } from "./build-info";
 
@@ -54,7 +54,7 @@ describe("build info", () => {
     expect(directCostLine({ ...run, cached: 0, spent: 0.0109 })).toBe("33,021 tokens in, 15,289 out; $0.0109 to transcribe; 15.7 s of model time");
     expect(directCostLine({ ...run, cached: 0, dollars: 0, spent: 0.002 })).toBe(
       "33,021 tokens in, 15,289 out; $0 to transcribe, $0.0020 spent by this build; 15.7 s of model time");
-    expect([dollarsLabel(0), dollarsLabel(1.234), secondsLabel(125)]).toEqual(["$0", "$1.23", "2 min 5 s"]);
+    expect([dollarsLabel(0), dollarsLabel(1.234)]).toEqual(["$0", "$1.23"]);
   });
 
   test("a model run's headline is its cost per 1,000 pages, the document's exact cost small (#280)", () => {

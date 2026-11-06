@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/app/empty-state";
 import { ReviewQueue } from "@/components/review/review-queue";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { documentSummaries } from "@/lib/documents";
-import { count } from "@/lib/review";
+import { plural } from "@/lib/format";
 import { overviewUrl } from "@/lib/urls";
 
 export const metadata = { title: "Review" };
@@ -64,7 +64,7 @@ export default async function ReviewPage() {
                   <Link href={overviewUrl(d.slug)} className="font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
                     {d.title}
                   </Link>
-                  <span className="shrink-0 type-small text-muted-foreground tabular-nums">{count(d.pages ?? 0, "page")}</span>
+                  <span className="shrink-0 type-small text-muted-foreground tabular-nums">{plural(d.pages ?? 0, "page")}</span>
                 </li>
               ))}
             </ul>

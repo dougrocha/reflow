@@ -182,11 +182,6 @@ export function formatAgo(then: number, now: number): string {
   return `${d} ${d === 1 ? "day" : "days"} ago`;
 }
 
-export function formatDuration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
-}
-
 /** What the job does, for the status line: "Building", or "Applying decisions" for a rerender. */
 export const doing = (job: Pick<JobRecord, "kind">) => job.kind === "rerender" ? "Applying decisions" : "Building";
 const noun = (job: Pick<JobRecord, "kind">) => job.kind === "rerender" ? "Applying decisions" : "Build";
