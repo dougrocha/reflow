@@ -39,7 +39,6 @@ package is optional; it also needs ANTHROPIC_API_KEY.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -51,7 +50,7 @@ from reflow.analyze import ask
 from reflow.analyze.ask import ChoiceProvider
 from reflow.analyze.forms import starts_lower
 from reflow.model import BBox, Document, HEADING_ROLES, LabelSource, Node, Role, Source
-from reflow.providers import ASSIST_MODELS, DEFAULT_ASSIST_PROVIDER, LABEL_MAX_CALLS
+from reflow.providers import LABEL_MAX_CALLS
 from reflow.text_quality import squash
 
 if TYPE_CHECKING:
@@ -223,10 +222,7 @@ def cache_key(pdf_sha256: str, question: LabelQuestion, model: str) -> str:
     asked_about = [question.node, question.kind, question.name, question.tooltip,
                    [round(v) for v in question.bbox],
                    [[c.node, c.text, [round(v) for v in c.bbox]] for c in question.candidates]]
-    digest = hashlib.sha256(json.dumps(
-        ["label", pdf_sha256, question.page, asked_about, model, PROMPT_VERSION],
-        ensure_ascii=False).encode())
-    return digest.hexdigest()
+    return ask.cache_digest("label", pdf_sha256, question.page, asked_about, model, PROMPT_VERSION)
 
 
 # -- the pass --------------------------------------------------------------------------------
@@ -262,21 +258,15 @@ def assist(doc: Document, provider: ChoiceProvider | None, cache_path: Path, *,
 
     `provider` None replays the cache only (no network, no credentials). `image_for` renders a
     question's crop and its box and is called only before a real call."""
-    model = model or (provider.cache_id if provider else ASSIST_MODELS[DEFAULT_ASSIST_PROVIDER])
+    model = model or ask.default_model(provider)
     by_id = {n.id: n for n in doc.root.walk()}
-    sha = str(doc.meta.get("sha256", ""))
-    stats = {"asked": 0, "cached": 0, "accepted": 0, "confirmed": 0, "none": 0, "rejected": 0,
-             "failed": 0, "skipped": 0, "calls": 0}
 
     def apply(question: LabelQuestion, answer: str, confidence: float | None) -> str:
         return apply_answer(by_id[question.node], question, answer, model, confidence)
 
-    with ask.Store(cache_path).saving() as store:
-        asker = ask.Asker(store, provider, kind="label", model=model, version=PROMPT_VERSION,
-                          max_calls=max_calls, stats=stats)
-        ask.ask_choices(questions(doc, only_detected), lambda q: cache_key(sha, q, model), apply,
-                        asker, image_for)
-    return stats
+    return ask.run_choices(doc, provider, cache_path, questions(doc, only_detected), cache_key,
+                           apply, image_for, kind="label", version=PROMPT_VERSION,
+                           max_calls=max_calls, model=model)
 
 
 def run_pass(run: Run, provider: ChoiceProvider | None, only_detected: bool = False) -> None:

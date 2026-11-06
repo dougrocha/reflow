@@ -41,7 +41,6 @@ ScanFieldQuestion.prompt. Never the PDF, other pages or the file name.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 from collections.abc import Sequence
@@ -202,10 +201,8 @@ def cache_key(pdf_sha256: str, question: ScanFieldQuestion, model: str) -> str:
     asked_about = [c.shape.value, [round(v) for v in c.bbox], c.cells,
                    sorted(d.value for d in c.doubts),
                    [[n.text, [round(v) for v in n.bbox]] for n in question.near]]
-    digest = hashlib.sha256(json.dumps(
-        ["scan-field", pdf_sha256, question.page, asked_about, model, SCAN_PROMPT_VERSION],
-        ensure_ascii=False).encode())
-    return digest.hexdigest()
+    return ask.cache_digest("scan-field", pdf_sha256, question.page, asked_about, model,
+                            SCAN_PROMPT_VERSION)
 
 
 class MarkedCropRenderer(ask.CropRenderer):
