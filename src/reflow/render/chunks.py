@@ -1,5 +1,5 @@
-"""The chunks of the transcript: whole pages, sized for the viewer's first load (make_chunks),
-and the links between them (resolve_links)."""
+"""The chunks of the transcript: the pages with their wrapper, label and notes, in chunks sized
+for the viewer's first load (make_chunks), and the links between them (resolve_links)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Per-page layout sidecars (phase-next U12; #48, #63).
+"""Per-page layout sidecars (#48, #63).
 
 document.json is up to 109 MB (budget-appendix) and web/src/lib/docs-data.ts holds every
 parsed one for the life of the server. The inspector and "Show on page" only ever need one
