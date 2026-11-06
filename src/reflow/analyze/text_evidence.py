@@ -288,11 +288,6 @@ def ocr_origin(node: Node, evidence: OcrEvidence) -> bool:
     return sum(geometry.overlap(node.bbox, b) for b in boxes) >= 0.5 * geometry.area(node.bbox)
 
 
-def _inside(word: GradedWord, box: BBox) -> bool:
-    cx, cy = (word.bbox[0] + word.bbox[2]) / 2, (word.bbox[1] + word.bbox[3]) / 2
-    return box[0] <= cx <= box[2] and box[1] <= cy <= box[3]
-
-
 LINE_REACH = 2.5   # how far below a struck line, in word heights, the passage's next line starts
 
 
@@ -343,15 +338,6 @@ def _follow(before: GradedWord | None, word: GradedWord) -> GradedWord:
     """The last struck word of a passage after `word`: a second reading inside `before` leaves
     `before`, and its closing "]", in place."""
     return before if before is not None and _within(before, word) else word
-
-
-def _centred(word: BBox, box: BBox) -> bool:
-    x, y = (word[0] + word[2]) / 2, (word[1] + word[3]) / 2
-    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
-
-
-def _overlaps(a: BBox, b: BBox) -> bool:
-    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
 def _find(text: str, word: str, start: int, taken: set[int] = frozenset()) -> int:
@@ -429,7 +415,7 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
             passage = None
         if not (i in page.matched or (page.tracked and w.struck)):
             continue
-        around = sorted((n for n in nodes if _inside(w, n.bbox)), key=lambda n: geometry.area(n.bbox))
+        around = sorted((n for n in nodes if geometry.centre_in(w.bbox, n.bbox)), key=lambda n: geometry.area(n.bbox))
         owner = next((n for n in around if _holds(n, w)), around[0] if around else None)
         if owner is None and page.tracked and w.struck:
             if passage is not None and _continues(before, w, spans):
@@ -663,7 +649,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
                       if (m.kind != "doubt" or m.alt) and m.kind not in TRACKED]
         page = evidence.words.get(node.page)
         ok = (page is not None and page.status != "misaligned" and node.bbox is not None
-              and not any(_overlaps(node.bbox, b) for b in page.unmatched))
+              and not any(geometry.intersects(node.bbox, b) for b in page.unmatched))
         node.attrs["ocr"] = "graded" if ok else "ungraded"
         if ok:
             graded.setdefault(node.page, []).append(node)
@@ -717,7 +703,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
         info.facts = [f for f in info.facts if f.code not in PAGE_CODES]
         page = evidence.words.get(info.number)
         omitted = [w for w in _omitted(page)
-                   if not any(_centred(w.bbox, box) for box in crops.get(info.number, ()))
+                   if not any(geometry.centre_in(w.bbox, box) for box in crops.get(info.number, ()))
                    ] if page is not None else []
         if page is not None and (boxes := _omitted_boxes(page, omitted)):
             count = len(omitted)

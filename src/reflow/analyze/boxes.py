@@ -132,11 +132,6 @@ def _fills(page: PageContent, area: float) -> list[Candidate]:
             if shapes[(f.rgb, round(f.bbox[0]), round(f.bbox[2]))] < FILL_STRIPES]
 
 
-def _centre_in(box: BBox, inner: BBox) -> bool:
-    x, y = (inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2
-    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
-
-
 def _shrunk(box: BBox, by: float = 1.0) -> BBox:
     return (box[0] + by, box[1] + by, box[2] - by, box[3] - by)
 
@@ -163,8 +158,8 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
            ) -> tuple[list[Node], bool]:
     rect, interior = box.bbox, _shrunk(box.bbox)
     flow = [i for i, n in enumerate(nodes) if n.role != Role.ARTIFACT]
-    inner = [i for i in flow if nodes[i].bbox and _centre_in(rect, nodes[i].bbox)]
-    held = [l for l in lines if _centre_in(rect, l.bbox)]
+    inner = [i for i in flow if nodes[i].bbox and geometry.centre_in(nodes[i].bbox, rect)]
+    held = [l for l in lines if geometry.centre_in(l.bbox, rect)]
     if (not inner or len(held) < MIN_LINES or not any(WORD.search(l.text) for l in held)
             or (box.shape == "fill" and (not FILL_BLOCKS[0] <= len(inner) <= FILL_BLOCKS[1]
                                          or any(nodes[i].attrs.get("context") for i in inner)))):

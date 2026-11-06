@@ -271,8 +271,7 @@ def unscramble_cells(table: TableData, lines: Sequence[Line]) -> TableData:
         for j, (box, text) in enumerate(zip(boxes, row)):
             if box is None or not text or len(text) < 4:
                 continue
-            held = sorted((l for l in lines if box[0] <= (l.x0 + l.x1) / 2 <= box[2]
-                           and box[1] <= (l.top + l.bottom) / 2 <= box[3]),
+            held = sorted((l for l in lines if geometry.centre_in(l.bbox, box)),
                           key=lambda l: (round(l.top), l.x0))
             if len(held) < 2:
                 continue

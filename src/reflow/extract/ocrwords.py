@@ -22,6 +22,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from reflow import geometry
 from reflow.pdfobjects import layer_word_chars, layer_words, to_top_left
 from reflow.ingest.ocr_trust import Grade, PageGrade, SidecarRead
 from reflow.model import BBox
@@ -102,25 +103,19 @@ def invisible_boxes(page: pdfium.PdfPage) -> list[BBox]:
 def _centre_line(box: BBox, text: str, lines: Sequence[Line]) -> int | None:
     """The OCR line holding the word's centre, the one whose text holds the word first (OCR
     lines overlap on a busy page); the one it overlaps most when none holds its centre."""
-    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     best, area, around = None, 0.0, None
     for i, line in enumerate(lines):
         if not line.ocr:
             continue
-        x0, top, x1, bottom = line.bbox
-        if x0 <= cx <= x1 and top <= cy <= bottom:
+        if geometry.centre_in(box, line.bbox):
             if text in _fold(line.text):
                 return i
             around = i if around is None else around
             continue
-        w, h = min(x1, box[2]) - max(x0, box[0]), min(bottom, box[3]) - max(top, box[1])
-        if w > 0 and h > 0 and w * h > area:
-            best, area = i, w * h
+        shared = geometry.overlap(line.bbox, box)
+        if shared > area:
+            best, area = i, shared
     return around if around is not None else best
-
-
-def _overlaps(a: BBox, b: BBox) -> bool:
-    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
 def bind_words(grade: PageGrade, page: pdfium.PdfPage,
@@ -174,7 +169,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
         for i, line in enumerate(lines):
             if not line.ocr:
                 continue
-            if status == "misaligned" or any(_overlaps(line.bbox, b) for b in unmatched):
+            if status == "misaligned" or any(geometry.intersects(line.bbox, b) for b in unmatched):
                 line.grades = None
             else:
                 line.grades = tuple(w for w in words if w.line == i)

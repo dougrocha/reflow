@@ -13,7 +13,6 @@ rendered: their scan is `skipped` and the figure finder keeps its object rule.
 from __future__ import annotations
 
 import math
-import re
 import statistics
 from array import array
 from collections.abc import Sequence
@@ -185,7 +184,7 @@ class PageScan:
         for obj in self.objects:
             size = geometry.area(obj.bbox)
             if obj.kind == "text" or size >= PAGE_SIZED * page_area:
-                found = [_clip(r.bbox, obj.bbox) for r in pictures
+                found = [geometry.intersection(r.bbox, obj.bbox) for r in pictures
                          if geometry.share(r.bbox, obj.bbox) >= REGION_INSIDE]
                 out += found
                 # A smooth photo under a live title, which the texture test can miss. Never on a
@@ -199,12 +198,6 @@ class PageScan:
                 out.append(obj.bbox)
         snapped = [next((p for p in plain if geometry.iou(b, p) >= SNAP_IOU), b) for b in out]
         return _merge_same(snapped)
-
-
-def holds(box: BBox, line: Line) -> bool:
-    """Whether the line's centre lies in the box: the one containment rule of the scan."""
-    x, y = (line.bbox[0] + line.bbox[2]) / 2, (line.bbox[1] + line.bbox[3]) / 2
-    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 
 
 def scan_page(page: pdfium.PdfPage, lines: Sequence[Line], words: PageWords | None,
@@ -252,7 +245,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
                and ((_printed(box, lines, dropped) and _share(written, ink, box) < WRITTEN_INK)
                     or _dense_tiles(ink, box) >= DENSE_MARK)]
     pictures += [InkRegion(box, "picture", lines=tuple(i for i, line in enumerate(lines)
-                                                         if holds(box, line)))
+                                                         if geometry.centre_in(line.bbox, box)))
                  for box in printed]
     pens: list[InkRegion] = []
     cut: list[BBox] = []
@@ -336,10 +329,6 @@ def _pixels(box: BBox, size: tuple[int, int]) -> tuple[int, int, int, int]:
             max(0, min(size[0], math.ceil(box[2]))), max(0, min(size[1], math.ceil(box[3]))))
 
 
-def _clip(box: BBox, to: BBox) -> BBox:
-    return (max(box[0], to[0]), max(box[1], to[1]), min(box[2], to[2]), min(box[3], to[3]))
-
-
 LEADERS = frozenset("_-.…")
 
 
@@ -399,7 +388,7 @@ def _classify_objects(ink: Image.Image, mask: Image.Image, lines: Sequence[Line]
         pixels = (crop[2] - crop[0]) * (crop[3] - crop[1])
         residual = _unruled(ink.crop(crop)) / pixels if pixels else 0.0
         cover = mask.crop(crop).histogram()[255] / pixels if pixels else 0.0
-        held = tuple(i for i, line in enumerate(lines) if holds(box, line))
+        held = tuple(i for i, line in enumerate(lines) if geometry.centre_in(line.bbox, box))
         heavy = _text_heavy(box, lines)
         if held or heavy:
             kind: ObjectKind = "text"
@@ -561,7 +550,7 @@ def _pictures(grid: list[list[bool]], grey: Image.Image, mask: Image.Image, ink:
             continue
         if _midtone_share(grey, unmasked, box) + _dense_tiles(ink, box) < PHOTO_MIDTONE:
             continue
-        held = tuple(i for i, line in enumerate(lines) if holds(box, line))
+        held = tuple(i for i, line in enumerate(lines) if geometry.centre_in(line.bbox, box))
         found.append(InkRegion(box, "picture", lines=held))
     return sorted(found, key=lambda r: (r.bbox[1], r.bbox[0]))
 
@@ -636,8 +625,7 @@ def _printed(box: BBox, lines: Sequence[Line], dropped: Sequence[tuple[str, BBox
     words = 0
     read = [(line.text, line.unicode_errors, line.bbox) for line in lines if line.ocr]
     for text, errors, bbox in [*read, *((t, 0, b) for t, b in dropped)]:
-        x, y = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
-        if box[0] <= x <= box[2] and box[1] <= y <= box[3] and ocr_noise_reason(text, errors) is None:
+        if geometry.centre_in(bbox, box) and ocr_noise_reason(text, errors) is None:
             tokens = text.replace("“", "").replace("”", "").replace('"', "").split()
             words += bool(tokens) and all(sum(c.isalpha() for c in t) >= 2 for t in tokens)
     return words >= PRINTED_LINES

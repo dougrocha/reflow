@@ -279,7 +279,7 @@ def _join_column_bands(parts: list[list[Line]]) -> list[list[Line]]:
 def _has_paragraph(lines: list[Line]) -> bool:
     """Whether two of these lines sit close above each other in one column, as the lines of a
     paragraph do (a form's rows have more space between them: FORM_ROW_GAP)."""
-    return any(0 <= _gap(b, a) <= FORM_ROW_GAP * a.size and a.x0 < b.x1 and b.x0 < a.x1
+    return any(0 <= _clearance(b, a) <= FORM_ROW_GAP * a.size and a.x0 < b.x1 and b.x0 < a.x1
                for a in lines for b in lines if b.top > a.top)
 
 
@@ -359,9 +359,9 @@ def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
         mates = [a for a in left if _same_baseline(a, piece) and abs(a.size - piece.size) < 0.5
                  and not any(o is not a and _side(o, lo, hi, sides) == "L" and o.top > a.top
                              and o.x0 < a.x1 and a.x0 < o.x1
-                             and _gap(o, a) <= FORM_ROW_GAP * a.size for o in lines)]
+                             and _clearance(o, a) <= FORM_ROW_GAP * a.size for o in lines)]
         if not mates or any(o is not piece and _side(o, lo, hi, sides) == "R"
-                            and (_same_baseline(o, piece) or _gap(o, piece) <= FORM_ROW_GAP * piece.size)
+                            and (_same_baseline(o, piece) or _clearance(o, piece) <= FORM_ROW_GAP * piece.size)
                             for o in lines):
             continue
         rows.setdefault(id(max(mates, key=lambda a: a.x1)), []).append(piece)
@@ -372,7 +372,7 @@ def _words(line: Line) -> int:
     return len(line.text.split())
 
 
-def _gap(a: Line, b: Line) -> float:
+def _clearance(a: Line, b: Line) -> float:
     """Vertical space between two lines (negative when they overlap)."""
     return max(a.top - b.bottom, b.top - a.bottom)
 

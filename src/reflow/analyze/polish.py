@@ -39,6 +39,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from reflow import geometry
 from reflow.analyze import direct
 from reflow.analyze.vision import AnthropicVision, VisionImage
 from reflow.model import HEADING_BY_LEVEL, Node, Role, Source
@@ -288,7 +289,7 @@ def apply_edit(blocks: list[Node], ids: dict[str, Node], edit: Edit, model: str)
         first = at(fields[0])
         if first == 0 or new[first - 1] is not legend:
             raise Rejected("the group's title is not right before its fields")
-        group = Node(Role.GROUP, page=legend.page, bbox=_union([legend, *fields]),
+        group = Node(Role.GROUP, page=legend.page, bbox=geometry.union(n.bbox for n in [legend, *fields] if n.bbox),
                      text=legend.text, children=fields, source=Source.LLM)
         _draft(group, "form group: AI polish", model)
         new[first - 1:first + len(fields)] = [group]
@@ -296,14 +297,6 @@ def apply_edit(blocks: list[Node], ids: dict[str, Node], edit: Edit, model: str)
     if (Counter(before) != Counter(after)) if op == "move" else (before != after):
         raise Rejected("the edit changes the page's text")
     return new
-
-
-def _union(nodes: list[Node]):
-    boxes = [n.bbox for n in nodes if n.bbox]
-    if not boxes:
-        return None
-    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
-            max(b[2] for b in boxes), max(b[3] for b in boxes))
 
 
 def polish_page(blocks: list[Node], answer: str, model: str) -> tuple[list[Node], dict[str, int]]:

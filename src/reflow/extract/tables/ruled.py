@@ -142,8 +142,7 @@ def page_frame(table: TableData, page_w: float, page_h: float,
     inside = [l for l in lines if geometry.inside(l.bbox, table.bbox, slack=2)]
     if not inside:
         return None
-    biggest = max((sum(1 for l in inside
-                       if box[0] <= (l.x0 + l.x1) / 2 <= box[2] and box[1] <= (l.top + l.bottom) / 2 <= box[3])
+    biggest = max((sum(1 for l in inside if geometry.centre_in(l.bbox, box))
                    for row in table.grid for box in row if box is not None), default=0)
     if biggest < PAGE_FRAME_CELL * len(inside):
         return None
@@ -311,9 +310,7 @@ def _join_block_rows(rows: list[list[str | None]], grid: list[list[BBox | None]]
                     continue
                 previous = boxes[-1][j]
                 out[-1][j] = " ".join(t for t in (out[-1][j], text) if t)
-                boxes[-1][j] = ((min(previous[0], box[0]), min(previous[1], box[1]),
-                                max(previous[2], box[2]), max(previous[3], box[3]))
-                               if previous else box)
+                boxes[-1][j] = geometry.union([previous, box]) if previous else box
         bottom = max(bottom, end)
     return out, boxes
 

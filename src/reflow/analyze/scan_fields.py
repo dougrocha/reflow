@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw
 
+from reflow import geometry
 from reflow.analyze import label_assist as la
 from reflow.analyze import scan_rules
 from reflow.analyze.scan_rules import DOUBT_TEXT, Candidate, Doubt, Shape
@@ -190,7 +191,7 @@ def nearby(candidate: Candidate, lines: Sequence[Line]) -> tuple[Near, ...]:
     found = []
     for line in lines:
         text = la._norm(line.text)
-        gap = la._gap(candidate.bbox, line.bbox)
+        gap = geometry.edge_distance(candidate.bbox, line.bbox)
         if text and gap <= NEAR_RADIUS:
             found.append((gap, line.bbox[1], line.bbox[0], text, line.bbox))
     found.sort(key=lambda f: f[:3])

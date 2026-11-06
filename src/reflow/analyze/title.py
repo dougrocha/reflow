@@ -254,7 +254,7 @@ def _body_size(pages: Sequence[PageContent]) -> float:
     return max(weight.items(), key=lambda kv: (kv[1], kv[0]))[0] if weight else 0.0
 
 
-def _gap(upper: Line, lower: Line) -> float:
+def _gap_below(upper: Line, lower: Line) -> float:
     return lower.bbox[1] - upper.bbox[3]
 
 
@@ -278,7 +278,7 @@ def _continues(upper: Line, lower: Line, main: Line, display: float) -> bool:
     on itself ("Appointment of" under "MEDICARE ADVANTAGE"), or the line above is only a section
     label ("Section 19" over "Claim Submission"). A smaller line that does none of these is a
     subtitle ("For the Fiscal Year Ended June 30th, 2023")."""
-    if not -OVERLAP * main.size <= _gap(upper, lower) <= TOUCH * main.size:
+    if not -OVERLAP * main.size <= _gap_below(upper, lower) <= TOUCH * main.size:
         return False
     if abs(lower.size - main.size) <= WRAP_SIZE * main.size:
         return True
@@ -322,14 +322,14 @@ def _display_title(page: PageContent, body: float) -> tuple[list[Line], Line | N
     reach = TOUCH * main.size
     joined = [main]
     while above := [l for l in lines if l not in joined and l.size >= display
-                    and -OVERLAP * main.size <= _gap(l, joined[0]) <= reach
+                    and -OVERLAP * main.size <= _gap_below(l, joined[0]) <= reach
                     and _aligned(l, joined[0])]:
         joined.insert(0, max(above, key=lambda l: l.bbox[3]))
     while below := [l for l in lines
                     if l not in joined and _continues(joined[-1], l, main, display)]:
         joined.append(min(below, key=lambda l: l.bbox[1]))
     after = [l for l in lines if l not in joined and l.size < main.size
-             and 0 <= _gap(joined[-1], l) <= SUBTITLE_GAP * main.size]
+             and 0 <= _gap_below(joined[-1], l) <= SUBTITLE_GAP * main.size]
     return joined, min(after, key=lambda l: l.bbox[1]) if after else None
 
 

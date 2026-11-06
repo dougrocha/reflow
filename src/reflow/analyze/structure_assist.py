@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from reflow import geometry
 from reflow.analyze import label_assist as la
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
@@ -178,7 +179,7 @@ def questions(doc: Document) -> list[StructureQuestion]:
         if not is_candidate(node):
             continue
         near = [c for c in controls if c.page == node.page
-                and la._gap(node.bbox, c.bbox) <= NEAR_CONTROL]
+                and geometry.edge_distance(node.bbox, c.bbox) <= NEAR_CONTROL]
         if not (near or formish(node.text)):
             continue
         out.append(StructureQuestion(
@@ -195,11 +196,11 @@ def _around(node: Node, index: int, flat: list[Node], controls: list[Node]) -> l
             if other.role in CONTROLS or other.role == Role.ARTIFACT or not other.text \
                     or not other.bbox or other.page != node.page:
                 continue
-            if la._gap(node.bbox, other.bbox) <= NEIGHBOUR_RADIUS:
+            if geometry.edge_distance(node.bbox, other.bbox) <= NEIGHBOUR_RADIUS:
                 found.append(Neighbour(where, other.role.value, la._norm(other.text), other.bbox))
             break
-    for c in sorted((c for c in controls if c.page == node.page), key=lambda c: la._gap(node.bbox, c.bbox)):
-        if la._gap(node.bbox, c.bbox) <= NEIGHBOUR_RADIUS and len(found) < 6:
+    for c in sorted((c for c in controls if c.page == node.page), key=lambda c: geometry.edge_distance(node.bbox, c.bbox)):
+        if geometry.edge_distance(node.bbox, c.bbox) <= NEIGHBOUR_RADIUS and len(found) < 6:
             found.append(Neighbour("control", str(c.attrs.get("kind") or c.role.value), "", c.bbox))
     return found
 
@@ -221,7 +222,7 @@ def flatten(nodes: list[Node]) -> list[Node]:
 def geometry_ok(question: StructureQuestion) -> bool:
     """A label names something and a value belongs to something: a control or another line must
     lie within LABEL_GAP points."""
-    return any(la._gap(question.bbox, n.bbox) <= LABEL_GAP for n in question.neighbours)
+    return any(geometry.edge_distance(question.bbox, n.bbox) <= LABEL_GAP for n in question.neighbours)
 
 
 def cache_key(pdf_sha256: str, question: StructureQuestion, model: str) -> str:

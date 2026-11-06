@@ -330,10 +330,10 @@ def attach_links(nodes: list[Node], links: dict[int, list[Link]],
         for link in found:
             cx = (link.bbox[0] + link.bbox[2]) / 2
             cy = (link.bbox[1] + link.bbox[3]) / 2
-            candidates = sorted((n for n in hosts_on.get(page, []) if _holds(n.bbox, cx, cy)),
+            candidates = sorted((n for n in hosts_on.get(page, []) if geometry.contains(n.bbox, cx, cy)),
                                 key=lambda n: geometry.area(n.bbox))
             for table in tables_on.get(page, []):
-                if _holds(table.bbox, cx, cy):
+                if geometry.contains(table.bbox, cx, cy):
                     candidates += [c for c in table.walk()
                                    if c.role in (Role.TD, Role.TH) and c.text and not c.bbox]
             unresolved = (link.kind == "page" and pages is not None
@@ -351,8 +351,4 @@ def attach_links(nodes: list[Node], links: dict[int, list[Link]],
                     added += 1
                 break
     return added
-
-
-def _holds(box: BBox, x: float, y: float) -> bool:
-    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 

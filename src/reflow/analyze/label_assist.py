@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import pypdfium2 as pdfium
 
+from reflow import geometry
 from reflow.analyze.forms import starts_lower
 from reflow.analyze.vision import (OLLAMA_TIMEOUT, AnthropicVision, OllamaVision, ProviderError,
                                    VisionImage, first_json_object)
@@ -260,13 +261,6 @@ def parse_answer(text: str, question: Question) -> str:
 # -- questions -------------------------------------------------------------------------------
 
 
-def _gap(a: BBox, b: BBox) -> float:
-    """The distance between two boxes' edges in points; 0 when they touch or overlap."""
-    dx = max(a[0] - b[2], b[0] - a[2], 0.0)
-    dy = max(a[1] - b[3], b[1] - a[3], 0.0)
-    return (dx * dx + dy * dy) ** 0.5
-
-
 def _norm(text: str) -> str:
     return " ".join(text.split())
 
@@ -307,7 +301,7 @@ def candidates_for(node: Node, texts: list[Node]) -> tuple[Candidate, ...]:
         if t.page != node.page or t is node:
             continue
         text = _norm(t.text or "")
-        gap = _gap(node.bbox, t.bbox)
+        gap = geometry.edge_distance(node.bbox, t.bbox)
         if text and len(text) <= MAX_CANDIDATE_CHARS and gap <= OFFER_RADIUS:
             near.append((gap, t.bbox[1], t.bbox[0], t.id, text, t.bbox))
     near.sort(key=lambda n: n[:4])
@@ -351,7 +345,7 @@ def questions(doc: Document, only_detected: bool = False) -> list[Question]:
 
 def geometry_ok(question: Question, candidate: Candidate) -> bool:
     """Whether the page allows this candidate to be the control's caption."""
-    return _gap(question.bbox, candidate.bbox) <= ACCEPT_GAP
+    return geometry.edge_distance(question.bbox, candidate.bbox) <= ACCEPT_GAP
 
 
 # -- cache -----------------------------------------------------------------------------------
