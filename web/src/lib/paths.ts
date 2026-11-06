@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { SLUG_RE } from "../pipelines";
+import { assertSlug } from "../pipelines";
 
 // Where things are on disk. No framework imports: the Next server and scripts/build-docs.ts both
 // use this file, so the two cannot disagree about where a document is published or a build is
@@ -11,6 +11,9 @@ export const publicRoot = (cwd = process.cwd()): string => join(cwd, "public");
 
 /** public/docs: the published documents, one folder per key (src/pipelines.ts). */
 export const docsRoot = (cwd = process.cwd()): string => join(publicRoot(cwd), "docs");
+
+/** public/pdfs: one `<slug>.pdf` per document, what the test page links to. */
+export const pdfsRoot = (cwd = process.cwd()): string => join(publicRoot(cwd), "pdfs");
 
 /** DATA_ROOT: where whole conversions go (gitignored, never served). */
 export function dataRoot(env: Record<string, string | undefined> = process.env, cwd = process.cwd()): string {
@@ -35,6 +38,6 @@ export const decisionsDir = (root: string): string => join(root, ".decisions");
 /** `<data root>/.decisions/<slug>.jsonl`. Throws on a slug that is not a plain document name, so
  *  no path is ever built from anything else. */
 export function storePath(root: string, slug: string): string {
-  if (!SLUG_RE.test(slug)) throw new Error(`not a document slug: ${JSON.stringify(slug)}`);
+  assertSlug(slug);
   return join(decisionsDir(root), `${slug}.jsonl`);
 }

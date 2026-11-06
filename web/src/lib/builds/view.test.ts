@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { newJob, type JobRecord } from "./record";
+import { newJob } from "./record";
 import {
-  announcements, behind, behindParam, formatAgo, Freshness, lowest, parseBehind, applyDecisionsView, pollPath, progressOf, queuePosition, statusView, STUCK_POLLS, type BuildsData,
+  announcements, behind, behindParam, formatAgo, Freshness, lowest, parseBehind, applyDecisionsView, pollPath, progressOf, queuePosition, statusView, STUCK_POLLS, type BuildsData, type JobRecord,
 } from "./view";
 
 const NOW = 10_000_000;

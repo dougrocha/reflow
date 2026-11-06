@@ -5,11 +5,11 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SeverityBadge } from "@/components/app/severity-badge";
 import { issueType, reviewBoxes, type ReviewItem } from "@/lib/review";
-import { pageText } from "@/lib/pages";
+import { pageImagePath, pageText } from "@/lib/pages";
 import { pageImageSet } from "@/reflow/core";
 import type { PageImages } from "@/lib/docs-data";
 import { cn } from "@/lib/utils";
-import { docBase, itemUrl, pageImagePath, viewerUrl } from "@/lib/urls";
+import { docBase, itemUrl, viewerUrl } from "@/lib/urls";
 
 // The dialog is at most 56rem wide (sm:max-w-4xl) and 2rem narrower than the window, minus padding.
 const DIALOG_IMAGE_SIZES = "min(52rem, calc(100vw - 4rem))";

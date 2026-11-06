@@ -19,3 +19,9 @@ export const clampPage = (page: number, count: number): number => Math.min(Math.
 export function pageCountText(n: number): string {
   return `${n.toLocaleString("en-US")} ${n === 1 ? "page" : "pages"}`;
 }
+
+/** A page's file name stem in a document's published and working folders: 0007. */
+export const pageStem = (page: number): string => String(page).padStart(4, "0");
+
+/** A page image, relative to the document's base. */
+export const pageImagePath = (page: number): string => `pages/${pageStem(page)}.webp`;

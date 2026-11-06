@@ -11,6 +11,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { buildsDir, docsRoot, pdfsRoot } from "../../src/lib/paths";
+import { auditPath } from "../../src/lib/published";
 import { realProcs, type ProcRef } from "../../src/lib/builds/proc";
 import { gitCommonDir, mainCheckout } from "../lib/checkout";
 import { disableRemark, HarnessError } from "./verdict";
@@ -30,10 +32,10 @@ export type Scratch = {
   checkout: string;
 };
 
-export type Phase = "build" | "serve" | "cli" | "browser";
+type Phase = "build" | "serve" | "cli" | "browser";
 
 /** Ports the check never uses: the owner's dev server, Ollama, and the shared services. */
-export const FORBIDDEN_PORTS = [3000, 11434, 11999];
+const FORBIDDEN_PORTS = [3000, 11434, 11999];
 /** The default candidates (3447 is the owner's production server, 3457 ask:ollama, 3417 the Ask docs). */
 export const PORTS = Array.from({ length: 19 }, (_, i) => 3481 + i);
 
@@ -57,8 +59,8 @@ export function childEnv(s: Scratch, phase: Phase, parent: Record<string, string
   if (phase === "browser") return env;
   const roots = {
     REFLOW_DATA_ROOT: s.data,
-    REFLOW_DOCS_OUT: join(s.web, "public", "docs"),
-    REFLOW_PDFS_OUT: join(s.web, "public", "pdfs"),
+    REFLOW_DOCS_OUT: docsRoot(s.web),
+    REFLOW_PDFS_OUT: pdfsRoot(s.web),
   };
   for (const [name, root] of Object.entries(roots)) {
     if (!realpathSync(root).startsWith(`${s.root}/`)) throw new HarnessError(`${name} ${root} is not inside the scratch tree ${s.root}`);
@@ -143,9 +145,9 @@ function fill(s: Scratch, opts: { checkout: string; python: string; control?: bo
   cpSync(join(opts.checkout, "web/scripts/crossing/fixture/fw9"), template, { recursive: true });
   // The seed holds an audit, so every build removes it first and makes three publications.
   cpSync(template, join(s.data, "fw9"), { recursive: true });
-  writeFileSync(join(s.data, "fw9/audit.json"), audit(0));
-  cpSync(template, join(web, "public/docs/fw9"), { recursive: true });
-  mkdirSync(join(web, "public/pdfs"));
+  writeFileSync(auditPath(s.data, "fw9"), audit(0));
+  cpSync(template, join(docsRoot(web), "fw9"), { recursive: true });
+  mkdirSync(pdfsRoot(web));
   writeFileSync(join(web, "public/crossing-run.txt"), s.nonce);
   mkdirSync(join(root, "samples"));
   writeFileSync(join(root, "samples/fw9.pdf"), "%PDF-1.4\n%%EOF\n");
@@ -271,7 +273,7 @@ export async function claimServer(owned: Owned, s: Scratch, ports: number[], com
 /** Copies the run's logs, the converter's calls and the build record into `out`. */
 export function saveLogs(s: Scratch, out: string): void {
   mkdirSync(out, { recursive: true });
-  for (const [from, to] of [[s.logs, "logs"], [join(s.fixture, "calls.log"), "calls.log"], [join(s.data, ".builds"), "builds"]]) {
+  for (const [from, to] of [[s.logs, "logs"], [join(s.fixture, "calls.log"), "calls.log"], [buildsDir(s.data), "builds"]]) {
     if (existsSync(from)) cpSync(from, join(out, to), { recursive: true });
   }
 }

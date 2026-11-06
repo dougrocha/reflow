@@ -12,8 +12,8 @@ import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
 import { builtVariants } from "@/lib/variants/built";
 import { issueType, itemFor, reviewNodeIds, suggestionText } from "@/lib/review";
-import { clampPage, pageText, parsePage } from "@/lib/pages";
-import { docBase, inspectUrl, itemUrl, pageImagePath, viewerUrl } from "@/lib/urls";
+import { clampPage, pageImagePath, pageText, parsePage } from "@/lib/pages";
+import { docBase, inspectUrl, itemUrl, viewerUrl } from "@/lib/urls";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));

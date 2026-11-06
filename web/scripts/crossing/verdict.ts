@@ -67,7 +67,7 @@ export function recheckProblem(installed: string, recorded: string): string | nu
     : `Next is now ${installed}; the crossing check last passed on ${recorded}. Run \`cd web && bun run check:crossing -- --record\` and commit scripts/crossing/verified.json.`;
 }
 
-export type Verified = { next: string; checkedAt: string; healedMs: number };
+type Verified = { next: string; checkedAt: string; healedMs: number };
 
 /** --record: writes `file` only after a full pass of a normal run, not interrupted, on the one Next
  *  that package.json declares, node_modules holds and the scratch tree ran. Whether it wrote. */
