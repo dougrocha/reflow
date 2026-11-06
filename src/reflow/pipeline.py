@@ -17,7 +17,7 @@ from pathlib import Path
 from reflow.analyze import (
     assist,
     confidence,
-    decisions,
+    decisions_apply,
     direct,
     engine,
     enrich,
@@ -151,11 +151,11 @@ def decide(run: Run) -> list[ReviewItem]:
     run has a decisions file, score the model from the converter's own state and apply the
     store, then build the review queue. `finish` runs it on a fresh model; `redecide` runs it on
     a saved one, so a full build and a replay cannot drift."""
-    decisions.revert(run.doc)
-    if (snapshot := decisions.snapshot_of(run)) is not None:   # a reviewer's decisions file
+    decisions_apply.revert(run.doc)
+    if (snapshot := decisions_apply.snapshot_of(run)) is not None:   # a reviewer's decisions file
         with run.step("decisions"):
             confidence.apply(run.doc)       # scored from the converter's own state, before any decision
-            decisions.apply(run, snapshot)
+            decisions_apply.apply(run, snapshot)
     with run.step("review"):
         return review.queue(run.doc)        # confidence.apply, then the review items
 

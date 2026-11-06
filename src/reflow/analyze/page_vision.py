@@ -54,7 +54,7 @@ from typing import TYPE_CHECKING, Any, NewType, Protocol
 from reflow.providers import PAGE_VISION_MAX_PAGES, PAGE_VISION_MODEL
 from reflow.names import PROPOSALS_JSON
 from reflow import geometry
-from reflow.analyze import decisions as dec
+from reflow.analyze import decisions_apply as dec
 from reflow.analyze import label_assist as la
 from reflow.analyze import proposals as pr
 from reflow.analyze import vision_gates as vg
