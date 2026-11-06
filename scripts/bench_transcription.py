@@ -58,6 +58,7 @@ from benchlib import (  # noqa: E402
 )
 
 from reflow import checkout  # noqa: E402
+from reflow.names import DOCUMENT_JSON  # noqa: E402
 
 MAIN = checkout.main_checkout(REPO)   # the gitignored samples and research live there
 SAMPLES = MAIN / "samples" / "docaccess"
@@ -213,7 +214,7 @@ def run(route: str, work: Path, host: str) -> None:
                                  page_images=False, jobs=1)
             entry = {"seconds": time.perf_counter() - t0, "stages": dict(summary.seconds),
                      "pipeline_calls": len(calls) - n0}
-            doc = Document.from_json((out / "document.json").read_text(encoding="utf-8"))
+            doc = Document.from_json((out / DOCUMENT_JSON).read_text(encoding="utf-8"))
             entry["assist"] = doc.meta.get("ai_assist")
             entry["ocr_text"] = [n.text for n in doc.root.walk()
                                  if n.text and n.source != Source.LLM]

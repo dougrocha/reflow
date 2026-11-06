@@ -53,7 +53,7 @@ from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
 from reflow import checkout, providers  # noqa: E402
-from reflow.names import ASSIST_CACHE  # noqa: E402
+from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
 
 LABELS = REPO / "tests/scan_fields/fields.json"
 CACHE = REPO / "tests/scan_fields/answers-cache.json"
@@ -233,7 +233,7 @@ class FormResult:
 
 
 def _read(out: Path) -> Document:
-    return Document.from_json((out / "document.json").read_text())
+    return Document.from_json((out / DOCUMENT_JSON).read_text())
 
 
 def cached_for(cache_path: Path, model: str) -> int:

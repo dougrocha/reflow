@@ -14,6 +14,8 @@ import json
 
 import pytest
 
+from reflow.names import DOCUMENT_JSON, REVIEW_JSON
+
 from corpus import Corpus, converted_whole, quick_mode
 from specs import load_specs
 
@@ -63,7 +65,7 @@ def _calibrated_docs() -> list[str]:
 
 
 def _review(corpus: Corpus, slug: str) -> list[dict]:
-    return json.loads((corpus.doc(slug).out_dir / "review.json").read_text(encoding="utf-8"))
+    return json.loads((corpus.doc(slug).out_dir / REVIEW_JSON).read_text(encoding="utf-8"))
 
 
 def _count_nodes(node: dict, ocr_pages: set[int]) -> int:
@@ -119,7 +121,7 @@ def queue_over_cap(corpus: Corpus, slugs: list[str]) -> list[str]:
     cannot dilute born-digital false positives."""
     over = []
     for slug in slugs:
-        doc = json.loads((corpus.doc(slug).out_dir / "document.json").read_text(encoding="utf-8"))
+        doc = json.loads((corpus.doc(slug).out_dir / DOCUMENT_JSON).read_text(encoding="utf-8"))
         # OCR provenance is recorded on the page; extracted nodes may still say heuristic.
         # A "mixed" page is a scan that already carried an OCR text layer (naca).
         ocr_pages = {p["number"] for p in doc["pages"]

@@ -48,6 +48,7 @@ from reflow.analyze import structure_assist as sa  # noqa: E402
 from reflow.analyze.vision import ProviderError, ProviderUnavailable, Reply  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document  # noqa: E402
+from reflow.names import DOCUMENT_JSON  # noqa: E402
 
 MODELS = ["qwen3-vl:8b", "gemma4:12b", "gemma4:e4b", "ornith-1.5:9b", "bonsai-2:9b",
           "clef-flash:9b", "d1:3b"]
@@ -82,7 +83,7 @@ def extract(work: Path) -> None:
                 pdf = checkout.sample(REPO, entry["pdf"])
                 rules = Path(tmp) / f"{kind}-{form}-rules"
                 convert(pdf, rules, page_images=False, jobs=1)
-                text = (rules / "document.json").read_text()
+                text = (rules / DOCUMENT_JSON).read_text()
                 rules_doc = Document.from_json(text)
                 sha = str(rules_doc.meta.get("sha256", ""))
                 docs[(kind, form)] = {"sha": sha, "json": text}

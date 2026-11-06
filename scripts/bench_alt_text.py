@@ -50,6 +50,7 @@ from benchlib import (  # noqa: E402
 )
 
 from reflow import checkout  # noqa: E402
+from reflow.names import DOCUMENT_JSON, FIGURES_DIR  # noqa: E402
 
 SAMPLES = checkout.main_checkout(REPO) / "samples"   # the gitignored samples live there
 
@@ -196,11 +197,11 @@ def figures(out: Path) -> list[dict]:
     """Every figure the conversion offered to the model: drafted, or still missing alt."""
     from reflow.model import Document, Role
 
-    doc = Document.from_json((out / "document.json").read_text(encoding="utf-8"))
+    doc = Document.from_json((out / DOCUMENT_JSON).read_text(encoding="utf-8"))
     rows = []
     # the crops are named as enrich.describe names them: page and index among figures with a bbox
     boxed = [n for n in doc.root.walk() if n.role == Role.FIGURE and n.bbox]
-    crop = {n.id: out / "figures" / f"p{n.page:04d}-{i}.webp" for i, n in enumerate(boxed)}
+    crop = {n.id: out / FIGURES_DIR / f"p{n.page:04d}-{i}.webp" for i, n in enumerate(boxed)}
     for node in boxed:
         a = node.attrs
         drafted = a.get("provenance") == "ai-drafted"
@@ -233,7 +234,7 @@ def report(works: list[Path], csv_path: Path, sheet: Path) -> None:
         decorative = 0
         for base, _ in parts:
             for slug in DOCS:
-                if not (base / slug / "document.json").exists():
+                if not (base / slug / DOCUMENT_JSON).exists():
                     continue
                 for f in figures(base / slug):
                     counts[f["warn"]] = counts.get(f["warn"], 0) + 1
