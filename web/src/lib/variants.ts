@@ -1,11 +1,10 @@
 import { spawn } from "node:child_process";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { connection } from "next/server";
 import { SAMPLE_DOCS } from "@/docs";
 import { ollamaHost } from "@/lib/ask";
 import { buildsEnabled } from "@/lib/builds/gate";
-import { crossSite, fail, json, notFound } from "@/lib/builds/http";
+import { crossSite, fail, json, notFound, perRequest } from "@/lib/http";
 import type { JobRecord } from "@/lib/builds/record";
 import { getBuilds } from "@/lib/builds/system";
 import {
@@ -143,11 +142,7 @@ export async function builtVariants(slug: string, docsRoot = join(process.cwd(),
 /** GET /api/variants/<slug>; with ?fresh=1, built variants that are stale say so (it runs the
  *  provenance check, about a second). */
 export async function getVariants(req: Request, slug: string): Promise<Response> {
-  try {
-    await connection();
-  } catch (e) {
-    if (!(e instanceof Error && e.message.includes("outside a request scope"))) throw e;
-  }
+  await perRequest();
   if (!SAMPLE_DOCS.some((d) => d.slug === slug)) return notFound();
   const refused = crossSite(req);
   if (refused) return fail(403, refused);
