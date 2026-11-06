@@ -34,7 +34,7 @@ from reflow.analyze.constants import (
     UNHELD_WHY,
     reading_order_why,
 )
-from reflow.analyze.context import Document, PageContext
+from reflow.analyze.context import PageContext, PlanState
 from reflow.analyze.figures import FigureCandidate, covered, find_figures, find_legend, mark_icons
 from reflow.analyze import form_grid
 from reflow.analyze.forms import place_flow, plan_page_forms
@@ -134,29 +134,29 @@ def analyze(pages: list[PageContent],
     the pages are on the pool (never, when they are planned here)."""
     tables = tables or {}
     pooled = executor if executor is not None and info is None and len(pages) >= pageplan.MIN_PAGES else None
-    doc = _prepare(pages, pooled, jobs)
+    state = _prepare(pages, pooled, jobs)
     # First pass: a context per page, so heading styles can be ranked across the document.
     if pooled is not None:
-        contexts = pageplan.plan_pages(plan_page, pages, tables, doc, trace, pooled, jobs, on_planning)
+        contexts = pageplan.plan_pages(plan_page, pages, tables, state, trace, pooled, jobs, on_planning)
     else:
-        contexts = [plan_page(page, doc, tables.get(page.number, []), info, trace)
+        contexts = [plan_page(page, state, tables.get(page.number, []), info, trace)
                     for page in pages]
     link_pages(contexts)
     continue_roman_items(contexts)
     promote_legal_labels(contexts)
-    levels = heading_levels(doc.styles)
+    levels = heading_levels(state.styles)
     if info is not None:
-        info["body"], info["levels"] = doc.body, levels
+        info["body"], info["levels"] = state.body, levels
     nodes: list[Node] = []
     for ctx in contexts:
-        nodes += _page_nodes(ctx, doc, levels)
+        nodes += _page_nodes(ctx, state, levels)
     relevel_numbered(nodes)
     fix_heading_levels(nodes)
     return nodes
 
 
 def _prepare(pages: list[PageContent], executor: Executor | None = None,
-             jobs: int = 1) -> Document:
+             jobs: int = 1) -> PlanState:
     """Clean the text layer and find what is shared across pages: the body size, the running
     artifacts, the icon legend, and the document's hanging indents."""
     # Map PUA bullets to the bullets they show before anything reads the text. Other PUA
@@ -169,27 +169,27 @@ def _prepare(pages: list[PageContent], executor: Executor | None = None,
         snap_ocr_sizes(page.lines)  # before body_size, so it and the heading styles see one size
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
-    doc = Document(body, reasons, set(reasons), find_legend(pages))
+    state = PlanState(body, reasons, set(reasons), find_legend(pages))
     if executor is not None:
-        doc.offsets += pageplan.offsets_of(pages, reasons, body, executor, jobs)
-        return doc
+        state.offsets += pageplan.offsets_of(pages, reasons, body, executor, jobs)
+        return state
     for page in pages:
-        lines = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated]
-        doc.offsets += wrap_offsets(xy_cut(merge_list_markers(lines), body * 1.2)[0])
-    return doc
+        lines = [l for l in page.lines if id(l) not in state.artifacts and not l.rotated]
+        state.offsets += wrap_offsets(xy_cut(merge_list_markers(lines), body * 1.2)[0])
+    return state
 
 
-def plan_page(page: PageContent, doc: Document, page_tables: list[TableData],
+def plan_page(page: PageContent, state: PlanState, page_tables: list[TableData],
                info: dict | None, trace: dict | None) -> PageContext:
     """Find a page's figures and tables, take their text out of the flow, and cut the rest into
     blocks in reading order."""
-    if doc.legend:
-        page_marks, legend_lines = mark_icons(page, doc.legend)
-        doc.marks |= page_marks
+    if state.legend:
+        page_marks, legend_lines = mark_icons(page, state.legend)
+        state.marks |= page_marks
         # Each marked line now carries the meaning; the legend itself is redundant.
-        doc.artifacts |= legend_lines
+        state.artifacts |= legend_lines
         for lid in legend_lines:
-            doc.reasons.setdefault(lid, "icon legend, its meaning is kept on the line it marks")
+            state.reasons.setdefault(lid, "icon legend, its meaning is kept on the line it marks")
     # A chart's gridlines are not a table (see chart_grid). The veto runs here, before the
     # figures are weighed against the tables, so the chart can stand as a figure; the
     # lines it drops stay in the text (or become the figure's labels).
@@ -209,22 +209,22 @@ def plan_page(page: PageContent, doc: Document, page_tables: list[TableData],
             chart_grids.append({"bbox": list(t.bbox), "why": why})
     # A printed month is a table of its own, found from where its lines lie. Its lines have one
     # owner: the flow, the figures and the aligned tables never see them.
-    upright = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated]
+    upright = [l for l in page.lines if id(l) not in state.artifacts and not l.rotated]
     calendars = find_calendars(upright)
     held = frozenset().union(*(g.lines for g in calendars))
     cal_tables = [g.to_table(page.number) for g in calendars]
     # What the colour key and the dated list say about each day (see calendar.annotate).
     annotate(calendars, cal_tables, upright, page.fills)
-    lines = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
+    lines = [l for l in page.lines if id(l) not in state.artifacts and not l.rotated
              and id(l) not in held
              and not any(geometry.inside(l.bbox, t.bbox, slack=2) for t in ruled)]
-    figures, turned = find_figures(page, lines, doc.body, doc.artifacts, ruled, grids,
+    figures, turned = find_figures(page, lines, state.body, state.artifacts, ruled, grids,
                                    [t.bbox for t in cal_tables])
     # A grid that is a form layout is read as a form: its repeated band stays a table, and its
     # lines leave the table finders (see analyze.form_grid).
     ruled, regions = form_grid.split(ruled, [l for l in upright if id(l) not in held])
     region_lines = [l for l in upright if id(l) not in held and form_grid.in_any_region(l, regions)]
-    page_tables, kept = _find_tables(page, doc, ruled, figures, held | {id(l) for l in region_lines})
+    page_tables, kept = _find_tables(page, state, ruled, figures, held | {id(l) for l in region_lines})
     page_tables += cal_tables
     # The text-loss guard: a line inside a table's box that no cell holds stays in the
     # text flow, so it can't vanish from the page.
@@ -240,31 +240,31 @@ def plan_page(page: PageContent, doc: Document, page_tables: list[TableData],
                       [l for l in kept if not plan or id(l) not in plan.consumed])
     content = [l for l in lines if not _leaves_flow(l, page, figures)]
     ruled_boxes = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
-    ordered, columns = xy_cut(merge_list_markers(content), doc.body * 1.2, ruled_boxes)
-    blocks = attach_continued(make_blocks(ordered, doc.offsets, is_index_lines(ordered),
+    ordered, columns = xy_cut(merge_list_markers(content), state.body * 1.2, ruled_boxes)
+    blocks = attach_continued(make_blocks(ordered, state.offsets, is_index_lines(ordered),
                                           Rhythm.of(ordered)),
-                              [l for l in page.lines if id(l) in doc.artifacts])
+                              [l for l in page.lines if id(l) in state.artifacts])
     blocks = split_banners(blocks, ruled_boxes, ordered)
     # Ruled boxes that are not tables: the form areas that labels may sit in (see heading_decision).
     form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
             and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)
             and not any(geometry.overlap(d.bbox, g.bbox) > 0 for g in grids)]
-    body = page_body(blocks, doc.body)
+    body = page_body(blocks, state.body)
     blocks = join_wrapped_headings(blocks, body, form)
     for b in blocks:  # a notice in the bottom margin is not the heading of what follows on the next page
         b.foot = len(b.lines) == 1 and b.bbox[3] > FOOT_MARGIN * page.height
     held = [l for l in kept if id(l) in unheld]
     ctx = PageContext(page, blocks, figures, page_tables, columns, form,
                       plan, {id(l) for l in held}, turned, held, grids)
-    _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
+    _record(ctx, content, state, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
     # Only a heading its type makes ranks its style (headings.ranked_style), whatever its OCR text.
     for b in blocks:
         if style := ranked_style(b, body, blocks, form, [w.bbox for w in page.widgets]):
-            doc.styles[style] += 1
+            state.styles[style] += 1
     return ctx
 
 
-def _find_tables(page: PageContent, doc: Document, ruled: list[TableData],
+def _find_tables(page: PageContent, state: PlanState, ruled: list[TableData],
                  figures: list[FigureCandidate],
                  held: frozenset[int] = frozenset()) -> tuple[list[TableData], list[Line]]:
     """The page's tables (ruled ones completed by aligned ones) and the lines still in play."""
@@ -273,15 +273,15 @@ def _find_tables(page: PageContent, doc: Document, ruled: list[TableData],
     # unruled) is completed by the aligned table that covers it (see merge_tables).
     # Dashes and other lines with no letters or digits are artifacts, but a table's
     # "–" placeholder is cell text: they stay visible to the alignment step.
-    glyphs = [l for l in page.lines if id(l) in doc.artifacts
-              and doc.reasons.get(id(l)) == NO_TEXT_WHY]
-    text = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
+    glyphs = [l for l in page.lines if id(l) in state.artifacts
+              and state.reasons.get(id(l)) == NO_TEXT_WHY]
+    text = [l for l in page.lines if id(l) not in state.artifacts and not l.rotated
             and id(l) not in held] + glyphs
     text = [l for l in text if not any(
         geometry.inside(l.bbox, f.bbox, slack=6) and f.labels != () for f in figures)]
     rules = [d.bbox for d in page.drawings if d.rules]
     page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules), text)
-    kept = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
+    kept = [l for l in page.lines if id(l) not in state.artifacts and not l.rotated
             and id(l) not in held]
     # A ruled table whose cells lost lines gets them back where it can (see repair_ruled), and
     # its cell words take the case the text layer gives them (see recase_cells).
@@ -290,7 +290,7 @@ def _find_tables(page: PageContent, doc: Document, ruled: list[TableData],
     return page_tables, kept
 
 
-def _record(ctx: PageContext, content: list[Line], doc: Document, chart_grids: list[dict],
+def _record(ctx: PageContext, content: list[Line], state: PlanState, chart_grids: list[dict],
             calendars: list[dict], unheld: dict[int, TableData], info: dict | None, trace: dict | None) -> None:
     """Fill the caller's `info` and `trace` with what this page's steps saw."""
     page, blocks = ctx.page, ctx.blocks
@@ -304,7 +304,7 @@ def _record(ctx: PageContext, content: list[Line], doc: Document, chart_grids: l
     if trace is not None:
         trace.setdefault("pages", {})[page.number] = {
             "lines": [{"bbox": list(l.bbox), "text": l.text, "size": l.size,
-                       "artifact": doc.reasons.get(id(l)),
+                       "artifact": state.reasons.get(id(l)),
                        **({"kept_in_text": UNHELD_WHY} if id(l) in unheld else {})}
                       for l in page.lines],
             "split": SPLIT_NAMES[ctx.columns],
@@ -316,15 +316,15 @@ def _record(ctx: PageContext, content: list[Line], doc: Document, chart_grids: l
         }
 
 
-def _page_nodes(ctx: PageContext, doc: Document, levels: dict) -> list[Node]:
+def _page_nodes(ctx: PageContext, state: PlanState, levels: dict) -> list[Node]:
     """Build a page's nodes: artifacts, then blocks with the tables, figures, form fields and
     rotated text placed among them."""
     page, blocks = ctx.page, ctx.blocks
     nodes = [Node(Role.ARTIFACT, page=page.number, bbox=line.bbox,
                   text=line.text.replace(SOFT_HYPHEN, ""),
-                  attrs={"why": [f"dropped: {doc.reasons.get(id(line), 'running text')}"]})
-             for line in page.lines if id(line) in doc.artifacts]
-    body = page_body(blocks, doc.body)
+                  attrs={"why": [f"dropped: {state.reasons.get(id(line), 'running text')}"]})
+             for line in page.lines if id(line) in state.artifacts]
+    body = page_body(blocks, state.body)
     fields = [w.bbox for w in page.widgets]
     page_nodes = [_block_node(b, blocks, page.number, body, levels, ctx.columns, ctx.form, fields)
                   for b in blocks]
@@ -333,8 +333,8 @@ def _page_nodes(ctx: PageContext, doc: Document, levels: dict) -> list[Node]:
             node.attrs.setdefault("why", []).append(UNHELD_WHY)
         if errors := sum(l.unicode_errors for l in b.lines):
             node.attrs["unicode_errors"] = errors  # confidence.apply turns it into a review fact
-    if doc.marks:
-        _apply_marks(blocks, page_nodes, doc.marks)
+    if state.marks:
+        _apply_marks(blocks, page_nodes, state.marks)
     plan = ctx.plan
     # Beside an invisible OCR layer, a block of visible text was not read from the image (see
     # _prepare): it is the file's own text.
@@ -352,10 +352,10 @@ def _page_nodes(ctx: PageContext, doc: Document, levels: dict) -> list[Node]:
     page_nodes, anchored = attach_figures(page_nodes, ctx.figures, page, owners)
     if plan and plan.flow:
         page_nodes = place_flow(page_nodes, plan.flow, anchored)
-    held = doc.artifacts | ctx.label_turned
+    held = state.artifacts | ctx.label_turned
     page_nodes = place_rotated(page_nodes, rotated_nodes(page, held, analyze))
     page_nodes = fold_contents(page_nodes)
-    return nodes + group_boxes(merge_context(group_lists(page_nodes)), page, doc.artifacts)
+    return nodes + group_boxes(merge_context(group_lists(page_nodes)), page, state.artifacts)
 
 
 FOOT_MARGIN = 0.94  # of the page height: text below this line sits in the bottom margin
