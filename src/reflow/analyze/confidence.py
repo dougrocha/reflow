@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from reflow import geometry
-from reflow.analyze.layout import UNHELD_WHY
+from reflow.analyze.constants import SPLIT_SOFT, UNHELD_WHY, reading_order_why
 from reflow.model import Document, Fact, Node, Role, Source
 
 Severity = Literal["error", "warning"]
@@ -299,13 +299,12 @@ def apply(doc: Document) -> dict[str, int]:
     return below
 
 
-SOFT_COLUMNS_PREFIX = "reading order: columns (soft gutter"
 NEEDS_CODES = {"alt": "alt-missing", "label": "label-missing"}
 
 
 def legacy_facts(node: Node) -> list[Fact]:
     """Bridge for engines not yet migrated: read attrs["needs"], attrs["warn"] and the
-    known attrs["why"] markers (UNHELD_WHY, "reading order: columns ...") into Facts.
+    known attrs["why"] markers (UNHELD_WHY, the soft reading order) into Facts.
     Removed when the last writer of needs/warn is gone (U40). Codes the node's ledger
     already holds are not repeated."""
     attrs, source = node.attrs, node.source
@@ -335,8 +334,7 @@ def legacy_facts(node: Node) -> list[Fact]:
             add("header-guess", f"{attrs['header_rows']} header row(s) guessed")
     if UNHELD_WHY in why:
         add("unheld-lines", UNHELD_WHY)
-    soft = next((w for w in why if w.startswith(SOFT_COLUMNS_PREFIX)), None)
-    if soft:
+    if (soft := reading_order_why(SPLIT_SOFT)) in why:
         add("soft-columns", soft)
     errors = attrs.get("unicode_errors", 0)
     if errors and errors > 0:

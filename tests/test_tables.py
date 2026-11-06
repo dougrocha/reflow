@@ -183,7 +183,7 @@ def test_a_table_with_data_is_kept():
 
 
 def test_table_node_records_how_the_table_was_found():
-    from reflow.analyze.layout import table_node
+    from reflow.analyze.table_nodes import table_node
     node = table_node(TableData(1, (0, 0, 10, 10), [["Year", "Revenue"], ["2024", "$10"]],
                                 method="aligned", header_rows=1,
                                 why="aligned columns: 2 rows × 2 columns, 1 header row"))

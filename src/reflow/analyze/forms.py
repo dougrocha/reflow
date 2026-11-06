@@ -33,7 +33,9 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
+from reflow.analyze import form_grid
 from reflow.analyze.constants import BULLET_GLYPHS
+from reflow.analyze.drawn_lines import split_drawn_lines
 from reflow.extract.forms import Widget
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
@@ -1453,6 +1455,77 @@ def plan_forms(page: PageContent, lines: Sequence[Line], flow: Sequence[Line],
     """The page's fields placed and labelled. `lines` are all its text lines (the geometry
     labels are found in), `flow` those left in the text flow, `tables` its tables."""
     return _Planner(page, lines, flow, tables).plan()
+
+
+@dataclass
+class PageForms:
+    """What the form stages leave of a page: its lines (`kept` for the text-loss guard, `lines`
+    for the flow), its tables, the field plan and the form grids read from the form regions."""
+    kept: list[Line]
+    lines: list[Line]
+    tables: list[TableData]
+    plan: FormPlan | None
+    grids: list[form_grid.FormGrid]
+
+
+def _read_grids(regions: list[form_grid.Region], kept: list[Line], plan: FormPlan | None,
+                first: int) -> list[form_grid.FormGrid]:
+    """Each form region as its nodes (see analyze.form_grid): its text lines, and the fields and
+    fieldsets the form planner placed in its boxes (the planner's tables from `first` on)."""
+    grids = []
+    for k, region in enumerate(regions, first):
+        mine = [n for (t, i, j), nodes in sorted(plan.cells.items()) if t == k for n in nodes] if plan else []
+        grids.append(form_grid.build(region, plan.consumed if plan else set(), mine))
+    if plan:
+        plan.cells = {at: nodes for at, nodes in plan.cells.items() if at[0] < first}
+    return grids
+
+
+def plan_page(page: PageContent, regions: list[form_grid.Region], region_lines: list[Line],
+              kept: list[Line], lines: list[Line], tables: list[TableData]) -> PageForms:
+    """Form fields and form grids of one page. `regions` are the form-layout grids found among the
+    page's ruled tables and `region_lines` the lines inside them; `kept` are the lines still in
+    play after the tables, `lines` those left in the flow. Region lines join both for the
+    planner and leave them again once their grid is read."""
+    plan = None
+    if regions:
+        in_play = {id(l) for l in kept} | {id(l) for l in region_lines}
+        in_flow = {id(l) for l in lines} | {id(l) for l in region_lines}
+        kept = [l for l in page.lines if id(l) in in_play]
+        lines = [l for l in page.lines if id(l) in in_flow]
+        # Two boxes' words that the text layer ran into one line are cut at the wall between them.
+        walls = form_grid.wall_cuts(regions, kept)
+        kept, lines = apply_cuts(kept, walls), apply_cuts(lines, walls)
+    grids: list[form_grid.FormGrid] = []
+    if page.widgets:
+        # The words a drawn box's text layer ran together around it, cut at the box.
+        drawn = split_drawn_lines(page, kept)
+        kept, lines = apply_cuts(kept, drawn), apply_cuts(lines, drawn)
+        cuts = split_captions(page, kept)  # captions joined across neighbouring cells
+        cuts |= split_option_rows(page, kept)  # a question run into its Yes / No boxes
+        # A question run into the last option's label, and a caption run into the blank line its box
+        # replaces; a line another rule already cut keeps that cut.
+        cuts = split_option_questions(page, kept) | split_blank_lines(page, kept) | cuts
+        kept, lines = apply_cuts(kept, cuts), apply_cuts(lines, cuts)
+        # A form region's boxes go to the planner as a grid of their own, and its section bars stay
+        # out of the labels it takes.
+        for region in regions:
+            region.lines = [l for l in kept if form_grid.in_region(l, region)]
+        bars = {id(l) for region in regions for l in form_grid.bars(region)}
+        walls = [form_grid.as_table(region) for region in regions]
+        plan = plan_forms(page, [l for l in kept if id(l) not in bars],
+                          [l for l in lines if id(l) not in bars], tables + walls)
+        tables = plan.tables[:len(tables)]
+        lines = [l for l in lines if id(l) not in plan.consumed]
+        grids = _read_grids(regions, kept, plan, len(tables))
+    elif regions:
+        for region in regions:
+            region.lines = [l for l in kept if form_grid.in_region(l, region)]
+        grids = _read_grids(regions, kept, None, len(tables))
+    if grids:
+        kept = [l for l in kept if not form_grid.in_any_region(l, regions)]
+        lines = [l for l in lines if not form_grid.in_any_region(l, regions)]
+    return PageForms(kept, lines, tables, plan, grids)
 
 
 def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node] = ()) -> list[Node]:

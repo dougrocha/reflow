@@ -12,15 +12,15 @@ from typing import Literal
 
 from reflow.patterns import CAPTION_KEPT, CAPTION_LABEL
 from reflow import geometry
+from reflow.analyze.constants import CONF_FIGURE_NO_ALT, CONF_PARAGRAPH
 from reflow.extract.images import Icon
-from reflow.extract.lines import Line
+from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.extract.ocrwords import GradedWord
 from reflow.extract.scan import TILE, InkRegion
-from reflow.ingest.ocr_trust import Grade
-from reflow.model import BBox
-
-
+from reflow.extract.tables.cells import TableData
+from reflow.ingest.ocr_trust import PEN_UNREAD, Grade
+from reflow.model import BBox, Node, Role, Source
 
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
@@ -607,3 +607,104 @@ def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str
     for line_id in legend_lines:
         marks.pop(line_id, None)
     return marks, legend_lines
+
+
+def covered(figure: BBox, tables: Sequence[TableData]) -> bool:
+    """Whether a table overlaps more than half of the figure (or of itself, if it is smaller)."""
+    return any(geometry.overlap(figure, t.bbox) > 0.5 * min(geometry.area(figure), geometry.area(t.bbox))
+               for t in tables)
+
+
+def find_figures(page: PageContent, lines: list[Line], body: float, artifacts: set[int],
+                 ruled: Sequence[TableData], grids: Sequence[BBox],
+                 held_boxes: Sequence[BBox] = ()) -> tuple[list[FigureCandidate], set[int]]:
+    """The page's figures, each with why it is one and the lines it keeps as labels, and the
+    ids of the rotated lines that became labels."""
+    # A table's rules are drawings too; they mustn't become a picture of the table.
+    found = [f for f in figure_boxes(page, lines, body)
+             if f.labels == () or not covered(f.bbox, ruled)]
+    # The fills of a month grid's days are its cells' backgrounds, not a picture.
+    found = [f for f in found if not any(geometry.inside(f.bbox, box) for box in held_boxes)]
+    # Pieces of one figure that share a caption beneath them are one figure (see figure_groups).
+    captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
+    unread = [f for f in found if f.unread is not None]   # each is its own crop
+    found = [f for f in found if f.unread is None]
+    figures: list[FigureCandidate] = []
+    for group in figure_groups([f.bbox for f in found], captions, body):
+        pieces = [next(f for f in found if f.bbox is g) for g in group]
+        found = [f for f in found if not any(f is p for p in pieces)]
+        if len(pieces) == 1:
+            figures.append(pieces[0])
+            continue
+        box = (min(g[0] for g in group), min(g[1] for g in group),
+               max(g[2] for g in group), max(g[3] for g in group))
+        # Once one piece of a drawn figure keeps its text as labels, the text of the whole figure
+        # does: no text is left in the flow beside a picture that holds it (a line across two
+        # pieces too). Raster pieces keep only their own labels (the OCR read inside a picture):
+        # live text over a photo, and text in the gutter between them, stay in the flow.
+        if all(p.labels is None for p in pieces):
+            labels = None
+        elif all(p.source in ("object", "picture") for p in pieces):
+            labels = tuple(dict.fromkeys(i for p in pieces for i in p.labels or ()))
+        else:
+            labels = line_indexes(page, chart_labels(box, lines))
+        sources = {p.source for p in pieces}
+        figures.append(FigureCandidate(
+            box, sources.pop() if len(sources) == 1 else "drawing",
+            f"{len(group)} pieces under one caption, {size_text(box)}", labels))
+    figures += unread
+    # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
+    # move into the figure (as a rescued chart's do), so no text is left only in a picture.
+    figures = [replace(f, labels=line_indexes(page, chart_labels(f.bbox, lines)))
+               if f.labels is None and any(
+                   geometry.overlap(f.bbox, g) > 0.5 * min(geometry.area(f.bbox), geometry.area(g))
+                   for g in grids)
+               else f for f in figures]
+    # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
+    # reading order, and are kept out of the rotated text laid out beside the page.
+    turned_lines = [l for l in page.lines if l.rotated and id(l) not in artifacts]
+    turned: set[int] = set()
+    for k, f in enumerate(figures):
+        extra = rotated_labels(f.bbox, turned_lines, body)
+        if extra:
+            turned.update(id(l) for l in extra)
+            merged = sorted([page.lines[i] for i in f.labels or ()] + extra,
+                            key=lambda l: (l.bbox[1], l.bbox[0]))
+            figures[k] = replace(f, labels=line_indexes(page, merged))
+    return figures, turned
+
+
+# An unread figure (#84) says only what reflow knows: writing in pen colour is handwriting; on a
+# grey scan it may be print too badly scanned to read.
+UNREAD_KINDS = {True: ("handwriting", "Handwriting, not transcribed.", "unread-handwriting"),
+                False: ("unread-text", "Writing that OCR could not read, not transcribed.",
+                        "unread-text")}
+
+
+def figure_node(fig: FigureCandidate, page: int) -> Node:
+    """A figure's node: one that needs alt text, or an unread figure (fig.unread) whose alt is
+    reflow's note and whose review error is its code (UNREAD_KINDS)."""
+    why = [f"figure: {fig.why}"]
+    if fig.unread is None:
+        return Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT,
+                    attrs={"needs": "alt", "why": why})
+    pen = fig.unread.pen_share is not None and fig.unread.pen_share >= PEN_UNREAD
+    kind, alt, code = UNREAD_KINDS[pen]
+    if fig.unread.kind == "signature":
+        # Only a role every word of which OCR read is quoted; a doubtful one is in the flow after it.
+        role = fig.unread.role
+        kind, pen, code = "signature", True, "unread-signature"
+        alt = f"Signature above “{role}”, not transcribed." if role else "Signature, not transcribed."
+    node = Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT,
+                attrs={"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
+                       "ocr_guess": fig.unread.ocr_guess, "why": why})
+    # The box makes the crop a review target, so a page's grouped item draws every crop.
+    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.", box=list(fig.bbox))
+    return node
+
+
+def label_node(line: Line, page: int) -> Node:
+    """A figure's label: the line's text and box, read from the page like any paragraph."""
+    return Node(Role.P, page=page, bbox=line.bbox, text=line.text.replace(SOFT_HYPHEN, ""),
+                attrs={"figure_label": True}, confidence=CONF_PARAGRAPH,
+                source=Source.OCR if line.ocr else Source.HEURISTIC)
