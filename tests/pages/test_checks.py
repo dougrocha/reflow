@@ -165,8 +165,7 @@ def test_corpus_cache_separates_ocr_availability(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("digital_warnings", [0, 1, 2])
-def test_queue_cap_excludes_ocr_without_diluting_born_digital_warnings(tmp_path, monkeypatch,
-                                                                   digital_warnings):
+def test_queue_cap_excludes_ocr_without_diluting_born_digital_warnings(tmp_path, digital_warnings):
     import test_calibration as calibration
 
     # Twenty born-digital nodes including the root, alongside a much larger OCR page.
@@ -182,14 +181,12 @@ def test_queue_cap_excludes_ocr_without_diluting_born_digital_warnings(tmp_path,
     review.append({"source": "heuristic", "page": 2, "severity": "error"})
     (tmp_path / "review.json").write_text(json.dumps(review))
     corpus = SimpleNamespace(doc=lambda slug: SimpleNamespace(out_dir=tmp_path))
-    monkeypatch.setattr(calibration, "_xfail_pages", lambda: [("mixed", 1, "mixed-1")])
-    monkeypatch.setattr(calibration, "MIN_ITEMS", {})
 
+    over = calibration.queue_over_cap(corpus, ["mixed"])
     if digital_warnings <= 1:
-        calibration.test_queue_stays_usable(corpus)
+        assert over == []
     else:
-        with pytest.raises(AssertionError, match=r"2 items for 20 nodes \(10.0%\)"):
-            calibration.test_queue_stays_usable(corpus)
+        assert len(over) == 1 and "2 items for 20 nodes (10.0%)" in over[0]
 
 
 def _table(spec: dict, html: str) -> None:

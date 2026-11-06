@@ -1,4 +1,4 @@
-"""Calibration of the review queue (#42, L15): does it flag the pages the page checks know are bad?
+"""Calibration of the review queue: does it flag the pages the page checks know are bad?
 
 Joins each page-check spec's xfail pages with that document's review.json and asserts that the
 queue is neither blind to the known-bad pages nor so noisy that it stops being usable:
@@ -24,12 +24,12 @@ PAGE_FLOOR = 0.80
 # Documents whose queue must leave the single digits.
 MIN_ITEMS = {"budget-appendix": 20, "p17": 20}
 MAX_ITEM_SHARE = 0.05
-# Items the text layer proves by construction (#124): a U+FFFD where a letter or vowel sign was,
+# Items the text layer proves by construction: a U+FFFD where a letter or vowel sign was,
 # or a legacy-encoded font. They are not noise, so they are left out of the cap.
 LOST_TEXT = "unicode-errors"
 # Documents with no xfail that the queue cap measures anyway: an all-pass spec would otherwise
-# never enter test_queue_stays_usable. The calendar's months are hundreds of nodes (#95), the
-# directory's counties and providers a thousand (#91).
+# never enter test_queue_stays_usable. The calendar's months are hundreds of nodes, the
+# directory's counties and providers a thousand.
 CAP_DOCS = {"docaccess-calendar", "docaccess-directory"}
 
 
@@ -95,7 +95,7 @@ def test_xfail_pages_carry_review_items(corpus: Corpus) -> None:
 @whole_documents_only
 def test_order_xfail_pages_carry_a_reading_order_item(corpus: Corpus) -> None:
     """Every page with an xfail contains_in_order check (a known reading-order error) gets the
-    "order-disagreement" review item (#58)."""
+    "order-disagreement" review item."""
     pages = sorted({(s.doc, s.page, s.id) for s in load_specs()
                     for a in s.assertions if a.check == "contains_in_order" and a.xfail})
     assert pages, "no contains_in_order xfail: nothing to measure"
@@ -112,13 +112,13 @@ def test_big_documents_leave_the_single_digits(corpus: Corpus, slug: str, minimu
     assert count >= minimum, f"{slug}: {count} review items, expected at least {minimum}"
 
 
-def test_queue_stays_usable(corpus: Corpus) -> None:
-    """Cap false positives on born-digital content. Required errors and OCR content are
-    legitimately review-worthy, so neither belongs in the capped item count. OCR nodes
-    also leave the denominator so they cannot dilute born-digital false positives."""
+def queue_over_cap(corpus: Corpus, slugs: list[str]) -> list[str]:
+    """The documents among `slugs` whose review queue is above MAX_ITEM_SHARE of their
+    born-digital nodes. Required errors and OCR content are legitimately review-worthy, so
+    neither belongs in the capped item count. OCR nodes also leave the denominator so they
+    cannot dilute born-digital false positives."""
     over = []
-    covered = _calibrated_docs()
-    for slug in covered:
+    for slug in slugs:
         doc = json.loads((corpus.doc(slug).out_dir / "document.json").read_text(encoding="utf-8"))
         # OCR provenance is recorded on the page; extracted nodes may still say heuristic.
         # A "mixed" page is a scan that already carried an OCR text layer (naca).
@@ -134,4 +134,9 @@ def test_queue_stays_usable(corpus: Corpus) -> None:
                     and i.get("page") not in ocr_pages and i.get("warn") != LOST_TEXT)
         if count > MAX_ITEM_SHARE * nodes:
             over.append(f"{slug}: {count} items for {nodes} nodes ({count / nodes:.1%})")
+    return over
+
+
+def test_queue_stays_usable(corpus: Corpus) -> None:
+    over = queue_over_cap(corpus, _calibrated_docs())
     assert not over, "review queue above 5% of born-digital nodes: " + "; ".join(over)
