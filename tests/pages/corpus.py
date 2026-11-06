@@ -145,7 +145,7 @@ DOCUMENTS = {
     "az-checkup-checklist": "samples/azblue/site/checkup-checklist.pdf",
     "az-medsup-rate-sheet": "samples/azblue/site/medsup-rate-sheet.pdf",
     "az-accident-insurance-flyer": "samples/azblue/site/accident-insurance-flyer.pdf",
-    # The covers whose title #160 published as a fragment or the wrong block.
+    # The covers whose title was once published as a fragment or the wrong block.
     "az-bluecard-provider-guide": "samples/azblue/site/bluecard-provider-guide.pdf",
     "az-appt-representative-bilingual": "samples/azblue/site/appt-representative-bilingual.pdf",
     "az-ma-vision-flyer-bilingual": "samples/azblue/site/ma-vision-flyer-bilingual.pdf",
@@ -167,13 +167,13 @@ DOCUMENTS = {
     "az-sbc-p7950": "samples/azblue/site/sbc-2026-p7950.pdf",
     "az-stigma-media-kit": "samples/azblue/site/stigma-free-az-media-kit.pdf",
     "az-ms-dental-claim-form": "samples/azblue/site/ms-dental-claim-form.pdf",
-    # Forms whose blanks are printed as underscores (#281, F7).
+    # Forms whose blanks are printed as underscores.
     "az-newborn-reporting-form": "samples/azblue/site/newborn-reporting-form.pdf",
     "az-pediatric-nicu-case-management-referral-form":
         "samples/azblue/site/pediatric-nicu-case-management-referral-form.pdf",
     "az-standardappealpacket": "samples/azblue/site/standardappealpacket.pdf",
     "az-cobra-application": "samples/azblue/site/cobra-application.pdf",
-    # Reading order of columns and cards (#281).
+    # Reading order of columns and cards.
     "az-tier-1a-rx-list": "samples/azblue/site/tier-1a-rx-list.pdf",
 }
 

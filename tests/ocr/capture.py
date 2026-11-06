@@ -1,4 +1,4 @@
-"""Capture the hOCR fixtures of the grade report through the shipped OCRmyPDF path (#83 step 1).
+"""Capture the hOCR fixtures of the grade report through the shipped OCRmyPDF path.
 
     python tests/ocr/capture.py            # every page of CALIBRATION, serially and niced
 
@@ -6,7 +6,7 @@ Each page is OCR'd alone (`--pages N`) in the mode reflow's OCR plan gives it, w
 `--pdf-renderer fpdf2`, as reflow.ingest.ocr.OcrmypdfRunner runs it. The hOCR of every page is
 kept; the page image only for the pages whose colour the report measures, downscaled to
 FIXTURE_DPI. Committed samples go to tests/ocr/fixtures/; the gitignored DocAccess samples to
-samples/docaccess/fixtures/ocr/ in the main checkout, which test_grade_report reads from."""
+samples/docaccess/fixtures/ocr/ in the main checkout, which test_grade_words reads from."""
 from __future__ import annotations
 
 import json

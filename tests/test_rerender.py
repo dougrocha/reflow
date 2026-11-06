@@ -1,4 +1,4 @@
-"""Applying a decisions store to a saved model without converting again (#105): a conversion with
+"""Applying a decisions store to a saved model without converting again: a conversion with
 `--decisions` and the stage cache reuses the model it saved, replays the store on it (revert, then
 the same pass a full build runs) and publishes what a full build with that store publishes."""
 

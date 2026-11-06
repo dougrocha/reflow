@@ -540,7 +540,7 @@ def _figures(value, pg, pdf_text):
 
 
 def _unread_figures(value, pg, pdf_text):
-    """The page has this many unread figures (figure.unread, #84): a count, or {"min", "max"}."""
+    """The page has this many unread figures (figure.unread): a count, or {"min", "max"}."""
     n = sum(f.has_class("unread") for f in pg.find_all("figure"))
     low, high = ((value.get("min", 0), value.get("max", n)) if isinstance(value, dict)
                  else (value, value))
@@ -661,7 +661,7 @@ def _controls(pg: Node) -> dict[str, int]:
             kind = n.attrs.get("type", "text")
             if kind in counts:
                 counts[kind] += 1
-            elif kind in ("email", "tel"):   # typed text boxes (#281)
+            elif kind in ("email", "tel"):   # typed text boxes
                 counts["text"] += 1
         elif n.tag == "textarea":
             counts["text"] += 1
@@ -697,7 +697,7 @@ def _field_group(spec, pg, pdf_text):
             _fail(f"group {spec['legend']!r}: a label is not bound to a control inside it")
         if "type" in spec:
             inputs = fs.find_all("input")
-            # An email or telephone box is a text box with a typed keyboard (#281).
+            # An email or telephone box is a text box with a typed keyboard.
             types = sorted({"text" if n.attrs.get("type", "text") in ("email", "tel") else n.attrs.get("type", "text")
                             for n in inputs})
             if types != [spec["type"]]:
@@ -784,7 +784,7 @@ def _input_attrs(entries, pg, pdf_text):
     it, counting from 0 in reading order) and gives the attributes it must have: `type`,
     `inputmode`, `autocomplete`. A value of null means the attribute is absent. `type` is
     "text" when it is not written. The attributes are the box's own, so a box that fills a PDF
-    field with what the reader typed keeps no `type="date"` (#281)."""
+    field with what the reader typed keeps no `type="date"`."""
     boxes = {n.attrs.get("id"): n for n in pg.walk() if n.tag == "input"}
     for entry in entries:
         want = norm(entry["label"])
