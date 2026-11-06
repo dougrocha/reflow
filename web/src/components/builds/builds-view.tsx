@@ -12,6 +12,7 @@ import { useBuilds } from "./context";
 import type { JobRecord } from "@/lib/builds/record";
 import { doing, formatAgo, formatDuration, progressOf, queuePosition } from "@/lib/builds/view";
 import { variantTitle } from "@/pipelines";
+import { overviewUrl } from "@/lib/urls";
 
 const WHO = { ui: "Started on this page", cli: "Started from the command line" } as const;
 const END: Record<string, string> = { done: "Built", failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted" };
@@ -44,7 +45,7 @@ function JobRow({ job, title, position }: { job: JobRecord; title: string; posit
     >
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/docs/${job.slug}`} className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
+          <Link href={overviewUrl(job.slug)} className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
             {title}
           </Link>
           <Badge variant="outline" className="type-caption">{WHO[job.who]}</Badge>

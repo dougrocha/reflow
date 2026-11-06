@@ -6,9 +6,10 @@ import { isVariantKey } from "@/pipelines";
 import { normalizeManifest } from "@/reflow/core";
 import type { ReviewItem } from "@/lib/review";
 import { parseBuildInfo, type BuildInfo } from "@/lib/build-info";
-import { buildsDir, dataRoot } from "@/lib/builds/paths";
+import { buildsDir, dataRoot, docsRoot } from "@/lib/paths";
 import { readPublications } from "@/lib/builds/record";
 import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/inspect";
+import { pageStem } from "@/lib/urls";
 
 // Reads of the converted documents. There are two, and each is one cache entry ("use cache")
 // tagged `doc:<slug>` (docTag):
@@ -41,7 +42,7 @@ import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/
 // bundler traces the files a server module reads: with literal file names it traces just those
 // files, not the whole of either root.
 
-export const DOCS_ROOT = join(process.cwd(), "public", "docs");
+export const DOCS_ROOT = docsRoot();
 export const DATA_ROOT = dataRoot();
 
 /** The cache tag of everything read from one document. */
@@ -54,7 +55,7 @@ export function docSlug(slug: string): string {
   return slug;
 }
 
-const pageFile = (page: number) => `${String(page).padStart(4, "0")}.json`;
+const pageFile = (page: number) => `${pageStem(page)}.json`;
 
 /** The document's publication generation now; 0 before its first publication is complete. */
 async function generationOf(slug: string): Promise<number> {

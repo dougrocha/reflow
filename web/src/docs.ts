@@ -245,6 +245,3 @@ const ENTRIES: Omit<SampleDoc, "collection">[] = [
 ];
 
 export const SAMPLE_DOCS: SampleDoc[] = ENTRIES.map((d) => ({ ...d, collection: collectionOf(d.source) }));
-
-export const pdfHref = (d: SampleDoc) => `/pdfs/${d.slug}.pdf`;
-export const docBase = (d: SampleDoc) => `/docs/${d.slug}/`;

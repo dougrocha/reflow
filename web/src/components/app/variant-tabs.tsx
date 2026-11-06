@@ -13,15 +13,16 @@ import {
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { COLUMN_DRAG, compareColsFrom, compareUrl } from "@/lib/compare";
-import type { VariantState, VariantView, VariantsAnswer } from "@/lib/variants";
+import { COLUMN_DRAG, compareColsFrom } from "@/lib/compare";
+import type { VariantState, VariantTab, VariantView, VariantsAnswer } from "@/lib/variants/view";
 import { cn } from "@/lib/utils";
-import { pipelineOf, variantKey, variantOf } from "@/pipelines";
-
-export type VariantTab = { name: string; label: string; key: string };
+import { variantKey, variantOf } from "@/pipelines";
+import { compareUrl } from "@/lib/urls";
 
 /** The questions an API run may ask at most: the cap of each assist step it turns on. */
 const CAP = 25;
+/** The most an API run may spend on one build. */
+const BUILD_CAP = "$5";
 
 const STATE_TEXT: Record<VariantState, string> = {
   built: "Built", stale: "Stale", queued: "Queued", running: "Building", failed: "Failed", "not built": "Not built",
@@ -208,25 +209,25 @@ export function VariantTabs({ slug, active, built, view, page }: {
             <DialogTitle>Build with {confirm?.label} through the Anthropic API?</DialogTitle>
             <DialogDescription>This run sends parts of the document to Anthropic, billed to the ANTHROPIC_API_KEY in the server&apos;s .env.</DialogDescription>
           </DialogHeader>
-          {confirm && pipelineOf(confirm.name)?.options.engine === "direct" ? (
+          {confirm?.sends === "pages" ? (
             <div className="space-y-2 type-small">
               <p className="font-medium">What leaves this machine</p>
               <ul className="list-disc space-y-1 pl-5">
                 <li>A picture of every page, and the text the PDF holds for it, for the model to transcribe.</li>
               </ul>
               <p>
-                <span className="font-medium">Cost:</span> one request per page, capped at $5 for the build. Pages from an earlier
+                <span className="font-medium">Cost:</span> one request per page, capped at {BUILD_CAP} for the build. Pages from an earlier
                 build with the same model are reused at no cost.
               </p>
             </div>
-          ) : confirm && pipelineOf(confirm.name)?.options.polish ? (
+          ) : confirm?.sends === "pages-and-transcript" ? (
             <div className="space-y-2 type-small">
               <p className="font-medium">What leaves this machine</p>
               <ul className="list-disc space-y-1 pl-5">
                 <li>A picture of every page, and reflow&apos;s transcript of it, for the model to propose structural edits.</li>
               </ul>
               <p>
-                <span className="font-medium">Cost:</span> one request per page, capped at $5 for the build. Pages from an earlier
+                <span className="font-medium">Cost:</span> one request per page, capped at {BUILD_CAP} for the build. Pages from an earlier
                 build with the same model and transcript are reused at no cost.
               </p>
             </div>
@@ -238,7 +239,7 @@ export function VariantTabs({ slug, active, built, view, page }: {
               <li>Each figure that has no alt text, to describe it.</li>
             </ul>
             <p>
-              <span className="font-medium">Questions:</span> up to {confirm?.steps.filter((s) => s.includes("picks")).length ? 3 * CAP : 0} ({CAP} per step for field labels,
+              <span className="font-medium">Questions:</span> up to {confirm?.asks ? 3 * CAP : 0} ({CAP} per step for field labels,
               headings and scanned-form fields), plus one per figure. Answers from an earlier build of this variant are reused.
             </p>
           </div>

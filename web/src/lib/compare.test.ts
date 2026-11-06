@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { InspectNode } from "@/lib/inspect";
-import { blocksOf, compareColsFrom, fullTextsOf, compareUrl, diffColumn, diffWords, matchOf, moveCol, parseCols, pdfWordsOf, summarize } from "./compare";
+import { blocksOf, compareColsFrom, fullTextsOf, diffColumn, diffWords, matchOf, moveCol, parseCols, pdfWordsOf, summarize } from "./compare";
+import { compareUrl } from "./urls";
 
 const node = (id: string, role: string, bbox: number[], text = "", attrs: Record<string, unknown> = {}) =>
   ({ id, role, bbox, text, attrs, source: "heuristic", confidence: 1, facts: [] }) as InspectNode;

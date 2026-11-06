@@ -95,31 +95,6 @@ export function groupByType(items: ReviewItem[]): [string, ReviewItem[]][] {
   return [...groups].sort((a, b) => b[1].length - a[1].length);
 }
 
-/** The inspector's deep link: a page of one document, optionally with one item selected. */
-export function inspectUrl({ slug, page, item }: { slug: string; page?: number | null; item?: string }): string {
-  const query = new URLSearchParams();
-  if (page) query.set("page", String(page));
-  if (item) query.set("item", item);
-  const search = query.toString();
-  return `/inspect/${slug}${search ? `?${search}` : ""}`;
-}
-
-/** The inspector link of one queue item: a document item also names its code, since its id is the document's. */
-export function itemUrl(slug: string, item: ReviewItem): string {
-  const url = inspectUrl({ slug, page: item.page, item: item.id });
-  return item.role === "doc" && item.warn ? `${url}${url.includes("?") ? "&" : "?"}warn=${encodeURIComponent(item.warn)}` : url;
-}
-
-/** The viewer's link to one page of a document. */
-export function viewerUrl({ slug, page }: { slug: string; page?: number | null }): string {
-  return page ? `/view/${slug}?page=${page}` : `/view/${slug}`;
-}
-
-/** The document overview page. */
-export function overviewUrl(slug: string): string {
-  return `/docs/${slug}`;
-}
-
 /** Plural-aware count: count(1, "error") → "1 error", count(3, "error") → "3 errors". */
 export function count(n: number, noun: string): string {
   return `${n} ${n === 1 ? noun : `${noun}s`}`;

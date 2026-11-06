@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { groupByType, itemFor, itemUrl, reviewNodeIds, suggestionText, type ReviewItem } from "./review";
+import { groupByType, itemFor, reviewNodeIds, suggestionText, type ReviewItem } from "./review";
+import { itemUrl } from "./urls";
 
 describe("suggestionText", () => {
   test.each([

@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { pipelineOf } from "@/pipelines";
 import type { JobRecord } from "@/lib/builds/record";
-import { pipelineSteps, staleKeys, variantViews } from "./variants";
+import { pipelineSteps, variantViews } from "./view";
 
 const job = (slug: string, state: JobRecord["state"], enqueuedAt: number, error: string | null = null) =>
   ({ id: `j${enqueuedAt}`, slug, state, enqueuedAt, stage: state === "running" ? "Reading pages" : null, done: null, total: null, error }) as JobRecord;
@@ -46,21 +43,20 @@ describe("a document's variants", () => {
   });
 });
 
-describe("the build dropdown (#262)", () => {
+describe("the build dropdown", () => {
+  test("what a run sends decides what its confirmation says", () => {
+    const views = variantViews("fw9", new Set(), [], true);
+    const by = Object.fromEntries(views.map((v) => [v.name, [v.sends, v.asks]]));
+    expect(by).toMatchObject({
+      haiku: ["crops", true], "direct-haiku": ["pages", false], "polish-haiku": ["pages-and-transcript", false], docling: ["crops", false],
+    });
+  });
+
   test("each pipeline says what it turns on", () => {
     expect(pipelineSteps(pipelineOf("default")!)).toEqual(["Reflow heuristics"]);
     expect(pipelineSteps(pipelineOf("docling")!)).toEqual(["Docling layout"]);
     expect(pipelineSteps(pipelineOf("haiku")!)).toEqual([
       "Reflow heuristics", "claude-haiku-5-5 picks field labels, headings, scanned-form fields", "claude-haiku-5-5 drafts alt text",
     ]);
-  });
-
-  test("only the keys docs:build --check calls stale are stale", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "stale-"));
-    const fake = join(dir, "bun");
-    writeFileSync(fake, "#!/bin/sh\nprintf 'fw9  current\\nfw9~haiku  stale\\nfw9~docling  unverifiable\\nother  stale\\n'\n");
-    chmodSync(fake, 0o755);
-    expect([...await staleKeys(["fw9", "fw9~haiku", "fw9~docling"], dir, fake)]).toEqual(["fw9~haiku"]);
-    expect([...await staleKeys(["fw9"], dir, join(dir, "missing"))]).toEqual([]);
   });
 });

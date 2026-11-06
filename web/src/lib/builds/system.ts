@@ -1,9 +1,7 @@
-import { join } from "node:path";
-import { readdirSync } from "node:fs";
 import { SAMPLE_DOCS } from "../../docs";
-import { variantKeysIn } from "../../pipelines";
+import { variantFolders } from "../variants/built";
 import { buildsEnabled } from "./gate";
-import { buildsDir, dataRoot } from "./paths";
+import { buildsDir, dataRoot, docsRoot } from "../paths";
 import { BuildStore } from "./store";
 import { nodeSpawnBuild, Runner } from "./runner";
 import type { Generations } from "./view";
@@ -129,15 +127,6 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | 
   };
 }
 
-/** The keys of the variants published in `docsRoot` (public/docs/<slug>~<pipeline>/). */
-function builtVariants(docsRoot: string): string[] {
-  try {
-    return variantKeysIn(readdirSync(docsRoot));
-  } catch {
-    return [];
-  }
-}
-
 export function getBuilds(): Builds {
   const holder = globalThis as Holder;
   if (!holder[KEY]) {
@@ -148,8 +137,8 @@ export function getBuilds(): Builds {
       spawn: nodeSpawnBuild({ webDir: process.cwd(), buildsDir: dir }),
     });
     holder[KEY] = makeBuilds({
-      store, runner, docsRoot: join(process.cwd(), "public", "docs"),
-      slugs: () => [...SAMPLE_DOCS.map((d) => d.slug), ...builtVariants(join(process.cwd(), "public", "docs"))],
+      store, runner, docsRoot: docsRoot(),
+      slugs: () => [...SAMPLE_DOCS.map((d) => d.slug), ...variantFolders(docsRoot())],
       revalidate: revalidateDoc,
     });
   }

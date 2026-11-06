@@ -1,5 +1,5 @@
 import { crossSite, fail, json, notFound, perRequest, readJsonObject } from "../http";
-import { SLUG_RE } from "../builds/record";
+import { SLUG_RE } from "../../pipelines";
 import { getBuilds, type Builds } from "../builds/system";
 import { decisionsEnabled } from "./gate";
 import { BODY_CAP, loopbackHost, sameOriginWrite } from "./http";

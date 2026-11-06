@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { SLUG_RE, type Publications } from "../builds/record";
+import { SLUG_RE } from "../../pipelines";
+import type { Publications } from "../builds/record";
 import { readAnchor } from "./parse";
 import type { Anchor, Ledger, LedgerApplied, LedgerOrphan } from "./types";
 

@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SLUG_RE } from "../../pipelines";
+import { jobsDir, publicationsFile } from "../paths";
 
 // The build record: one JSON file per job under <builds dir>/jobs/, each written atomically
 // (a temp file, then rename), so a reader sees the old file or the new one and never half of one.
@@ -47,10 +49,6 @@ const TERMINAL: readonly JobState[] = ["done", "failed", "cancelled", "interrupt
 export const isFinished = (job: Pick<JobRecord, "state">): boolean => TERMINAL.includes(job.state);
 export const isActive = (job: Pick<JobRecord, "state">): boolean => !isFinished(job);
 
-/** A slug is checked against the document list by the caller; this is the last guard before it is
- *  used in a file name, so it can never hold a separator or a dot. */
-/** A build's key: a document's slug, or `<slug>~<pipeline>` for another variant of it (src/pipelines.ts). */
-export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}(~[a-z0-9][a-z0-9._-]{0,79})?$/;
 const ID_RE = /^[a-z0-9]{6,12}-[0-9a-f]{8}$/;
 export const isJobId = (id: unknown): id is string => typeof id === "string" && ID_RE.test(id);
 
@@ -67,7 +65,6 @@ export function newJob(slug: string, who: Who, now: number, fields: Partial<JobR
   };
 }
 
-const jobsDir = (dir: string) => join(dir, "jobs");
 const jobFile = (dir: string, id: string) => join(jobsDir(dir), `${id}.json`);
 const cancelFile = (dir: string, id: string) => join(jobsDir(dir), `${id}.cancel`);
 export const logFile = (dir: string, id: string) => join(jobsDir(dir), `${id}.log`);
@@ -197,7 +194,7 @@ export type Publications = Record<string, Publication>;
  *  No lock: the file is only ever replaced whole. */
 export async function readPublications(dir: string): Promise<Publications> {
   try {
-    return parsePublications(JSON.parse(await readFile(join(dir, "publications.json"), "utf8")));
+    return parsePublications(JSON.parse(await readFile(publicationsFile(dir), "utf8")));
   } catch {
     return {};
   }

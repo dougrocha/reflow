@@ -4,12 +4,13 @@ import { CompareScreen, type CompareColumn } from "@/components/compare/compare-
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS } from "@/docs";
-import { DEFAULT_PIPELINE, variantBase, variantKey } from "@/pipelines";
+import { DEFAULT_PIPELINE, variantKey } from "@/pipelines";
 import { SIDECAR_TEXT_LIMIT, blocksOf, parseCols } from "@/lib/compare";
 import { readDocument, readFullTexts, readPage, shownTitle } from "@/lib/docs-data";
 import { parsePage } from "@/lib/pages";
-import { builtVariants } from "@/lib/variants";
+import { builtVariants } from "@/lib/variants/built";
 import { pageImageSet } from "@/reflow/core";
+import { docBase, pageImagePath } from "@/lib/urls";
 
 // The compare screen (#262): one page of a document, its original image, then a column per built
 // variant. ?cols= names the columns (pipelines) in order, ?page= the page.
@@ -33,7 +34,6 @@ export default function ComparePage(props: PageProps<"/docs/[slug]/compare">) {
   );
 }
 
-const pad = (page: number) => String(page).padStart(4, "0");
 
 async function Compare({ params, searchParams }: {
   params: PageProps<"/docs/[slug]/compare">["params"];
@@ -72,7 +72,7 @@ async function Compare({ params, searchParams }: {
     build: data.build,
     blocks: pageData.sidecar ? blocksOf(pageData.sidecar.nodes.map((n) => (full[n.id] ? { ...n, text: full[n.id] } : n))) : null,
   }));
-  const base = variantBase(originalKey);
+  const base = docBase(originalKey);
 
   return (
     <>
@@ -83,12 +83,12 @@ async function Compare({ params, searchParams }: {
         page={page}
         pageCount={pageCount}
         labels={original.labels}
-        image={pageImageSet(base, `pages/${pad(page)}.webp`, original.images.widths, original.images.version)}
+        image={pageImageSet(base, pageImagePath(page), original.images.widths, original.images.version)}
         pageSize={originalPage.sidecar ? [originalPage.sidecar.width, originalPage.sidecar.height] : null}
         pdfLines={(originalPage.trace?.lines ?? []).filter((l) => !l.artifact).map((l) => l.text)}
         // The plain page image is the smallest width.
         thumbs={Array.from({ length: pageCount }, (_, i) =>
-          pageImageSet(base, `pages/${pad(i + 1)}.webp`, undefined, original.images.version).src)}
+          pageImageSet(base, pageImagePath(i + 1), undefined, original.images.version).src)}
         columns={columns}
         built={built.map(({ name, label }) => ({ name, label }))}
       />
