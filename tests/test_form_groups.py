@@ -1,11 +1,10 @@
-"""Groups of check boxes (#281): which become radios, which share a fieldset, and which have none.
+"""Groups of check boxes: which become radios, which share a fieldset, and which have none.
 A synthetic page: lines and widgets at set positions, planned by analyze.forms."""
 
 from __future__ import annotations
 
 import pytest
 
-from reflow.analyze import forms
 from reflow.analyze.forms import CHOOSE_ONE, plan_forms
 from reflow.extract.forms import Widget
 from reflow.extract.lines import Line
@@ -96,12 +95,15 @@ def test_boxes_that_share_a_pdf_field_or_are_ticked_twice_stay_checkboxes():
     assert _kinds(_groups(_plan(lines, one))[0]) == ["radio", "radio"]
 
 
-def test_are_requested_and_are_not_requested_are_opposites():
-    node = lambda text: Node(Role.FIELD, text=text)  # noqa: E731
-    assert forms._opposite(node("Are requested."), node("Are not requested."))
-    assert forms._opposite(node("Are not requested"), node("Are requested"))
-    assert not forms._opposite(node("Alpha"), node("Not beta"))
-    assert not forms._opposite(node("Yes"), node("No"))
+def test_two_options_that_differ_by_a_not_are_radios_but_unrelated_ones_are_not():
+    def pair(first, second):
+        lines = [_line(66, 400, first), _line(66, 420, second)]
+        [group] = _groups(_plan(lines, [_box(0, 50, 400), _box(1, 50, 420)]))
+        return _kinds(group)
+
+    assert pair("Are requested.", "Are not requested.") == ["radio", "radio"]
+    assert pair("Are not requested", "Are requested") == ["radio", "radio"]
+    assert pair("Alpha", "Not beta") == ["checkbox", "checkbox"]
 
 
 def test_a_group_nothing_names_has_no_fieldset_and_no_empty_legend():
