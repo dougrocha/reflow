@@ -1,5 +1,5 @@
 // Writes the TypeScript types of the published formats from their schemas (schema/ at the
-// repository root): `bun run schema:gen`. src/reflow/schema-gen.test.ts fails while a generated
+// repository root): `bun run schema:gen`. src/reflow/contract.test.ts fails while a generated
 // file differs from what this would write.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

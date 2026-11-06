@@ -1,17 +1,22 @@
 import { describe, expect, test } from "bun:test";
+import { contract } from "../contract-fixture";
+import { normalizeManifest } from "../core";
 import { opensWithTitle } from "./DocumentViewer";
 
 describe("opensWithTitle", () => {
-  const toc = [{ text: "Annual  Report", page: 1 }];
+  const manifest = normalizeManifest(contract.manifest);
   test("a title the converter found on page 1", () => {
-    expect(opensWithTitle([], '<p class="title" data-node="1:a">MEDICARE</p>', "Medicare notice")).toBe(true);
+    expect(manifest.titleOnPage).toBe(true);
+    expect(opensWithTitle(manifest, "Medicare notice")).toBe(true);
   });
   test("a first heading on page 1 that reads as the title", () => {
-    expect(opensWithTitle(toc, "<h2>Annual Report</h2>", "annual report")).toBe(true);
+    const toc = [{ ...manifest.toc[0], text: "Annual  Report", page: 1 }];
+    expect(opensWithTitle({ toc, titleOnPage: undefined }, "annual report")).toBe(true);
   });
   test("otherwise the large title shows", () => {
-    expect(opensWithTitle(toc, "<p>text</p>", "Budget")).toBe(false);
-    expect(opensWithTitle([{ text: "Budget", page: 2 }], "", "Budget")).toBe(false);
-    expect(opensWithTitle([], '<p class="titles">x</p>', "Budget")).toBe(false);
+    const toc = manifest.toc;
+    expect(opensWithTitle({ toc, titleOnPage: undefined }, "Budget")).toBe(false);
+    expect(opensWithTitle({ toc: [{ ...toc[0], text: "Budget", page: 2 }], titleOnPage: undefined }, "Budget")).toBe(false);
+    expect(opensWithTitle({ toc: [], titleOnPage: undefined }, "Budget")).toBe(false);
   });
 });

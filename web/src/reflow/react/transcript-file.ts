@@ -27,7 +27,8 @@ export async function buildTranscriptFile(
   for (const chunk of manifest.chunks) {
     for (const [n, html] of await readChunk(chunk.href)) {
       const label = pageText(n, manifest.pages[n - 1]?.label);
-      sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${escapeHtml(label)}</h2>${values ? fillMarkup(html, values) : html}</section>`);
+      // The wrapper and label the chunk pages publish (render/chunks.py), so viewer.css styles them.
+      sections.push(`<div class="pg" id="p${n}" data-page="${n}"><p class="pg-label"><span>Page ${escapeHtml(label)}</span></p>${values ? fillMarkup(html, values) : html}</div>`);
     }
   }
   const css = await fetch(resolve(base, "assets/viewer.css", manifest.version)).then((r) => (r.ok ? r.text() : "")).catch(() => "");

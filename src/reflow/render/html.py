@@ -1,11 +1,10 @@
-"""The HTML of the document model: inline text with its marks and links (inline), each block
-(NodeRenderer), and the notes on a scanned or reviewed page."""
+"""The HTML of the document model: inline text with its marks and links (inline) and each
+block (NodeRenderer)."""
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator
 from dataclasses import dataclass
 
 from markupsafe import Markup, escape
@@ -19,12 +18,22 @@ from reflow.analyze.language import (
 )
 from reflow.analyze.input_purpose import input_purpose
 from reflow.analyze.sections import heading_of
+from reflow.model import ACCENTS, HEADING_LEVEL, MARK_RANK, Mark, Node, Role, Source, Span, figure_role
 from reflow.names import FIGURES_DIR
-from reflow.model import ACCENTS, HEADING_LEVEL, MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing
-from reflow.render.links import _anchor_tags, attribute, auto_links, linkify, ref_id
+from reflow.render.links import (
+    anchor,
+    anchor_tags,
+    attribute,
+    auto_links,
+    linkify,
+    note_id,
+    page_link,
+    ref_id,
+)
+from reflow.render.tables import header_rows
 
 
 
@@ -72,11 +81,6 @@ _JUNK_FIELD_NAME = re.compile(
     r"^(?:(?:text(?: ?field| ?box)?|check ?box|checkbox|radio(?: ?button)?|button|"
     r"combo(?: ?box)?|list(?: ?box)?|dropdown|drop down|undefined|fill|field|f)"
     r" ?\d*(?: \d+)?|\d+)$", re.I)
-
-
-def anchor(node: Node) -> str:
-    """Stable HTML id from the node id ("12:ab12cd" → "n12-ab12cd")."""
-    return "n" + re.sub(r"[^0-9a-zA-Z_-]", "-", node.id)
 
 
 def _in_capitals(text: str) -> bool:
@@ -153,7 +157,7 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
         if end <= start:
             continue
         free.append((at, start))
-        elements.append(_Element(start, end, _ANCHOR_RANK, *_anchor_tags(span, page)))
+        elements.append(_Element(start, end, _ANCHOR_RANK, *anchor_tags(span, page)))
         at = end
     free.append((at, hi))
     if auto:
@@ -235,6 +239,12 @@ def status(node: Node) -> str:
     return "".join(out)
 
 
+def field_source(detected: str) -> str:
+    """How a field that is not in the PDF was found (`data-field-source`): "blank" from the
+    printed blank lines, "drawn" from a box drawn on the page, "scan" by reading a scanned page."""
+    return {"text": "blank", "drawn": "drawn"}.get(detected, "scan")
+
+
 FIELD_RUN_GAP = 36.0  # boxes this close on one row are one row of a date or a number (pt)
 
 
@@ -265,6 +275,7 @@ class NodeRenderer:
         # What is known of the place a field is in, outermost first: the document, then each
         # section and group being rendered with its heading, and the labels of the fields
         # already written there. It tells the field whose data is asked (analyze.input_purpose).
+        self.title_pages: set[int | None] = set()  # the pages a title (an H1) was rendered on
         self._context: list[list[str]] = [[]]
         self._section_context: dict[str, list[str]] = {}  # section id → its level, kept across pages
 
@@ -327,6 +338,7 @@ class NodeRenderer:
                 text = _emit(full, node.spans, node.marks, 0, len(full), node.page, False, shown)
             caps = _in_capitals(node.text or "")
             if role == Role.H1:
+                self.title_pages.add(node.page)
                 return (f'<p {attribute("class", "title caps" if caps else "title")}'
                         f'{self._lang_dir(node.text or "", node.page)} '
                         f'{node_attrs(node)}>{text}</p>')
@@ -337,7 +349,7 @@ class NodeRenderer:
                     f'{node_attrs(node)}>{text}{status(node)}</h{n}>')
         if role == Role.SECTION:
             heading = heading_of(node)
-            return self.section(heading, self.section_items(heading, node.children, self._cell_fields, node))
+            return self.section(heading, self.section_items(heading, node.children, self.cell_fields, node))
         if role == Role.LIST:
             return self._list(node)
         if role == Role.FIGURE:
@@ -398,13 +410,13 @@ class NodeRenderer:
         backs = []
         for count in range(1, int(node.attrs.get("refs", 1)) + 1):
             frag = ref_id(node.id, count)
-            back = f"\x00p{page}:{frag}\x00" if page is not None else f"#{frag}"
+            back = page_link(page, frag) if page is not None else f"#{frag}"
             many = int(node.attrs.get("refs", 1)) > 1
             label = f"Back to reference {count} to note {marker}" if many \
                 else f"Back to the reference to note {marker}"
             text = marker if count == 1 else f"\u21a9{count}"
             backs.append(f"""<a role="doc-backlink" {attribute('href', back)} {attribute('aria-label', label)}>{escape(text)}</a>""")
-        return (f'<aside class="footnote" role="doc-footnote" {attribute("id", "n-", node.id)}'
+        return (f'<aside class="footnote" role="doc-footnote" {attribute("id", note_id(node.id))}'
                 f'{self._lang_dir(node.text or "", node.page)} '
                 f'{node_attrs(node)}>{" ".join(backs)} {inline(node)}</aside>')
 
@@ -414,7 +426,7 @@ class NodeRenderer:
         nested = "".join(self._list(c) for c in node.children if c.role == Role.LIST)
         # Its controls (a direct transcript's "Enter the amount here <input>", #276).
         fields = [c for c in node.children if c.role in (Role.FIELD, Role.GROUP)]
-        nested = (self._cell_fields(fields) if fields else "") + nested
+        nested = (self.cell_fields(fields) if fields else "") + nested
         if not node.attrs.get("contents"):
             shown = (f'<span class="marker">{escape(node.attrs.get("marker", ""))}</span> '
                      if label and node.attrs.get("marker") else "")
@@ -423,7 +435,7 @@ class NodeRenderer:
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
         target = self.page_of_label.get(ref)
-        number = f"<a {attribute('href', '\x00p', target, '\x00')}>{escape(ref)}</a>" if target else escape(ref)
+        number = f"<a {attribute('href', page_link(target))}>{escape(ref)}</a>" if target else escape(ref)
         return f'<li {node_attrs(node)}>{escape(node.text or "")}{" " + number if ref else ""}{nested}</li>'
 
     def _list(self, node: Node) -> str:
@@ -442,14 +454,7 @@ class NodeRenderer:
     def _table(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
         rows = [c for c in node.children if c.role == Role.TR]
-        # The header band is every leading row of column headers, so a span that starts in one
-        # header row and runs into the next stays in the same thead.
-        header = []
-        for tr in rows:
-            if not tr.children or not all(c.role == Role.TH and "scope" not in c.attrs
-                                          for c in tr.children):
-                break
-            header.append(tr)
+        header = header_rows(rows)
 
         def row_html(tr: Node) -> str:
             out = []
@@ -462,7 +467,7 @@ class NodeRenderer:
                 headers = (f" {attribute('headers', ' '.join(c.attrs['headers']))}"
                            if c.attrs.get("headers") else "")
                 bar = "".join(self.render(h) for h in c.children if h.role in HEADING_LEVEL)
-                fields = bar + self._cell_fields([f for f in c.children
+                fields = bar + self.cell_fields([f for f in c.children
                                                   if f.role in (Role.FIELD, Role.GROUP)])
                 trace = f' {node_attrs(c)}' if c.bbox else ""
                 out.append(f"<{tag}{scope}{span}{cell_id}{headers}{trace}>{inline(c)}{status(c)}"
@@ -492,7 +497,7 @@ class NodeRenderer:
         what = {"checkbox": "Checkbox", "radio": "Option"}.get(kind, "Form field")
         return f"{what} on page {self.labels.get(node.page or 0, node.page)}"
 
-    def _cell_fields(self, fields: list, other=None) -> str:
+    def cell_fields(self, fields: list, other=None) -> str:
         """Controls in reading order. Text boxes printed side by side (month / day / year) stay
         on one row; everything else stacks. `other` renders what is not a control."""
         other = other or self.render
@@ -561,7 +566,7 @@ class NodeRenderer:
         if a.get("label") == "assist":
             attrs.append('data-label-source="assist"')   # an AI answer, not a rule's
         if a.get("detected"):   # not in the PDF: found on a scanned page, drawn on the page, or made from a printed blank
-            attrs.append(attribute('data-field-source', {"text": "blank", "drawn": "drawn"}.get(a["detected"], "scan")))
+            attrs.append(attribute('data-field-source', field_source(a["detected"])))
         tip = a.get("tooltip")
         if tip and tip != name:
             attrs.append(attribute('title', tip))
@@ -672,7 +677,7 @@ class NodeRenderer:
         it opens with a note, else a group like the framed one."""
         name = node.attrs.get("name")
         label = f" {attribute('aria-label', name)}" if name else ""
-        kids = self._cell_fields(node.children)
+        kids = self.cell_fields(node.children)
         if node.attrs.get("shape") == "fill":
             if node.children[0].role == Role.NOTE:
                 return f'<aside class="filled-box"{label} {node_attrs(node)}>{kids}</aside>'
@@ -763,104 +768,3 @@ def node_attrs(node: Node) -> str:
     OCR read it, which the React viewer keeps (it reads the page's inner HTML)."""
     source = ' data-source="ocr"' if is_ocr(node) else ""
     return f"{attribute('data-node', node.id)}{source}"
-
-
-FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields. They are '
-             'here for reading and typing along: what you type stays in your '
-             'browser and is not sent anywhere. You can download or print it from the '
-             'contents.</p>')
-
-
-DRAWN_FORM_NOTE = ('<p class="form-note" role="note">This form draws its check boxes on the page and '
-                   'has no fillable fields of its own, so the check boxes here were found by reading '
-                   'the page and some may be missing or in the wrong place. Typing is for reading '
-                   'along: what you type stays in your browser and is not sent anywhere. You can '
-                   'download or print the transcript with what you typed from the contents.</p>')
-
-
-SCAN_FORM_NOTE = ('<p class="form-note" role="note">The fields in this document were found by '
-                  'reading the scanned page, so some may be missing or in the wrong place. '
-                  'Typing is for reading along: what you type stays in your browser and is not '
-                  'sent anywhere. You can download or print the transcript with what you typed '
-                  'from the contents.</p>')
-
-
-BLANK_FORM_NOTE = ('<p class="form-note" role="note">Some fields in this document were made from the '
-                   'blank lines printed on the page, so they are not in the PDF itself. Typing is '
-                   'for reading along: what you type stays in your browser and is not sent '
-                   'anywhere. You can download or print the transcript with what you typed from '
-                   'the contents.</p>')
-
-
-def ocr_note(page: PageInfo, has_ocr_text: bool) -> str:
-    """The note that says OCR read the page (#83), or "": for a page reflow OCR'd, how many
-    words it left out; for OCR text the PDF brought with it, that nobody checked it. Marked
-    `data-generated`: the reader's Find skips text reflow wrote itself."""
-    facts = {f.code: f for f in page.facts}
-    if "ocr-page" in facts:
-        part = (facts["ocr-page"].data or {}).get("reason") == "textless-band"
-        text = "Part of the text on this page was read by OCR." if part else \
-            "Text on this page was read by OCR."
-        if omitted := facts.get("ocr-words-omitted"):
-            n = int(omitted.data.get("count", 0))
-            text += (f" {n} words it could not read are not shown; see the original page." if n != 1
-                     else " 1 word it could not read is not shown; see the original page.")
-    elif has_ocr_text:
-        text = "Text on this page comes from an OCR layer in the PDF and was not checked."
-    else:
-        return ""
-    return f'<p class="ocr-note" role="note" data-generated>{escape(text)}</p>'
-
-
-REVIEW_NOTE_WORDS = 5   # words a page note names before it counts the rest
-
-
-def review_note(items: list[Node | Slice]) -> str:
-    """The note that says a reviewer corrected words on the page (docs/review-decisions.md), or
-    "": what OCR read and what the page shows, at most REVIEW_NOTE_WORDS words and then a count.
-    Marked `data-generated`: the reader's Find skips it; the corrected word itself is page text."""
-    fixes = [(m.alt, m.text) for item in leaves(items) for n in item.walk() for m in n.marks
-             if m.kind == "fix"]
-    if not fixes:
-        return ""
-
-    def listed(words: list[str]) -> str:
-        shown = ", ".join(f"‘{w}’" for w in words[:REVIEW_NOTE_WORDS])
-        more = len(words) - REVIEW_NOTE_WORDS
-        return f"{shown} and {more} more" if more > 0 else shown
-
-    n = len(fixes)
-    text = (f"A reviewer corrected {n} word{'s' if n != 1 else ''} on this page. "
-            f"OCR read {listed([w for w, _ in fixes])}; "
-            f"the page shows {listed([w for _, w in fixes])}.")
-    return f'<p class="review-note" role="note" data-generated>{escape(text)}</p>'
-
-
-@dataclass
-class Slice:
-    """The part of a SECTION that falls on one page."""
-    section: Node
-    items: list[Node | Slice]
-
-
-def split_by_page(children: list[Node], out: dict[int, list[Node | Slice]]) -> None:
-    """Distribute reading-order nodes over pages, keeping each SECTION as a Slice on every
-    page it touches. Artifacts are dropped; nodes on pages outside `out` are dropped."""
-    for node in children:
-        if node.role == Role.SECTION:
-            heading_of(node)  # Validate even sections whose children have no page.
-            inner: dict[int, list[Node | Slice]] = {number: [] for number in out}
-            split_by_page(node.children, inner)
-            for number, items in inner.items():
-                if items:
-                    out[number].append(Slice(node, items))
-        elif node.role != Role.ARTIFACT and node.page in out:
-            out[node.page].append(node)
-
-
-def leaves(items: list[Node | Slice]) -> Iterator[Node]:
-    for item in items:
-        if isinstance(item, Slice):
-            yield from leaves(item.items)
-        else:
-            yield item

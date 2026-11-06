@@ -2,13 +2,15 @@
 
 import type { Schema } from "./schema";
 
-/** manifest.json of a published document: the index the web viewer reads (render/html.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and tests/test_viewer_contract.py checks that Python's output validates against it. */
+/** manifest.json of a published document: the index the web viewer reads (render/manifest.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and tests/test_viewer_contract.py checks that Python's output validates against it. */
 export type PublishedManifest = {
   /** The digest of the published output (reflow.output.stamp_version), which the viewer appends to asset URLs; the format number 2 when the converter wrote no digest. */
   v: string | number;
   title: string;
   /** Present when the converter found no title in the document and the title is the PDF's file name (analyze.title); the viewer then does not set it as a heading. */
   titleFromFileName?: true;
+  /** Present when page 1 opens with a title the converter found on it; the viewer then does not print the title above the page. */
+  titleOnPage?: true;
   /** BCP 47 language of the document. */
   lang: string;
   /** Text direction of the whole document. */
@@ -16,27 +18,16 @@ export type PublishedManifest = {
   /** The language of a right-to-left document's left-to-right blocks, when they read clearly as one language. */
   ltrLang?: string;
   pageCount: number;
-  /** What a reviewer's decisions did to this build (analyze.decisions, docs/review-decisions.md). Present only when the conversion was given a decisions file; decisions.json lists each one. */
-  reviewed?: {
-    corrections: number;
-    alts: number;
-    dismissed: number;
-    orphaned: number;
-  };
   /** The most common page size in points, [width, height]; pages list the pages that differ. */
   pageSize: Size;
   /** A page's printed label is its number plus this offset, unless pages gives its label. */
   labelOffset: number;
-  /** Each page's image is pages/NNNN.webp. */
-  images: boolean;
-  /** Widths in px of the page images written, ascending. The first is pages/NNNN.webp, each other pages/NNNN-<width>.webp. Present when images is true. */
+  /** Widths in px of the page images written, ascending. The first is pages/NNNN.webp, each other pages/NNNN-<width>.webp. Absent when the document has no page images. */
   imageWidths?: number[];
   /** The pages that differ from pageSize or labelOffset, keyed by page number. */
   pages: {
     [key: string]: PageOverride;
   };
-  /** How many chunks, from the first, the standalone index.html already contains. */
-  inlineChunks: number;
   chunks: ManifestChunk[];
   /** The contents: top-level sections only when tocComplete is false (the full list is in toc.json). */
   toc: TocItem[];
@@ -65,7 +56,6 @@ export type ManifestChunk = {
   href: string;
   first: number;
   last: number;
-  heading: string | null;
 };
 
 export type TocItem = {
@@ -82,7 +72,7 @@ export const MANIFEST_SCHEMA: Schema = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://reflow.local/schema/manifest.schema.json",
   "title": "PublishedManifest",
-  "description": "manifest.json of a published document: the index the web viewer reads (render/html.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and tests/test_viewer_contract.py checks that Python's output validates against it.",
+  "description": "manifest.json of a published document: the index the web viewer reads (render/manifest.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and tests/test_viewer_contract.py checks that Python's output validates against it.",
   "type": "object",
   "required": [
     "v",
@@ -92,9 +82,7 @@ export const MANIFEST_SCHEMA: Schema = {
     "pageCount",
     "pageSize",
     "labelOffset",
-    "images",
     "pages",
-    "inlineChunks",
     "chunks",
     "toc",
     "textBase",
@@ -117,6 +105,10 @@ export const MANIFEST_SCHEMA: Schema = {
       "description": "Present when the converter found no title in the document and the title is the PDF's file name (analyze.title); the viewer then does not set it as a heading.",
       "const": true
     },
+    "titleOnPage": {
+      "description": "Present when page 1 opens with a title the converter found on it; the viewer then does not print the title above the page.",
+      "const": true
+    },
     "lang": {
       "description": "BCP 47 language of the document.",
       "type": "string"
@@ -136,35 +128,6 @@ export const MANIFEST_SCHEMA: Schema = {
       "type": "integer",
       "minimum": 0
     },
-    "reviewed": {
-      "description": "What a reviewer's decisions did to this build (analyze.decisions, docs/review-decisions.md). Present only when the conversion was given a decisions file; decisions.json lists each one.",
-      "type": "object",
-      "required": [
-        "corrections",
-        "alts",
-        "dismissed",
-        "orphaned"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "corrections": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "alts": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "dismissed": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "orphaned": {
-          "type": "integer",
-          "minimum": 0
-        }
-      }
-    },
     "pageSize": {
       "description": "The most common page size in points, [width, height]; pages list the pages that differ.",
       "$ref": "#/$defs/Size"
@@ -173,12 +136,8 @@ export const MANIFEST_SCHEMA: Schema = {
       "description": "A page's printed label is its number plus this offset, unless pages gives its label.",
       "type": "integer"
     },
-    "images": {
-      "description": "Each page's image is pages/NNNN.webp.",
-      "type": "boolean"
-    },
     "imageWidths": {
-      "description": "Widths in px of the page images written, ascending. The first is pages/NNNN.webp, each other pages/NNNN-<width>.webp. Present when images is true.",
+      "description": "Widths in px of the page images written, ascending. The first is pages/NNNN.webp, each other pages/NNNN-<width>.webp. Absent when the document has no page images.",
       "type": "array",
       "items": {
         "type": "integer",
@@ -195,11 +154,6 @@ export const MANIFEST_SCHEMA: Schema = {
       "additionalProperties": {
         "$ref": "#/$defs/PageOverride"
       }
-    },
-    "inlineChunks": {
-      "description": "How many chunks, from the first, the standalone index.html already contains.",
-      "type": "integer",
-      "minimum": 0
     },
     "chunks": {
       "type": "array",
@@ -272,8 +226,7 @@ export const MANIFEST_SCHEMA: Schema = {
       "required": [
         "href",
         "first",
-        "last",
-        "heading"
+        "last"
       ],
       "additionalProperties": false,
       "properties": {
@@ -287,12 +240,6 @@ export const MANIFEST_SCHEMA: Schema = {
         "last": {
           "type": "integer",
           "minimum": 1
-        },
-        "heading": {
-          "type": [
-            "string",
-            "null"
-          ]
         }
       }
     },

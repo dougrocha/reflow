@@ -103,7 +103,7 @@ def _contents_doc():
 
 
 def test_contents_entries_render_title_then_linked_page_number(tmp_path):
-    render_html(_contents_doc(), "Budget", tmp_path, has_page_images=False)
+    render_html(_contents_doc(), "Budget", tmp_path, page_widths=())
     html = (tmp_path / "chunks" / "0001.html").read_text(encoding="utf-8")
 
     assert '<li>Judicial Branch <a href="chunks/0001.html#p5">5</a></li>' in re.sub(r' data-node="[^"]*"', "", html)  # page 5 is in this chunk

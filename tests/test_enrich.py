@@ -96,7 +96,7 @@ def test_render_uses_alt_description_and_decorative(tmp_path):
     doc, images = setup(tmp_path, photo, chart, decor)
     enrich_figures(doc, images, FakeProvider({"Photo": PHOTO, "Figure 1. Error": CHART, "": DECOR}))
     figs = {n.id: ("x.webp", 10, 10) for n in (photo, chart, decor)}
-    render_html(doc, "T", tmp_path, figures=figs)
+    render_html(doc, "T", tmp_path, figures=figs, page_widths=(800,))
     index = (tmp_path / "index.html").read_text()
     assert f'alt="{PHOTO.alt}"' in index
     assert 'alt=""' in index  # decorative
