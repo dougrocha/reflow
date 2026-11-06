@@ -34,7 +34,7 @@ export type ReviewItem = {
   findings?: ReviewFinding[];
 };
 
-export type ReviewAnchor = { page: number; bbox: number[]; text_sha: string; crop_sha: string; hint: string };
+type ReviewAnchor = { page: number; bbox: number[]; text_sha: string; crop_sha: string; hint: string };
 export type ReviewFinding = { code: string; severity: "error" | "warning"; id: string };
 
 /** OCR's reading of a word, the reading the document suggests, the rule that found it, and the
@@ -52,7 +52,7 @@ export function suggestionText(s: OcrSuggestion): string {
   return `OCR read ‘${s.was}’ · suggested ‘${s.now}’ (${RULE_NAMES[s.rule] ?? s.rule})`;
 }
 
-export type ReviewTarget = { code: string; box: number[] };
+type ReviewTarget = { code: string; box: number[] };
 
 /** The boxes to draw for an item: its targets, or its bbox when it has none. */
 export function reviewBoxes(item: ReviewItem): number[][] {

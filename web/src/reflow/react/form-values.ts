@@ -3,7 +3,7 @@
 // viewer's first load, so the heavy parts (pdf-lib, the HTML round trip) live in other files.
 
 /** One control's live state. Only the fields that fit its kind are set. */
-export type Typed = { text?: string; checked?: boolean; selected?: string[] };
+type Typed = { text?: string; checked?: boolean; selected?: string[] };
 /** Typed state by control id (the converter gives every control a unique id, f<page>-<n>). */
 export type TypedValues = Map<string, Typed>;
 
@@ -22,7 +22,7 @@ const isToggle = (el: Element): el is HTMLInputElement =>
   el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
 
 /** Read a control's live state. */
-export function readControl(el: Control): Typed {
+function readControl(el: Control): Typed {
   if (el instanceof HTMLSelectElement) return { selected: Array.from(el.selectedOptions, (o) => o.value) };
   if (isToggle(el)) return { checked: el.checked };
   return { text: el.value };

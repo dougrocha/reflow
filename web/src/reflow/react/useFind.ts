@@ -12,7 +12,7 @@ const REFRESH_MS = 150;
 // Wait this long after the last keystroke before searching.
 const DEBOUNCE_MS = 200;
 
-export type FindPosition = { page: number; nth: number };
+type FindPosition = { page: number; nth: number };
 
 export type FindState = {
   /** The query as searched (folded, 2+ characters), or "" for none. */

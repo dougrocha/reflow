@@ -45,7 +45,7 @@ export const DOCS_ROOT = join(process.cwd(), "public", "docs");
 export const DATA_ROOT = dataRoot();
 
 /** The cache tag of everything read from one document. */
-export const docTag = (slug: string) => `doc:${slug}`;
+const docTag = (slug: string) => `doc:${slug}`;
 
 /** The slug, if it is one of the sample documents or the key of a variant of one (src/pipelines.ts);
  *  throws otherwise. */
@@ -64,7 +64,7 @@ async function generationOf(slug: string): Promise<number> {
 /** The widths of a document's page images and its digest, for srcset URLs (see pageImageSet). */
 export type PageImages = { widths?: number[]; version?: string };
 
-export type AuditFinding = {
+type AuditFinding = {
   id: string;
   title: string;
   wcag: string;
@@ -73,7 +73,7 @@ export type AuditFinding = {
   detail: string;
   pages: number[];
 };
-export type AuditReport = { filename: string; passed: boolean; findings: AuditFinding[] };
+type AuditReport = { filename: string; passed: boolean; findings: AuditFinding[] };
 
 /** What a read was rendered from: a document, and the publication generation its files were read
  *  at or after (0 before the first publication). */
@@ -153,7 +153,7 @@ type RawSidecar = {
   labels?: Record<string, string>;
 };
 
-export type PageData = Stamp & {
+type PageData = Stamp & {
   /** The page's layout sidecar (a few KB), or null when the page or the document is missing. */
   sidecar: PageSidecar | null;
   /** The page's trace (the heuristic engine's record), or null when there is none. */

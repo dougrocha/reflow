@@ -56,7 +56,7 @@ export function startAskOllama(): void {
 /** The process-wide deps: loadCorpus, createProvider(readAskConfig()), Gate {concurrent 1,
  *  waiting 2, perMinute 20}, module-level cache and inflight maps, console.error. Built once.
  *  In development, an ollama provider is wrapped by the supervisor (ollama-supervisor.ts), which starts it again if it has gone. */
-export function defaultDeps(): AskDeps {
+function defaultDeps(): AskDeps {
   if (shared) return shared;
   let provider: ReturnType<AskDeps["provider"]> | undefined;
   shared = {

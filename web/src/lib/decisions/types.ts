@@ -22,11 +22,11 @@ export type AltText = Base & { kind: "alt"; anchor: Anchor; text: string; decora
 export type Dismiss = Base & { kind: "dismiss"; findings: string[] };
 export type Undo = Base & { kind: "undo"; of: string };
 export type Reattach = Base & { kind: "reattach"; from: string; to: string };
-export type ProposalVerdict = Base & { kind: "proposal"; proposal: string; verdict: "accept" | "reject"; text: string };
+type ProposalVerdict = Base & { kind: "proposal"; proposal: string; verdict: "accept" | "reject"; text: string };
 
 export type DecisionRecord = Correct | Keep | AltText | Dismiss | ProposalVerdict;
 export type StoreRecord = DecisionRecord | Undo | Reattach;
-export type RecordKind = StoreRecord["kind"];
+type RecordKind = StoreRecord["kind"];
 
 export const KINDS: readonly RecordKind[] = ["correct", "keep", "alt", "dismiss", "undo", "reattach", "proposal"];
 
@@ -79,7 +79,7 @@ export type Fold = {
 
 // -- the published ledger (decisions.json) ---------------------------------------------------------
 
-export type LedgerStore = {
+type LedgerStore = {
   id: string | null; bytes: number; lines: number; torn: number; unreadable: number; duplicate: number;
   invalid: { id: string | null; reason: string }[];
   unsupported: { id: string | null; v: unknown; kind: unknown }[];

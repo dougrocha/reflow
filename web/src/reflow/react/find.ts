@@ -18,7 +18,7 @@ const SKIP_LIVE = "[data-show-source], script, style";
 /** Nor is text reflow wrote itself (the page's OCR note), in the chunk HTML and on screen alike. */
 const SKIP_ALWAYS = "[data-generated]";
 
-export type PageTextMap = { text: string; parts: { node: Text; start: number }[] };
+type PageTextMap = { text: string; parts: { node: Text; start: number }[] };
 
 /** The searchable text under `root`, with where each text node starts. */
 export function collectText(root: Node, live: boolean): PageTextMap {

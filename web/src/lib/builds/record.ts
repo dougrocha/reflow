@@ -6,11 +6,11 @@ import { join } from "node:path";
 // (a temp file, then rename), so a reader sees the old file or the new one and never half of one.
 // See docs/builds.md.
 
-export const JOB_STATES = ["queued", "running", "done", "failed", "cancelled", "interrupted"] as const;
+const JOB_STATES = ["queued", "running", "done", "failed", "cancelled", "interrupted"] as const;
 export type JobState = (typeof JOB_STATES)[number];
 export type Who = "ui" | "cli";
 /** What a job does: a full build, or applying the recorded decisions to the saved model (`reflow rerender`). */
-export const JOB_KINDS = ["build", "rerender"] as const;
+const JOB_KINDS = ["build", "rerender"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export type JobRecord = {
@@ -55,7 +55,7 @@ const ID_RE = /^[a-z0-9]{6,12}-[0-9a-f]{8}$/;
 export const isJobId = (id: unknown): id is string => typeof id === "string" && ID_RE.test(id);
 
 /** Sorts by time, so the order of ids is the order of creation. */
-export function newJobId(now = Date.now()): string {
+function newJobId(now = Date.now()): string {
   return `${now.toString(36).padStart(9, "0")}-${randomBytes(4).toString("hex")}`;
 }
 
@@ -138,7 +138,7 @@ export async function listJobs(dir: string): Promise<JobRecord[]> {
 export const compareQueue = (a: JobRecord, b: JobRecord): number =>
   a.enqueuedAt - b.enqueuedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-export async function removeJob(dir: string, id: string): Promise<void> {
+async function removeJob(dir: string, id: string): Promise<void> {
   if (!isJobId(id)) return;
   for (const file of [jobFile(dir, id), cancelFile(dir, id), logFile(dir, id)]) await rm(file, { force: true });
 }
@@ -203,7 +203,7 @@ export async function readPublications(dir: string): Promise<Publications> {
   }
 }
 
-export function parsePublications(raw: unknown): Publications {
+function parsePublications(raw: unknown): Publications {
   const out: Publications = {};
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
   for (const [slug, value] of Object.entries(raw as Record<string, unknown>)) {

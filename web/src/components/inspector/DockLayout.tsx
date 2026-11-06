@@ -19,7 +19,7 @@ import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
 // layout is saved in the browser, and Reset layout goes back to the default: Page on the left,
 // Details above Transcript on the right.
 
-export const DOCK_KEY = "reflow:inspect-dock";
+const DOCK_KEY = "reflow:inspect-dock";
 
 /** What each panel shows: the workspace renders them, so they follow its state. */
 const Contents = createContext<Record<PanelId, () => ReactNode> | null>(null);
@@ -37,14 +37,14 @@ const THEME = { ...themeLight, name: "reflow", className: `${themeLight.classNam
 const SIDES = [["left", "Move to the left"], ["right", "Move to the right"], ["top", "Move to the top"], ["bottom", "Move to the bottom"]] as const;
 
 /** Move a panel to a side of the whole workspace, in a group of its own. */
-export function moveToSide(api: DockviewApi, panel: IDockviewPanel, side: (typeof SIDES)[number][0]): void {
+function moveToSide(api: DockviewApi, panel: IDockviewPanel, side: (typeof SIDES)[number][0]): void {
   const group = api.addGroup({ direction: side });
   panel.api.moveTo({ group, position: "center" });
   panel.api.setActive();
 }
 
 /** Put a panel in another panel's place, as a tab beside it. */
-export function dockAsTab(panel: IDockviewPanel, with_: IDockviewPanel): void {
+function dockAsTab(panel: IDockviewPanel, with_: IDockviewPanel): void {
   panel.api.moveTo({ group: with_.group, position: "center" });
   panel.api.setActive();
 }

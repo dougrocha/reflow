@@ -17,7 +17,7 @@ export type DocumentRow = {
 
 /** A sortable column of the table. */
 export type SortColumn = "pages" | "issues";
-export type SortDirection = "asc" | "desc";
+type SortDirection = "asc" | "desc";
 /** The order the rows are shown in; null is the server's order (the sample list). */
 export type DocumentSort = { column: SortColumn; direction: SortDirection } | null;
 

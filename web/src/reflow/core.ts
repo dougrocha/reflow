@@ -11,7 +11,7 @@ import { validate } from "./schema";
 export type { ManifestChunk };
 
 /** How much transcript text a page has, for estimating how tall its transcript is. */
-export type PageText = {
+type PageText = {
   chars: number; // characters of text
   blocks: number; // paragraphs, headings, list items, table rows, figures, captions
   lines: number; // rows of text: a paragraph that breaks its lines counts each line

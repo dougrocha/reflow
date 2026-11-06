@@ -44,7 +44,7 @@ export const RENEW_AFTER_MS = 3000;
 const KEY = Symbol.for("reflow.builds");
 type Holder = { [KEY]?: Builds };
 
-export function concurrencyFrom(env: Record<string, string | undefined>): number {
+function concurrencyFrom(env: Record<string, string | undefined>): number {
   const n = Number(env.REFLOW_BUILDS_CONCURRENCY);
   return Number.isInteger(n) && n >= 1 && n <= 8 ? n : 1;
 }
