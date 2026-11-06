@@ -101,10 +101,10 @@ class Summary:
     chunks: int; headings: int; index_bytes: int; largest_chunk_bytes: int   # SiteStats
     review: dict[str, int]         # review.summary(items): errors, warnings, pages
     facts: dict[str, int]          # count per fact code over the document, pages and nodes
-    ocr: OcrResult                 # runner, attempted, done, failed
-    ocr_missing: int               # facts.get("ocr-missing", 0)
+    ocr: OcrResult
+    ocr_missing: int
     docling_pages: dict[int, list[str]]
-    alt_text: dict[str, int | str]  # provider, described, cached, decorative, failed
+    alt_text: dict[str, int | str]
     alt_text_errors: list[str]
     # The AI steps' stats (reflow.steps.STEPS: the Summary attribute is the step's key; {} when
     # it did not run). `page_vision` comes from the model facts, the others from doc.meta.
