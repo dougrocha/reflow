@@ -42,7 +42,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,7 +52,7 @@ import pypdfium2 as pdfium
 from reflow.analyze.forms import starts_lower
 from reflow.analyze.vision import (OLLAMA_TIMEOUT, AnthropicVision, OllamaVision, ProviderError,
                                    VisionImage, first_json_object)
-from reflow.model import BBox, Document, Fact, Node, Role, Source
+from reflow.model import BBox, Document, HEADING_ROLES, Node, Role, Source
 from reflow.providers import (ANTHROPIC_MODEL, ASSIST_PROVIDERS, DEFAULT_ASSIST_PROVIDER, OLLAMA_MODEL,
                               resolve_model)
 
@@ -76,8 +75,7 @@ MAX_CANDIDATE_CHARS = 400   # longer text is a paragraph, not a caption
 SENT_CANDIDATE_CHARS = 200  # what the model reads of a candidate; the id and box stay exact
 MAX_NAME_CHARS = 400        # the longest accessible name an accepted caption may set
 CROP_PAD = 12.0
-CANDIDATE_ROLES = {Role.P, Role.TD, Role.TH, Role.LI, Role.CAPTION, Role.NOTE,
-                   Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
+CANDIDATE_ROLES = {Role.P, Role.TD, Role.TH, Role.LI, Role.CAPTION, Role.NOTE, *HEADING_ROLES}
 GUESSED_LABELS = {"printed-nearby", "cell-header"}
 MIN_GUESS_CANDIDATES = 2
 

@@ -24,7 +24,7 @@ from reflow import geometry
 from reflow.extract.claims import Claim, PageClaims
 from reflow.pdfobjects import displayed
 from reflow.extract.pagecontent import PageReader, Word
-from reflow.model import BBox, Node, Role, Source, Span
+from reflow.model import BBox, HEADING_ROLES, Node, Role, Source, Span
 
 ANCHOR_TOLERANCE = 24.0  # points
 
@@ -301,8 +301,7 @@ def offsets_of(words: tuple[str, ...], text: str,
 
 
 # Roles whose own text can carry a link (containers such as lists and tables hold none).
-LINK_HOSTS = (Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH, Role.NOTE,
-              Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
+LINK_HOSTS = frozenset({Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH, Role.NOTE, *HEADING_ROLES})
 
 
 def attach_links(nodes: list[Node], links: dict[int, list[Link]],

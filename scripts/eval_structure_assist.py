@@ -29,9 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from eval_label_assist import source_pdf  # noqa: E402
 
 from reflow.analyze import label_assist, structure_assist  # noqa: E402
-from reflow.analyze.constants import HEADING_ROLES  # noqa: E402
 from reflow.convert import convert  # noqa: E402
-from reflow.model import Document, Node, Role  # noqa: E402
+from reflow.model import HEADING_ROLES, Document, Node, Role  # noqa: E402
 from reflow import providers  # noqa: E402
 
 LABELS = REPO / "tests/label_assist/structure.json"

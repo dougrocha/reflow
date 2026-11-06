@@ -3,7 +3,7 @@
 from reflow.analyze import evidence
 from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.tags import Bookmark
-from reflow.model import Document, Node, Role
+from reflow.model import HEADING_ROLES, Document, Node, Role
 from reflow.render.toc import toc_entries
 
 
@@ -141,7 +141,7 @@ def test_a_cover_title_the_tags_call_p_stays_a_heading():
     nodes, tags = believed_tree()
     nodes[4].attrs["font_size"] = 24.0       # larger than the body text
     evidence.tag_headings(doc_of(nodes), tags)
-    assert nodes[4].role in evidence.TITLE_ROLES
+    assert nodes[4].role in HEADING_ROLES
 
 
 def test_bookmarks_that_name_the_headings_are_the_contents():

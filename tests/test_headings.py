@@ -715,13 +715,13 @@ def test_a_single_letter_heading_without_an_index_marker_keeps_the_stack_level()
 
 def _outline(items):
     """Run fix_heading_levels over (natural level, page, text, label_caps) and return the levels."""
-    from reflow.analyze.constants import HEADING_ROLES
+    from reflow.model import HEADING_BY_LEVEL
     from reflow.analyze.headings import fix_heading_levels
     from reflow.model import Node
-    nodes = [Node(HEADING_ROLES[level - 1], page=page, text=text, attrs={"label_caps": True} if caps else {})
+    nodes = [Node(HEADING_BY_LEVEL[level - 1], page=page, text=text, attrs={"label_caps": True} if caps else {})
              for level, page, text, caps in items]
     fix_heading_levels(nodes)
-    return [HEADING_ROLES.index(n.role) + 1 for n in nodes]
+    return [HEADING_BY_LEVEL.index(n.role) + 1 for n in nodes]
 
 
 def test_a_bold_caps_label_under_a_numbered_section_ranks_one_level_below_it():

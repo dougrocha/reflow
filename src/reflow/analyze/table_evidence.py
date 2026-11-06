@@ -17,7 +17,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from reflow.model import Node, Role
+from reflow.model import HEADING_ROLES, Node, Role
 
 # Punctuation around a value that isn't part of it: "(12.5)," → "12.5". Signs, decimal
 # points, percent and currency marks inside or leading a value are kept.
@@ -207,9 +207,7 @@ def heading_warning(heading: Node, siblings: Sequence[Node]) -> str | None:
 
 def _heading_warnings(siblings: Sequence[Node]) -> dict[int, str]:
     """Flag obvious labels and adjacent, geometrically close short headings in one pass."""
-    headings = [n for n in siblings if n.role in {
-        Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6
-    }]
+    headings = [n for n in siblings if n.role in HEADING_ROLES]
     warnings: dict[int, str] = {}
     for heading in headings:
         text = " ".join((heading.text or "").split())
@@ -273,7 +271,7 @@ def flag_structure(root: Node) -> Counter[str]:
             warning = None
             if node.role == Role.TABLE:
                 warning = table_warning(node)
-            elif node.role in {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}:
+            elif node.role in HEADING_ROLES:
                 warning = heading_warnings.get(id(node))
             if warning:
                 if not node.attrs.get("warn"):

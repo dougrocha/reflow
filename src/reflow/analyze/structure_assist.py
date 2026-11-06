@@ -40,10 +40,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from reflow.analyze import label_assist as la
-from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
-from reflow.model import BBox, Document, Node, Role, Source
+from reflow.model import BBox, Document, HEADING_ROLES, Node, Role, Source
 
 if TYPE_CHECKING:
     from reflow.run import Run

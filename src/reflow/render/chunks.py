@@ -9,12 +9,11 @@ from dataclasses import dataclass, field
 from markupsafe import escape
 
 from reflow.analyze.sections import heading_of
-from reflow.model import Document, Node, Role
+from reflow.model import HEADING_LEVEL, Document, Node, Role
 from reflow.render.html import (
     BLANK_FORM_NOTE,
     DRAWN_FORM_NOTE,
     FORM_NOTE,
-    HEADINGS,
     SCAN_FORM_NOTE,
     NodeRenderer,
     Slice,
@@ -145,7 +144,7 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
         size += len(html)
         if chunk.first_heading is None:
             chunk.first_heading = next((n.text for n in leaves(items)
-                                        if n.role in HEADINGS and n.role != Role.H1), None)
+                                        if n.role in HEADING_LEVEL and n.role != Role.H1), None)
     return chunks
 
 

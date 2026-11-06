@@ -33,13 +33,13 @@ from pathlib import Path
 
 from reflow import geometry
 from reflow.analyze.blocks import ends_hyphenated, join_lines
-from reflow.analyze.constants import HEADING_ROLES, SPLIT_SOFT, TERMINAL
+from reflow.analyze.constants import SPLIT_SOFT, TERMINAL
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.layout import analyze, caption_for
 from reflow.analyze.table_evidence import compare, node_text
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
-from reflow.model import Node, PageInfo, PageKind, Role, Source
+from reflow.model import HEADING_BY_LEVEL, HEADING_ROLES, Node, PageInfo, PageKind, Role, Source
 
 # Routing rules (see the module docstring).
 ROUTE_SOFT_SPLIT = True
@@ -356,7 +356,7 @@ def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[T
     # (style rank) before normalizing once.
     for n in heuristic:
         if n.role in HEADING_ROLES and "style_level" in n.attrs:
-            n.role = HEADING_ROLES[n.attrs["style_level"] - 1]
+            n.role = HEADING_BY_LEVEL[n.attrs["style_level"] - 1]
     nodes = merge(heuristic, docling, set(routing.hard), routing.decisions)
     nodes = join_across_pages(nodes, set(routing.hard))
     fix_heading_levels(nodes)

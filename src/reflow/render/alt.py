@@ -12,12 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from reflow.model import Document, FigureRole, Node, Role, figure_role
+from reflow.model import Document, FigureRole, HEADING_ROLES, Node, Role, figure_role
 
 type AltSource = Literal["reviewer", "reflow", "ai-draft", "decorative", "caption-kind", "author",
                          "fallback"]
 
-HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
 
 
 @dataclass(frozen=True)
@@ -81,7 +80,7 @@ def figure_headings(doc: Document) -> dict[str, str]:
     out: dict[str, str] = {}
     heading = ""
     for node in doc.flow():
-        if node.role in HEADINGS and node.attrs.get("provenance") != "ai-drafted":
+        if node.role in HEADING_ROLES and node.attrs.get("provenance") != "ai-drafted":
             heading = node.text or ""
         elif node.role == Role.FIGURE and heading:
             out[node.id] = heading

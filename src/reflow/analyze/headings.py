@@ -19,7 +19,6 @@ from reflow.analyze.constants import (
     CENTRE_TOL,
     DOT_LEADER,
     HANGING_MIN,
-    HEADING_ROLES,
     HEADING_SCALE,
     INDEX_REFERENCE,
     PAGE_REFERENCE,
@@ -30,7 +29,7 @@ from reflow.text_quality import ocr_gate
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.leaders import is_contents_entry
-from reflow.model import BBox, Node, Role
+from reflow.model import BBox, HEADING_BY_LEVEL, HEADING_LEVEL, HEADING_ROLES, Node, Role
 
 
 TWIN_GAP = 3.0  # see _has_row_twin
@@ -1034,7 +1033,7 @@ def fix_heading_levels(nodes: list[Node]) -> None:
             stack = []
             index_level = None
             continue
-        natural = max(HEADING_ROLES.index(node.role) + 1, 2)
+        natural = max(HEADING_LEVEL[node.role], 2)
         if node.text.strip().lower() == "index":
             index_level = natural
         elif node.attrs.get("index_letter") and index_level is not None:
@@ -1051,4 +1050,4 @@ def fix_heading_levels(nodes: list[Node]) -> None:
         while stack and stack[-1] >= natural:
             stack.pop()
         stack.append(natural)
-        node.role = HEADING_ROLES[min(len(stack) + 1, 6) - 1]
+        node.role = HEADING_BY_LEVEL[min(len(stack) + 1, 6) - 1]

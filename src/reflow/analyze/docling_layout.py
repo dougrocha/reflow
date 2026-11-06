@@ -13,12 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from reflow import budget
-from reflow.model import BBox, Node, Role, Source
+from reflow.model import BBox, HEADING_BY_LEVEL, Node, Role, Source
 
 # Docling doesn't expose per-item confidence in its document; use one value per engine.
 CONF_DOCLING = 0.85
 CONF_FIGURE_NO_ALT = 0.2
-HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
 
 
 def make_converter(device: str = "auto", ocr: bool = False, threads: int = 8):
@@ -86,7 +85,7 @@ def to_nodes(doc: Any) -> list[Node]:
             nodes.append(_node(Role.H2, page, bbox, text, font_size=1000.0))
         elif label == L.SECTION_HEADER:
             level = min(int(getattr(item, "level", 1) or 1) + 1, 6)
-            nodes.append(_node(HEADING_ROLES[level - 1], page, bbox, text))
+            nodes.append(_node(HEADING_BY_LEVEL[level - 1], page, bbox, text))
         elif label == L.LIST_ITEM:
             _add_list_item(nodes, item, page, bbox, text)
         elif label in (L.PICTURE, L.CHART):

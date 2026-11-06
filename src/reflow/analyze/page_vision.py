@@ -55,10 +55,9 @@ from reflow.analyze import decisions as dec
 from reflow.analyze import label_assist as la
 from reflow.analyze import proposals as pr
 from reflow.analyze import vision_gates as vg
-from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.ocr_words import WORD, Lexicon, document_lexicon
 from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage
-from reflow.model import BBox, Document, Fact, Node, PageInfo, PageKind, Role, Source
+from reflow.model import BBox, Document, Fact, HEADING_ROLES, Node, PageInfo, PageKind, Role, Source
 from reflow.text_quality import node_gate
 
 if TYPE_CHECKING:

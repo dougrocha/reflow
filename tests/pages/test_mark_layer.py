@@ -14,8 +14,7 @@ from collections import Counter
 import pytest
 
 from corpus import DOCUMENTS, Corpus, load_specs
-from reflow.analyze.constants import HEADING_ROLES
-from reflow.model import ACCENTS, Document, Role, Source
+from reflow.model import ACCENTS, HEADING_ROLES, Document, Role, Source
 
 pytestmark = pytest.mark.pages
 

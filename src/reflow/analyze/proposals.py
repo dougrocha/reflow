@@ -35,10 +35,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import NewType
 
-from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
-from reflow.model import Document, Node, Role, Source
+from reflow.model import Document, Node, Role, SUBHEADING_ROLES, Source
 from reflow.names import DECISIONS_JSON
 
 ProposalId = NewType("ProposalId", str)
@@ -53,7 +52,7 @@ class Change(StrEnum):
 
 # The role a block must have now for each change to apply to it.
 APPLIES_TO: dict[Change, frozenset[Role]] = {
-    Change.DEMOTE_HEADING: frozenset(HEADING_ROLES) - {Role.H1},
+    Change.DEMOTE_HEADING: SUBHEADING_ROLES,
     Change.PROMOTE_HEADING: frozenset({Role.P}),
     Change.UNREAD_CROP: frozenset({Role.P}),
 }
@@ -188,7 +187,7 @@ def _promoted_role(flat: list[Node], node: Node) -> Role:
     for n in flat:
         if n is node:
             break
-        if n.role in HEADING_ROLES and n.role != Role.H1:
+        if n.role in SUBHEADING_ROLES:
             before = n.role
     return before or Role.H2
 

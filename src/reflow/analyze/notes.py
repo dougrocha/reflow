@@ -24,14 +24,13 @@ from statistics import median
 
 from reflow import geometry
 from reflow.extract.pages import PageContent
-from reflow.model import Node, Role, Span
+from reflow.model import Node, Role, SUBHEADING_ROLES, Span
 
 FOOT_SHARE = 0.25      # footnotes sit in the bottom quarter of the page
 NOTE_SIZE_MAX = 0.9    # x body size: footnotes are set smaller
 MARKER = re.compile(r"^(\d{1,3}|[*†‡§¶]|[a-z])[\s.)]")
 # Roles whose text can hold a reference.
-HOSTS = (Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH,
-         Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
+HOSTS = frozenset({Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH, *SUBHEADING_ROLES})
 # Characters before the marker that identify its place in the node's text.
 CONTEXT = 12
 SOFT_HYPHEN = "\u00ad"

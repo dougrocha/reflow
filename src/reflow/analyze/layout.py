@@ -29,7 +29,6 @@ from reflow.analyze.constants import (
     CAPTION_BLOCK,
     CAPTION_KEPT,
     CONTINUED,
-    HEADING_ROLES,
     HEADING_SCALE,
     MIN_RULED_RULES,
     SHORT_BLOCK_WORDS,
@@ -103,7 +102,17 @@ from reflow.extract.tables.repair import (
 from reflow.extract.tables.ruled import chart_grid, page_frame
 from reflow.analyze.calendar import annotate, find_calendars
 from reflow.leaders import parse_contents_entry
-from reflow.model import BBox, Fact, Mark, Node, Role, Source, make_id
+from reflow.model import (
+    HEADING_BY_LEVEL,
+    HEADING_ROLES,
+    BBox,
+    Fact,
+    Mark,
+    Node,
+    Role,
+    Source,
+    make_id,
+)
 
 
 # Symbol and Wingdings draw bullets from the Private Use Area: the page shows a bullet, but the
@@ -194,7 +203,6 @@ def _turned_frame(turn: int, width: float, height: float) -> tuple[float, float]
     return (height, width) if turn in (1, -1) else (width, height)
 
 
-SIDEWAYS_HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
 
 
 def _rotated_nodes(page: PageContent, artifacts: set[int]) -> list[Node]:
@@ -217,7 +225,7 @@ def _rotated_nodes(page: PageContent, artifacts: set[int]) -> list[Node]:
             if node.bbox is not None:
                 node.bbox = _unturn_box(node.bbox, turn, page.width, page.height)
                 node.id = make_id(node.page, node.bbox, node.text)
-            if node.role in SIDEWAYS_HEADINGS:
+            if node.role in HEADING_ROLES:
                 node.role = Role.P
             nodes.append(node)
     return nodes
@@ -636,7 +644,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
                     attrs={"context": True, "why": why + ["'(continued)' heading kept as a paragraph"]},
                     confidence=CONF_PARAGRAPH, source=source)
     if style:
-        role = HEADING_ROLES[style_level(levels, style) - 1]
+        role = HEADING_BY_LEVEL[style_level(levels, style) - 1]
         text = text.rstrip(" \u2610\u2611\u2612") or text  # a drawn check box beside a title is no part of it
         if role == Role.H1 and is_section_heading(text):
             role = Role.H2

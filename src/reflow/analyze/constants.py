@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import re
 
-from reflow.model import Role
-
 
 # Headings: at least this much larger than body text, or bold and short.
 HEADING_SCALE = 1.15
@@ -82,8 +80,6 @@ WORKSHEET_SUB_START = BULLET_GLYPHS + "{}"  # a bullet or a bracket: a sub-list,
 SPLIT_NONE, SPLIT_COLUMNS, SPLIT_SOFT = 0, 1, 2
 SPLIT_NAMES = {SPLIT_NONE: "single reading order", SPLIT_COLUMNS: "columns (clean gutters)",
                SPLIT_SOFT: "columns (soft gutter, crossed by a few lines)"}
-
-HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
 
 # Lines that stay in the text flow when they sit inside a chart: its caption (with the title and
 # subtitle set under it, which may be larger), its notes and source (with the lines set directly

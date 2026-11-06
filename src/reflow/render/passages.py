@@ -14,9 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.sections import heading_of
-from reflow.model import BBox, Document, Node, Role
+from reflow.model import BBox, Document, HEADING_ROLES, Node, Role
 from reflow.names import PASSAGES_JSONL
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import annotated_text

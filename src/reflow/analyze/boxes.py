@@ -38,9 +38,8 @@ from reflow import geometry
 from reflow.extract.drawings import Fill
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
-from reflow.model import BBox, Node, Role, Source
+from reflow.model import BBox, HEADING_ROLES, Node, Role, Source
 
-HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
 # Nodes a box of text may hold; anything else in it (a table, a figure, a form field) means the
 # rectangle is not a box of text.
 TEXT_ROLES = {Role.P, Role.LIST, Role.LI, Role.NOTE, Role.CAPTION}
@@ -206,7 +205,7 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
     at = inner[0]
     # A heading printed under the box opens what follows it, not the box: a box beside a
     # column (a mail-to panel beside the form's title) comes before that column's next heading.
-    while (at > 0 and nodes[at - 1].role in HEADINGS and nodes[at - 1].bbox
+    while (at > 0 and nodes[at - 1].role in HEADING_ROLES and nodes[at - 1].bbox
            and nodes[at - 1].bbox[1] >= rect[3] - EDGE_SLACK):
         at -= 1
     rest = [n for i, n in enumerate(nodes) if i not in set(inner)]

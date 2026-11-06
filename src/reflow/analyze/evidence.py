@@ -42,13 +42,11 @@ from reflow.extract.claims import Claim, PageClaims, Witness
 from reflow.extract.links import LinkWitness
 from reflow.extract.pagecontent import reader_for
 from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
-from reflow.model import BBox, Document, Fact, Node, Role, Source
+from reflow.model import BBox, Document, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, HEADING_ROLES, Node, Role, Source
 
 if TYPE_CHECKING:
     from reflow.analyze.engine import Backbone
     from reflow.run import Run
-
-TITLE_ROLES = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
 
 # Two claims (or a claim and a node) are the same region when this share of the smaller box
 # lies in the larger (the hybrid engine's REPLACE_SHARE, which covers IoU >= 0.5).
@@ -133,7 +131,7 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
     if not choice.nodes:
         return None
     node = choice.nodes[-1]
-    if (not any(n is node for n in nodes) or node.role not in TITLE_ROLES
+    if (not any(n is node for n in nodes) or node.role not in HEADING_ROLES
             or is_section_heading(node.text)):
         return None
     if len(choice.nodes) > 1:
@@ -200,7 +198,7 @@ def _tag_pairs(doc: Document, tags) -> list[tuple[Node, Claim]]:
     by_page: dict[int, list[Node]] = {}
     for node in doc.root.children:
         if node.page is not None and node.bbox is not None and (
-                node.role in TITLE_ROLES or node.role == Role.P):
+                node.role in HEADING_ROLES or node.role == Role.P):
             by_page.setdefault(node.page, []).append(node)
     pairs = []
     for number in sorted(tags.pages()):
@@ -292,7 +290,7 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
     # re-levelled as the tags say.
     tagged: dict[object, set] = {}
     for node, claim in pairs:
-        if (id(node) in inside and node.role in TITLE_ROLES and KIND.get(claim.role) == "heading"
+        if (id(node) in inside and node.role in HEADING_ROLES and KIND.get(claim.role) == "heading"
                 and not claim.attrs.get("generic") and "style_level" in node.attrs):
             tagged.setdefault(node.attrs["style_level"], set()).add(claim.attrs.get("level"))
     gone: set[int] = set()
@@ -304,7 +302,7 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
         if node is title or id(node) in gone or id(node) not in inside:
             continue
         was = node.role
-        if (KIND.get(claim.role) == "heading" and was in TITLE_ROLES and len(covered[id(claim)]) == 1
+        if (KIND.get(claim.role) == "heading" and was in HEADING_ROLES and len(covered[id(claim)]) == 1
                 and len(tagged.get(node.attrs.get("style_level"), ())) == 1):
             continue
         if KIND.get(claim.role) == "heading":
@@ -335,18 +333,18 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
                     _join(parts)
                     gone.update(id(p) for p in parts[1:])
                     report.merged += len(parts) - 1
-            node.role = TITLE_ROLES[level - 1]
+            node.role = HEADING_BY_LEVEL[level - 1]
             drop_emphasis(node)
             if was == Role.P:
                 report.promoted += 1
             elif was != node.role:
                 report.releveled += 1
-        elif (claim.role == Role.P and was in TITLE_ROLES and not report.flat
+        elif (claim.role == Role.P and was in HEADING_ROLES and not report.flat
               and (node.attrs.get("font_size") or 0) <= TAG_BODY_SIZE * body
               and geometry.area(claim.bbox) <= TAG_WHOLE * geometry.area(node.bbox)):
             node.role = Role.P
             report.demoted += 1
-        if node.role in TITLE_ROLES:
+        if node.role in HEADING_ROLES:
             last = _level(node.role)
         if node.role != was:
             node.facts.append(Fact("tag-heading", Source.TAGS,
@@ -371,7 +369,7 @@ def _demote_body_lines(doc: Document, tags) -> int:
     title = next((n for n in nodes if n.role == Role.H1), None)
     by_page: dict[int, list[Node]] = {}
     for node in nodes:
-        if node.page is not None and node.bbox is not None and node.role in TITLE_ROLES \
+        if node.page is not None and node.bbox is not None and node.role in HEADING_ROLES \
                 and node is not title:
             by_page.setdefault(node.page, []).append(node)
     demoted = 0
@@ -452,7 +450,7 @@ def outline_toc(doc: Document, bookmarks: list) -> int:
     the contents lists the headings. Returns the number matched."""
     headings: dict[int, list[Node]] = {}
     for node in doc.root.children:
-        if node.role in TITLE_ROLES and node.text and node.page is not None:
+        if node.role in HEADING_ROLES and node.text and node.page is not None:
             headings.setdefault(node.page, []).append(node)
     taken: set[int] = set()
     found: list[tuple[Node, object]] = []
@@ -518,7 +516,7 @@ def order_agreement(nodes: Sequence[Node], matches: Sequence[Match],
 
 # What a node is, for deciding whether a witness' role contradicts it. Roles in the same kind
 # agree: a heuristic paragraph under a tagged /Note, /Caption or /LI is not a disagreement.
-KIND = {**{r: "heading" for r in TITLE_ROLES}, Role.P: "text", Role.NOTE: "text",
+KIND = {**{r: "heading" for r in HEADING_ROLES}, Role.P: "text", Role.NOTE: "text",
         Role.CAPTION: "text", Role.LI: "text", Role.TABLE: "table", Role.FIGURE: "figure",
         Role.LIST: "list"}
 # A heading's level is compared after removing the document's usual offset between the
@@ -531,7 +529,7 @@ LEVEL_DOC_SHARE = 0.25
 
 
 def _level(role: Role) -> int | None:
-    return TITLE_ROLES.index(role) + 1 if role in TITLE_ROLES else None
+    return HEADING_LEVEL.get(role)
 
 
 def _fold(text: str) -> str:
