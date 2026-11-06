@@ -1,10 +1,11 @@
-"""A printed form ruled into boxes is read as a form, not as one table (#281): the grid finder's
+"""A printed form ruled into boxes is read as a form, not as one table: the grid finder's
 form layout (analyze.form_grid), the check boxes a form draws (analyze.drawn_boxes, extract.drawings)
 and what the planner (analyze.forms) and the table repair (analyze.tables.repair) do for them.
 Synthetic pages: boxes, lines and widgets at set positions."""
 
 from __future__ import annotations
 
+import pickle
 from pathlib import Path
 
 import pikepdf
@@ -107,8 +108,7 @@ def test_a_grid_with_no_numbered_captions_is_not_a_form():
 
 def test_the_items_come_in_the_printed_numbering_and_a_bar_goes_before_its_first_item():
     table, lines = _form_page()
-    kept, [region] = form_grid.split([table], lines + [_line(12, 160 - 4, "SECTION BAR", bold=True)])
-    del kept
+    _, [region] = form_grid.split([table], lines + [_line(12, 160 - 4, "SECTION BAR", bold=True)])
     grid = form_grid.build(region, set(), [])
     texts = [n.text for n in grid.nodes]
     numbered = [t for t in texts if t[0].isdigit()]
@@ -144,11 +144,23 @@ def test_a_line_that_crosses_a_wall_is_cut_before_the_caption_after_it():
     assert form_grid.wall_cuts([region], [plain]) == {}   # no caption after the wall: left whole
 
 
-def test_the_repeated_band_has_its_unused_columns_dropped():
-    rows = [["a", None, "b"], ["c", None, "d"]]
-    grid = [[(0, 0, 5, 5), None, (5, 0, 10, 5)], [(0, 5, 5, 10), None, (5, 5, 10, 10)]]
-    compact_rows, compact_grid = form_grid._compact(rows, grid)
-    assert compact_rows == [["a", "b"], ["c", "d"]] and compact_grid[0][1] == (5, 0, 10, 5)
+def test_a_column_that_every_row_of_the_band_merges_is_dropped_from_the_kept_table():
+    table, lines = _form_page()
+    grid, texts = list(table.grid[:5]), list(table.rows[:5])
+    top = grid[-1][0][3]
+    cols = [(10, 40), (40, 120), None, (120, 160), (160, 190)]
+    heads = ["24. Date", "25. Area", None, "27. Number", "28. Surface"]
+    for k in range(4):
+        height = 20 if k == 0 else 12
+        grid.append([c and (c[0], top, c[1], top + height) for c in cols])
+        texts.append(heads if k == 0 else ["", "", None, "", ""])
+        if k == 0:
+            lines += [_line(c[0] + 2, top + 2, head) for c, head in zip(cols, heads) if c]
+        top += height
+    kept, regions = form_grid.split([_grid(grid, texts)], lines)
+    assert len(regions) == 1
+    assert [len(r) for r in kept[0].rows] == [4] * 4 and kept[0].rows[0][2] == "27. Number"
+    assert [len(r) for r in kept[0].grid] == [4] * 4
 
 
 def _services_with_subrows(subrows: bool = True) -> tuple[TableData, list[Line]]:
@@ -337,15 +349,12 @@ def test_a_cell_is_left_alone_when_the_lines_do_not_spell_its_text():
     assert unscramble_cells(table, [_line(12, 12, "Date of"), _line(12, 20, "Birth day")]) is table
 
 
-def test_a_planned_form_grid_crosses_the_page_planning_process_boundary():
-    from reflow.analyze import pageplan
-
+def test_a_planned_form_grid_survives_a_pickle_to_the_parent_process():
     box = (10.0, 10.0, 100.0, 60.0)
     lines = [_line(12, 12, "52. Phone"), _line(12, 40, "53. Name")]
-    page = PageContent(1, 612, 792, lines, [])
     grid = form_grid.build(form_grid.Region(1, box, [box], lines), set(), [])
-    back = pageplan._loads(pageplan._dumps({"forms": [grid]}, pageplan._refs([page])), [page])
-    assert [(n.role, n.text) for n in back["forms"][0].nodes] == [(Role.P, "52. Phone"), (Role.P, "53. Name")]
+    back = pickle.loads(pickle.dumps(grid))
+    assert [(n.role, n.text) for n in back.nodes] == [(Role.P, "52. Phone"), (Role.P, "53. Name")]
 
 
 def test_drawn_ellipses_stacked_in_a_list_are_radio_buttons():
@@ -353,7 +362,6 @@ def test_drawn_ellipses_stacked_in_a_list_are_radio_buttons():
     page = PageContent(1, 612, 792, [_line(30, 100 + 7 * i, "ELECTOR") for i in range(3)], [], ovals=ovals)
     assert drawn_boxes.radio_buttons(page) == ovals
     assert drawn_boxes.inject([page]) == 3 and {w.kind for w in page.widgets} == {"radio"}
-    ovals = [(10, 100, 22, 108), (60, 100, 72, 108), (110, 100, 122, 108)]
 
 
 def test_a_flat_box_a_little_wider_than_tall_is_a_check_box():
