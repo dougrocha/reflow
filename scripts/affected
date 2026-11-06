@@ -160,7 +160,7 @@ AREAS = [
          files=("tests/test_complexity_eval.py",)),
     Area("Direct-transcription eval", ("scripts/eval_direct.py",),
          files=("tests/test_direct_eval.py",)),
-    Area("Other test helpers", ("tests/**",), ("unit",)),
+    Area("Other test helpers", ("tests/**",), how="test-helper"),
     Area("Long-run jobs", ("scripts/long-run",), files=("tests/test_long_run.py",
                                                         "tests/test_nightly.py")),
     Area("Nightly runner", ("scripts/nightly",), files=("tests/test_nightly.py",)),
@@ -273,6 +273,13 @@ class Change:
             return sorted(f"{folder}/{p.name}" for p in (REPO / folder).iterdir())
         return sorted(f"{folder}/{name}" for name in
                       git("ls-tree", "--name-only", f"{self.new}:{folder}").split())
+
+    def python_files(self, folder: str) -> list[str]:
+        """Every .py file under `folder`, on the new side."""
+        if self.new is None:
+            return sorted(str(p.relative_to(REPO)) for p in (REPO / folder).rglob("*.py"))
+        names = git("ls-tree", "-r", "--name-only", self.new, "--", folder).split()
+        return sorted(n for n in names if n.endswith(".py"))
 
     def new_lines(self, path: str) -> list[int]:
         """The changed lines on the new side. A deletion gives the line after it."""
@@ -406,6 +413,37 @@ def is_page_file(path: str, ch: Change | None = None) -> bool:
     return "pytestmark = pytest.mark.pages" in (text or "")
 
 
+def imported_modules(source: str) -> set[str]:
+    """The top-level names a module imports, wherever the import stands."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+def test_files_using(ch: Change, helper: str) -> list[str]:
+    """The test files that import `helper` (a tests/ module), directly or through other helpers.
+    The tests put tests/ and tests/pages on the path, so a module is imported by its file name."""
+    importers: dict[str, set[str]] = {}   # module name → the files importing it
+    for f in ch.python_files("tests"):
+        for name in imported_modules(ch.read(f) or ""):
+            importers.setdefault(name, set()).add(f)
+    found: set[str] = set()
+    seen = {Path(helper).stem}
+    todo = [Path(helper).stem]
+    while todo:
+        for f in importers.get(todo.pop(), ()):
+            if Path(f).name.startswith("test_"):
+                found.add(f)
+            elif Path(f).stem not in seen:
+                seen.add(Path(f).stem)
+                todo.append(Path(f).stem)
+    return sorted(found)
+
+
 def k_filter(spec_ids: list[str], words: tuple[str, ...] = ()) -> str:
     return " or ".join([f"test_page[{s}-" for s in sorted(spec_ids)] + list(words))
 
@@ -475,6 +513,12 @@ def plan(ch: Change) -> Plan:
                 p.page_files.setdefault(path, set()).add(path)
             else:
                 p.unit_files.setdefault(path, set()).add(path)
+        elif area.how == "test-helper":
+            users = test_files_using(ch, path) if status != "D" else []
+            if not users:
+                p.checks.setdefault("unit", set()).add(path)
+            for t in users:
+                (p.page_files if is_page_file(t, ch) else p.unit_files).setdefault(t, set()).add(path)
         elif area.how == "sample":
             slug = sample_docs(ch).get(path)
             ids = [s.id for s in all_specs() if s.doc == slug] if slug else []
@@ -604,6 +648,7 @@ def table() -> str:
     how = {"spec": "page checks, -k: that page",
            "check-fn": "page checks, -k: the specs whose checks use the changed functions",
            "test-file": "that file",
+           "test-helper": "the test files that import it, else unit tests",
            "sample": "page checks, -k: its document's specs"}
     lines += ["", "| Area | Files | Checks |", "| --- | --- | --- |"]
     for a in AREAS:

@@ -159,3 +159,21 @@ def test_the_stage_cache_sets_the_time_of_the_quick_suite():
 def test_opt_in_code_needs_no_page_checks():
     ch = affected.Change("main", None, {"src/reflow/analyze/structure_assist.py": "M"})
     assert set(affected.plan(ch).checks) == {"unit", "eval-structure"}
+
+
+def test_a_test_helper_runs_the_tests_that_import_it():
+    ch = affected.Change("main", None, {"tests/pages/vision_gates.py": "M", "tests/pages/report.py": "M"})
+    p = affected.plan(ch)
+    assert set(p.page_files) == {"tests/pages/test_vision_gate_pages.py"}
+    assert set(p.unit_files) == {"tests/pages/test_checks.py"}
+    assert "unit" not in p.checks
+
+
+def test_a_helper_reaches_the_tests_of_the_helpers_that_import_it():
+    ch = affected.Change("main", None)
+    assert "tests/pages/test_vision_gate_pages.py" in affected.test_files_using(ch, "tests/pages/corpus.py")
+
+
+def test_a_helper_no_test_imports_runs_the_unit_suite():
+    ch = affected.Change("main", None, {"tests/ocr/capture_plugin.py": "M"})
+    assert set(affected.plan(ch).checks) == {"unit"}
