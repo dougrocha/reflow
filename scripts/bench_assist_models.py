@@ -53,7 +53,6 @@ from reflow.model import Document  # noqa: E402
 
 MODELS = ["qwen3-vl:8b", "gemma4:12b", "gemma4:e4b", "ornith-1.5:9b", "bonsai-2:9b",
           "clef-flash:9b", "d1:3b"]
-HOST = "http://localhost:11434"
 KWH_PRICE = 0.15            # dollars per kWh, the assumed electricity price
 TIMEOUT = 180.0
 SAMPLE_SEED = 20261021   # the fixed sample of questions asked again for determinism
@@ -124,7 +123,7 @@ def ollama(*args: str) -> str:
 
 
 def api(path: str, body: dict | None = None) -> dict:
-    return benchlib.ollama_api(HOST, path, body)
+    return benchlib.ollama_api(benchlib.ollama_host(), path, body)
 
 
 def loaded_models() -> list[str]:
