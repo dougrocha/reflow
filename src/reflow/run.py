@@ -14,7 +14,7 @@ from concurrent.futures import Executor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from reflow import budget
 from reflow.device import DEVICES, resolve_device
@@ -23,8 +23,13 @@ from reflow.ingest.ocr import OCR_MODES, OcrResult
 from reflow.model import Document
 from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
 from reflow.providers import (
+    ALT_TEXT_MODELS,
     ALT_TEXT_PROVIDERS,
+    ASSIST_MODELS,
     ASSIST_PROVIDERS,
+    CLAUDE_HAIKU,
+    CLAUDE_OPUS,
+    CLAUDE_SONNET,
     DEFAULT_ASSIST_PROVIDER,
     DIRECT_MAX_DOLLARS,
     DIRECT_MODEL,
@@ -84,77 +89,298 @@ ENGINES = {
 }
 DIRECT_PROMPTS = ("base", "complete", "forms", "example")   # analyze.direct.PROMPTS asserts it matches
 
+FLAG = "flag"   # the metadata key of a field's Flag
+
+
+@dataclass(frozen=True)
+class Flag:
+    """How an Options field is a command-line setting: its help, the commands that take it, and
+    what typer needs beyond the field's type and default. The flag is the field's name with
+    dashes; `pair` gives a switch both forms (--page-images/--no-page-images)."""
+    help: str
+    commands: tuple[str, ...] = ("convert", "convert-many")
+    pair: bool = False
+    min: int | None = None
+    args: dict[str, Any] = field(default_factory=dict)   # typer.Option keywords (file_okay, ...)
+
+
+def option(default: Any, *, help: str, render: bool = False, pair: bool = False,
+           min: int | None = None, args: dict[str, Any] | None = None,
+           commands: tuple[str, ...] = ("convert", "convert-many"), **kwargs: Any) -> Any:
+    """An Options field that is a command-line setting. `render` marks it a render setting."""
+    flag = Flag(help, commands, pair, min, args or {})
+    return field(default=default, metadata={FLAG: flag, **({RENDER: True} if render else {})},
+                 **kwargs)
+
+
 @dataclass(frozen=True)
 class Options:
     """Every keyword `convert` accepts about the document. Validated here, once; nowhere else.
+    A field declared with `option` is a command-line setting of `convert` and `convert-many`
+    (`Flag`): reflow.cli generates both commands' parameters from it. `render=True` marks a
+    render setting, read by the renderer only, so it is in the render key and not the model key
+    (reflow.saved); an unmarked field is a model option, the safe side: changing it builds the
+    model again. A field with `compare=False` is in neither key nor the options record.
     `jobs`, `executor` and `on_progress` are not options: they describe the run (Workers)."""
-    password: str = ""
-    page_images: bool = field(default=True, metadata={RENDER: True})
-    engine: str = "heuristic"
-    device: str = "auto"               # resolved to a concrete device when a model needs one
-    alt_text: str = "none"             # providers.ALT_TEXT_PROVIDERS: none | local | ollama | anthropic
-    alt_text_model: str | None = None  # None: the alt-text provider's default model
-    assist: str = "none"
+    password: str = ""   # reflow.cli reads it from REFLOW_PDF_PASSWORD or a prompt
+    page_images: bool = option(
+        True,
+        help='Render page images for "view original".',
+        render=True,
+        pair=True,
+    )
+    engine: str = option(
+        "heuristic",
+        help=(f"Layout engine: {', '.join(ENGINES)}. docling needs the docling extra (ML models); "
+            "hybrid runs the heuristics, with docling on hard pages; direct has a model transcribe "
+            "each page (--direct-model, docs/direct.md)."),
+    )
+    device: str = option(
+        "auto",
+        help=(f"Device for docling and local models: {', '.join(DEVICES)}. "
+            "auto picks cuda, then mps, else cpu."),
+    )   # resolved to a concrete device when a model needs one
+    alt_text: str = option(
+        "none",
+        help=('none (default): figures without alt text are listed in review.json for you to '
+            'fix. Or draft suggestions for you to check, labelled AI-drafted and listed in '
+            'review.json: ollama (a local Ollama server, nothing leaves the machine), '
+            "anthropic (the Anthropic API with your ANTHROPIC_API_KEY: each figure's crop and"
+            ' nearby text leave the machine), or local (an on-device model in this process: '
+            'GPU, docling extra). See docs/assist.md.'),
+    )   # providers.ALT_TEXT_PROVIDERS: none | local | ollama | anthropic
+    alt_text_model: str | None = option(
+        None,
+        help=("The model --alt-text uses, instead of its default (ollama: "
+            f"{ALT_TEXT_MODELS['ollama']}; anthropic: {ALT_TEXT_MODELS['anthropic']})."),
+    )   # None: the alt-text provider's default model
+    assist: str = option(
+        "none",
+        help=('none (default) or local: transcribe hard scans/handwriting after OCR with an '
+            'on-device model. Drafts are labelled and queued for review. Requires torch, '
+            'transformers and a CUDA GPU. Figure alt text is --alt-text.'),
+    )
     # Opt-in AI choice of which printed caption labels a form field the rules could not name
     # (analyze.label_assist). Sends page crops to a model: off by default.
-    assist_labels: bool = False
-    assist_provider: str = DEFAULT_ASSIST_PROVIDER                  # providers.ASSIST_PROVIDERS: ollama (local server, default) | anthropic
-    assist_model: str | None = None                 # both assist steps; None: the provider's default model
-    assist_labels_max_calls: int = LABEL_MAX_CALLS  # uncached questions asked per document
+    assist_labels: bool = option(
+        False,
+        help=('Off by default. Ask a model (on this machine by default; see --assist-provider) '
+            'which printed caption labels each form field the rules could not name. Sends, '
+            "per question, a PNG crop of the page around the field, the candidate captions' "
+            "texts and boxes, and the field's PDF name and tooltip: forms can hold personal "
+            'data. See docs/assist.md.'),
+    )
+    assist_provider: str = option(
+        DEFAULT_ASSIST_PROVIDER,
+        help=("Where --assist-labels, --assist-structure and --assist-scan-fields run the model: "
+            "ollama (default; a local Ollama server, nothing leaves the machine: `ollama serve`, "
+            f"`ollama pull {ASSIST_MODELS['ollama']}`) or anthropic (the Anthropic API; needs the "
+            "anthropic package and ANTHROPIC_API_KEY)."),
+    )   # providers.ASSIST_PROVIDERS: ollama (local server, default) | anthropic
+    assist_model: str | None = option(
+        None,
+        help=("Model for --assist-labels, --assist-structure and --assist-scan-fields (default: "
+            f"{ASSIST_MODELS['ollama']} for ollama, {ASSIST_MODELS['anthropic']} for anthropic)."),
+    )   # both assist steps; None: the provider's default model
+    assist_labels_max_calls: int = option(
+        LABEL_MAX_CALLS,
+        help='Most uncached questions asked per document by --assist-labels.',
+        min=0,
+    )   # uncached questions asked per document
     # Opt-in AI choice of whether a low-confidence heading on a form is a heading, a label or a
     # value (analyze.structure_assist). Shares assist_model with assist_labels.
-    assist_structure: bool = False
-    assist_structure_max_calls: int = STRUCTURE_MAX_CALLS  # uncached questions asked per document
+    assist_structure: bool = option(
+        False,
+        help=('Off by default. Ask a model (same provider and model as --assist-labels) whether'
+            ' each heading of a form that the rules are unsure of is really a heading, a '
+            'label or a value. Sends, per question, a PNG crop of the page around the line, '
+            'its text, box and neighbouring lines. See docs/assist.md.'),
+    )
+    assist_structure_max_calls: int = option(
+        STRUCTURE_MAX_CALLS,
+        help='Most uncached questions asked per document by --assist-structure.',
+        min=0,
+    )   # uncached questions asked per document
     # Fields on scanned forms with no AcroForm (analyze.scan_fields). scan_fields: the rules read
     # the page image and keep the places they are sure of; no model. assist_scan_fields: also asks
     # the model about the doubtful ones (and implies scan_fields). Shares assist_model.
-    scan_fields: bool = False
-    assist_scan_fields: bool = False
-    assist_scan_fields_max_calls: int = SCAN_FIELDS_MAX_CALLS  # uncached questions asked per document
+    scan_fields: bool = option(
+        False,
+        help=('Off by default. Find the form fields of a scanned form that has no fillable '
+            'fields: rules read the page image (underlines, blank cells, digit boxes, '
+            'checkbox squares) and keep the places they are sure of. No model, nothing leaves'
+            ' the machine. Skipped for a PDF with a form of its own. See docs/assist.md.'),
+    )
+    assist_scan_fields: bool = option(
+        False,
+        help=('Off by default; implies --scan-fields. Also ask a model (same provider and model'
+            ' as --assist-labels) about the places the rules are unsure of, and which printed'
+            ' caption names each field it found. Sends, per question, a PNG crop of the '
+            'scanned page around the place with the place outlined, its shape and box, and '
+            'the nearby text: forms can hold personal data. See docs/assist.md.'),
+    )
+    assist_scan_fields_max_calls: int = option(
+        SCAN_FIELDS_MAX_CALLS,
+        help='Most uncached questions asked per document by --assist-scan-fields.',
+        min=0,
+    )   # uncached questions asked per document
     # Opt-in page vision (analyze.page_vision, #218): a local vision model (Ollama) reads each
     # page and proposes heading changes, applied only once a reviewer accepts them.
-    assist_page_vision: bool = False
-    assist_page_vision_max_pages: int = PAGE_VISION_MAX_PAGES  # uncached pages asked per document
-    assist_page_vision_model: str = PAGE_VISION_MODEL
+    assist_page_vision: bool = option(
+        False,
+        help=("Off by default. A local vision model (Ollama) looks at each page with reflow's "
+            'blocks outlined and proposes heading changes (demote a heading, promote a '
+            'paragraph). A proposal changes nothing until you accept it with `reflow review`;'
+            ' the next conversion with this flag applies it, if the text is unchanged. It '
+            'never writes text. Sends one page picture per page to the local server.'),
+    )
+    assist_page_vision_max_pages: int = option(
+        PAGE_VISION_MAX_PAGES,
+        help='Most uncached pages asked per document by --assist-page-vision.',
+        min=0,
+    )   # uncached pages asked per document
+    assist_page_vision_model: str = option(
+        PAGE_VISION_MODEL,
+        help='The Ollama model --assist-page-vision asks.',
+    )
     # Also propose unread crops (#221): an OCR paragraph the model calls handwriting, noise or a
     # figure label, and that a rule already doubts. Each still waits for a reviewer's accept.
-    assist_page_vision_unread: bool = False
+    assist_page_vision_unread: bool = option(
+        False,
+        help=('Off by default. With --assist-page-vision, also propose hiding an OCR paragraph '
+            'in an unread crop where the model calls it handwriting, noise or a figure label '
+            'and a rule already doubts it (an unsure OCR word, no word printed elsewhere in '
+            'the document, or beside a figure). Like every proposal it changes nothing until '
+            "you accept it; the text stays in the PDF's layer."),
+    )
     # Opt-in form repair (analyze.form_repair, #253): where OCR left a form's text unread, a
     # local vision model (Ollama) reads just that region; its checked reading waits for review
     # and never changes the text.
-    assist_form_repair: bool = False
-    assist_form_repair_max_calls: int = FORM_REPAIR_MAX_CALLS  # uncached calls per document, rereads included
-    assist_form_repair_model: str = FORM_REPAIR_MODEL
+    assist_form_repair: bool = option(
+        False,
+        help=("Off by default. Where OCR left a form's text unread (a row of field labels, "
+            'lines of small print), a local vision model (Ollama) reads just that region, and'
+            ' its reading is checked against the page: field numbers, cells, letters and '
+            'controls. A reading that passes is a review item beside the OCR text; nothing in'
+            ' the transcript changes. Born-digital pages are never read. Sends one PNG crop '
+            'per region to the local server. See docs/assist.md.'),
+    )
+    assist_form_repair_max_calls: int = option(
+        FORM_REPAIR_MAX_CALLS,
+        help=('Most uncached model calls per document by --assist-form-repair, rereads '
+            'included.'),
+        min=0,
+    )   # uncached calls per document, rereads included
+    assist_form_repair_model: str = option(
+        FORM_REPAIR_MODEL,
+        help='The Ollama model --assist-form-repair asks.',
+    )
     # The prompt-only pipeline (--engine direct, analyze.direct, #276): the model that reads each
     # page (a Claude model on the Anthropic API, else one on the local Ollama server), the most a
     # run may spend on uncached pages, the requests in flight, and the shared answer cache (None:
     # direct.default_cache). The cap and the jobs change no answer, so they are in no key.
-    direct_model: str = DIRECT_MODEL
-    direct_prompt: str = "base"        # DIRECT_PROMPTS: the prompt variant (#280)
-    direct_max_dollars: float = field(default=DIRECT_MAX_DOLLARS, compare=False)
+    direct_model: str = option(
+        DIRECT_MODEL,
+        help=("With --engine direct: the model that transcribes each page. A Claude "
+            f"model ({CLAUDE_HAIKU}, the default, {CLAUDE_SONNET}, {CLAUDE_OPUS}) runs on the "
+            "Anthropic API with your ANTHROPIC_API_KEY: each uncached page's picture and text layer "
+            "leave the machine. Any other name is a model on the local Ollama server, such as "
+            "glm-ocr. See docs/direct.md."),
+    )
+    direct_prompt: str = option(
+        "base",
+        help=('With --engine direct: the prompt variant (docs/direct.md). base (the default); '
+            'complete: transcribe every entry, never summarize; forms: stricter form rules; '
+            'example: a short example of the HTML wanted.'),
+    )   # DIRECT_PROMPTS: the prompt variant (#280)
+    direct_max_dollars: float = option(
+        DIRECT_MAX_DOLLARS,
+        help=('With --engine direct: the most a run spends on uncached pages. At the cap it '
+            'stops, keeps the pages it finished and flags the rest.'),
+        min=0,
+        compare=False,
+    )
     direct_jobs: int = field(default=4, compare=False)
     direct_cache: Path | None = field(default=None, compare=False, repr=False)
     # Heuristics + AI polish (analyze.polish, #280): after the rules, a Claude model proposes
     # structural edits to each page's nodes, checked against the page's text. Shares the direct
     # engine's answer cache and jobs; its cap is its own.
-    polish: bool = False
-    polish_model: str = POLISH_MODEL
-    polish_max_dollars: float = field(default=POLISH_MAX_DOLLARS, compare=False)
-    ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
-    allow_restricted: bool = False     # prepare acts on it from U18b
+    polish: bool = option(
+        False,
+        help=("Off by default. After reflow's own pipeline, a model sees each page's picture "
+            'and its transcript and proposes structural edits (heading levels, lists, table '
+            "headers, reading order, form groups). An edit that would change the page's text "
+            "is rejected; each applied one is marked AI-drafted. Sends each uncached page's "
+            'picture and transcript to the Anthropic API. See docs/polish.md.'),
+    )
+    polish_model: str = option(
+        POLISH_MODEL,
+        help='With --polish: the Claude model that proposes the edits.',
+    )
+    polish_max_dollars: float = option(
+        POLISH_MAX_DOLLARS,
+        help=('With --polish: the most a run spends on uncached pages; the rest stay '
+            'unpolished.'),
+        min=0,
+        compare=False,
+    )
+    ocr: str = option(
+        "auto",
+        help=('OCR for image-only pages: auto, none, ocrmypdf. auto (default) runs OCRmyPDF '
+            'when it is installed and flags the pages otherwise; none never runs it; ocrmypdf'
+            ' requires it (see reflow doctor).'),
+    )   # ingest.ocr.OCR_MODES
+    allow_restricted: bool = option(
+        False,
+        help=('Convert a PDF whose owner forbids text extraction, and flag it in review.json. '
+            'Without it such a PDF is refused (exit 3).'),
+    )
     chunk_pages: int | None = CHUNK_PAGES
     device_requested: str = field(default="", init=False, repr=False, compare=False)
-    page_widths: tuple[int, ...] = field(default=PAGE_WIDTHS, metadata={RENDER: True})   # srcset candidates; the first keeps the plain name
-    stage_cache: Path | None = field(default=None, compare=False, repr=False)  # reflow.stagecache; opt-in (--stage-cache)
-    srcset_max_pages: int | None = field(default=LARGE_WIDTH_MAX_PAGES, metadata={RENDER: True})   # longer documents get the first only; None/0: no limit
+    page_widths: tuple[int, ...] = option(
+        PAGE_WIDTHS,
+        help=('Page image widths in px, comma-separated and ascending (default 800,1200). The '
+            'first is the default image; the others are srcset candidates for high-DPI '
+            'screens (about 2.25x the image pixels with 800,1200). A single width turns '
+            'srcset off.'),
+        render=True,
+    )   # srcset candidates; the first keeps the plain name
+    stage_cache: Path | None = option(
+        None,
+        help=('Off by default. Keep the reading of each PDF (the working copy, OCR, text '
+            'extraction and the page reads) in this directory, and reuse it when the same PDF'
+            ' is converted again with the same reading code and package versions, so a change'
+            ' to analysis or rendering converts faster. Processes can share it. reflow never '
+            'removes what it keeps there; the page-check harness prunes its own cache by size'
+            ' and age (reflow.stagecache).'),
+        args={'file_okay': False},
+        compare=False, repr=False,
+    )   # reflow.stagecache; opt-in
+    srcset_max_pages: int | None = option(
+        LARGE_WIDTH_MAX_PAGES,
+        help=('Documents with more pages than this get only the first page width, to bound '
+            'storage. 0 means no limit.'),
+        render=True,
+        min=0,
+    )   # longer documents get the first only; None/0: no limit
     # With stage_cache: render from a saved model whose identity is proved (reflow.saved); False
     # builds the model again, and keeps it (the page-check harness's timing runs).
     reuse_model: bool = field(default=True, compare=False, repr=False)
     # A reviewer's decisions (analyze.decisions, docs/review-decisions.md): the JSONL store the
     # converter reads once. A missing file is an empty store. compare=False keeps it out of the
     # options record and the model key: a saved model is a base, and reflow.saved replays the
-    # store on it (pipeline.redecide).
-    decisions: Path | None = field(default=None, compare=False)
+    # store on it (pipeline.redecide). `convert-many` takes a folder of them (--decisions-dir).
+    decisions: Path | None = option(
+        None,
+        help=("Off by default. A reviewer's decisions file (JSONL, docs/review-decisions.md): "
+            'corrections, kept readings, alt texts and dismissed warnings. Each is applied '
+            'only where it still matches the page exactly; the rest go to review.json. Writes'
+            ' decisions.json beside the site. A missing file is an empty store; the converter'
+            ' never writes it.'),
+        args={'dir_okay': False},
+        commands=("convert",),
+        compare=False,
+    )
 
     @property
     def assist_model_id(self) -> str:

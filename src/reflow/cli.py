@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
+import inspect as pyinspect
 import sys
 import threading
 import time
+import typing
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -23,32 +26,11 @@ from reflow.convert import DocResult, Summary, convert_many, default_jobs
 from reflow.convert import convert as run_convert
 from reflow.ingest.pages import ingest
 from reflow.prepare import RestrictedPdf
-from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
+from reflow.ingest.ocr import OcrUnavailable
 from reflow.model import Document
 from reflow.names import PROPOSALS_JSON
-from reflow.providers import (
-    ALT_TEXT_MODELS,
-    ASSIST_MODELS,
-    CLAUDE_HAIKU,
-    CLAUDE_OPUS,
-    CLAUDE_SONNET,
-    DEFAULT_ASSIST_PROVIDER,
-    DIRECT_MAX_DOLLARS,
-    DIRECT_MODEL,
-    FORM_REPAIR_MAX_CALLS,
-    FORM_REPAIR_MODEL,
-    LABEL_MAX_CALLS,
-    PAGE_VISION_MAX_PAGES,
-    PAGE_VISION_MODEL,
-    POLISH_MAX_DOLLARS,
-    POLISH_MODEL,
-    SCAN_FIELDS_MAX_CALLS,
-    STRUCTURE_MAX_CALLS,
-)
 from reflow.render.pagenames import page_count_text
-from reflow.device import DEVICES
-from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
-from reflow.run import ENGINES
+from reflow.run import FLAG, Options
 from reflow.steps import STEPS
 import json
 from reflow.checks.doctor import probes
@@ -123,158 +105,57 @@ def inspect(
         _print_summary(doc)
 
 
-# Each option is declared once and shared by `convert` and `convert-many`.
-PageImagesOpt = Annotated[bool, typer.Option(help="Render page images for \"view original\".")]
-EngineOpt = Annotated[str, typer.Option(
-    help=f"Layout engine: {', '.join(ENGINES)}. docling needs the docling extra (ML models); "
-         "hybrid runs the heuristics, with docling on hard pages; direct has a model transcribe "
-         "each page (--direct-model, docs/direct.md).")]
-DeviceOpt = Annotated[str, typer.Option(help=f"Device for docling and local models: {', '.join(DEVICES)}. "
-         "auto picks cuda, then mps, else cpu.")]
-AltTextOpt = Annotated[str, typer.Option(
-    "--alt-text", help="none (default): figures without alt text are listed in review.json "
-                       "for you to fix. Or draft suggestions for you to check, labelled "
-                       "AI-drafted and listed in review.json: ollama (a local Ollama server, "
-                       "nothing leaves the machine), anthropic (the Anthropic API with your "
-                       "ANTHROPIC_API_KEY: each figure's crop and nearby text leave the "
-                       "machine), or local (an on-device model in this process: GPU, docling "
-                       "extra). See docs/assist.md.")]
-AltTextModelOpt = Annotated[str | None, typer.Option(
-    "--alt-text-model", help="The model --alt-text uses, instead of its default (ollama: "
-                             f"{ALT_TEXT_MODELS['ollama']}; anthropic: {ALT_TEXT_MODELS['anthropic']}).")]
-AssistOpt = Annotated[str, typer.Option(
-    "--assist", help="none (default) or local: transcribe hard scans/handwriting after OCR "
-                     "with an on-device model. Drafts are labelled and queued for review. "
-                     "Requires torch, transformers and a CUDA GPU. Figure alt text is "
-                     "--alt-text.")]
-AssistLabelsOpt = Annotated[bool, typer.Option(
-    "--assist-labels", help="Off by default. Ask a model (on this machine by default; see "
-        "--assist-provider) which printed caption labels each form "
-        "field the rules could not name. Sends, per question, a PNG crop of the page around "
-        "the field, the candidate captions' texts and boxes, and the field's PDF name and "
-        "tooltip: forms can hold personal data. See docs/assist.md.")]
-AssistStructureOpt = Annotated[bool, typer.Option(
-    "--assist-structure", help="Off by default. Ask a model (same provider and model as "
-        "--assist-labels) whether each heading of a form that the rules are unsure of is really a "
-        "heading, a label or a value. Sends, per question, a PNG crop of the page around the "
-        "line, its text, box and neighbouring lines. See docs/assist.md.")]
-AssistStructureMaxCallsOpt = Annotated[int, typer.Option(
-    "--assist-structure-max-calls", min=0,
-    help="Most uncached questions asked per document by --assist-structure.")]
-AssistPageVisionOpt = Annotated[bool, typer.Option(
-    "--assist-page-vision", help="Off by default. A local vision model (Ollama) looks at each "
-        "page with reflow's blocks outlined and proposes heading changes (demote a heading, "
-        "promote a paragraph). A proposal changes nothing until you accept it with `reflow "
-        "review`; the next conversion with this flag applies it, if the text is unchanged. "
-        "It never writes text. Sends one page picture per page to the local server.")]
-AssistPageVisionMaxPagesOpt = Annotated[int, typer.Option(
-    "--assist-page-vision-max-pages", min=0,
-    help="Most uncached pages asked per document by --assist-page-vision.")]
-AssistPageVisionUnreadOpt = Annotated[bool, typer.Option(
-    "--assist-page-vision-unread", help="Off by default. With --assist-page-vision, also "
-        "propose hiding an OCR paragraph in an unread crop where the model calls it "
-        "handwriting, noise or a figure label and a rule already doubts it (an unsure OCR "
-        "word, no word printed elsewhere in the document, or beside a figure). Like every "
-        "proposal it changes nothing until you accept it; the text stays in the PDF's layer.")]
-AssistPageVisionModelOpt = Annotated[str, typer.Option(
-    "--assist-page-vision-model", help="The Ollama model --assist-page-vision asks.")]
-AssistFormRepairOpt = Annotated[bool, typer.Option(
-    "--assist-form-repair", help="Off by default. Where OCR left a form's text unread (a row "
-        "of field labels, lines of small print), a local vision model (Ollama) reads just that "
-        "region, and its reading is checked against the page: field numbers, cells, letters "
-        "and controls. A reading that passes is a review item beside the OCR text; nothing in "
-        "the transcript changes. Born-digital pages are never read. Sends one PNG crop per "
-        "region to the local server. See docs/assist.md.")]
-AssistFormRepairMaxCallsOpt = Annotated[int, typer.Option(
-    "--assist-form-repair-max-calls", min=0,
-    help="Most uncached model calls per document by --assist-form-repair, rereads included.")]
-AssistFormRepairModelOpt = Annotated[str, typer.Option(
-    "--assist-form-repair-model", help="The Ollama model --assist-form-repair asks.")]
-DirectModelOpt = Annotated[str, typer.Option(
-    "--direct-model", help="With --engine direct: the model that transcribes each page. A Claude "
-        f"model ({CLAUDE_HAIKU}, the default, {CLAUDE_SONNET}, {CLAUDE_OPUS}) runs on the "
-        "Anthropic API with your ANTHROPIC_API_KEY: each uncached page's picture and text layer "
-        "leave the machine. Any other name is a model on the local Ollama server, such as "
-        "glm-ocr. See docs/direct.md.")]
-DirectPromptOpt = Annotated[str, typer.Option(
-    "--direct-prompt", help="With --engine direct: the prompt variant (docs/direct.md). base (the "
-        "default); complete: transcribe every entry, never summarize; forms: stricter form "
-        "rules; example: a short example of the HTML wanted.")]
-PolishOpt = Annotated[bool, typer.Option(
-    "--polish", help="Off by default. After reflow's own pipeline, a model sees each page's "
-        "picture and its transcript and proposes structural edits (heading levels, lists, table "
-        "headers, reading order, form groups). An edit that would change the page's text is "
-        "rejected; each applied one is marked AI-drafted. Sends each uncached page's picture and "
-        "transcript to the Anthropic API. See docs/polish.md.")]
-PolishModelOpt = Annotated[str, typer.Option(
-    "--polish-model", help="With --polish: the Claude model that proposes the edits.")]
-PolishMaxDollarsOpt = Annotated[float, typer.Option(
-    "--polish-max-dollars", min=0,
-    help="With --polish: the most a run spends on uncached pages; the rest stay unpolished.")]
-DirectMaxDollarsOpt = Annotated[float, typer.Option(
-    "--direct-max-dollars", min=0,
-    help="With --engine direct: the most a run spends on uncached pages. At the cap it stops, "
-         "keeps the pages it finished and flags the rest.")]
-ScanFieldsOpt = Annotated[bool, typer.Option(
-    "--scan-fields", help="Off by default. Find the form fields of a scanned form that has no "
-        "fillable fields: rules read the page image (underlines, blank cells, digit boxes, "
-        "checkbox squares) and keep the places they are sure of. No model, nothing leaves the "
-        "machine. Skipped for a PDF with a form of its own. See docs/assist.md.")]
-AssistScanFieldsOpt = Annotated[bool, typer.Option(
-    "--assist-scan-fields", help="Off by default; implies --scan-fields. Also ask a model (same "
-        "provider and model as --assist-labels) about the places the rules are unsure of, and "
-        "which printed caption names each field it found. Sends, per question, a PNG crop of the "
-        "scanned page around the place with the place outlined, its shape and box, and the "
-        "nearby text: forms can hold personal data. See docs/assist.md.")]
-AssistScanFieldsMaxCallsOpt = Annotated[int, typer.Option(
-    "--assist-scan-fields-max-calls", min=0,
-    help="Most uncached questions asked per document by --assist-scan-fields.")]
-AssistProviderOpt = Annotated[str, typer.Option(
-    "--assist-provider", help="Where --assist-labels, --assist-structure and --assist-scan-fields run the model: "
-        "ollama (default; a local Ollama server, nothing leaves the machine: `ollama serve`, "
-        f"`ollama pull {ASSIST_MODELS['ollama']}`) or anthropic (the Anthropic API; needs the anthropic "
-        "package and ANTHROPIC_API_KEY).")]
-AssistModelOpt = Annotated[str | None, typer.Option(
-    "--assist-model", help="Model for --assist-labels, --assist-structure and --assist-scan-fields (default: "
-        f"{ASSIST_MODELS['ollama']} for ollama, {ASSIST_MODELS['anthropic']} for anthropic).")]
-AssistLabelsMaxCallsOpt = Annotated[int, typer.Option(
-    "--assist-labels-max-calls", min=0,
-    help="Most uncached questions asked per document by --assist-labels.")]
-OcrOpt = Annotated[str, typer.Option(
-    "--ocr", help=f"OCR for image-only pages: {', '.join(OCR_MODES)}. auto (default) runs "
-                  "OCRmyPDF when it is installed and flags the pages otherwise; none never "
-                  "runs it; ocrmypdf requires it (see reflow doctor).")]
-AllowRestrictedOpt = Annotated[bool, typer.Option(
-    "--allow-restricted", help="Convert a PDF whose owner forbids text extraction, and flag "
-                               "it in review.json. Without it such a PDF is refused (exit 3).")]
-PageWidthsOpt = Annotated[str, typer.Option(
-    "--page-widths", help="Page image widths in px, comma-separated and ascending (default 800,1200). The first is "
-                         "the default image; the others are srcset candidates for high-DPI "
-                         "screens (about 2.25x the image pixels with 800,1200). A single width "
-                         "turns srcset off.")]
-SrcsetMaxPagesOpt = Annotated[int, typer.Option(
-    "--srcset-max-pages", min=0, help="Documents with more pages than this get only the first "
-                                      "page width, to bound storage. 0 means no limit.")]
+def _declared(field: dataclasses.Field) -> pyinspect.Parameter:
+    """The typer parameter of an Options field declared with `option`: its type and default from
+    the field, its help from its Flag."""
+    flag = field.metadata[FLAG]
+    kind, default = typing.get_type_hints(Options)[field.name], field.default
+    if isinstance(default, tuple):   # page_widths: "800,1200" on the command line
+        kind, default = str, ",".join(map(str, default))
+    keywords = {"help": flag.help, **flag.args, **({"min": flag.min} if flag.min is not None else {})}
+    flags = [] if flag.pair else ["--" + field.name.replace("_", "-")]
+    return pyinspect.Parameter(field.name, pyinspect.Parameter.POSITIONAL_OR_KEYWORD, default=default,
+                             annotation=Annotated[kind, typer.Option(*flags, **keywords)])
 
-DecisionsOpt = Annotated[Path | None, typer.Option(
-    "--decisions", dir_okay=False,
-    help="Off by default. A reviewer's decisions file (JSONL, docs/review-decisions.md): "
-         "corrections, kept readings, alt texts and dismissed warnings. Each is applied only "
-         "where it still matches the page exactly; the rest go to review.json. Writes "
-         "decisions.json beside the site. A missing file is an empty store; the converter "
-         "never writes it.")]
+
+def declared_params(command: str) -> list[pyinspect.Parameter]:
+    """The parameters `command` takes from Options, in field order."""
+    return [_declared(f) for f in dataclasses.fields(Options)
+            if FLAG in f.metadata and command in f.metadata[FLAG].commands]
+
+
+def with_options(command: str, after: str):
+    """Give the command function (whose `**options` collects them) the typer parameters of every
+    Options field declared for `command`, placed after the parameter `after`."""
+    def decorate(func):
+        hints = typing.get_type_hints(func, include_extras=True)
+        params = [p.replace(annotation=hints.get(p.name, p.annotation))
+                  for p in pyinspect.signature(func).parameters.values()
+                  if p.kind is not pyinspect.Parameter.VAR_KEYWORD]
+        at = next(i for i, p in enumerate(params) if p.name == after) + 1
+        params[at:at] = declared_params(command)
+        func.__signature__ = pyinspect.Signature(params)
+        func.__annotations__ = {p.name: p.annotation for p in params}
+        return func
+    return decorate
+
+
+def option_of(name: str):
+    """The typer annotation of one Options field, for a command that takes just that setting."""
+    return _declared(next(f for f in dataclasses.fields(Options) if f.name == name)).annotation
+
+
 DecisionsDirOpt = Annotated[Path | None, typer.Option(
     "--decisions-dir", file_okay=False,
     help="Off by default. A folder of decisions files: each document reads "
          "<folder>/<its output folder name>.jsonl. See `reflow convert --decisions`.")]
 
-StageCacheOpt = Annotated[Path | None, typer.Option(
-    "--stage-cache", file_okay=False,
-    help="Off by default. Keep the reading of each PDF (the working copy, OCR, text extraction and "
-         "the page reads) in this directory, and reuse it when the same PDF is converted again "
-         "with the same reading code and package versions, so a change to analysis or rendering "
-         "converts faster. Processes can share it. reflow never removes what it keeps there; "
-         "the page-check harness prunes its own cache by size and age (reflow.stagecache).")]
+StageCacheOpt = option_of("stage_cache")
+
+
+def _convert_options(options: dict) -> dict:
+    """The keywords of `convert` for the settings typer parsed from the command line."""
+    return {**options, "page_widths": parse_widths(options["page_widths"])}
 
 
 def parse_widths(text: str) -> tuple[int, ...]:
@@ -429,45 +310,13 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
 
 
 @app.command(cls=PasswordCommand)
+@with_options("convert", after="password")
 def convert(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     output: Annotated[Path, typer.Option("-o", "--output", help="Output directory.")] = Path("out"),
     password: PasswordOpt = "",
-    page_images: PageImagesOpt = True,
-    page_widths: PageWidthsOpt = ",".join(map(str, PAGE_WIDTHS)),
-    srcset_max_pages: SrcsetMaxPagesOpt = LARGE_WIDTH_MAX_PAGES,
-    engine: EngineOpt = "heuristic",
-    device: DeviceOpt = "auto",
-    alt_text: AltTextOpt = "none",
-    alt_text_model: AltTextModelOpt = None,
-    assist: AssistOpt = "none",
-    assist_labels: AssistLabelsOpt = False,
-    assist_structure: AssistStructureOpt = False,
-    assist_structure_max_calls: AssistStructureMaxCallsOpt = STRUCTURE_MAX_CALLS,
-    scan_fields: ScanFieldsOpt = False,
-    assist_scan_fields: AssistScanFieldsOpt = False,
-    assist_scan_fields_max_calls: AssistScanFieldsMaxCallsOpt = SCAN_FIELDS_MAX_CALLS,
-    assist_provider: AssistProviderOpt = DEFAULT_ASSIST_PROVIDER,
-    assist_model: AssistModelOpt = None,
-    assist_labels_max_calls: AssistLabelsMaxCallsOpt = LABEL_MAX_CALLS,
-    assist_page_vision: AssistPageVisionOpt = False,
-    assist_page_vision_max_pages: AssistPageVisionMaxPagesOpt = PAGE_VISION_MAX_PAGES,
-    assist_page_vision_model: AssistPageVisionModelOpt = PAGE_VISION_MODEL,
-    assist_page_vision_unread: AssistPageVisionUnreadOpt = False,
-    assist_form_repair: AssistFormRepairOpt = False,
-    assist_form_repair_max_calls: AssistFormRepairMaxCallsOpt = FORM_REPAIR_MAX_CALLS,
-    assist_form_repair_model: AssistFormRepairModelOpt = FORM_REPAIR_MODEL,
-    direct_model: DirectModelOpt = DIRECT_MODEL,
-    direct_max_dollars: DirectMaxDollarsOpt = DIRECT_MAX_DOLLARS,
-    direct_prompt: DirectPromptOpt = "base",
-    polish: PolishOpt = False,
-    polish_model: PolishModelOpt = POLISH_MODEL,
-    polish_max_dollars: PolishMaxDollarsOpt = POLISH_MAX_DOLLARS,
-    ocr: OcrOpt = "auto",
-    allow_restricted: AllowRestrictedOpt = False,
-    decisions: DecisionsOpt = None,
-    stage_cache: StageCacheOpt = None,
     jobs: JobsOpt = default_jobs(),
+    **options,
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
     try:
@@ -480,33 +329,8 @@ def convert(
                     tasks[stage] = progress.add_task(stage, total=total)
                 progress.update(tasks[stage], completed=done, total=total)
 
-            summary = run_convert(pdf, output, password=password, page_images=page_images,
-                                  page_widths=parse_widths(page_widths),
-                                  srcset_max_pages=srcset_max_pages,
-                                  engine=engine, device=device, alt_text=alt_text, assist=assist, ocr=ocr,
-                                  alt_text_model=alt_text_model,
-                                  assist_labels=assist_labels,
-                                  assist_structure=assist_structure,
-                                  assist_structure_max_calls=assist_structure_max_calls,
-                                  scan_fields=scan_fields,
-                                  assist_scan_fields=assist_scan_fields,
-                                  assist_scan_fields_max_calls=assist_scan_fields_max_calls,
-                                  assist_provider=assist_provider,
-                                  assist_model=assist_model,
-                                  assist_labels_max_calls=assist_labels_max_calls,
-                                  assist_page_vision=assist_page_vision,
-                                  assist_page_vision_max_pages=assist_page_vision_max_pages,
-                                  assist_page_vision_model=assist_page_vision_model,
-                                  assist_page_vision_unread=assist_page_vision_unread,
-                                  assist_form_repair=assist_form_repair,
-                                  assist_form_repair_max_calls=assist_form_repair_max_calls,
-                                  assist_form_repair_model=assist_form_repair_model,
-                                  direct_model=direct_model, direct_max_dollars=direct_max_dollars,
-                                  direct_prompt=direct_prompt, polish=polish,
-                                  polish_model=polish_model, polish_max_dollars=polish_max_dollars,
-                                  allow_restricted=allow_restricted, stage_cache=stage_cache,
-                                  decisions=decisions, jobs=jobs,
-                                  on_progress=update)
+            summary = run_convert(pdf, output, password=password, jobs=jobs, on_progress=update,
+                                  **_convert_options(options))
     except RestrictedPdf as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(3)
@@ -648,42 +472,22 @@ def review(
     Console().print(table)
 
 
-@app.command("convert-many")
+@app.command("convert-many", cls=PasswordCommand)
+@with_options("convert-many", after="max_docs")
 def convert_many_cmd(
     pairs: Annotated[list[Path], typer.Argument(
         help="PDF and output directory, alternating: <pdf> <out> [<pdf> <out> ...].")],
+    password: PasswordOpt = "",
     jobs: JobsOpt = default_jobs(),
     max_docs: Annotated[int, typer.Option(
         min=1, help="Documents converted at the same time.")] = 2,
-    page_images: PageImagesOpt = True,
-    page_widths: PageWidthsOpt = ",".join(map(str, PAGE_WIDTHS)),
-    srcset_max_pages: SrcsetMaxPagesOpt = LARGE_WIDTH_MAX_PAGES,
-    engine: EngineOpt = "heuristic",
-    device: DeviceOpt = "auto",
-    alt_text: AltTextOpt = "none",
-    alt_text_model: AltTextModelOpt = None,
-    assist: AssistOpt = "none",
-    assist_labels: AssistLabelsOpt = False,
-    assist_structure: AssistStructureOpt = False,
-    scan_fields: ScanFieldsOpt = False,
-    assist_scan_fields: AssistScanFieldsOpt = False,
-    assist_page_vision: AssistPageVisionOpt = False,
-    assist_provider: AssistProviderOpt = DEFAULT_ASSIST_PROVIDER,
-    assist_model: AssistModelOpt = None,
-    direct_model: DirectModelOpt = DIRECT_MODEL,
-    direct_max_dollars: DirectMaxDollarsOpt = DIRECT_MAX_DOLLARS,
-    direct_prompt: DirectPromptOpt = "base",
-    polish: PolishOpt = False,
-    polish_model: PolishModelOpt = POLISH_MODEL,
-    polish_max_dollars: PolishMaxDollarsOpt = POLISH_MAX_DOLLARS,
-    ocr: OcrOpt = "auto",
     decisions_dir: DecisionsDirOpt = None,
-    stage_cache: StageCacheOpt = None,
     progress_json: Annotated[bool, typer.Option(
         "--progress-json", help="Also print progress as JSON lines on stdout, for a program "
         "to read: {\"event\": \"progress\", \"out\": <output directory>, \"stage\": ..., "
         "\"done\": n, \"total\": n or null}. At most about four a second per document, plus "
         "the first of every stage and the one that reaches its total. The other output is unchanged.")] = False,
+    **options,
 ) -> None:
     """Convert several PDFs at once on one shared process pool.
 
@@ -739,18 +543,8 @@ def convert_many_cmd(
     with budget.lease() as lease:   # the shared pool, within the machine's worker budget
         results = convert_many(docs, jobs=lease.pool(jobs), max_docs=max_docs,
                                on_start=lambda i: say("start", str(docs[i][1]), docs[i][0].name),
-                               on_done=on_done, on_progress=on_progress,
-                               page_images=page_images, page_widths=parse_widths(page_widths),
-                               srcset_max_pages=srcset_max_pages, engine=engine, device=device,
-                               alt_text=alt_text, alt_text_model=alt_text_model, assist=assist,
-                               assist_labels=assist_labels, assist_structure=assist_structure,
-                               scan_fields=scan_fields, assist_scan_fields=assist_scan_fields,
-                               assist_page_vision=assist_page_vision,
-                               assist_provider=assist_provider, assist_model=assist_model,
-                               direct_model=direct_model, direct_max_dollars=direct_max_dollars,
-                               direct_prompt=direct_prompt, polish=polish,
-                               polish_model=polish_model, polish_max_dollars=polish_max_dollars,
-                               ocr=ocr, stage_cache=stage_cache, decisions_dir=decisions_dir)
+                               on_done=on_done, on_progress=on_progress, password=password,
+                               decisions_dir=decisions_dir, **_convert_options(options))
     failed = sum(not r.ok for r in results)
     if failed:
         err.print(f"[red]{failed} of {len(results)} documents failed.[/red]")
