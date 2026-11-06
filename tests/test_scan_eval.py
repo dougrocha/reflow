@@ -10,6 +10,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 import pytest
 
+from reflow import checkout
 from reflow.extract.forms import read_widgets
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.names import ASSIST_CACHE
@@ -51,7 +52,7 @@ def test_the_label_set_covers_the_three_synthetic_forms_and_the_real_scans():
 @pytest.mark.parametrize("form", sorted(PAGES) + sorted(REAL))
 def test_every_label_is_well_formed_and_inside_its_page(form):
     entry = SPEC[form]
-    pdf = pdfium.PdfDocument(ev.source_pdf(entry["pdf"]))
+    pdf = pdfium.PdfDocument(checkout.sample(ev.REPO, entry["pdf"]))
     sizes = [pdf[i].get_size() for i in range(len(pdf))]
     assert len(sizes) == len(entry["source_pages"])
     for f in entry["fields"]:
@@ -70,7 +71,7 @@ def test_every_label_is_well_formed_and_inside_its_page(form):
 @pytest.mark.parametrize("form", sorted(PAGES))
 def test_the_labels_and_the_source_widgets_list_the_same_fields(form):
     entry = SPEC[form]
-    source = read_widgets(ev.source_pdf(entry["source"]))
+    source = read_widgets(checkout.sample(ev.REPO, entry["source"]))
     seen = set()
     expected = {}
     for scan_page, source_page in enumerate(entry["source_pages"], 1):

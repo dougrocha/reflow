@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import eval_label_assist as ela  # noqa: E402
 import eval_structure_assist as esa  # noqa: E402
 
-from reflow import providers  # noqa: E402
+from reflow import checkout, providers  # noqa: E402
 from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import structure_assist as sa  # noqa: E402
 from reflow.analyze.vision import ProviderError, ProviderUnavailable  # noqa: E402
@@ -82,7 +82,7 @@ def extract(work: Path) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         for kind, forms in (("label", label_forms), ("structure", structure_forms)):
             for form, entry in forms.items():
-                pdf = ela.source_pdf(entry["pdf"])
+                pdf = checkout.sample(REPO, entry["pdf"])
                 rules = Path(tmp) / f"{kind}-{form}-rules"
                 convert(pdf, rules, page_images=False, jobs=1)
                 text = (rules / "document.json").read_text()

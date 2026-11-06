@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from reflow import checkout
 from reflow.providers import ASSIST_MODELS
 from reflow.analyze import structure_assist as sa
 from reflow.convert import convert
@@ -20,7 +21,7 @@ sys.modules[spec.name] = ev
 spec.loader.exec_module(ev)
 
 FORM = "az-ma-appeals-form-2026"
-PDF = ev.source_pdf(json.loads(ev.LABELS.read_text())["forms"][FORM]["pdf"])
+PDF = checkout.sample(ev.REPO, json.loads(ev.LABELS.read_text())["forms"][FORM]["pdf"])
 needs_pdf = pytest.mark.skipif(not PDF.exists(), reason="sample missing")
 
 

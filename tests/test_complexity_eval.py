@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from reflow import checkout
 from reflow.providers import PAGE_VISION_MODEL
 from reflow.analyze import page_vision as pv
 from reflow.analyze.vision import ProviderError
@@ -20,7 +21,7 @@ sys.modules[spec.name] = ev
 spec.loader.exec_module(ev)
 
 LABELS = json.loads(ev.LABELS.read_text())["pages"]
-CENSUS = ev.source_pdf("samples/scan-census-1960.pdf")
+CENSUS = checkout.sample(ev.REPO, "samples/scan-census-1960.pdf")
 
 
 def test_every_page_is_labelled_on_every_class():

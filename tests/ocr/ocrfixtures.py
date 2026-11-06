@@ -2,24 +2,18 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 from PIL import Image
 
+from reflow import checkout
 from reflow.ingest.ocr_trust import Word, grade_words, parse_hocr
 
 HERE = Path(__file__).resolve().parent
 COMMITTED = HERE / "fixtures"
 
 
-def _main_checkout() -> Path:
-    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                            cwd=HERE, capture_output=True, text=True, check=True).stdout.strip()
-    return Path(common).parent
-
-
-PRIVATE = _main_checkout() / "samples" / "docaccess" / "fixtures" / "ocr"
+PRIVATE = checkout.main_checkout(HERE) / "samples" / "docaccess" / "fixtures" / "ocr"
 
 
 def path_of(name: str) -> Path:
