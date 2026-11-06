@@ -8,7 +8,7 @@ from conftest import make_scan_pdf, make_text_pdf
 from reflow.extract.chars import Char
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.pages import extract_pages
-from reflow.extract.rtl import _logical_rtl_runs
+from reflow.extract.rtl import logical_order
 from reflow.extract.text import (_make_line, _run_break_is_space, _settle_gap_spaces, _starts_new_line)
 from reflow.extract.parallel import extract_document
 from reflow import stagecache
@@ -63,7 +63,7 @@ def test_a_colon_or_mark_drawn_against_an_rtl_letter_has_no_space_before_it():
 
     chars = [char("ب", 105, 110, 1), char("ه", 100, 105, 1), char(":", 97, 100.1, 2, True),
              char("ن", 80, 85, 3, True), char("\u064b", 81, 84, 4, True)]
-    _logical_rtl_runs(chars)
+    logical_order(chars)
     assert "".join(c.ch for c in chars) == "به:ن\u064b"
     assert [c.space_before for c in chars] == [False, False, False, True, False]
 
