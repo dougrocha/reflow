@@ -106,7 +106,7 @@ def native_lines(pdf: Path, number: int, boxes: list) -> tuple[str, str]:
     finally:
         doc.close()
     inside = [t for t in texts if any(geometry.centre_in(t.bbox, b) for b in boxes)]
-    return "\n".join(fr._lines(inside)), "\n".join(fr._lines(texts))
+    return "\n".join(fr.text_lines(inside)), "\n".join(fr.text_lines(texts))
 
 
 def scan(src: Path, number: int, dest: Path) -> Path:

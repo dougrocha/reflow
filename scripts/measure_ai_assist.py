@@ -32,7 +32,7 @@ def main():
     report = {"runs_per_case": 1, "model": LocalModel().cache_id, "cases": []}
     start = time.monotonic()
     try:
-        LocalModel()._load()
+        LocalModel().load()
         report["model_load_seconds"] = round(time.monotonic() - start, 3)
         print("Model loaded", report["model_load_seconds"], "seconds", flush=True)
         for name, number in CASES:

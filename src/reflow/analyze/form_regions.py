@@ -274,7 +274,7 @@ def _whole_lines(box: BBox, texts: Sequence[Text]) -> BBox:
     return (x0, y0, x1, y1)
 
 
-def _lines(texts: Sequence[Text]) -> tuple[str, ...]:
+def text_lines(texts: Sequence[Text]) -> tuple[str, ...]:
     """The texts as lines of words, top to bottom, each left to right."""
     lines: list[list[Text]] = []
     for t in sorted(texts, key=lambda t: (t.bbox[1], t.bbox[0])):
@@ -369,7 +369,7 @@ def route_page(number: int, size: tuple[float, float], source: Origin,
                          if span[1] - 1 <= (box[1] + box[3]) / 2 <= span[3] + 1)
         if expected:
             why += f"; field numbers {expected[0]}–{expected[-1]} are missing from the page"
-        known = _lines([t for t in texts if geometry.centre_in(t.bbox, box) and t.text.strip()])
+        known = text_lines([t for t in texts if geometry.centre_in(t.bbox, box) and t.text.strip()])
         controls = tuple(Control(c.shape.value, c.bbox, c.cells) for c in survey.candidates
                          if geometry.centre_in(c.bbox, box))
         regions.append(Region(number, box, task, source, why, count, known, expected,

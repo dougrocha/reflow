@@ -46,7 +46,9 @@ class LocalModel:
         self.model_id, self.device = model, resolve_device(device)
         self.cache_id = model
 
-    def _load(self):
+    def load(self):
+        """(model, processor), loading them on first use; ask calls it, and the benchmarks call it
+        to keep the load out of what they time."""
         # On cuda it holds the whole GPU lease (reflow.budget) until the last model closes, and
         # asks Ollama to unload first: its qwen3-vl:8b (7.5 GB) and this model do not fit together.
         _USERS.add(self)
@@ -88,7 +90,7 @@ class LocalModel:
         import torch
         from PIL import Image
         try:
-            model, processor = self._load()
+            model, processor = self.load()
         except Exception as e:
             hint = (" (too little memory for this model on the CPU; use a GPU)"
                     if self.device == "cpu" and isinstance(e, MemoryError | RuntimeError) else "")
