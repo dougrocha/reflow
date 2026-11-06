@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { realProcs, descendants } from "./proc";
+import { readdir, readFile } from "node:fs/promises";
+import { realProcs } from "./proc";
 
 // Real processes, only ones this test starts (`sleep`), each stopped by its own pid.
 const started: ChildProcess[] = [];
@@ -33,11 +34,11 @@ describe("process helpers", () => {
     const bystander = sleeper();
     await wait(300);
     const start = (await realProcs.start(tree.pid!))!;
-    const before = descendants({ pid: tree.pid!, start }, await tableOf());
-    expect(before.length).toBeGreaterThanOrEqual(3); // the shell and its two sleeps
+    const kids = await childrenOf(tree.pid!);
+    expect(kids).toHaveLength(2); // the two sleeps
     await realProcs.killTree({ pid: tree.pid!, start }, 2000);
     await wait(100);
-    for (const ref of before) expect(await realProcs.start(ref.pid)).toBeNull();
+    for (const pid of [tree.pid!, ...kids]) expect(await realProcs.start(pid)).toBeNull();
     expect(await realProcs.start(bystander.pid!)).not.toBeNull();
   });
 
@@ -50,16 +51,11 @@ describe("process helpers", () => {
   });
 });
 
-async function tableOf() {
-  // descendants() takes the table killTree reads; build the same one for the assertion.
-  const { readdir, readFile } = await import("node:fs/promises");
-  const out = new Map<number, { ppid: number; start: number }>();
+async function childrenOf(parent: number) {
+  const kids: number[] = [];
   for (const n of (await readdir("/proc")).filter((n) => /^\d+$/.test(n))) {
-    try {
-      const text = await readFile(`/proc/${n}/stat`, "utf8");
-      const f = text.slice(text.lastIndexOf(")") + 2).split(" ");
-      out.set(Number(n), { ppid: Number(f[1]), start: Number(f[19]) });
-    } catch { /* gone */ }
+    const text = await readFile(`/proc/${n}/stat`, "utf8").catch(() => "");
+    if (text.slice(text.lastIndexOf(")") + 2).split(" ")[1] === String(parent)) kids.push(Number(n));
   }
-  return out;
+  return kids;
 }
