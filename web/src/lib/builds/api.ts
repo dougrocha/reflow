@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { join } from "node:path";
+import { manifestPath } from "../published";
 import { buildsEnabled } from "./gate";
 import { crossSite, fail, json, notFound, perRequest, readJsonObject } from "../http";
 import { isFinished, isJobId, type JobKind, type JobRecord } from "./record";
@@ -24,7 +24,7 @@ async function guarded(req: Request, handler: Handler): Promise<Response> {
 async function builtTimes(b: Builds): Promise<Record<string, number | null>> {
   const entries = await Promise.all(b.slugs().map(async (slug) => {
     try {
-      return [slug, Math.round((await stat(join(b.docsRoot, slug, "manifest.json"))).mtimeMs)] as const;
+      return [slug, Math.round((await stat(manifestPath(b.docsRoot, slug))).mtimeMs)] as const;
     } catch {
       return [slug, null] as const;
     }

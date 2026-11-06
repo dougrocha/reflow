@@ -1,7 +1,6 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { SLUG_RE } from "../../pipelines";
 import type { Publications } from "../builds/record";
+import { readDecisions, readManifest, readReview } from "../published";
 import { readAnchor } from "./parse";
 import type { Anchor, Ledger, LedgerApplied, LedgerOrphan } from "./types";
 
@@ -123,14 +122,6 @@ function parseLedger(raw: unknown): Ledger | null {
   };
 }
 
-async function readJson(path: string): Promise<unknown | undefined> {
-  try {
-    return JSON.parse(await readFile(path, "utf8"));
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * The published files of one document as they are now, read without the cache: the publication
  * record, then manifest.json, review.json and decisions.json, then the publication record again.
@@ -141,9 +132,8 @@ async function readJson(path: string): Promise<unknown | undefined> {
 export async function readPublished(slug: string, env: PublishedEnv): Promise<{ ok: true; published: Published } | Conflict> {
   if (!SLUG_RE.test(slug)) throw new Error(`not a document slug: ${JSON.stringify(slug)}`);
   const before = (await env.publications())[slug];
-  const dir = join(env.docsRoot, slug);
   const [manifest, review, ledger] = await Promise.all([
-    readJson(join(dir, "manifest.json")), readJson(join(dir, "review.json")), readJson(join(dir, "decisions.json")),
+    readManifest(env.docsRoot, slug), readReview(env.docsRoot, slug), readDecisions(env.docsRoot, slug),
   ]);
   const after = (await env.publications())[slug];
   if (before?.publishing || after?.publishing || (before?.generation ?? 0) !== (after?.generation ?? 0)) {
@@ -165,5 +155,5 @@ export async function readPublished(slug: string, env: PublishedEnv): Promise<{ 
 /** decisions.json alone, or null when there is none or it is unusable. */
 export async function readLedger(docsRoot: string, slug: string): Promise<Ledger | null> {
   if (!SLUG_RE.test(slug)) throw new Error(`not a document slug: ${JSON.stringify(slug)}`);
-  return parseLedger(await readJson(join(docsRoot, slug, "decisions.json")));
+  return parseLedger(await readDecisions(docsRoot, slug));
 }
