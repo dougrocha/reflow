@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
@@ -48,6 +49,7 @@ from reflow.render.pagenames import page_count_text
 from reflow.device import DEVICES
 from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
 from reflow.run import ENGINES
+from reflow.steps import STEPS
 import json
 from reflow.checks.doctor import probes
 from reflow.checks.source import audit as run_audit
@@ -295,6 +297,82 @@ AuditJobsOpt = Annotated[int, typer.Option(
          "at least 1), within the machine's worker budget. The report is the same for any count.")]
 
 
+def _transcription(a: dict, out_dir: Path) -> str:
+    return (f"AI transcription ({a['provider']}): {a['drafted']} drafted, "
+            f"{a['cached']} from cache, {a['failed']} failed (see review.json)")
+
+
+def _structure_assist(a: dict, out_dir: Path) -> str:
+    return (f"AI structure assist ({a['model']}): {a['accepted']} lines turned into "
+            f"paragraphs, {a['confirmed']} headings kept, {a['none']} unsure, "
+            f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
+            f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left to the rules "
+            "(see review.json)")
+
+
+def _scan_fields(a: dict, out_dir: Path) -> str:
+    if a["mode"] == "assist":
+        return (f"AI scan-field assist ({a['model']}): {a['injected']} fields on "
+                f"{a['pages']} scanned pages, {a['certain']} sure from the rules, "
+                f"{a['accepted']} accepted, {a['none']} none, {a['dropped']} printed text, "
+                f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
+                f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left out "
+                "(see review.json)")
+    left = f"; {a['doubtful']} doubtful places left out (--assist-scan-fields asks the model)" \
+        if a["doubtful"] else ""
+    broke = f"; {a['errors']} pages skipped after an error (see review.json)" if a.get("errors") else ""
+    return (f"Scan fields: {a['injected']} fields on {a['pages']} scanned pages "
+            f"(see review.json){left}{broke}")
+
+
+def _label_assist(a: dict, out_dir: Path) -> str:
+    return (f"AI label assist ({a['model']}): {a['accepted']} captions chosen, "
+            f"{a['confirmed']} rules' guesses kept, {a['none']} none, {a['rejected']} rejected by the page, "
+            f"{a['cached']} from cache, {a['calls']} calls, {a['failed']} failed, "
+            f"{a['skipped']} left to the rules (see review.json)")
+
+
+def _page_vision(a: dict, out_dir: Path) -> str:
+    waiting = (f"; {a['pending']} waiting for review (reflow review {out_dir})"
+               if a["pending"] else "")
+    return (f"AI page check: {a['pages']} pages read ({a['cached']} from cache, "
+            f"{a['calls']} calls, {a['failed']} failed, {a['answers_rejected']} answers "
+            f"rejected, {a['skipped']} skipped); {a['proposals']} heading proposals: "
+            f"{a['applied']} applied, {a['rejected']} rejected, {a['stale']} stale"
+            f"{waiting}")
+
+
+def _direct(a: dict, out_dir: Path) -> str:
+    unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
+    stop = " (stopped at the spending cap)" if a["stopped"] else ""
+    return (f"Direct transcription ({a['model']}): {a['read']} pages read, "
+            f"{a['cached']} from cache{unread}{stop}; {a['tokens_in']} tokens in, "
+            f"{a['tokens_out']} out, ${a['usd']:.4f} for these pages, "
+            f"${a['spent']:.4f} spent this run")
+
+
+def _polish(a: dict, out_dir: Path) -> str:
+    unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
+    return (f"AI polish ({a['model']}): {a['read']} pages read, {a['cached']} from "
+            f"cache{unread}; {a['applied']} edits applied, {a['rejected']} rejected; "
+            f"${a['usd']:.4f} for these pages, ${a['spent']:.4f} spent this run")
+
+
+def _form_repair(a: dict, out_dir: Path) -> str:
+    return (f"AI form repair ({a['model']}): {a['regions']} unread regions, "
+            f"{a['proposed']} readings for review, {a['unresolved']} unresolved, "
+            f"{a['skipped']} skipped; {a['calls']} calls, {a['cached']} from cache, "
+            f"{a['failed']} failed (see review.json)")
+
+
+# One report line per AI step (reflow.steps.STEPS), from the step's stats and the output folder.
+REPORTS: dict[str, Callable[[dict, Path], str]] = {
+    "assist": _transcription, "label_assist": _label_assist, "structure_assist": _structure_assist,
+    "scan_fields": _scan_fields, "direct": _direct, "polish": _polish, "page_vision": _page_vision,
+    "form_repair": _form_repair,
+}
+
+
 def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> None:
     """Print one conversion's Summary (the lines in design.md's Usage). Reads Summary
     attributes only, so a missing field is an AttributeError; a line whose value is zero or
@@ -330,67 +408,9 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
                       "description")
     for e in s.alt_text_errors[:5]:
         err.print(f"[yellow]  {e}[/yellow]")
-    if s.assist:
-        a = s.assist
-        console.print(f"AI transcription ({a['provider']}): {a['drafted']} drafted, "
-                      f"{a['cached']} from cache, {a['failed']} failed (see review.json)")
-    if s.structure_assist:
-        a = s.structure_assist
-        console.print(f"AI structure assist ({a['model']}): {a['accepted']} lines turned into "
-                      f"paragraphs, {a['confirmed']} headings kept, {a['none']} unsure, "
-                      f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
-                      f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left to the rules "
-                      "(see review.json)")
-    if s.scan_fields:
-        a = s.scan_fields
-        if a["mode"] == "assist":
-            console.print(f"AI scan-field assist ({a['model']}): {a['injected']} fields on "
-                          f"{a['pages']} scanned pages, {a['certain']} sure from the rules, "
-                          f"{a['accepted']} accepted, {a['none']} none, {a['dropped']} printed text, "
-                          f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
-                          f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left out "
-                          "(see review.json)")
-        else:
-            left = f"; {a['doubtful']} doubtful places left out (--assist-scan-fields asks the model)" \
-                if a["doubtful"] else ""
-            broke = f"; {a['errors']} pages skipped after an error (see review.json)" if a.get("errors") else ""
-            console.print(f"Scan fields: {a['injected']} fields on {a['pages']} scanned pages "
-                          f"(see review.json){left}{broke}")
-    if s.label_assist:
-        a = s.label_assist
-        console.print(f"AI label assist ({a['model']}): {a['accepted']} captions chosen, "
-                      f"{a['confirmed']} rules' guesses kept, {a['none']} none, {a['rejected']} rejected by the page, "
-                      f"{a['cached']} from cache, {a['calls']} calls, {a['failed']} failed, "
-                      f"{a['skipped']} left to the rules (see review.json)")
-    if s.page_vision:
-        a = s.page_vision
-        waiting = (f"; {a['pending']} waiting for review (reflow review {out_dir})"
-                   if a["pending"] else "")
-        console.print(f"AI page check: {a['pages']} pages read ({a['cached']} from cache, "
-                      f"{a['calls']} calls, {a['failed']} failed, {a['answers_rejected']} answers "
-                      f"rejected, {a['skipped']} skipped); {a['proposals']} heading proposals: "
-                      f"{a['applied']} applied, {a['rejected']} rejected, {a['stale']} stale"
-                      f"{waiting}")
-    if s.direct:
-        a = s.direct
-        unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
-        stop = " (stopped at the spending cap)" if a["stopped"] else ""
-        console.print(f"Direct transcription ({a['model']}): {a['read']} pages read, "
-                      f"{a['cached']} from cache{unread}{stop}; {a['tokens_in']} tokens in, "
-                      f"{a['tokens_out']} out, ${a['usd']:.4f} for these pages, "
-                      f"${a['spent']:.4f} spent this run")
-    if s.polish:
-        a = s.polish
-        unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
-        console.print(f"AI polish ({a['model']}): {a['read']} pages read, {a['cached']} from "
-                      f"cache{unread}; {a['applied']} edits applied, {a['rejected']} rejected; "
-                      f"${a['usd']:.4f} for these pages, ${a['spent']:.4f} spent this run")
-    if s.form_repair:
-        a = s.form_repair
-        console.print(f"AI form repair ({a['model']}): {a['regions']} unread regions, "
-                      f"{a['proposed']} readings for review, {a['unresolved']} unresolved, "
-                      f"{a['skipped']} skipped; {a['calls']} calls, {a['cached']} from cache, "
-                      f"{a['failed']} failed (see review.json)")
+    for step in STEPS:
+        if stats := getattr(s, step.key):
+            console.print(REPORTS[step.key](stats, out_dir))
     r = s.review
     if r["errors"] or r["warnings"]:
         errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"

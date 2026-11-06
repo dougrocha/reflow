@@ -344,6 +344,21 @@ def test_build_info_is_the_public_part_of_a_build(tmp_path):
     assert str(tmp_path) not in json.dumps(info)
 
 
+def test_build_info_lists_every_step_that_ran_in_registry_order_form_repair_included(tmp_path):
+    data = tmp_path / "doc"
+    data.mkdir()
+    meta = {"form_repair": {"model": "qwen3-vl:8b", "proposed": 3, "unresolved": 1, "calls": 5,
+                            "skipped": 2}}
+    (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
+    opts = provenance.options_record(Options(
+        assist_page_vision=True, assist_form_repair=True, assist_scan_fields=True,
+        assist_provider="anthropic", assist_form_repair_max_calls=9))
+    info = provenance.build_info({"options": opts, "source": {}}, data)
+    assert [step["step"] for step in info["ai"]] == ["Scanned-form fields", "Page vision", "Form repair"]
+    assert info["ai"][-1] == {"step": "Form repair", "provider": "ollama", "model": "qwen3-vl:8b",
+                              "answers": 4, "sent": 5, "cap": 9, "unasked": 2}
+
+
 def test_a_direct_build_records_what_its_transcript_cost(tmp_path):
     """--engine direct (#276): the model, the pages read and left unread, and the tokens, dollars
     and seconds per page and in all, in build_info and in the record docs:build writes."""
