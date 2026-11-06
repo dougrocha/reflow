@@ -1,4 +1,4 @@
-"""Sections: nest the flat reading order under its headings, once (phase-next U21; #59).
+"""Sections: nest the flat reading order under its headings, once.
 
 Contents nesting (render.toc.toc_entries), chunking (render.chunks.opens_top_section) and "Show on
 page" (the page sidecar's `sections`, render.sidecars) all read the SECTION nodes.
@@ -8,9 +8,9 @@ its first child is the heading (heading_of), the rest are
 the nodes up to the next heading of the same or a higher level, with lower-level sections
 nested. Nodes before the first heading stay at the top level. Artifacts stay where they
 are (they are filtered by every consumer already). Sections cross pages freely; the
-renderer splits them per page (see render.html, U21).
+renderer splits them per page (see render.chunks).
 
-Consumers switch from `doc.root.children` to `doc.flow()` (reflow.model.Document.flow).
+Consumers read `doc.flow()` (reflow.model.Document.flow), not `doc.root.children`.
 """
 
 from __future__ import annotations
@@ -50,19 +50,6 @@ def heading_of(section: Node) -> Node:
             or section.children[0].role.value not in HEADING_LEVELS):
         raise ValueError(f"SECTION {section.id!r} must have a heading as its first child")
     return section.children[0]
-
-
-def section_of(root: Node, node_id: str) -> Node | None:
-    """The innermost SECTION holding the node, or None at the top level."""
-    def find(parent: Node, enclosing: Node | None) -> tuple[Node | None] | None:
-        for child in parent.children:
-            if child.id == node_id:
-                return (enclosing,)
-            if child.role == Role.SECTION and (hit := find(child, child)):
-                return hit
-        return None
-    hit = find(root, None)
-    return hit[0] if hit else None
 
 
 def _content(section: Node, page: int):

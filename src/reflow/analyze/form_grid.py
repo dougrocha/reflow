@@ -1,4 +1,4 @@
-"""A printed form drawn as one ruled grid is read as a form, not as a table (#281).
+"""A printed form drawn as one ruled grid is read as a form, not as a table.
 
 Some printed forms (an ADA dental claim, a CMS-1500 claim) rule their whole page into boxes:
 each box holds a numbered caption in its top-left corner ("12. Policyholder/Subscriber Name")

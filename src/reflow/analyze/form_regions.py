@@ -1,4 +1,4 @@
-"""Where a page's text was not read, and what a targeted reread of it should be asked (#253).
+"""Where a page's text was not read, and what a targeted reread of it should be asked.
 
 Whole-page transcription can drop a form's small field labels, and OCR can miss a band of them
 outright: on a scan of the ADA dental claim form, Tesseract reads fields 1 to 23 and the rows
@@ -27,8 +27,8 @@ field numbers missing from the page's sequence that fall inside it (`expected`),
 its rules make, and the controls the rules found inside it.
 
 Bounds. A region taller than MAX_SHARE of the page is not read (`too-large`): a band that
-size is a whole form, which the issue's table-collapse failure shows a model reads worse than
-its parts. At most MAX_PER_PAGE regions per page and `max_regions` per document, the gaps with
+size is a whole form, which a model reads worse than its parts (it collapses the form into a
+table). At most MAX_PER_PAGE regions per page and `max_regions` per document, the gaps with
 the most unread glyphs first; the rest are `budget`.
 """
 
@@ -293,7 +293,6 @@ def _lines(texts: Sequence[Text]) -> tuple[str, ...]:
 
 
 def field_ids(texts: Sequence[Text]) -> list[tuple[str, BBox]]:
-    """Each numbered field label the page's text holds, with its box."""
     out = []
     for t in texts:
         for m in FIELD_ID.finditer(t.text):

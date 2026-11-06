@@ -101,7 +101,6 @@ def offsets_chunk(pages: list[PageContent], dropped: dict[tuple[int, int], str],
 
 def offsets_of(pages: list[PageContent], reasons: dict[int, str], body: float,
                executor: Executor, jobs: int) -> Counter:
-    """The whole document's hanging indents, summed in page order."""
     ranges = chunk_ranges(len(pages), None, jobs)
     futures = []
     try:

@@ -1070,7 +1070,6 @@ class _Planner:
         return None
 
     def _title_above(self, top: float) -> Line | None:
-        """The nearest section title above `top`."""
         titles = [l for l in self.lines if not l.rotated and l.bottom <= top + 2 and _is_section_title(l)]
         return max(titles, key=lambda l: l.bottom, default=None)
 
@@ -1463,8 +1462,7 @@ class PageForms:
     grids: list[form_grid.FormGrid]
 
 
-def _read_grids(regions: list[form_grid.Region], kept: list[Line], plan: FormPlan | None,
-                first: int) -> list[form_grid.FormGrid]:
+def _read_grids(regions: list[form_grid.Region], plan: FormPlan | None, first: int) -> list[form_grid.FormGrid]:
     """Each form region as its nodes (see analyze.form_grid): its text lines, and the fields and
     fieldsets the form planner placed in its boxes (the planner's tables from `first` on)."""
     grids = []
@@ -1476,8 +1474,8 @@ def _read_grids(regions: list[form_grid.Region], kept: list[Line], plan: FormPla
     return grids
 
 
-def plan_page(page: PageContent, regions: list[form_grid.Region], region_lines: list[Line],
-              kept: list[Line], lines: list[Line], tables: list[TableData]) -> PageForms:
+def plan_page_forms(page: PageContent, regions: list[form_grid.Region], region_lines: list[Line],
+                    kept: list[Line], lines: list[Line], tables: list[TableData]) -> PageForms:
     """Form fields and form grids of one page. `regions` are the form-layout grids found among the
     page's ruled tables and `region_lines` the lines inside them; `kept` are the lines still in
     play after the tables, `lines` those left in the flow. Region lines join both for the
@@ -1512,11 +1510,11 @@ def plan_page(page: PageContent, regions: list[form_grid.Region], region_lines: 
                           [l for l in lines if id(l) not in bars], tables + walls)
         tables = plan.tables[:len(tables)]
         lines = [l for l in lines if id(l) not in plan.consumed]
-        grids = _read_grids(regions, kept, plan, len(tables))
+        grids = _read_grids(regions, plan, len(tables))
     elif regions:
         for region in regions:
             region.lines = [l for l in kept if form_grid.in_region(l, region)]
-        grids = _read_grids(regions, kept, None, len(tables))
+        grids = _read_grids(regions, None, len(tables))
     if grids:
         kept = [l for l in kept if not form_grid.in_any_region(l, regions)]
         lines = [l for l in lines if not form_grid.in_any_region(l, regions)]

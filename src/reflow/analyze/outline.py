@@ -1,4 +1,4 @@
-"""Heading levels from printed section numbers (#92).
+"""Heading levels from printed section numbers.
 
 `heading_levels` ranks heading styles by size, so "3.1 CAD SYSTEM" at 14 pt and "3.2 INTERFACES"
 at 11 pt bold could never be siblings. In a document that numbers its sections the number says

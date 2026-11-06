@@ -1,6 +1,5 @@
 """Ruled boxes of text: a rectangle the page rules around a few blocks of text (an address box, a
-"Fee / Pay to" panel, a "Key points" group) is published as one group, not as loose paragraphs
-(#170).
+"Fee / Pay to" panel, a "Key points" group) is published as one group, not as loose paragraphs.
 
 A box is drawn one of three ways, the first two read from the page's rules:
   * a frame: one drawing of at most FRAME_PATHS stroked paths and no fill (a rectangle, or its
@@ -8,7 +7,7 @@ A box is drawn one of three ways, the first two read from the page's rules:
   * a band: the only two horizontal rules of their span (within SPAN_TOL) on the page, one above
     the other, at least BAND_WIDTH wide. A span ruled three times or more is a table's rules or a
     column's separators, not a box, and a top rule with text sitting on it is an underline. On a born-digital page the rules are its vector drawings;
-    on a scanned page they are the page scan's rule regions (extract.scan, #81);
+    on a scanned page they are the page scan's rule regions (extract.scan);
   * a fill: a tinted rectangle behind the text (a callout), which the page paints as a filled
     box with no rule round it. It is a box only when it is clearly smaller than the page, no
     other fill of the page repeats its colour and width (a table's stripes), and it holds the

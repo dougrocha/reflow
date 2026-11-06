@@ -21,7 +21,7 @@ from reflow.model import BBox
 
 
 # Vertical whitespace crossed by no line separates columns when it is this wide (points): the
-# 8 pt of earlier versions, less a margin for rounding of the glyph boxes. A narrower gap (down
+# 8 pt, less a margin for rounding of the glyph boxes. A narrower gap (down
 # to MIN_GUTTER_EM font sizes: a directory's narrow columns) must have text on both sides, since
 # table cells sit just as close together.
 WIDE_GUTTER = 7.5
@@ -48,9 +48,6 @@ MIN_COLUMN_WORDS = 2
 # A crossing line this share of the region's width is a full-width break between bands; a
 # shorter one is text of a column (a title, a form row), kept with the column it mostly overlaps.
 FULL_WIDTH_SHARE = 0.6
-
-
-# A centred block is set larger than the body text (a title or a heading).
 
 
 # A gutter that partial lines cross (lines that are neither full-width breaks nor part of a band)
@@ -99,7 +96,6 @@ def empty_gaps(intervals: list[tuple[float, float]], min_gap: float) -> list[tup
 
 
 def _in_ruled(line: Line, ruled: Sequence[BBox]) -> bool:
-    """Whether the middle of `line` sits inside one of the ruled boxes."""
     cx, cy = (line.x0 + line.x1) / 2, (line.top + line.bottom) / 2
     return any(b[0] - 2 <= cx <= b[2] + 2 and b[1] - 2 <= cy <= b[3] + 2 for b in ruled)
 
@@ -326,8 +322,6 @@ def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, 
 
 
 def _same_baseline(a: Line, b: Line) -> bool:
-    """Whether two lines sit on one baseline: their tops and bottoms agree to a fraction of the
-    line height."""
     tol = FORM_ROW_TOL * min(a.height, b.height)
     return abs(a.top - b.top) <= tol and abs(a.bottom - b.bottom) <= tol
 

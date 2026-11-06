@@ -22,7 +22,7 @@ BAR_ROW_MAX = 2  # bars side by side in one row: a form's two columns
 
 def mark_section_bars(tables: list[TableData], fields: dict[tuple[int, int, int], list[Node]],
                       lines: Sequence[Line]) -> None:
-    """Mark the section bars of the form tables (#163): a wide cell over more than one column of
+    """Mark the section bars of the form tables: a wide cell over more than one column of
     the grid, with no control, whose text is
     one or two lines that start in bold ("HEADER INFORMATION", "OTHER COVERAGE (Mark applicable
     box ...)") titles the fields under it, in a table whose other cells mostly start in the

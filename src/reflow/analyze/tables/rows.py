@@ -102,8 +102,9 @@ def join_signs(lines: list[Line]) -> list[Line]:
 def split_merged(lines: list[Line], minimum: int = MIN_MERGED_FIGURES,
                   flags: bool = False) -> list[Line]:
     """A line that holds a row's figures only ("5,131.6 6,126.9 5,362.2"), or a checklist's marks
-    only ("● ● ●"): the extractor ran the columns of the row together. It is cut into one line per figure. Each figure is as wide as
-    its characters; the gaps between them share what is left of the line's width."""
+    only ("● ● ●"): the extractor ran the columns of the row together. It is cut into one line
+    per figure. Each figure is as wide as its characters; the gaps between them share what is
+    left of the line's width."""
     out: list[Line] = []
     for line in lines:
         words = _figures_of(line.text.split())

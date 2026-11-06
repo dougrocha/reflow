@@ -64,12 +64,12 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     """What the PDF's own structure and the other engines say about the tree, as facts; and
     the title, chosen from the same evidence and written to `root.attrs["title"]`.
 
-    The title (reflow.analyze.title, #49): the metadata title, the first bookmark when it
+    The title (reflow.analyze.title): the metadata title, the first bookmark when it
     points at page 1, the top heading of the first page with headings, Docling's title and
     the file name are scored; the winner is the title, the root ledger says which one won
     (Fact "title", data.origin, which Summary.title_origin reads) and why a weak one is
     doubtful ("title-suspect"). A heading that wins becomes the tree's H1 and the headings
-    under it move up a level, as before; a metadata or bookmark title leaves the tree alone.
+    under it move up a level; a metadata or bookmark title leaves the tree alone.
 
     The tag tree and the bookmarks are then fused into the tree (`fuse`): facts on the nodes
     they confirm or dispute, and the alt text and header scopes they state. The link
@@ -93,7 +93,7 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
                                {"origin": choice.origin, "score": round(choice.score, 2),
                                 "pages": choice.pages}))
     witnesses: list[Witness] = []
-    tagged = shared_tags(run)             # one bounded, failure-safe read, shared with #58
+    tagged = shared_tags(run)             # one bounded, failure-safe read, shared with order_evidence
     if tagged:
         tags = TagWitness(tagged)
         witnesses.append(tags)
@@ -138,7 +138,7 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
     return node
 
 
-# Tagged headings (#43). A tag tree is believed about headings when, over the blocks it covers
+# Tagged headings. A tag tree is believed about headings when, over the blocks it covers
 # and has a role for, at least TAG_AGREE_SHARE sit in the same kind (heading or text) as ours,
 # it names a heading, and its headings are not all one level (when there are TAG_LEVELS_MIN or
 # more of them): a tree that tags everything /P, or every heading /H1, is an export default,
@@ -209,7 +209,6 @@ def _believe_tags(pairs: Sequence[tuple[Node, Claim]]) -> tuple[bool, str]:
     agree = sum(KIND.get(n.role) == KIND.get(c.role) for n, c in pairs)
     if agree < TAG_AGREE_SHARE * len(pairs):
         return False, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
-    levels = {c.attrs.get("level") for c in heading_claims if not c.attrs.get("generic")}
     if _flat(heading_claims):
         return True, f"the tag tree agrees with {agree} of {len(pairs)} blocks, but gives every heading the same level"
     return True, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
@@ -300,7 +299,7 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
                     node.attrs.setdefault("why", []).append(
                         f"paragraph: {reason} (the tag tree has it as a heading)")
                 continue
-            # Nor a sentence: a flyer's offer tagged /H3 is not navigation (#159).
+            # Nor a sentence: a flyer's offer tagged /H3 is not navigation.
             if was == Role.P and is_sentence(node.text):
                 node.attrs.setdefault("why", []).append(
                     "paragraph: a sentence (the tag tree has it as a heading)")
@@ -462,7 +461,7 @@ def match_claims(nodes: Sequence[Node], claims: Sequence[Claim]) -> list[Match]:
     """Pair each node that has a bbox with the claims covering it (share >= MATCH_SHARE of
     the smaller box). A claim may cover several nodes (a tagged /P the heuristics split in
     two) and a node several claims (two tagged /P the heuristics joined); both are kept, the
-    best (highest IoU) first. The order comparison (#58) works on the pairs."""
+    best (highest IoU) first. The order comparison works on the pairs."""
     matches = []
     boxes = [(claim, claim.bbox) for claim in claims]
     for node in nodes:
@@ -681,7 +680,7 @@ _FILE_ALT = re.compile(r"^[\w\- .()]*\.(png|jpe?g|gif|bmp|tiff?|svg|webp|emf|wmf
 
 def useful_alt(alt: object) -> str | None:
     """The alt text if it says something: not empty, not a generic word ("image", "figure"),
-    not a file name, not "untitled" or "image 3". None otherwise."""
+    not a file name, not "untitled" or "image 3"."""
     if not isinstance(alt, str):
         return None
     text = " ".join(alt.split())

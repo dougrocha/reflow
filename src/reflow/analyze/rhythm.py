@@ -77,7 +77,6 @@ class Rhythm:
         return cls(float(pitch)) if pitch is not None else None
 
     def is_leading(self, prev: Line, line: Line) -> bool:
-        """Whether `line` sits under `prev` in its column at the page's leading."""
         return (_same_column(prev, line)
                 and abs((line.bottom - prev.bottom) - self.pitch) <= MODE_TOL * self.pitch)
 
