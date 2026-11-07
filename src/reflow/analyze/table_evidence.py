@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from reflow.analyze.headings import ROW_TWIN
-from reflow.model import HEADING_ROLES, Node, Role
+from reflow.model import HEADING_ROLES, BBox, Node, Role
 from reflow.text_quality import squash
 
 # Punctuation around a value that isn't part of it: "(12.5)," → "12.5". Signs, decimal
@@ -242,10 +242,10 @@ def _callout_label(heading: Node, siblings: Sequence[Node]) -> bool:
 
 def demoted_headings(siblings: Sequence[Node]) -> dict[int, str]:
     """Flag a paragraph that the row-grid rule (headings.ROW_TWIN) kept from being a heading
-    while two or more headings of its style (the same set_apart) sit on its page, one of them
-    starting at its left edge: the style marks the entries of that column, so the grid rule
-    probably took a name in the next column for a twin on its row. A true grid of labels has
-    no headings in its style beside it."""
+    when the twin beside it on its row is itself a heading of its style (the same set_apart),
+    and a heading of that style starts at its left edge: a column of entries whose name sits
+    level with a name in the next column. In a true grid of labels the row's twins are
+    paragraphs too."""
     styled: dict[tuple, list[Node]] = {}
     for node in siblings:
         if node.role in HEADING_ROLES and node.bbox and node.attrs.get("set_apart"):
@@ -256,10 +256,17 @@ def demoted_headings(siblings: Sequence[Node]) -> dict[int, str]:
             continue
         if not any(ROW_TWIN in w for w in node.attrs.get("why", []) if isinstance(w, str)):
             continue
-        peers = styled.get((node.page, node.attrs["set_apart"]), [])
-        if len(peers) >= 2 and any(abs(p.bbox[0] - node.bbox[0]) <= 1 for p in peers):
+        peers = [p for p in styled.get((node.page, node.attrs["set_apart"]), [])
+                 if p.bbox]
+        if (any(_same_row(node.bbox, p.bbox) for p in peers)
+                and any(abs(p.bbox[0] - node.bbox[0]) <= 1 for p in peers)):
             warnings[id(node)] = "demoted-heading"
     return warnings
+
+
+def _same_row(a: BBox, b: BBox) -> bool:
+    """Whether two boxes share more than half the height of the first."""
+    return min(a[3], b[3]) - max(a[1], b[1]) > 0.5 * (a[3] - a[1])
 
 
 def _nearby_headings(left: Node, right: Node) -> bool:

@@ -115,28 +115,32 @@ GRID_WHY = ["paragraph: not a heading (same style beside it on the row (a grid o
 
 
 def test_a_name_the_row_grid_rule_demoted_among_headings_in_its_style_is_flagged():
-    """A directory page: provider names are bold h5 entries in three columns; one name sits
-    level with a name in the next column, and the row-grid rule made it a paragraph."""
+    """A directory page: provider names are bold h5 entries in columns. Reddymasu sits level
+    with Randolph, a heading in the column to its left, and the row-grid rule made it a
+    paragraph; Reddy above it in its own column is a heading."""
     def entry(text, x, y, role=Role.H5, why=()):
-        return Node(role, text=text, page=1000, bbox=(x, y, x + 140, y + 12),
+        return Node(role, text=text, page=1000, bbox=(x, y, x + 140, y + 12.3),
                     attrs={"set_apart": "bold", "why": list(why)})
 
+    randolph = entry("Randolph, Adam C, MD (M)", 40.6, 151.7)
     reddy = entry("Reddy, Sudhakar A, MD (M)", 220.84, 69.6)
     demoted = entry("Reddymasu, Savio C, MD (M)", 220.84, 148.0, Role.P, GRID_WHY)
-    luna = entry("Rodriguez Luna, Hector, MD (M)", 220.84, 484.9)
-    other_column = entry("Sand, Bruce S, DO (M)", 401.08, 250.3, Role.P, GRID_WHY)
-    assert demoted_headings([reddy, demoted, luna, other_column]) == {id(demoted): "demoted-heading"}
-    # one heading in that style is not a column of entries
+    assert demoted_headings([randolph, reddy, demoted]) == {id(demoted): "demoted-heading"}
+    # no heading on its row, or none at its left edge: no evidence against the grid rule
     assert demoted_headings([reddy, demoted]) == {}
+    assert demoted_headings([randolph, demoted]) == {}
 
 
-def test_a_grid_of_labels_with_no_headings_in_its_style_is_not_flagged():
-    labels = [Node(Role.P, text=t, page=1, bbox=(x, 100, x + 60, 112),
-                   attrs={"set_apart": "bold", "why": GRID_WHY})
-              for t, x in (("Name", 36), ("Date", 120), ("Phone", 204))]
-    title = Node(Role.H2, text="Applicant", page=1, bbox=(36, 60, 120, 76),
-                 attrs={"set_apart": "size"})
-    assert demoted_headings([title, *labels]) == {}
+def test_a_grid_of_labels_is_not_flagged_beside_headings_in_its_style():
+    """A form: bold section headings at the left margin, and a bold row of labels starting
+    there too. The labels' twins on the row are labels, not headings."""
+    def bold(role, text, x, y, why=()):
+        return Node(role, text=text, page=1, bbox=(x, y, x + 60, y + 12),
+                    attrs={"set_apart": "bold", "why": list(why)})
+
+    headings = [bold(Role.H3, "Applicant details", 36, 60), bold(Role.H3, "Contact details", 36, 200)]
+    labels = [bold(Role.P, t, x, 100, GRID_WHY) for t, x in (("Name", 36), ("Date", 120), ("Phone", 204))]
+    assert demoted_headings([*headings, *labels]) == {}
 
 
 def test_heading_fragments_flag_bare_numbers_and_adjacent_label_parts():
