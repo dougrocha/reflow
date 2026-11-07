@@ -1,4 +1,4 @@
-"""The review queue, read from the ledger (phase-next U3). `queue` scores and reads it.
+"""The review queue, read from the ledger. `queue` scores and reads it.
 
 An item is produced for:
   * every node whose ledger holds a fact with a severity (CODES[code].severity);
@@ -12,11 +12,10 @@ page with an error page item, then one with a warning page item, then the lowest
 the page, the larger share of its nodes below their threshold, and the page number), each page's
 own item before its nodes' items in document order.
 
-The item shape is review.json's, kept compatible with web/src/lib/review.ts, plus `label`
-and `reasons` so the web no longer maps codes to labels itself:
+The item shape is review.json's, as web/src/lib/review.ts reads it:
 
     {"id", "severity", "role", "page", "confidence", "source",
-     "needs": <error code or None>, "warn": <warning code or None>,   # compatibility
+     "needs": <error code or None>, "warn": <warning code or None>,   # read by the web
      "label": CODES[code].label, "reasons": [labels...], "text", "bbox", "pageSize",
      "targets": [{"code", "box"}...],                                  # targets_of
      "boxes": [[x0, top, x1, bottom]...],                              # page items only
@@ -27,7 +26,7 @@ and `reasons` so the web no longer maps codes to labels itself:
                       "anchor", "before", "after", "id"}],
      "group": {"nodeIds": [...], "boxes": [...]}}                      # collapsed items only
 
-A reviewer's dismissal (decisions.apply puts the fingerprints in doc.meta["decisions"]) removes a
+A reviewer's dismissal (decisions_apply.apply records it in the Document's decisions ledger) removes a
 finding before an item is formed: its worst fact, `needs`/`warn`, reasons, targets and suggestions
 are those of the findings left, and an item with none left is not published. A decision that no
 longer matches the page is an item of its own, `decision:<id>`, role "decision", with the page and
@@ -43,9 +42,6 @@ CONTEXT_CHARS characters of text on each side, and an `id` (16 hex over was|now|
 A target is a place a reviewer must look, tagged with the code of the fact that found it. A
 page item's bbox is the union of its targets (None without any) and `boxes` lists the same
 boxes for readers that do not know codes; a node item's bbox stays the node's own box.
-
-`needs`/`warn` stay for one phase so the existing web and tests keep working; the web
-switches to `label` in U31 and the two fields go in the phase after.
 """
 
 from __future__ import annotations
@@ -64,7 +60,7 @@ from reflow.analyze.language import resolve_language
 ReviewItem = dict[str, Any]
 ReviewTarget = dict[str, Any]   # {"code": str, "box": [x0, top, x1, bottom]}, page points
 
-# The old short names of the error codes, kept in `needs` for one phase.
+# The short names of the error codes that `needs` carries.
 NEEDS_NAMES = {"alt-missing": "alt", "label-missing": "label", "ocr-missing": "ocr",
                "title-suspect": "title", "extract-forbidden": "extract"}
 LOW_CONFIDENCE = "low-confidence"
@@ -100,8 +96,9 @@ def _trust(page: int, severity: str | None,
 
 
 def dismissed_of(doc: Document) -> frozenset[str]:
-    """The fingerprints a reviewer dismissed (decisions.apply puts them in the model)."""
-    return frozenset((doc.meta.get("decisions") or {}).get("dismissed") or ())
+    """The fingerprints a reviewer dismissed, from the ledger decisions_apply.apply put in the model."""
+    ledger = doc.decisions_ledger
+    return frozenset(d["finding"] for d in ledger["dismissed"]) if ledger else frozenset()
 
 
 def _live(scope: list[Any], facts: Iterable[Fact], dismissed: frozenset[str]) -> list[Fact]:
@@ -145,7 +142,7 @@ def _union(targets: list[ReviewTarget]) -> list[float] | None:
 
 
 def _compat(facts: list[Fact]) -> tuple[str | None, str | None]:
-    """The `needs` and `warn` fields of the old shape, from a ledger."""
+    """The `needs` and `warn` fields, from a ledger."""
     needs = next((f.code for f in facts if _severity(f) == "error"), None)
     warn = next((f.code for f in facts if _severity(f) == "warning"), None)
     return (NEEDS_NAMES.get(needs) if needs else None), warn
@@ -238,7 +235,7 @@ def items(doc: Document) -> list[ReviewItem]:
 
 def _collapse(items: list[ReviewItem]) -> list[ReviewItem]:
     """One warning per page and reason for repeated uncertain or unreadable text, and one error
-    per page and code for unread figures (#84), whose `group.boxes` keep every crop a target.
+    per page and code for unread figures, whose `group.boxes` keep every crop a target.
 
     Keep the first node's id and box so existing inspector links still select a real node.
     The member ids let the inspector associate every other block with the same queue item.

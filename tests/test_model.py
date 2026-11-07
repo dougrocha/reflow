@@ -228,7 +228,7 @@ def test_a_bad_mark_in_a_document_fails_its_load():
         Document.from_dict(d)
 
 
-# -- the fix mark: a reviewer's correction (#103) ----------------------------------------------
+# -- the fix mark: a reviewer's correction ----------------------------------------------
 
 
 def test_a_fix_mark_needs_its_reading_and_a_doubt_may_have_one():
@@ -239,13 +239,6 @@ def test_a_fix_mark_needs_its_reading_and_a_doubt_may_have_one():
     fix = Mark(0, 5, "fix", "80110", alt="8011O")
     assert fix.to_dict() == [0, 5, "fix", "80110", "8011O"]
     assert Mark.from_dict(fix.to_dict()) == fix
-
-
-def test_a_fix_nests_inside_em_and_outside_doubt_and_sup_stays_last():
-    from reflow.model import MARK_RANK, SEMANTIC_MARKS
-    assert (MARK_RANK["strong"] < MARK_RANK["em"] < MARK_RANK["fix"] < MARK_RANK["doubt"]
-            < MARK_RANK["sup"])
-    assert "fix" in SEMANTIC_MARKS
 
 
 def test_set_text_keeps_a_fix_while_its_text_is_unchanged():

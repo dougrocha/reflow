@@ -1,4 +1,4 @@
-"""Applying a reviewer's decisions to a conversion without converting it again (#105).
+"""Applying a reviewer's decisions to a conversion without converting it again.
 
 `rerender(out, store)` replays the store on the model the conversion in `out` saved, and
 publishes the result in its place, through the same `convert` a full build runs: the saved model
@@ -15,12 +15,11 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from reflow import saved, stagecache
+from reflow import identity, saved
 from reflow.convert import Summary, convert
 from reflow.names import DOCUMENT_JSON, ORIGINAL_PDF
 from reflow.run import Options, Progress
 
-REASONS = ("pdf", "options", "code", "tools", "record", "model")
 # The options a caller can say a full conversion would run with (`reflow rerender --source`):
 # the ones docs:build sets (REFLOW_ENGINE, REFLOW_ALT_TEXT).
 EXPECTED = ("engine", "alt_text")
@@ -32,7 +31,7 @@ class NoConversion(Exception):
 
 class CannotRerender(Exception):
     """The saved model is not the one a full conversion would build (exit 4): `reason` is one of
-    REASONS, `detail` says what moved."""
+    pdf, options, code, tools, record or model, `detail` says what moved."""
 
     def __init__(self, reason: str, detail: str) -> None:
         super().__init__(f"{reason}: {detail}")
@@ -54,7 +53,7 @@ def _options(recorded: dict, store: Path, cache: Path | None) -> dict:
 
 def _refusal(record: dict, kwargs: dict, pdf: Path) -> CannotRerender | None:
     """What differs between the recorded model and the one a conversion would build now."""
-    if stagecache.source_hash(pdf) != record["source"]["sha256"]:
+    if identity.file_sha256(pdf) != record["source"]["sha256"]:
         return CannotRerender("pdf", f"{ORIGINAL_PDF} is not the PDF that was converted")
     now = saved.identify(pdf, Options(**kwargs))
     if now.model is None:
@@ -79,7 +78,7 @@ def _expected(record: dict, recorded: dict, source: Path, options: dict[str, str
     if source.name != Path(record["source"]["name"]).name:
         raise CannotRerender("pdf", f"the conversion was of {record['source']['name']}, "
                              f"not {source.name}")
-    if stagecache.source_hash(source) != record["source"]["sha256"]:
+    if identity.file_sha256(source) != record["source"]["sha256"]:
         raise CannotRerender("pdf", f"{source} is not the PDF that was converted")
     defaults = {f.name: f.default for f in dataclasses.fields(Options)}
     for name in EXPECTED:

@@ -11,7 +11,7 @@ import { validate } from "./schema";
 export type { ManifestChunk };
 
 /** How much transcript text a page has, for estimating how tall its transcript is. */
-export type PageText = {
+type PageText = {
   chars: number; // characters of text
   blocks: number; // paragraphs, headings, list items, table rows, figures, captions
   lines: number; // rows of text: a paragraph that breaks its lines counts each line
@@ -31,7 +31,7 @@ export type ManifestPage = {
 export type TocEntry = TocItem & { id: string };
 
 export type Manifest = Pick<PublishedManifest, "title" | "lang" | "dir" | "ltrLang" | "pageCount" |
-  "fillable" | "chunks" | "inlineChunks" | "tocComplete" | "imageWidths" | "titleFromFileName"> & {
+  "fillable" | "chunks" | "tocComplete" | "imageWidths" | "titleFromFileName" | "titleOnPage"> & {
   /** The original PDF, relative to the document base. */
   original: string | null;
   pages: ManifestPage[];
@@ -103,7 +103,7 @@ export function normalizeManifest(raw: unknown): Manifest {
       label: override.label ?? String(n + m.labelOffset),
       width: override.w ?? m.pageSize[0],
       height: override.h ?? m.pageSize[1],
-      image: m.images ? `pages/${String(n).padStart(4, "0")}.webp` : null,
+      image: m.imageWidths ? `pages/${String(n).padStart(4, "0")}.webp` : null,
       chunk: chunkFor.get(n) ?? "",
       text: { chars: count(chars), blocks: count(blocks), lines: count(lines) },
     });
@@ -118,10 +118,10 @@ export function normalizeManifest(raw: unknown): Manifest {
     pages,
     chunks: m.chunks,
     imageWidths: m.imageWidths,
-    inlineChunks: m.inlineChunks,
     fillable: m.fillable,
     tocComplete: m.tocComplete,
     titleFromFileName: m.titleFromFileName,
+    titleOnPage: m.titleOnPage,
     // "v" is the format number (2) unless the converter wrote a digest of the output into it.
     version: typeof m.v === "string" ? m.v : undefined,
     toc: m.toc.map((e) => ({ ...e, id: e.href.split("#")[1] ?? "" })),
@@ -157,7 +157,6 @@ export async function loadChunkPages(base: string, href: string,
   return pages;
 }
 
-/** The chunk that holds `page`. */
 export function chunkFor(manifest: Manifest, page: number): ManifestChunk | undefined {
   return manifest.chunks.find((c) => c.first <= page && page <= c.last);
 }

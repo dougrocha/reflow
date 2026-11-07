@@ -6,19 +6,18 @@ from __future__ import annotations
 
 import ctypes
 import math
-import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import NamedTuple
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.extract.fonts import LIGATURE_CODEPOINTS, _FontCache, _GlyphNames
+from reflow import geometry
+from reflow.extract.fonts import LIGATURE_CODEPOINTS, FontCache, GlyphNames, font_family
 from reflow.extract.lines import SOFT_HYPHEN
 from reflow.model import BBox
-from reflow.pdfobjects import displayed, displayed_angle, iter_objects
+from reflow.pdfobjects import displayed, displayed_angle, fill_colour, iter_objects
 
 # The widest stretch, in font sizes, with no glyph ink between two letters that a space pdfium
 # placed back inside the word may span and still not be a word gap (see _ink_gap). Ink to ink,
@@ -27,7 +26,7 @@ PHANTOM_SPACE_INK = 0.25
 
 
 @dataclass
-class _Char:
+class Char:
     ch: str
     x0: float
     top: float
@@ -51,7 +50,7 @@ class _Char:
     spread: bool = False
     gap_space: bool = False  # space_before inferred from the gap between runs (_run_break_is_space)
     # The gap before this letter holds the ink of a glyph pdfium gave no character (see
-    # phantom_space in _chars): its width says nothing about a word space.
+    # phantom_space in read_chars): its width says nothing about a word space.
     inked_gap: bool = False
 
 
@@ -62,19 +61,14 @@ def join_surrogates(high: int, low: int) -> int | None:
     return None
 
 
-def _same_box(a: BBox, b: BBox) -> bool:
+def same_box(a: BBox, b: BBox) -> bool:
     return all(abs(x - y) < 0.05 for x, y in zip(a, b))
 
 
 def _even_share(prev: BBox, box: BBox) -> bool:
     """Whether `box` starts where `prev` ends and is as wide: what pdfium gives the letters of
-    a run whose glyphs it could not place one by one (see _Char.spread)."""
+    a run whose glyphs it could not place one by one (see Char.spread)."""
     return abs(box[0] - prev[2]) < 0.01 and abs((box[2] - box[0]) - (prev[2] - prev[0])) < 0.01
-
-
-def _centre_inside(box: BBox, outer: BBox) -> bool:
-    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-    return outer[0] < cx < outer[2] and outer[1] < cy < outer[3]
 
 
 class _Run(NamedTuple):
@@ -108,20 +102,15 @@ SYMBOL_BOXES = {
 }
 
 
-@lru_cache(maxsize=None)
-def _symbol_boxes(font: str) -> dict[str, str]:
-    family = re.sub(r"[^a-z0-9]", "", font.rpartition("+")[2].lower())
-    return SYMBOL_BOXES.get(family, {})
+def symbol_box(font: str, ch: str) -> str | None:
+    """The box or mark a symbol font draws for the letter `ch` in its code, or None."""
+    return SYMBOL_BOXES.get(font_family(font), {}).get(ch)
 
 
-def _symbol_box(font: str, ch: str) -> str | None:
-    return _symbol_boxes(font).get(ch)
-
-
-def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
-           number: int = 0) -> Iterator[_Char | None]:
+def read_chars(page: pdfium.PdfPage, glyphs: GlyphNames | None = None,
+           number: int = 0) -> Iterator[Char | None]:
     """Yield characters in pdfium's order; None marks a line break. `glyphs` names the
-    ligature glyphs of characters pdfium cannot map (see _GlyphNames).
+    ligature glyphs of characters pdfium cannot map (see GlyphNames).
 
     Font, style, angle, size and ink are read once per text object, not once per character:
     a page of body text is a few hundred objects and some 5,000 characters, and each read is
@@ -130,7 +119,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
     left, bottom, right, top_edge = page.get_cropbox()
     rotation = page.get_rotation()
     width, height = right - left, top_edge - bottom
-    fonts = _FontCache()
+    fonts = FontCache()
     matrix = pdfium_c.FS_MATRIX()
     rect = pdfium_c.FS_RECTF()
     runs: dict[int, _Run] = {}  # text object address → what its characters share
@@ -245,7 +234,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
             if letters is None and (ch.isspace() or ch == "\x00"):
                 # pdfium reports the gap a ligature glyph leaves after its advance as a
                 # space drawn over that glyph. Inside a ligature it is not a word gap.
-                if lig_box is not None and _centre_inside(box_of(i), lig_box):
+                if lig_box is not None and geometry.centre_strictly_in(box_of(i), lig_box):
                     continue
                 space, space_at = True, i
                 continue
@@ -257,14 +246,14 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
             # pdfium draws an "fi" pair as two characters in one box (the ligature glyph's
             # advance); the second letter continues the first's glyph.
             continues = (letters is None and prev_ch == "f" and ch in "fil"
-                         and prev_box is not None and _same_box(box, prev_box))
+                         and prev_box is not None and same_box(box, prev_box))
             run = addressof(obj.contents) if obj else None  # the object's address
             info = runs.get(run) if run is not None else None
             if info is None:
                 info = read_run(i, obj)
                 if run is not None:
                     runs[run] = info
-            if letters is None and (box_glyph := _symbol_box(info.font, ch)):
+            if letters is None and (box_glyph := symbol_box(info.font, ch)):
                 ch = box_glyph
             inked_gap = (space and letters is None and ch.isalpha() and not info.rotated
                          and not info.invisible and phantom_space(space_at, box, run))
@@ -274,7 +263,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                       and ch.isalpha() and prev_ch.isalpha()
                       and _even_share(prev_box, box) and _same_origin(prev_i, i))
             for piece in (letters if letters is not None else ch):
-                yield _Char(
+                yield Char(
                     ch=piece, x0=box[0], top=box[1], x1=box[2], bottom=box[3],
                     size=info.size, bold=info.bold, italic=info.italic, font=info.font,
                     space_before=space, unicode_error=unicode_error and letters is None,
@@ -313,11 +302,12 @@ def _ink(obj) -> float:
     """How dark a text object's glyphs look on a white page: the fill colour's lightness scaled by
     its opacity. Black is 1, white 0, and a transparent watermark (black at 15% opacity) is 0.15.
     A text object with no fill colour of its own is black."""
-    r, g, b, a = (ctypes.c_uint() for _ in range(4))
-    if not pdfium_c.FPDFPageObj_GetFillColor(obj, r, g, b, a):
+    colour = fill_colour(obj)
+    if colour is None:
         return 1.0
-    lightness = (0.2126 * r.value + 0.7152 * g.value + 0.0722 * b.value) / 255
-    return round(a.value / 255 * (1 - lightness), 3)
+    r, g, b, a = colour
+    lightness = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+    return round(a / 255 * (1 - lightness), 3)
 
 
 # A fill colour is an accent only when it is clearly a colour: saturated (the gap between its
@@ -352,10 +342,10 @@ def _accent(obj) -> str:
     """The accent of a text object's fill colour; "" for an invisible (OCR) text layer."""
     if pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == 3:
         return ""
-    r, g, b, a = (ctypes.c_uint() for _ in range(4))
-    if not pdfium_c.FPDFPageObj_GetFillColor(obj, r, g, b, a) or a.value < 255:
+    colour = fill_colour(obj)
+    if colour is None or colour[3] < 255:
         return ""
-    return accent_of(r.value, g.value, b.value)
+    return accent_of(*colour[:3])
 
 
 def _char_angle(textpage, i: int, matrix) -> float:

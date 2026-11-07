@@ -2,24 +2,19 @@ from dataclasses import replace
 
 from reflow.extract.drawings import Drawing
 from reflow.extract.lines import Line
-from reflow.extract.tables.aligned import _layout_gutter, aligned_tables
-from reflow.extract.tables.cells import TableData
-from reflow.extract.tables.records import split_records
-from reflow.extract.tables.repair import (
+from reflow.analyze.tables.aligned import aligned_tables, layout_gutter
+from reflow.analyze.tables.records import split_records
+from reflow.analyze.tables.repair import (
     adopt_unheld,
     merge_tables,
     recase_cells,
     repair_ruled,
     unheld_lines,
 )
-from reflow.extract.tables.rows import _SANS, _join_signs
-from reflow.extract.tables.ruled import (
-    _is_entry_box,
-    _ruled_header_rows,
-    chart_grid,
-    find_tables,
-    page_frame,
-)
+from reflow.analyze.tables.rows import SANS_WIDTHS, join_signs
+from reflow.analyze.tables.vetoes import chart_grid, page_frame
+from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.ruled import find_tables, is_entry_box, ruled_header_rows
 from reflow.model import Role
 
 PAGE_WIDTH = 612.0
@@ -148,7 +143,7 @@ def test_a_six_point_gutter_between_schedule_and_column_is_found_exactly():
     left = _schedule(100.0)
     right = _schedule(100.0, codes=305.98, labels=328.0, numbers=(510.0, 543.0, 576.0))
     lines = left + right
-    gutter = _layout_gutter(lines, PAGE_WIDTH)
+    gutter = layout_gutter(lines, PAGE_WIDTH)
     assert gutter == (300.0, 305.98)
     tables = aligned_tables(1, lines, PAGE_WIDTH)
     assert len(tables) == 2
@@ -174,16 +169,16 @@ def test_two_columns_of_words_without_rules_are_not_a_table():
 def test_empty_form_boxes_are_dropped():
     ssn = [["Social security number"], ["", "", "", "", "", "", "", "", ""]]
     ein = [["Employer identification number", None, None], ["", "–", ""]]
-    assert _is_entry_box(ssn)
-    assert _is_entry_box(ein)
+    assert is_entry_box(ssn)
+    assert is_entry_box(ein)
 
 
 def test_a_table_with_data_is_kept():
-    assert not _is_entry_box([["Year", "Revenue"], ["2024", "$10"], ["Total", ""]])
+    assert not is_entry_box([["Year", "Revenue"], ["2024", "$10"], ["Total", ""]])
 
 
 def test_table_node_records_how_the_table_was_found():
-    from reflow.analyze.layout import table_node
+    from reflow.analyze.table_nodes import table_node
     node = table_node(TableData(1, (0, 0, 10, 10), [["Year", "Revenue"], ["2024", "$10"]],
                                 method="aligned", header_rows=1,
                                 why="aligned columns: 2 rows × 2 columns, 1 header row"))
@@ -228,10 +223,10 @@ def test_an_aligned_table_over_two_ruled_tables_does_not_join_them():
 def test_a_banner_over_column_names_is_two_header_rows():
     banner = [["BLUEVALUE RATES", None, None], ["AGE", "Plan A", "Plan C*"],
               ["65", "$222.67", "$178.66"], ["66", "$237.41", "$190.48"]]
-    assert _ruled_header_rows(banner) == 2
+    assert ruled_header_rows(banner) == 2
     # Column names that hold figures, or a first row of several cells, are not a banner.
-    assert _ruled_header_rows([banner[0], banner[2], banner[3]]) == 1
-    assert _ruled_header_rows(banner[1:]) == 1
+    assert ruled_header_rows([banner[0], banner[2], banner[3]]) == 1
+    assert ruled_header_rows(banner[1:]) == 1
 
 
 def _listing(x, top, name, address, phone, n=4):
@@ -338,8 +333,8 @@ def test_running_text_that_starts_with_a_number_is_not_a_row_code():
     lines = [_text(40.0, 100.0 + 10 * i, f"1992 and beyond line {i}", size=7.0)
              for i in range(3)]
     lines += [_text(40.0, 130.0, "Object Classification", size=7.0)]
-    from reflow.extract.tables.rows import _split_codes
-    split = _split_codes(lines)
+    from reflow.analyze.tables.rows import split_codes
+    split = split_codes(lines)
     assert [l.text for l in split] == [l.text for l in lines]
 
 
@@ -559,7 +554,7 @@ def test_a_spanning_heading_outside_the_cells_is_added_with_a_colspan():
 
 def test_cell_words_take_the_case_of_the_text_lines():
     # ADA dental claim form p1: the cells' reader maps small-capital glyphs one by one and
-    # gave "OTHER COVERAgE"; the text layer's /ActualText says "other coverage" (#164).
+    # gave "OTHER COVERAgE"; the text layer's /ActualText says "other coverage".
     grid = [[(100, 100, 250, 130), (250, 100, 400, 130)]]
     table = _ruled([["OTHER COVERAgE (Mark box) 4. Dental?", "Medical?"]], grid,
                    bbox=(100, 100, 400, 130))
@@ -766,7 +761,7 @@ def test_a_full_width_caption_does_not_hide_the_column_gutter_below_it():
     source = _text(50, 180.0, "Source: the sources listed in the text, with the results of the "
                               "comparison across the full width of the page for each model")
     lines = [caption] + left + right + [source]
-    assert _layout_gutter(lines, PAGE_WIDTH) is None
+    assert layout_gutter(lines, PAGE_WIDTH) is None
     tables = aligned_tables(1, lines, PAGE_WIDTH)
     assert tables
     for table in tables:
@@ -809,7 +804,7 @@ def test_numbered_list_items_in_a_label_column_are_entries_not_running_text():
 def _sans(x0, top, text, size=9.0, right=None):
     """A text segment as wide as the sans glyph table says, so an estimated word position
     inside it is exact (the extractor keeps no glyph positions)."""
-    width = sum(_SANS.get(ch, 556) for ch in text) * size / 1000
+    width = sum(SANS_WIDTHS.get(ch, 556) for ch in text) * size / 1000
     if right is not None:
         x0 = right - width
     return Line(1, (round(x0, 2), top, round(x0 + width, 2), top + size), text, size,
@@ -1022,18 +1017,18 @@ def test_an_abbreviation_after_a_rule_is_its_own_cell_in_a_grid_only():
 
 
 def test_a_page_of_scattered_ocr_text_tries_only_a_few_stub_columns():
-    from reflow.extract.tables.cells import _cell
-    from reflow.extract.tables.scanned import MAX_GRID_STUBS, _stub_columns
+    from reflow.analyze.tables.cells import read_cell
+    from reflow.analyze.tables.scanned import MAX_GRID_STUBS, stub_columns
     lines = [_ocr(10 + 20 * c, 20 + 12 * r, f"w{c}{r}") for c in range(40) for r in range(4)]
-    cells = [_cell(l) for l in lines]
-    assert len(_stub_columns(cells)) <= MAX_GRID_STUBS
+    cells = [read_cell(l) for l in lines]
+    assert len(stub_columns(cells)) <= MAX_GRID_STUBS
 
 
 def test_zapf_dingbats_letters_read_as_the_marks_they_draw():
-    from reflow.extract.chars import _symbol_box
-    assert _symbol_box("ZTYYXD+ZapfDingbatsITC", "l") == "●"
-    assert _symbol_box("ZapfDingbats", "4") == "✔"
-    assert _symbol_box("Helvetica", "l") is None
+    from reflow.extract.chars import symbol_box
+    assert symbol_box("ZTYYXD+ZapfDingbatsITC", "l") == "●"
+    assert symbol_box("ZapfDingbats", "4") == "✔"
+    assert symbol_box("Helvetica", "l") is None
 
 
 def _checklist(top=100.0, label_x1=None):
@@ -1079,7 +1074,7 @@ def test_a_grid_of_marks_is_a_table_with_one_mark_per_cell():
 def test_a_gap_beside_a_column_of_marks_is_no_layout_gutter():
     # Short labels leave a clear strip down the middle of the page: the marks beside them are
     # the table's columns, so the page is not split into two layout columns there.
-    assert _layout_gutter(_checklist(label_x1=200.0), PAGE_WIDTH) is None
+    assert layout_gutter(_checklist(label_x1=200.0), PAGE_WIDTH) is None
 
 
 def _boxed(x0, top, x1, bottom, text="word"):
@@ -1129,8 +1124,8 @@ def test_the_gap_inside_a_ruled_table_is_no_layout_gutter():
     # the middle of the page. The rules frame the table, so its rows cross the gap.
     lines = _ruled_figures()
     frame = [(70.0, 95.0, 480.0, 235.0)]
-    assert _layout_gutter(lines, PAGE_WIDTH) is not None
-    assert _layout_gutter(lines, PAGE_WIDTH, frame) is None
+    assert layout_gutter(lines, PAGE_WIDTH) is not None
+    assert layout_gutter(lines, PAGE_WIDTH, frame) is None
     [table] = aligned_tables(1, lines, PAGE_WIDTH, frame)
     assert [len(r) for r in table.rows] == [4] * 9
     assert table.rows[1] == ["Account number 1", "1,000", "1,001", "Auto"]
@@ -1138,13 +1133,13 @@ def test_the_gap_inside_a_ruled_table_is_no_layout_gutter():
 
 def test_rules_that_frame_no_rows_leave_the_gap_a_layout_gutter():
     # A rule under a heading is not a frame: no rows of the page lie inside it.
-    assert _layout_gutter(_ruled_figures(), PAGE_WIDTH, [(70.0, 80.0, 480.0, 82.0)]) is not None
+    assert layout_gutter(_ruled_figures(), PAGE_WIDTH, [(70.0, 80.0, 480.0, 82.0)]) is not None
 
 
 def test_a_lone_currency_sign_joins_the_figure_on_its_right():
     lines = [_line_at(273.2, 100.0, "$", x1=278.9), _line_at(299.4, 100.0, "124,544", x1=334.4),
              _line_at(345.2, 100.0, "$", x1=350.9), _line_at(371.5, 100.0, "106,865", x1=406.4)]
-    out = _join_signs(lines)
+    out = join_signs(lines)
     assert [(l.text, l.x0, l.x1) for l in out] == [("$ 124,544", 273.2, 334.4),
                                                     ("$ 106,865", 345.2, 406.4)]
 
@@ -1153,8 +1148,8 @@ def test_a_currency_sign_with_a_cell_between_or_far_from_a_figure_stays_alone():
     between = [_line_at(100.0, 100.0, "$", x1=105.7), _line_at(120.0, 100.0, "total", x1=150.0),
                _line_at(170.0, 100.0, "1,000", x1=200.0)]
     far = [_line_at(100.0, 100.0, "$", x1=105.7), _line_at(300.0, 100.0, "1,000", x1=330.0)]
-    assert [l.text for l in _join_signs(between)] == ["$", "total", "1,000"]
-    assert [l.text for l in _join_signs(far)] == ["$", "1,000"]
+    assert [l.text for l in join_signs(between)] == ["$", "total", "1,000"]
+    assert [l.text for l in join_signs(far)] == ["$", "1,000"]
 
 
 def _year_columns(width=792.0, top=100.0, rows=6, years=10):
@@ -1175,7 +1170,7 @@ def test_a_side_of_figures_only_is_more_columns_of_the_table_not_a_layout_column
     # the year columns lies at the middle of the page, and the figures on its right have no
     # words: no layout column holds only figures.
     lines = _year_columns()
-    assert _layout_gutter(lines, 792.0) is None
+    assert layout_gutter(lines, 792.0) is None
     [table] = aligned_tables(1, lines, 792.0)
     assert [len(r) for r in table.rows][1:] == [11] * 6
     assert table.rows[1][0] == "Account number 1" and table.rows[1][10].endswith("1,009")
@@ -1185,7 +1180,7 @@ def test_a_side_of_words_beside_a_table_is_still_a_layout_column():
     lines = _year_columns(years=4)
     lines += [_line_at(480.0, 100.0 + 12 * i, f"Notes on the account number {i + 1}", x1=700.0)
               for i in range(8)]
-    assert _layout_gutter(lines, 792.0) is not None
+    assert layout_gutter(lines, 792.0) is not None
 
 
 def _dependents(extra=()):

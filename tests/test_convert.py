@@ -1,14 +1,17 @@
 import hashlib
 import json
+import threading
+import time
 
 import pytest
 
 from conftest import make_pdf
+from reflow import convert as convert_module
 from reflow import output
-from reflow import run as run_module
 from reflow.analyze import review
-from reflow.convert import PDFIUM_LOCK, Summary, convert, convert_many
+from reflow.convert import Summary, convert, convert_many
 from reflow.model import Document
+from reflow.names import ALT_CACHE
 
 
 def test_reconvert_removes_the_old_trace(tmp_path):
@@ -59,13 +62,13 @@ def test_reconvert_drops_files_the_new_output_does_not_have(tmp_path):
     assert (out / "pages" / "0002.webp").exists()
     (out / "figures").mkdir()
     (out / "figures" / "p0001-0.webp").write_bytes(b"old figure")
-    (out / "alt-text-cache.json").write_text('{"kept": true}')
+    (out / ALT_CACHE).write_text('{"kept": true}')
 
     convert(make_pdf(tmp_path / "one.pdf", ["only"]), out, page_images=False)
 
     assert not (out / "pages").exists()
     assert not (out / "figures" / "p0001-0.webp").exists()
-    assert (out / "alt-text-cache.json").exists()
+    assert (out / ALT_CACHE).exists()
 
 
 def test_refuses_an_output_holding_other_files(tmp_path):
@@ -79,10 +82,6 @@ def test_refuses_an_output_holding_other_files(tmp_path):
     assert [p.name for p in out.iterdir()] == ["notes.txt"]
 
 
-def test_pdfium_lock_is_the_one_in_run():
-    assert PDFIUM_LOCK is run_module.PDFIUM_LOCK
-
-
 def test_convert_returns_a_summary_derived_from_the_document(tmp_path):
     pdf = make_pdf(tmp_path / "one.pdf", ["text"], title="Hello Title")
     summary = convert(pdf, tmp_path / "out", page_images=False, ocr="none")
@@ -92,7 +91,7 @@ def test_convert_returns_a_summary_derived_from_the_document(tmp_path):
     assert set(summary.review) == {"errors", "warnings", "pages"}
     assert "prior" in summary.facts and summary.ocr.runner == "none" and summary.ocr_missing == 0
     assert summary.alt_text["provider"] == "none" and summary.alt_text_errors == []
-    # every pass is timed, so the timing file adds up to the run (#183)
+    # every pass is timed, so the timing file adds up to the run
     assert list(summary.seconds) == [
         "ingest", "ocr", "extract", "layout", "ocr_marks", "prefetch", "evidence", "order",
         "structure", "scan_noisy", "figures", "alt_text", "empty_pages", "review", "model", "publish"]
@@ -185,6 +184,37 @@ def test_convert_many_on_one_pool_matches_serial_output(tmp_path):
     assert results[1].summary.title == "Bee"
     for name in ("a", "b"):
         assert _digests(tmp_path / name) == _digests(tmp_path / f"ref-{name}")
+
+
+@pytest.mark.parametrize("options, serial", [
+    ({"assist": "local", "device": "cpu"}, True),
+    ({"alt_text": "local", "device": "cpu"}, True),
+    ({"engine": "hybrid", "device": "cpu"}, True),
+    ({"engine": "direct"}, True),
+    ({"alt_text": "ollama"}, True),
+    ({"assist": "bogus"}, False),
+    ({"assist_labels_max_calls": None}, False),
+    ({}, False),
+])
+def test_convert_many_runs_one_document_at_a_time_when_it_uses_a_model(
+        tmp_path, monkeypatch, options, serial):
+    """A model in this process, or a model server every page asks, is not made for two
+    documents at once; an option that does not validate is `convert`'s to report."""
+    active, most, lock = 0, 0, threading.Lock()
+
+    def fake(pdf, out_dir, **_):
+        nonlocal active, most
+        with lock:
+            active += 1
+            most = max(most, active)
+        time.sleep(0.05)
+        with lock:
+            active -= 1
+
+    monkeypatch.setattr(convert_module, "convert", fake)
+    docs = [(tmp_path / f"{i}.pdf", tmp_path / f"{i}") for i in range(3)]
+    convert_many(docs, jobs=2, max_docs=3, **options)
+    assert (most == 1) is serial
 
 
 def _review(out):

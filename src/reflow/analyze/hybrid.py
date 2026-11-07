@@ -33,16 +33,17 @@ from pathlib import Path
 
 from reflow import geometry
 from reflow.analyze.blocks import ends_hyphenated, join_lines
-from reflow.analyze.constants import HEADING_ROLES, SPLIT_SOFT, TERMINAL
+from reflow.analyze.constants import SPLIT_SOFT, TERMINAL
 from reflow.analyze.headings import fix_heading_levels
-from reflow.analyze.layout import analyze, caption_for
+from reflow.analyze.layout import analyze
+from reflow.analyze.placement import caption_for
 from reflow.analyze.table_evidence import compare, node_text
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
-from reflow.model import Node, PageInfo, PageKind, Role, Source
+from reflow.model import (FACT_SCAN_FIELDS, HEADING_BY_LEVEL, HEADING_ROLES, Node, PageInfo, PageKind,
+                          Role, Source)
 
 # Routing rules (see the module docstring).
-ROUTE_SOFT_SPLIT = True
 MIN_VECTOR_FIGURES = 1
 MIN_BLOCKS_FOR_FRAGMENTS = 12
 MAX_SHORT_SHARE = 0.5   # share of blocks with <= SHORT_BLOCK_WORDS words
@@ -76,13 +77,13 @@ def route(info: dict, page_infos: list[PageInfo]) -> Routing:
     kinds = {p.number: p.kind for p in page_infos}
     # A scan OCR recognized is re-read as MIXED, so its kind does not keep it from Docling; the
     # fields found on it (analyze.scan_fields) exist only in the heuristic layout.
-    fielded = {p.number for p in page_infos if any(f.code == "scan-fields" for f in p.facts)}
+    fielded = {p.number for p in page_infos if any(f.code == FACT_SCAN_FIELDS for f in p.facts)}
     routing = Routing()
     for n, s in info.get("pages", {}).items():
         if kinds.get(n) in (PageKind.SCANNED, PageKind.EMPTY) or n in fielded:
             continue
         reasons = []
-        if ROUTE_SOFT_SPLIT and s["split"] >= SPLIT_SOFT:
+        if s["split"] >= SPLIT_SOFT:
             reasons.append("soft-columns")
         if s["tables"]:
             reasons.append("tables")
@@ -227,7 +228,7 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
                      if fits else ""))
     else:
         d.children = [*caps, *labels]
-        if any(label.source == Source.OCR for label in labels):   # as layout._attach_figures
+        if any(label.source == Source.OCR for label in labels):   # as placement.attach_figures
             d.fact("ocr-in-picture", Source.OCR,
                    f"{len(labels)} lines read inside the picture are listed under it")
         reason = "docling figure" + (f", replaces {len(fits)} heuristic objects; "
@@ -294,7 +295,7 @@ def merge(heuristic: list[Node], docling: list[Node], hard: set[int],
 
 def _open_sentence(text: str) -> bool:
     """Whether a paragraph stops mid-sentence: a line-end hyphen, or no terminal punctuation
-    (layout.TERMINAL) at its end. A modal verb with no full stop ("…can register to use")
+    (constants.TERMINAL) at its end. A modal verb with no full stop ("…can register to use")
     needs no test of its own: the join also requires the next paragraph to go on in lower
     case, and that already tells the sentence goes on."""
     t = text.rstrip()
@@ -356,7 +357,7 @@ def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[T
     # (style rank) before normalizing once.
     for n in heuristic:
         if n.role in HEADING_ROLES and "style_level" in n.attrs:
-            n.role = HEADING_ROLES[n.attrs["style_level"] - 1]
+            n.role = HEADING_BY_LEVEL[n.attrs["style_level"] - 1]
     nodes = merge(heuristic, docling, set(routing.hard), routing.decisions)
     nodes = join_across_pages(nodes, set(routing.hard))
     fix_heading_levels(nodes)

@@ -1,4 +1,4 @@
-"""A printed table of contents as one list, nested by its printed sections (#281, S4).
+"""A printed table of contents as one list, nested by its printed sections.
 
 A contents page mixes what the line reader finds in four shapes: entries (a title, a dot leader
 and a page label), the headings that name its sections ("FINANCIAL SECTION"), group labels that
@@ -18,17 +18,15 @@ not indented past their entries, and stops at the next section heading.
 
 from __future__ import annotations
 
-from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.headings import demote
 from reflow.leaders import parse_contents_entry
-from reflow.model import Node, Role
+from reflow.model import Node, Role, SUBHEADING_ROLES
 
 MIN_ENTRIES = 4         # entries a page needs to be a contents page
 MAX_LABEL_WORDS = 20    # a longer line is prose, not a title or a label: the page is not folded
 LABEL_WORDS = 8         # a group label above the first entry is this short
 INDENT = 3.0            # points: an item set this far right of the one above is its child
-HEADINGS = frozenset(HEADING_ROLES[1:])  # the title (h1) is not a section of the contents
-FOLDABLE = HEADINGS | {Role.P, Role.LI}
+FOLDABLE = SUBHEADING_ROLES | {Role.P, Role.LI}
 
 
 def _entry(node: Node) -> tuple[str, str] | None:
@@ -48,7 +46,7 @@ def _x(node: Node) -> float:
 def _column_label(node: Node, left: float, right: float, size: float) -> bool:
     """A word or two set over the page numbers: it starts in the right half of the entries' width
     and ends at their right edge ("Page")."""
-    return (node.role in HEADINGS | {Role.P} and bool(node.text) and len(node.text.split()) <= 2
+    return (node.role in SUBHEADING_ROLES | {Role.P} and bool(node.text) and len(node.text.split()) <= 2
             and node.bbox is not None and node.bbox[0] > (left + right) / 2
             and node.bbox[2] >= right - 3 * size)
 
@@ -62,7 +60,7 @@ def _leading_label(node: Node, below: Node) -> bool:
 
 
 def _style(node: Node) -> tuple[float | None, bool]:
-    return node.attrs.get("font_size"), node.role in HEADINGS
+    return node.attrs.get("font_size"), node.role in SUBHEADING_ROLES
 
 
 def fold_contents(nodes: list[Node]) -> list[Node]:
@@ -84,11 +82,11 @@ def fold_contents(nodes: list[Node]) -> list[Node]:
 
     # The section headings above the first entry: those set like a heading inside the run, and
     # the bullets that are labels of it. The column label above them is a paragraph.
-    inside = {_style(n) for n in run if n.role in HEADINGS}
+    inside = {_style(n) for n in run if n.role in SUBHEADING_ROLES}
     start = first
     while start > 0:
         above = nodes[start - 1]
-        if above.role in HEADINGS and _style(above) in inside and not _column_label(
+        if above.role in SUBHEADING_ROLES and _style(above) in inside and not _column_label(
                 above, left, right, size):
             start -= 1
         elif above.role == Role.LI and not above.attrs.get("index_letter"):
@@ -98,18 +96,18 @@ def fold_contents(nodes: list[Node]) -> list[Node]:
         else:
             break
     # A page that is already section headings over lists of entries reads well as it is.
-    if all(n.role in HEADINGS or (n.role == Role.LI and n.attrs.get("contents")
+    if all(n.role in SUBHEADING_ROLES or (n.role == Role.LI and n.attrs.get("contents")
                                   and n.attrs.get("page_ref")) for n in nodes[start:last + 1]):
         return nodes
     for n in nodes[:start]:
-        if _column_label(n, left, right, size) and n.role in HEADINGS:
+        if _column_label(n, left, right, size) and n.role in SUBHEADING_ROLES:
             demote(n, "the column label of a contents page: it names the page numbers")
 
     items: list[Node] = []
     sections: set[int] = set()  # id() of the items that were headings: the printed sections
     for n in nodes[start:last + 1]:
         entry = _entry(n)
-        section = n.role in HEADINGS and entry is None
+        section = n.role in SUBHEADING_ROLES and entry is None
         attrs = {k: v for k, v in n.attrs.items() if k not in ("font_size", "style_level", "label_caps",
                                                                  "set_apart", "index")}
         attrs.update(contents=True, x=_x(n))

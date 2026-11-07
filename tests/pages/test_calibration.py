@@ -1,4 +1,4 @@
-"""Calibration of the review queue (#42, L15): does it flag the pages the page checks know are bad?
+"""Calibration of the review queue: does it flag the pages the page checks know are bad?
 
 Joins each page-check spec's xfail pages with that document's review.json and asserts that the
 queue is neither blind to the known-bad pages nor so noisy that it stops being usable:
@@ -14,7 +14,10 @@ import json
 
 import pytest
 
-from corpus import Corpus, converted_whole, load_specs, quick_mode
+from reflow.names import DOCUMENT_JSON, REVIEW_JSON
+
+from corpus import Corpus, converted_whole, quick_mode
+from specs import load_specs
 
 pytestmark = pytest.mark.pages
 
@@ -23,13 +26,18 @@ PAGE_FLOOR = 0.80
 # Documents whose queue must leave the single digits.
 MIN_ITEMS = {"budget-appendix": 20, "p17": 20}
 MAX_ITEM_SHARE = 0.05
-# Items the text layer proves by construction (#124): a U+FFFD where a letter or vowel sign was,
+# Items the text layer proves by construction: a U+FFFD where a letter or vowel sign was,
 # or a legacy-encoded font. They are not noise, so they are left out of the cap.
 LOST_TEXT = "unicode-errors"
 # Documents with no xfail that the queue cap measures anyway: an all-pass spec would otherwise
-# never enter test_queue_stays_usable. The calendar's months are hundreds of nodes (#95), the
-# directory's counties and providers a thousand (#91).
+# never enter test_queue_stays_usable. The calendar's months are hundreds of nodes, the
+# directory's counties and providers a thousand.
 CAP_DOCS = {"docaccess-calendar", "docaccess-directory"}
+
+
+# A quick-mode excerpt's counts say nothing about the whole document, so only the queue cap (over
+# the documents quick mode converts whole) runs there.
+whole_documents_only = pytest.mark.skipif(quick_mode(), reason="quick mode: calibration counts whole documents")
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +65,7 @@ def _calibrated_docs() -> list[str]:
 
 
 def _review(corpus: Corpus, slug: str) -> list[dict]:
-    return json.loads((corpus.doc(slug).out_dir / "review.json").read_text(encoding="utf-8"))
+    return json.loads((corpus.doc(slug).out_dir / REVIEW_JSON).read_text(encoding="utf-8"))
 
 
 def _count_nodes(node: dict, ocr_pages: set[int]) -> int:
@@ -70,6 +78,7 @@ def _xfail_pages() -> list[tuple[str, int, str]]:
     return sorted(pages)
 
 
+@whole_documents_only
 def test_xfail_pages_carry_review_items(corpus: Corpus) -> None:
     pages = _xfail_pages()
     assert pages, "no xfail pages: the calibration has nothing to measure"
@@ -85,9 +94,10 @@ def test_xfail_pages_carry_review_items(corpus: Corpus) -> None:
                                  f"(floor {PAGE_FLOOR:.0%}); none on: {', '.join(missed)}")
 
 
+@whole_documents_only
 def test_order_xfail_pages_carry_a_reading_order_item(corpus: Corpus) -> None:
     """Every page with an xfail contains_in_order check (a known reading-order error) gets the
-    "order-disagreement" review item (#58)."""
+    "order-disagreement" review item."""
     pages = sorted({(s.doc, s.page, s.id) for s in load_specs()
                     for a in s.assertions if a.check == "contains_in_order" and a.xfail})
     assert pages, "no contains_in_order xfail: nothing to measure"
@@ -97,20 +107,21 @@ def test_order_xfail_pages_carry_a_reading_order_item(corpus: Corpus) -> None:
     assert not missed, f"no reading-order review item on: {', '.join(missed)}"
 
 
+@whole_documents_only
 @pytest.mark.parametrize("slug,minimum", sorted(MIN_ITEMS.items()))
 def test_big_documents_leave_the_single_digits(corpus: Corpus, slug: str, minimum: int) -> None:
     count = len(_review(corpus, slug))
     assert count >= minimum, f"{slug}: {count} review items, expected at least {minimum}"
 
 
-def test_queue_stays_usable(corpus: Corpus) -> None:
-    """Cap false positives on born-digital content. Required errors and OCR content are
-    legitimately review-worthy, so neither belongs in the capped item count. OCR nodes
-    also leave the denominator so they cannot dilute born-digital false positives."""
+def queue_over_cap(corpus: Corpus, slugs: list[str]) -> list[str]:
+    """The documents among `slugs` whose review queue is above MAX_ITEM_SHARE of their
+    born-digital nodes. Required errors and OCR content are legitimately review-worthy, so
+    neither belongs in the capped item count. OCR nodes also leave the denominator so they
+    cannot dilute born-digital false positives."""
     over = []
-    covered = _calibrated_docs()
-    for slug in covered:
-        doc = json.loads((corpus.doc(slug).out_dir / "document.json").read_text(encoding="utf-8"))
+    for slug in slugs:
+        doc = json.loads((corpus.doc(slug).out_dir / DOCUMENT_JSON).read_text(encoding="utf-8"))
         # OCR provenance is recorded on the page; extracted nodes may still say heuristic.
         # A "mixed" page is a scan that already carried an OCR text layer (naca).
         ocr_pages = {p["number"] for p in doc["pages"]
@@ -125,4 +136,9 @@ def test_queue_stays_usable(corpus: Corpus) -> None:
                     and i.get("page") not in ocr_pages and i.get("warn") != LOST_TEXT)
         if count > MAX_ITEM_SHARE * nodes:
             over.append(f"{slug}: {count} items for {nodes} nodes ({count / nodes:.1%})")
+    return over
+
+
+def test_queue_stays_usable(corpus: Corpus) -> None:
+    over = queue_over_cap(corpus, _calibrated_docs())
     assert not over, "review queue above 5% of born-digital nodes: " + "; ".join(over)

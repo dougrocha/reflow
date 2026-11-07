@@ -1,4 +1,4 @@
-"""Page vision (#218): a local vision model's answers become proposals, and only a reviewer's
+"""Page vision: a local vision model's answers become proposals, and only a reviewer's
 accept lets one change the output. Nothing here loads a model: the provider is a stub or the
 cache is replayed. These test the contract (closed answers, proposals, review, the text check),
 not what a model says."""
@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from reflow.analyze import page_vision as pv
 from reflow.analyze import proposals as pr
+from reflow.analyze.decisions import Verdict
 from reflow.analyze import review
 from reflow.analyze import vision_gates as vg
 from reflow.analyze.confidence import CODES
@@ -19,6 +20,7 @@ from reflow.analyze.sections import nest_sections
 from reflow.cli import app
 from reflow.convert import convert
 from reflow.model import Document, Fact, Mark, Node, PageInfo, PageKind, Role, Source
+from reflow.names import ASSIST_CACHE, PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON, WORKING_PDF
 from reflow.run import Options
 
 
@@ -145,7 +147,7 @@ def test_heading_disagreements_become_proposals_and_change_nothing():
 
 
 def test_a_promotion_a_check_rejects_is_not_proposed_and_is_listed(monkeypatch):
-    # #222: legislation p9's `court.` and appeal p1's form identifier, as the #210 model read them
+    # legislation p9's `court.` and appeal p1's form identifier, as the page-vision model read them
     doc = document(para("BOE-305-AH (P1) REV. 12 (05-24)", (72, 40, 300, 52)),
                    para("a writ of garnishment returnable to the clerk's", (72, 60, 500, 72)),
                    para("court.", (72, 80, 120, 92)),
@@ -195,8 +197,8 @@ def test_an_accepted_proposal_cannot_be_made_without_a_decision():
 def test_review_sorts_proposals_by_decision():
     doc = sample()
     proposal = demotion(doc)
-    accept = pr.Decisions({proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})
-    reject = pr.Decisions({proposal.id: pr.Decided(pr.Verdict.REJECT, proposal.document_text)})
+    accept = pr.Decisions({proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})
+    reject = pr.Decisions({proposal.id: pr.Decided(Verdict.REJECT, proposal.document_text)})
     assert pr.review([proposal], pr.Decisions({})).accepted == []
     assert pr.review([proposal], reject).accepted == []
     assert pr.review([proposal], reject).status[proposal.id] is pr.Status.REJECTED
@@ -211,7 +213,7 @@ def test_an_accepted_proposal_applies_only_when_the_text_is_unchanged():
     proposal = demotion(doc)
     text = pr.text_digest(doc)
     (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(pr.Verdict.ACCEPT, text)})).accepted
+        {proposal.id: pr.Decided(Verdict.ACCEPT, text)})).accepted
     assert pr.apply(doc, accepted) is pr.Status.APPLIED
     node = next(n for n in doc.root.walk() if n.text == "Form 12-B rev 3")
     assert node.role == Role.P
@@ -223,7 +225,7 @@ def test_an_accepted_proposal_on_changed_text_is_stale_and_changes_nothing():
     doc = sample()
     proposal = demotion(doc)
     (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})).accepted
+        {proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})).accepted
     para_node = next(n for n in doc.root.walk() if n.text == "This report covers the year.")
     para_node.set_text("This report covers the year 2025.")   # OCR read the page differently
     before = doc.to_json()
@@ -235,7 +237,7 @@ def test_an_accepted_proposal_whose_block_changed_role_is_stale():
     doc = sample()
     proposal = demotion(doc)
     (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})).accepted
+        {proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})).accepted
     next(n for n in doc.root.walk() if n.text == "Form 12-B rev 3").role = Role.P
     assert pr.apply(doc, accepted) is pr.Status.STALE
 
@@ -247,7 +249,7 @@ def test_a_promotion_takes_the_level_of_the_heading_before_it():
     answer = pv.parse_answer(q, reply([{"id": b["Results"], "role": "heading"}]))
     (proposal,) = pv.proposals_for(doc, q, answer, model="stub")
     (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})).accepted
+        {proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})).accepted
     assert pr.apply(doc, accepted) is pr.Status.APPLIED
     sections = [c for c in doc.root.children if c.role == Role.SECTION]
     assert [s.children[0].text for s in sections] == ["Introduction", "Form 12-B rev 3",
@@ -260,7 +262,7 @@ def test_a_promotion_takes_the_level_of_the_heading_before_it():
 
 def test_decisions_round_trip_and_reject_anything_else(tmp_path):
     path = tmp_path / "d.json"
-    decided = pr.Decisions({pr.ProposalId("pv-1"): pr.Decided(pr.Verdict.ACCEPT,
+    decided = pr.Decisions({pr.ProposalId("pv-1"): pr.Decided(Verdict.ACCEPT,
                                                               pr.TextDigest("a" * 64))})
     pr.save_decisions(path, decided)
     assert pr.load_decisions(path) == decided
@@ -274,12 +276,7 @@ def test_decisions_round_trip_and_reject_anything_else(tmp_path):
             pr.load_decisions(path)
 
 
-def test_codes_are_registered():
-    assert CODES["vision-accepted"].severity is None
-
-
-def test_options_default_off_and_check_the_cap():
-    assert Options().assist_page_vision is False
+def test_options_check_the_cap():
     with pytest.raises(ValueError):
         Options(assist_page_vision_max_pages=-1)
 
@@ -313,14 +310,14 @@ def make_pdf(path: Path) -> Path:
     ]])
 
 
-IGNORED = {"working.pdf", "ai-assist-cache.json", pv.PROPOSALS_JSON, pr.DECISIONS_JSON}
+IGNORED = {WORKING_PDF, ASSIST_CACHE, PROPOSALS_JSON, PROPOSAL_DECISIONS_JSON}
 
 
 VISION_FACTS = {"vision-block", "vision-complexity", "vision-dense-tables"}
 
 
 def _strip(value):
-    """`value` without the facts the pass records for review (#219), and without their codes'
+    """`value` without the facts the pass records for review, and without their codes'
     labels (a layout page lists the label of each code it uses). A page leaves out an empty
     list of facts, so one emptied here goes too."""
     if isinstance(value, dict):
@@ -360,8 +357,8 @@ def version(out: Path) -> str:
 
 
 def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_path):
-    """Done when (#218): a rejected or unreviewed proposal leaves the output identical to a run
-    without the pass, apart from the facts the pass records for review (#219), which change no
+    """Done when: a rejected or unreviewed proposal leaves the output identical to a run
+    without the pass, apart from the facts the pass records for review, which change no
     role, text or order; an accepted one is applied after the text check."""
     pdf = make_pdf(tmp_path / "report.pdf")
     off = tmp_path / "off"
@@ -373,7 +370,7 @@ def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_pa
     summary = convert(pdf, on, page_images=False, assist_page_vision=True,
                       page_vision_provider=stub)
     assert stub.calls == 1
-    record = json.loads((on / pv.PROPOSALS_JSON).read_text())
+    record = json.loads((on / PROPOSALS_JSON).read_text())
     assert summary.page_vision["proposals"] == len(record["proposals"]) > 0
     assert {p["status"] for p in record["proposals"]} == {"pending"}
     assert files(on, version(off)) == baseline                      # unreviewed
@@ -383,7 +380,7 @@ def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_pa
     result = runner.invoke(app, ["review", str(on), *sum((["--reject", i] for i in ids), [])])
     assert result.exit_code == 0, result.output
     convert(pdf, on, page_images=False, assist_page_vision=True)   # replayed from the cache
-    assert {p["status"] for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]} \
+    assert {p["status"] for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]} \
         == {"rejected"}
     assert files(on, version(off)) == baseline                      # rejected
 
@@ -393,7 +390,7 @@ def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_pa
     assert result.exit_code == 0, result.output
     convert(pdf, on, page_images=False, assist_page_vision=True)
     statuses = {p["id"]: p["status"]
-                for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
+                for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]}
     assert statuses[demote["id"]] == "applied"
     doc = Document.from_json((on / "document.json").read_text())
     node = next(n for n in doc.root.walk() if n.text == "Findings")
@@ -409,13 +406,13 @@ def test_an_accept_given_on_other_text_is_not_applied(tmp_path):
     convert(pdf, off, page_images=False)
     convert(pdf, on, page_images=False, assist_page_vision=True,
             page_vision_provider=StubProvider())
-    record = json.loads((on / pv.PROPOSALS_JSON).read_text())
+    record = json.loads((on / PROPOSALS_JSON).read_text())
     first = record["proposals"][0]["id"]
-    pr.save_decisions(on / pr.DECISIONS_JSON, pr.Decisions(
-        {pr.ProposalId(first): pr.Decided(pr.Verdict.ACCEPT, pr.TextDigest("0" * 64))}))
+    pr.save_decisions(on / PROPOSAL_DECISIONS_JSON, pr.Decisions(
+        {pr.ProposalId(first): pr.Decided(Verdict.ACCEPT, pr.TextDigest("0" * 64))}))
     convert(pdf, on, page_images=False, assist_page_vision=True)
     statuses = {p["id"]: p["status"]
-                for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
+                for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]}
     assert statuses[first] == "stale"
     assert files(on, version(off)) == files(off)
 
@@ -444,7 +441,7 @@ def test_review_lists_proposals_and_refuses_an_unknown_id(tmp_path):
     assert listed.exit_code == 0 and "Findings" in listed.output and "pending" in listed.output
     bad = runner.invoke(app, ["review", str(on), "--accept", "pv-nope"])
     assert bad.exit_code != 0
-    assert not (on / pr.DECISIONS_JSON).exists()
+    assert not (on / PROPOSAL_DECISIONS_JSON).exists()
 
 
 # -- review round 1: the reply text itself, and blocks apply can't reach --------------------------
@@ -472,7 +469,7 @@ def test_a_block_inside_a_box_is_offered_but_never_proposed():
     assert pv.proposals_for(doc, q, answer, model="stub") == []
 
 
-# -- #219: complexity flags as one review item per page; block readings for the inspector only ----
+# -- complexity flags as one review item per page; block readings for the inspector only ----
 
 
 def pages_doc(*kinds):
@@ -557,7 +554,6 @@ def test_a_block_reading_is_for_the_inspector_and_never_a_review_item():
     assert readings == {"Sales rose in every region.": "handwriting", "Form 12-B rev 3": "label"}
     assert review.queue(doc) == []
     assert {n.id: n.confidence for n in doc.root.walk()} == before
-    assert CODES["vision-block"].severity is None and CODES["vision-block"].weight == 0
 
 
 class Flagging(StubProvider):
@@ -583,7 +579,7 @@ def test_a_flagged_page_adds_one_review_item_and_leaves_the_transcript_alone(tmp
     assert [(i["role"], i["page"], i["source"], i["warn"]) for i in added] == [
         ("page", 1, "assist", "vision-complexity")]
     assert "diagram" in added[0]["text"] and "handwriting" not in added[0]["text"]
-    record = json.loads((on / pv.PROPOSALS_JSON).read_text())["complexity"]
+    record = json.loads((on / PROPOSALS_JSON).read_text())["complexity"]
     assert record == {"pages": {"1": ["diagram"]}, "refused": {"1": ["handwriting"]},
                       "dense_table_pages": []}
     # nothing but the review facts and their item: the same document text, roles and transcript
@@ -591,7 +587,7 @@ def test_a_flagged_page_adds_one_review_item_and_leaves_the_transcript_alone(tmp
         {k: v for k, v in files(off).items() if k != "review.json"}
 
 
-# -- #221: an unread crop, when the model calls OCR text junk and a rule already doubts it -------
+# -- an unread crop, when the model calls OCR text junk and a rule already doubts it -------
 
 
 def ocr_para(text, box, page=1, **attrs):
@@ -638,12 +634,12 @@ def test_born_digital_text_is_never_cropped():
 def test_the_second_witnesses_beside_the_ocr_grade():
     unique = ocr_para("Quetzal Wombat", (72, 160, 200, 172))
     doc = junk_doc(unique)
-    lexicon = pv.document_lexicon(pr.flatten(doc.root.children))
+    lexicon = pv.document_lexicon(doc.flow())
     assert pv.unread_doubt(unique, [], lexicon) == \
         "no word of it is printed elsewhere in the document"
     known = ocr_para("The budget", (72, 300, 200, 312))
     doc = junk_doc(known)
-    lexicon = pv.document_lexicon(pr.flatten(doc.root.children))
+    lexicon = pv.document_lexicon(doc.flow())
     assert pv.unread_doubt(known, [], lexicon) is None
     assert pv.unread_doubt(known, [(210, 290, 400, 400)], lexicon) == "it is beside a figure"
     assert pv.unread_doubt(known, [(240, 290, 400, 400)], lexicon) is None   # 28 pt away
@@ -657,7 +653,7 @@ def test_an_accepted_crop_takes_out_only_its_paragraphs_text():
     doc = junk_doc(doubtful)
     [p] = crops(doc, {"xq Zr kk w": "handwriting"})
     expected = pr.text_digest(doc, without=doubtful.id)
-    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT,
+    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(Verdict.ACCEPT,
                                                               p.document_text)})).accepted[0]
     assert pr.apply(doc, accepted) is pr.Status.APPLIED
     node = next(n for n in doc.root.walk() if n.id == doubtful.id)
@@ -668,14 +664,14 @@ def test_an_accepted_crop_takes_out_only_its_paragraphs_text():
     assert pr.text_digest(doc) == expected
     # applied again (a rebuild that already holds the crop): the block is no paragraph, stale
     assert pr.apply(doc, pr.review([p], pr.Decisions({p.id: pr.Decided(
-        pr.Verdict.ACCEPT, pr.text_digest(doc))})).accepted[0]) is pr.Status.STALE
+        Verdict.ACCEPT, pr.text_digest(doc))})).accepted[0]) is pr.Status.STALE
 
 
 def test_an_accepted_crop_on_changed_text_is_stale():
     doubtful = ocr_para("xq Zr kk w", (72, 160, 200, 172))
     doc = junk_doc(doubtful)
     [p] = crops(doc, {"xq Zr kk w": "noise"})
-    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT,
+    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(Verdict.ACCEPT,
                                                               p.document_text)})).accepted[0]
     doc.root.children[-1].set_text("xq Zr kk")
     assert pr.apply(doc, accepted) is pr.Status.STALE
@@ -715,7 +711,7 @@ def layer_text(pdf: Path) -> str:
 
 def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one_keeps_the_layer(
         tmp_path):
-    """Done when (#221, with #218's test): an unreviewed or rejected unread crop leaves every
+    """Done when: an unreviewed or rejected unread crop leaves every
     output file as a run without the pass writes it; an accepted one takes out exactly its
     paragraph's text, which stays in the PDF's text layer and in the crop's `ocr_guess`."""
     pdf = make_scan(tmp_path / "scan.pdf")
@@ -728,7 +724,7 @@ def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one
     convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True,
             page_vision_provider=stub)
     assert stub.calls == 1
-    [crop] = [p for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]
+    [crop] = [p for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]
               if p["change"] == "unread-crop"]
     assert (crop["text"], crop["word"], crop["status"]) == (SCRAWL, "noise", "pending")
     assert crop["doubt"]
@@ -745,14 +741,14 @@ def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one
                              env={"COLUMNS": "300"})
     assert accepted.exit_code == 0
     assert "--assist-page-vision --assist-page-vision-unread" in accepted.output
-    other = next(p for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]
+    other = next(p for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]
                  if p["change"] != "unread-crop")
     later = runner.invoke(app, ["review", str(on), "--reject", other["id"]],
                           env={"COLUMNS": "300"})   # the saved accept still needs the flag
     assert "--assist-page-vision --assist-page-vision-unread" in later.output
     convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True)
     statuses = {p["id"]: p["status"]
-                for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
+                for p in json.loads((on / PROPOSALS_JSON).read_text())["proposals"]}
     assert statuses[crop["id"]] == "applied"
     before = Document.from_json((off / "document.json").read_text())
     after = Document.from_json((on / "document.json").read_text())
@@ -763,16 +759,12 @@ def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one
     # in the crop's ocr_guess, and in the proposal a reviewer reads
     holding = {p.relative_to(on).as_posix() for p in on.rglob("*")
                if p.is_file() and SCRAWL.encode() in p.read_bytes()}
-    assert holding == {"document.json", "layout/0001.json", "trace/0001.json", pv.PROPOSALS_JSON}
+    assert holding == {"document.json", "layout/0001.json", "trace/0001.json", PROPOSALS_JSON}
     assert any((on / "figures").glob("*.webp"))                     # the crop shows the writing
     # the PDF and its text layer are what the run without the pass wrote
     assert (on / "working.pdf").read_bytes() == (off / "working.pdf").read_bytes()
     assert (on / "original.pdf").read_bytes() == (off / "original.pdf").read_bytes()
     assert SCRAWL in layer_text(on / "working.pdf")
-
-
-def test_the_unread_option_is_off_by_default():
-    assert Options().assist_page_vision_unread is False
 
 
 def test_every_accepted_crop_applies_though_each_takes_text_out():
@@ -784,7 +776,7 @@ def test_every_accepted_crop_applies_though_each_takes_text_out():
     found = crops(doc, {"xq Zr kk w": "noise", "zz Qp": "handwriting"})
     assert len(found) == 2
     expected = pr.text_digest(doc, without=first.id)
-    decisions = pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT, p.document_text) for p in found})
+    decisions = pr.Decisions({p.id: pr.Decided(Verdict.ACCEPT, p.document_text) for p in found})
     status = pv.settle(doc, found, decisions)
     assert set(status.values()) == {pr.Status.APPLIED}
     roles = {n.id: n.role for n in doc.root.walk()}

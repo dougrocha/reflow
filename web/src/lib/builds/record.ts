@@ -1,61 +1,23 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SLUG_RE } from "../../pipelines";
+import { jobsDir, publicationsFile } from "../paths";
+import { JOB_KINDS, JOB_STATES, type JobRecord, type JobState, type Who } from "./view";
 
 // The build record: one JSON file per job under <builds dir>/jobs/, each written atomically
 // (a temp file, then rename), so a reader sees the old file or the new one and never half of one.
 // See docs/builds.md.
 
-export const JOB_STATES = ["queued", "running", "done", "failed", "cancelled", "interrupted"] as const;
-export type JobState = (typeof JOB_STATES)[number];
-export type Who = "ui" | "cli";
-/** What a job does: a full build, or applying the recorded decisions to the saved model (`reflow rerender`). */
-export const JOB_KINDS = ["build", "rerender"] as const;
-export type JobKind = (typeof JOB_KINDS)[number];
-
-export type JobRecord = {
-  id: string;
-  slug: string;
-  who: Who;
-  /** A record written before kinds existed has none and is a build. */
-  kind: JobKind;
-  state: JobState;
-  /** The stage reflow is in ("Rendering page images"), or null. */
-  stage: string | null;
-  /** Units done in this stage (pages, chunks), or null. */
-  done: number | null;
-  /** Units in this stage; null when not known. */
-  total: number | null;
-  enqueuedAt: number;
-  startedAt: number | null;
-  finishedAt: number | null;
-  error: string | null;
-  /** The build process (scripts/build-docs.ts) and its start time from /proc, or null. */
-  pid: number | null;
-  pidStart: number | null;
-  /** The server process that dispatched a page job (set when the job is taken off the queue, before
-   *  the build process exists), so a job whose dispatcher died is not mistaken for a live one. */
-  runnerPid: number | null;
-  runnerStart: number | null;
-  /** The converter the build script started (`reflow convert-many`): when the script is killed alone
-   *  it can outlive it, and the slug stays taken while it runs. */
-  childPid: number | null;
-  childStart: number | null;
-};
-
 const TERMINAL: readonly JobState[] = ["done", "failed", "cancelled", "interrupted"];
 export const isFinished = (job: Pick<JobRecord, "state">): boolean => TERMINAL.includes(job.state);
 export const isActive = (job: Pick<JobRecord, "state">): boolean => !isFinished(job);
 
-/** A slug is checked against the document list by the caller; this is the last guard before it is
- *  used in a file name, so it can never hold a separator or a dot. */
-/** A build's key: a document's slug, or `<slug>~<pipeline>` for another variant of it (src/pipelines.ts). */
-export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}(~[a-z0-9][a-z0-9._-]{0,79})?$/;
 const ID_RE = /^[a-z0-9]{6,12}-[0-9a-f]{8}$/;
 export const isJobId = (id: unknown): id is string => typeof id === "string" && ID_RE.test(id);
 
 /** Sorts by time, so the order of ids is the order of creation. */
-export function newJobId(now = Date.now()): string {
+function newJobId(now = Date.now()): string {
   return `${now.toString(36).padStart(9, "0")}-${randomBytes(4).toString("hex")}`;
 }
 
@@ -67,7 +29,6 @@ export function newJob(slug: string, who: Who, now: number, fields: Partial<JobR
   };
 }
 
-const jobsDir = (dir: string) => join(dir, "jobs");
 const jobFile = (dir: string, id: string) => join(jobsDir(dir), `${id}.json`);
 const cancelFile = (dir: string, id: string) => join(jobsDir(dir), `${id}.cancel`);
 export const logFile = (dir: string, id: string) => join(jobsDir(dir), `${id}.log`);
@@ -138,7 +99,7 @@ export async function listJobs(dir: string): Promise<JobRecord[]> {
 export const compareQueue = (a: JobRecord, b: JobRecord): number =>
   a.enqueuedAt - b.enqueuedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-export async function removeJob(dir: string, id: string): Promise<void> {
+async function removeJob(dir: string, id: string): Promise<void> {
   if (!isJobId(id)) return;
   for (const file of [jobFile(dir, id), cancelFile(dir, id), logFile(dir, id)]) await rm(file, { force: true });
 }
@@ -197,13 +158,13 @@ export type Publications = Record<string, Publication>;
  *  No lock: the file is only ever replaced whole. */
 export async function readPublications(dir: string): Promise<Publications> {
   try {
-    return parsePublications(JSON.parse(await readFile(join(dir, "publications.json"), "utf8")));
+    return parsePublications(JSON.parse(await readFile(publicationsFile(dir), "utf8")));
   } catch {
     return {};
   }
 }
 
-export function parsePublications(raw: unknown): Publications {
+function parsePublications(raw: unknown): Publications {
   const out: Publications = {};
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
   for (const [slug, value] of Object.entries(raw as Record<string, unknown>)) {

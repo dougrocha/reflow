@@ -1,4 +1,4 @@
-"""Heuristics + AI polish (`--polish`, #280): after reflow's own pipeline, a model sees each page's
+"""Heuristics + AI polish (`--polish`): after reflow's own pipeline, a model sees each page's
 picture and reflow's transcript of that page, and proposes structural fixes as edits to reflow's
 nodes. It never writes HTML or text.
 
@@ -36,26 +36,26 @@ import threading
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from reflow.providers import POLISH_MODEL
+from reflow import geometry
 from reflow.analyze import direct
-from reflow.analyze.constants import HEADING_ROLES
-from reflow.analyze.vision import AnthropicVision, ProviderError, VisionImage
-from reflow.model import Node, Role, Source
+from reflow.analyze.vision import AnthropicVision, VisionImage
+from reflow.model import HEADING_BY_LEVEL, Node, Role, Source, mark_ai_draft
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
 
 PROMPT_VERSION = 1          # part of the cache key: bump with any change to the prompt or schema
 PROMPT_ID = f"polish-{PROMPT_VERSION}"
-DEFAULT_MODEL = "claude-haiku-5-5"
 MAX_TOKENS = 4000
 CLIP = 300                  # characters of a block's text the model reads
 LIST_PREVIEW = 4            # items of a list the model reads
 OPS = ("heading", "paragraph", "list", "table_header", "move", "group")
-TEXT_ROLES = (Role.P, *HEADING_ROLES)
+TEXT_ROLES = (Role.P, *HEADING_BY_LEVEL)
 
 SYSTEM_PROMPT = """You review the structure of one page of an accessible transcript of a PDF.
 You get a picture of the page and the transcript's blocks for that page, in reading order, as
@@ -99,43 +99,27 @@ class PolishReader:
     provider = "anthropic"
     reads_text = True
 
-    def __init__(self, model: str = DEFAULT_MODEL, client: object | None = None) -> None:
+    def __init__(self, model: str = POLISH_MODEL, client: object | None = None) -> None:
         self.model = model
         self.prompt = PROMPT_ID
-        self.vision = AnthropicVision(model, client, flag="--polish",
-                                      off="rerun without --polish",
-                                      fallback="no --polish")
-        self._lock = threading.Lock()   # last_stats is per call
+        self.vision = AnthropicVision(model, client, flag="--polish")
 
     def read(self, page: direct.PageInput) -> direct.Reading:
         start = time.monotonic()
         prompt = f"Page {page.number} of {page.count}. Its transcript:\n{page.text}"
-        with self._lock:
-            reply = self.vision.ask_json(SYSTEM_PROMPT, prompt, VisionImage(page.image, "image/png"),
-                                         EDIT_SCHEMA, MAX_TOKENS)
-            stats = dict(self.vision.last_stats)
-        tokens_in = int(stats.get("input_tokens") or 0)
-        tokens_out = int(stats.get("output_tokens") or 0)
-        cost = direct.dollars(self.model, tokens_in, tokens_out)
-        if reply.truncated or not reply.text.strip():
-            raise direct.BilledError("the answer stopped at its length limit" if reply.truncated
-                                     else "the answer has no text", cost)
-        return direct.Reading(reply.text, False, tokens_in, tokens_out, cost,
-                              time.monotonic() - start)
+        reply = self.vision.ask(SYSTEM_PROMPT, prompt, VisionImage(page.image, "image/png"),
+                                EDIT_SCHEMA, MAX_TOKENS)
+        usage = reply.usage
+        cost = direct.dollars(self.model, usage.tokens_in, usage.tokens_out)
+        if reply.truncated:
+            raise direct.BilledError("the answer stopped at its length limit", cost)
+        return direct.reading_of(self.model, reply, False, start)
 
 
 # ---------------------------------------------------------------------------- the page
 
-def flatten(nodes: list[Node]) -> list[Node]:
-    """The reading order without its SECTION wrappers."""
-    out: list[Node] = []
-    for node in nodes:
-        out.extend(flatten(node.children) if node.role == Role.SECTION else [node])
-    return out
-
-
 def _clip(text: str | None) -> str:
-    t = " ".join((text or "").split())
+    t = squash(text or "")
     return t if len(t) <= CLIP else t[:CLIP - 1] + "…"
 
 
@@ -206,10 +190,8 @@ class Edit:
 
 
 def _draft(node: Node, why: str, model: str) -> None:
-    node.attrs.update(provenance="ai-drafted", reviewed=False)
+    mark_ai_draft(node, "AI-drafted, not reviewed")
     node.attrs.setdefault("why", []).append(why)
-    if not any(f.code == "ai-drafted" for f in node.facts):
-        node.fact("ai-drafted", Source.LLM, "AI-drafted, not reviewed")
     node.fact("ai-polished", Source.LLM, why, model=model)
 
 
@@ -252,7 +234,7 @@ def apply_edit(blocks: list[Node], ids: dict[str, Node], edit: Edit, model: str)
         node.role = role
         _draft(node, f"{role.value}: AI polish", model)
     elif op == "paragraph":
-        node = one(edit.block, tuple(HEADING_ROLES))
+        node = one(edit.block, HEADING_BY_LEVEL)
         node.role = Role.P
         _draft(node, "paragraph: AI polish, not a heading", model)
     elif op == "list":
@@ -290,7 +272,7 @@ def apply_edit(blocks: list[Node], ids: dict[str, Node], edit: Edit, model: str)
         first = at(fields[0])
         if first == 0 or new[first - 1] is not legend:
             raise Rejected("the group's title is not right before its fields")
-        group = Node(Role.GROUP, page=legend.page, bbox=_union([legend, *fields]),
+        group = Node(Role.GROUP, page=legend.page, bbox=geometry.union(n.bbox for n in [legend, *fields] if n.bbox),
                      text=legend.text, children=fields, source=Source.LLM)
         _draft(group, "form group: AI polish", model)
         new[first - 1:first + len(fields)] = [group]
@@ -298,14 +280,6 @@ def apply_edit(blocks: list[Node], ids: dict[str, Node], edit: Edit, model: str)
     if (Counter(before) != Counter(after)) if op == "move" else (before != after):
         raise Rejected("the edit changes the page's text")
     return new
-
-
-def _union(nodes: list[Node]):
-    boxes = [n.bbox for n in nodes if n.bbox]
-    if not boxes:
-        return None
-    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
-            max(b[2] for b in boxes), max(b[3] for b in boxes))
 
 
 def polish_page(blocks: list[Node], answer: str, model: str) -> tuple[list[Node], dict[str, int]]:
@@ -344,16 +318,15 @@ ANSWER_PREFIX = re.compile(r"^\s*```(?:json)?|```\s*$")
 
 
 def run_pass(run: Run, reader: direct.Reader | None = None) -> None:
-    """The pipeline pass (after the assist steps, before the alt text): each page read, its
-    edits checked and applied, the sections and heading levels rebuilt. Records
-    doc.meta["polish"]."""
+    """Each page read, its edits checked and applied, the sections and heading levels rebuilt.
+    Records doc.meta["polish"]."""
     from reflow.analyze.headings import fix_heading_levels
     from reflow.analyze.sections import nest_sections
 
     opts = run.options
     reader = reader or PolishReader(opts.polish_model)
     doc = run.doc
-    flat = flatten(doc.root.children)
+    flat = list(doc.flow())
     by_page: dict[int, list[int]] = {}
     for i, node in enumerate(flat):
         if node.page is not None and node.role != Role.ARTIFACT:

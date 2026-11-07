@@ -1,35 +1,25 @@
-"""Link annotations → inline spans (phase-next U5; #43's links, #59's link-aware model).
+"""Link annotations → inline spans: reads the annotations, places each on the words its
+rectangle covers, and attaches them to the nodes that hold those words (`attach_links`).
 
-p17 has 2,958 /Link annotations in its first 200 pages (2,685 internal GoTo); the output
-keeps 37 links, all from linkify's URL regex. This module reads the annotations and places
-each on the words its rectangle covers, so `fuse` can turn them into Span annotations on
-the node that holds those words.
-
-Targets: /URI → the URL; /GoTo or /Dest → "#p{n}" for the destination page (a heading
-anchor when a heading starts within ANCHOR_TOLERANCE points of the destination's y, resolved
-in fuse because only the tree knows the anchors); /GoToR, /Launch, /JavaScript → dropped.
+Targets: /URI → the URL; /GoTo or /Dest → "#p{n}" for the destination page, with the
+destination's y on it (`Link.dest_top`); /GoToR, /Launch, /JavaScript → dropped.
 """
 
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Container, Sequence
+from collections.abc import Container, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import pikepdf
 from pikepdf import Name
 
+from reflow.extract.lines import SOFT_HYPHEN
 from reflow import geometry
-from reflow.extract.claims import Claim, PageClaims
-from reflow.pdfobjects import displayed
 from reflow.extract.pagecontent import PageReader, Word
-from reflow.model import BBox, Node, Role, Source, Span
-
-ANCHOR_TOLERANCE = 24.0  # points
-
-# A page's crop box (left, bottom, right, top) and /Rotate, as displayed() reads them.
-type Frame = tuple[float, float, float, float, int]
+from reflow.extract.pdfnav import Destinations, frame_of, rect_to_model
+from reflow.model import BBox, HEADING_ROLES, Node, Role, Source, Span
 
 
 @dataclass(frozen=True)
@@ -51,22 +41,21 @@ def scan_links(pdf: Path, pages: list[int] | None = None) -> Pending:
     wanted = None if pages is None else set(pages)
     pending: Pending = {}
     with pikepdf.open(pdf) as doc:
-        index = {page.obj.objgen: number for number, page in enumerate(doc.pages, start=1)}
-        lookup = _named_destinations(doc)
+        dests = Destinations(doc)
         for number, page in enumerate(doc.pages, start=1):
             if wanted is not None and number not in wanted:
                 continue
-            frame = _frame(page.obj)
+            frame = frame_of(page.obj)
             for annot in page.obj.get(Name.Annots, []):
                 if not isinstance(annot, pikepdf.Dictionary):
                     continue
                 rect = annot.get(Name.Rect)
                 if annot.get(Name.Subtype) != Name.Link or rect is None or len(rect) != 4:
                     continue
-                target = _target(annot, doc, index, lookup)
+                target = _target(annot, dests)
                 if target is None:
                     continue
-                pending.setdefault(number, []).append((_to_model(frame, rect), *target))
+                pending.setdefault(number, []).append((rect_to_model(frame, rect), *target))
     return pending
 
 
@@ -94,41 +83,6 @@ def read_links(pdf: Path, pages: list[int] | None = None, *,
     return links
 
 
-def _frame(page: pikepdf.Dictionary) -> Frame:
-    box = _inherited(page, Name.CropBox)
-    if box is None:
-        box = _inherited(page, Name.MediaBox)
-    left, bottom, right, top = (float(v) for v in box)
-    rotate = _inherited(page, Name.Rotate)
-    return (left, bottom, right, top, int(rotate) if rotate is not None else 0)
-
-
-def _inherited(node: pikepdf.Dictionary, key: Name) -> pikepdf.Object | None:
-    """The page's own entry or the nearest one up the /Pages tree (CropBox, Rotate, ...)."""
-    while node is not None:
-        if key in node:
-            return node[key]
-        node = node.get(Name.Parent)
-    return None
-
-
-def _to_model(frame: Frame, rect: pikepdf.Array) -> BBox:
-    """A PDF user-space rectangle as the model's top-left box, turned as the page is shown."""
-    left, bottom, right, top_edge, rotation = frame
-    x0, y0, x1, y1 = (float(v) for v in rect)
-    box = (min(x0, x1) - left, top_edge - max(y0, y1), max(x0, x1) - left, top_edge - min(y0, y1))
-    turned = displayed(box, right - left, top_edge - bottom, rotation)
-    return tuple(round(v, 2) for v in turned)
-
-
-def _displayed_y(frame: Frame, x: float, y: float) -> float:
-    """The displayed height of a user-space point (x, y) on a page with this frame."""
-    left, bottom, right, top_edge, rotation = frame
-    point = displayed((x - left, top_edge - y, x - left, top_edge - y),
-                      right - left, top_edge - bottom, rotation)
-    return round(point[1], 2)
-
-
 class _Centres:
     """A page's words by the height of their centres, so the words whose centre lies in a
     link's box are found without testing every word: the same words, in content order."""
@@ -150,29 +104,8 @@ class _Centres:
                      if x0 <= (self._words[i][1] + self._words[i][2]) / 2 <= x1)
 
 
-def _named_destinations(doc: pikepdf.Pdf) -> Callable[[str], pikepdf.Object | None]:
-    """Named destinations from /Root/Names/Dests (a NameTree) or the older /Root/Dests."""
-    tree = None
-    names = doc.Root.get(Name.Names)
-    if names is not None and Name.Dests in names:
-        tree = pikepdf.NameTree(names[Name.Dests])
-    legacy = doc.Root.get(Name.Dests)
-
-    def lookup(key: str) -> pikepdf.Object | None:
-        if tree is not None:
-            try:
-                return tree[key]
-            except KeyError:
-                pass
-        if legacy is not None and Name("/" + key) in legacy:
-            return legacy[Name("/" + key)]
-        return None
-
-    return lookup
-
-
-def _target(annot: pikepdf.Dictionary, doc: pikepdf.Pdf, index: dict,
-            lookup: Callable[[str], pikepdf.Object | None]) -> tuple[str, str, float | None] | None:
+def _target(annot: pikepdf.Dictionary, dests: Destinations
+            ) -> tuple[str, str, float | None] | None:
     """(target, kind, dest_top) for a link annotation, or None when it is not usable."""
     action = annot.get(Name.A)
     if action is not None:
@@ -185,86 +118,11 @@ def _target(annot: pikepdf.Dictionary, doc: pikepdf.Pdf, index: dict,
         dest = action.get(Name.D)
     else:
         dest = annot.get(Name.Dest)
-    resolved = _destination(dest, doc, index, lookup)
+    resolved = dests.resolve(dest)
     if resolved is None:
         return None
     number, top = resolved
     return (f"#p{number}", "page", top)
-
-
-def _destination(dest, doc: pikepdf.Pdf, index: dict,
-                 lookup: Callable[[str], pikepdf.Object | None]) -> tuple[int, float | None] | None:
-    """The 1-based page a destination names, and its displayed top when it sets one."""
-    if isinstance(dest, pikepdf.Dictionary):
-        dest = dest.get(Name.D)
-    if isinstance(dest, pikepdf.Name):
-        dest = lookup(str(dest)[1:])
-    elif isinstance(dest, pikepdf.String):
-        dest = lookup(str(dest))
-    if isinstance(dest, pikepdf.Dictionary):
-        dest = dest.get(Name.D)
-    if not isinstance(dest, pikepdf.Array) or len(dest) < 2:
-        return None
-    number = index.get(getattr(dest[0], "objgen", None))
-    if number is None:
-        return None
-    frame = _frame(doc.pages[number - 1].obj)
-    style = str(dest[1])
-    if style == "/XYZ":
-        left, top = _number(dest, 2), _number(dest, 3)
-    elif style in ("/FitH", "/FitBH"):
-        left, top = None, _number(dest, 2)
-    elif style == "/FitR":
-        left, top = _number(dest, 2), _number(dest, 5)
-    else:
-        return number, None
-    if top is None:
-        return number, None
-    x = left if left is not None else frame[0]
-    return number, _displayed_y(frame, x, top)
-
-
-def _number(arr: pikepdf.Array, i: int) -> float | None:
-    if i >= len(arr):
-        return None
-    try:
-        return float(arr[i])
-    except (TypeError, ValueError):
-        return None
-
-
-class LinkWitness:
-    """Links as claims with role None and attrs {"href": target, "words": words}. `attach`
-    (called by evidence.witness) maps the words to offsets in the host node's text and
-    appends a Span; `fuse` is not given this witness."""
-    source = Source.TAGS
-    name = "link annotations"
-
-    def __init__(self, links: dict[int, list[Link]]):
-        self._links = links
-
-    @classmethod
-    def open(cls, pdf: Path, *, reader: PageReader | None = None,
-             scanned: Pending | None = None) -> LinkWitness | None:
-        """None when the PDF has no usable links, so callers can skip it."""
-        links = read_links(pdf, reader=reader, scanned=scanned)
-        return cls(links) if links else None
-
-    def pages(self) -> set[int]:
-        return set(self._links)
-
-    def attach(self, nodes: list[Node], pages: Container[int] | None = None) -> int:
-        """Put the links on the tree as Spans; see attach_links."""
-        return attach_links(nodes, self._links, pages)
-
-    def claims(self, page: int) -> PageClaims | None:
-        links = self._links.get(page)
-        if not links:
-            return None
-        return PageClaims(page=page, order=[
-            Claim(bbox=link.bbox, attrs={"href": link.target, "words": link.words})
-            for link in links
-        ])
 
 
 def _folded(text: str) -> tuple[str, list[int]]:
@@ -273,7 +131,7 @@ def _folded(text: str) -> tuple[str, list[int]]:
     chars: list[str] = []
     origin: list[int] = []
     for i, ch in enumerate(text):
-        if ch.isspace() or ch == "\u00ad":
+        if ch.isspace() or ch == SOFT_HYPHEN:
             continue
         for low in ch.lower():
             chars.append(low)
@@ -301,8 +159,7 @@ def offsets_of(words: tuple[str, ...], text: str,
 
 
 # Roles whose own text can carry a link (containers such as lists and tables hold none).
-LINK_HOSTS = (Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH, Role.NOTE,
-              Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
+LINK_HOSTS = frozenset({Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH, Role.NOTE, *HEADING_ROLES})
 
 
 def attach_links(nodes: list[Node], links: dict[int, list[Link]],
@@ -331,10 +188,10 @@ def attach_links(nodes: list[Node], links: dict[int, list[Link]],
         for link in found:
             cx = (link.bbox[0] + link.bbox[2]) / 2
             cy = (link.bbox[1] + link.bbox[3]) / 2
-            candidates = sorted((n for n in hosts_on.get(page, []) if _holds(n.bbox, cx, cy)),
+            candidates = sorted((n for n in hosts_on.get(page, []) if geometry.contains(n.bbox, cx, cy)),
                                 key=lambda n: geometry.area(n.bbox))
             for table in tables_on.get(page, []):
-                if _holds(table.bbox, cx, cy):
+                if geometry.contains(table.bbox, cx, cy):
                     candidates += [c for c in table.walk()
                                    if c.role in (Role.TD, Role.TH) and c.text and not c.bbox]
             unresolved = (link.kind == "page" and pages is not None
@@ -352,8 +209,4 @@ def attach_links(nodes: list[Node], links: dict[int, list[Link]],
                     added += 1
                 break
     return added
-
-
-def _holds(box: BBox, x: float, y: float) -> bool:
-    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 

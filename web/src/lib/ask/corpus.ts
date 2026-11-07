@@ -1,11 +1,11 @@
 // Retrieval over a converted document's passages.jsonl. The BM25 index is private to this file.
 
 import { stat as fsStat, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { ASK_QUOTE_CHARS, type Evidence } from "@/lib/ask-contract";
 import { DATA_ROOT, docSlug } from "@/lib/docs-data";
+import { passagesPath } from "@/lib/published";
 
-export type PassageKind = "p" | "li" | "cap" | "tbl" | "fig" | "h";
+type PassageKind = "p" | "li" | "cap" | "tbl" | "fig" | "h";
 
 export type Passage = {
   /** As in the file: the node id, plus "#r<k>" for a table row group. */
@@ -55,7 +55,6 @@ export type CorpusIO = {
   readText(path: string): Promise<string>;
 };
 
-const PASSAGES_FILE = "passages.jsonl";
 const DEFAULT_K = 8;
 const MIN_HITS = 3;
 const SCORE_FLOOR = 0.3;
@@ -331,13 +330,13 @@ type Building = { size: number; mtimeMs: number; promise: Promise<Corpus | null>
 
 /** A loader holding at most `capacity` corpora (LRU), rebuilding one when its file's size or mtime
  *  changes and sharing one build between concurrent first calls. Resolves null when the file is
- *  missing or does not parse. Reads DATA_ROOT/<docSlug(slug)>/passages.jsonl by its literal name. */
+ *  missing or does not parse. Reads DATA_ROOT/<docSlug(slug)>/passages.jsonl. */
 export function corpusLoader(io: CorpusIO, capacity = 2): (slug: string) => Promise<Corpus | null> {
   const cache = new Map<string, Entry>(); // insertion order = recency, oldest first
   const building = new Map<string, Building>();
 
   return async (slug) => {
-    const path = join(DATA_ROOT, docSlug(slug), PASSAGES_FILE);
+    const path = passagesPath(DATA_ROOT, docSlug(slug));
     let st: { size: number; mtimeMs: number } | null;
     try {
       st = await io.stat(path);
@@ -405,7 +404,7 @@ export async function loadCorpus(slug: string): Promise<Corpus | null> {
  *  exists (stat only, no parse). Never throws. */
 export async function askReady(slug: string): Promise<boolean> {
   try {
-    return (await fsIO.stat(join(DATA_ROOT, docSlug(slug), PASSAGES_FILE))) !== null;
+    return (await fsIO.stat(passagesPath(DATA_ROOT, docSlug(slug)))) !== null;
   } catch {
     return false;
   }

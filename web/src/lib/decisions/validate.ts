@@ -15,10 +15,10 @@ import type { AltText, Correct, Dismiss, Keep, Reattach, Snapshot, StoreRecord, 
 
 /** Where a text decision's target comes from: the published suggestion the reviewer saw, or (to
  *  change a decision that is no longer in the queue) the earlier decision in the store. */
-export type TextTarget =
+type TextTarget =
   | { type: "suggestion"; rev: string; item: string; suggestion: string; supersedes: string | null }
   | { type: "applied"; supersedes: string };
-export type AltTarget =
+type AltTarget =
   | { type: "figure"; rev: string; item: string; supersedes: string | null; node: string | null }
   | { type: "applied"; supersedes: string };
 
@@ -128,7 +128,6 @@ export function needsPublished(r: Request): boolean {
 
 // -- values ----------------------------------------------------------------------------------------
 
-export { ALT_MAX_CHARS, NOW_MAX_CHARS, NOW_MAX_GROWTH } from "./limits";
 import { ALT_MAX_CHARS, NOW_MAX_CHARS, NOW_MAX_GROWTH } from "./limits";
 const BIDI = /[؜‎‏‪-‮⁦-⁩]/u;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
@@ -166,7 +165,7 @@ export const stamp = (nowMs: number = Date.now()): string => new Date(nowMs).toI
 
 // -- the record ------------------------------------------------------------------------------------
 
-export type BuildContext = {
+type BuildContext = {
   /** The published snapshot; null for the choices that need none (see `needsPublished`). */
   published: Published | null;
   /** The store as it is, read under the lock when it is written. */

@@ -1,4 +1,4 @@
-"""OCR word grades bound to the text layer they produced (#83).
+"""OCR word grades bound to the text layer they produced.
 
 The grading plugin (ingest.ocr_trust) leaves one `PageGrade` per page reflow OCR'd, in OCR image
 pixels. `bind_words` maps those boxes onto the displayed page and checks them against the working
@@ -22,6 +22,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from reflow import geometry
 from reflow.pdfobjects import layer_word_chars, layer_words, to_top_left
 from reflow.ingest.ocr_trust import Grade, PageGrade, SidecarRead
 from reflow.model import BBox
@@ -64,7 +65,7 @@ class PageWords:
     words: tuple[GradedWord, ...]          # every graded word, dropped ones included
     read_height: float | None              # median READ height, points
     unmatched: tuple[BBox, ...] = ()       # kept words that matched no text-layer word
-    tracked: bool = False                  # PageGrade.tracked (#86's per-page gate)
+    tracked: bool = False                  # PageGrade.tracked
     matched: frozenset[int] = field(default=frozenset(), repr=False)   # indexes into words
 
     @property
@@ -102,25 +103,19 @@ def invisible_boxes(page: pdfium.PdfPage) -> list[BBox]:
 def _centre_line(box: BBox, text: str, lines: Sequence[Line]) -> int | None:
     """The OCR line holding the word's centre, the one whose text holds the word first (OCR
     lines overlap on a busy page); the one it overlaps most when none holds its centre."""
-    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     best, area, around = None, 0.0, None
     for i, line in enumerate(lines):
         if not line.ocr:
             continue
-        x0, top, x1, bottom = line.bbox
-        if x0 <= cx <= x1 and top <= cy <= bottom:
+        if geometry.centre_in(box, line.bbox):
             if text in _fold(line.text):
                 return i
             around = i if around is None else around
             continue
-        w, h = min(x1, box[2]) - max(x0, box[0]), min(bottom, box[3]) - max(top, box[1])
-        if w > 0 and h > 0 and w * h > area:
-            best, area = i, w * h
+        shared = geometry.overlap(line.bbox, box)
+        if shared > area:
+            best, area = i, shared
     return around if around is not None else best
-
-
-def _overlaps(a: BBox, b: BBox) -> bool:
-    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
 def bind_words(grade: PageGrade, page: pdfium.PdfPage,
@@ -163,10 +158,11 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
     for i, (w, box) in enumerate(placed):
         at = (_centre_line(box, _fold(w.layer_text or w.text), lines)
               if lines is not None and i in matched else None)
-        words.append(GradedWord(box, w.text, w.layer_text, w.conf, w.grade, w.pen, w.tall,
-                                w.struck, w.underlined, at, w.line,
-                                w.grade is not Grade.UNREAD and w.line in remnant, w.under,
-                                w.closes, w.unconfirmed, w.contradicted))
+        words.append(GradedWord(
+            bbox=box, text=w.text, layer_text=w.layer_text, conf=w.conf, grade=w.grade, pen=w.pen,
+            tall=w.tall, struck=w.struck, underlined=w.underlined, line=at, ocr_line=w.line,
+            remnant=w.grade is not Grade.UNREAD and w.line in remnant, under=w.under,
+            closes=w.closes, unconfirmed=w.unconfirmed, contradicted=w.contradicted))
     reads = [b[3] - b[1] for w, b in placed if w.grade is Grade.READ]
     out = PageWords(status, tuple(words), round(statistics.median(reads), 2) if reads else None,
                     tuple(unmatched), grade.tracked, frozenset(matched))
@@ -174,7 +170,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
         for i, line in enumerate(lines):
             if not line.ocr:
                 continue
-            if status == "misaligned" or any(_overlaps(line.bbox, b) for b in unmatched):
+            if status == "misaligned" or any(geometry.intersects(line.bbox, b) for b in unmatched):
                 line.grades = None
             else:
                 line.grades = tuple(w for w in words if w.line == i)
@@ -183,7 +179,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
 
 def unreadable_layer(grade: PageGrade | None, page: pdfium.PdfPage) -> frozenset[int] | None:
     """The textpage indices of the characters of the words of the page's own OCR layer that its
-    grades leave out (a "keep" grade, ingest.ocr_trust.grade_layer, #147): extraction does not
+    grades leave out (a "keep" grade, ingest.ocr_trust.grade_layer): extraction does not
     read them, so the kept layer prints what reflow's own OCR would. The grades are of
     `layer_words` in order, so a word is its characters, never a box that a neighbour's letters
     may lie in. Empty for any other page. None for a layer that no longer reads as its grades

@@ -32,7 +32,7 @@ describe("the runner", () => {
     const b = await running.enqueue("resnet");
     const c = await running.enqueue("p17");
     expect(fake.children.map((c) => c.job.slug)).toEqual(["fw9"]);
-    expect((await running.store.get(a.job.id))).toMatchObject({ state: "running", pid: 1000 });
+    expect((await running.store.get(a.job.id))).toMatchObject({ state: "running", pid: 1000, pidStart: 10_000 });
     expect((await running.store.get(b.job.id))?.state).toBe("queued");
 
     fake.children[0].exit(0);
@@ -52,13 +52,6 @@ describe("the runner", () => {
     fake.children[1].exit(0);
     await tick();
     expect(fake.children.map((c) => c.job.slug)).toEqual(["fw9", "resnet", "p17"]);
-  });
-
-  test("the child gets the job's pid and start time recorded", async () => {
-    const fake = fakeSpawn(procs);
-    const running = runner(newStore(), { concurrency: 1, spawn: fake.spawn });
-    const { job } = await running.enqueue("fw9");
-    expect(await running.store.get(job.id)).toMatchObject({ pid: 1000, pidStart: 10_000, state: "running" });
   });
 
   test("a second request for a slug that is queued or running starts nothing", async () => {

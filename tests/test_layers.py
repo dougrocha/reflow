@@ -1,4 +1,4 @@
-"""The import layers of the reflow package (#138): a stage imports only the stages before it.
+"""The import layers of the reflow package: a stage imports only the stages before it.
 
 Each unit is a subpackage (reflow.extract) or a top-level module (reflow.run). LAYERS lists them
 in order, and a module may import its own unit and the units before it, never one after. The
@@ -12,12 +12,12 @@ from reflow import stagecache
 
 LAYERS = (
     # The base: the document model and the helpers every stage shares. They import no stage.
-    "reflow", "model", "geometry", "text_quality", "leaders", "pdfobjects", "names", "cachedir",
-    "budget", "providers",
+    "reflow", "model", "geometry", "text_quality", "leaders", "patterns", "pdfobjects", "names", "cachedir",
+    "pool", "budget", "providers", "device", "pageimages", "identity", "checkout", "progress_lines",
     # The stages that read the PDF, and the cache that keys them.
     "ingest", "stagecache", "extract", "checks",
     # One conversion's options and workers, which every pass reads, and the pass that builds it.
-    "run", "prepare",
+    "run", "steps", "prepare",
     # The passes that build the tree and the order they run in (the model stage's key holds no
     # later unit), then the renderer and the published site.
     "analyze", "pipeline", "viewer", "render", "output",
@@ -49,7 +49,7 @@ def backward_imports(root: Path = stagecache.PACKAGE_ROOT) -> list[str]:
     rank = {unit: i for i, unit in enumerate(LAYERS)}
     found = []
     for module, path in sorted(modules.items()):
-        must, may = stagecache._imports(path, module)
+        must, may = stagecache.module_imports(path, module)
         for target in sorted({_resolve(t, modules) for t in must | may}):
             if rank[_unit(target)] > rank[_unit(module)]:
                 found.append(f"{module} imports {target}")
@@ -65,7 +65,7 @@ def test_no_stage_imports_a_later_stage():
 
 
 def test_an_import_inside_a_function_is_caught(tmp_path):
-    """The kind that hid the cycles of #138."""
+    """The kind that hid import cycles."""
     for name, text in {"__init__.py": "", "extract/__init__.py": "", "analyze/__init__.py": "",
                        "analyze/headings.py": "",
                        "extract/tables.py": "def f():\n    from reflow.analyze import headings\n"
@@ -78,8 +78,8 @@ def test_an_import_inside_a_function_is_caught(tmp_path):
 
 
 # Cycles between modules of one unit. The layers rule out a cycle between units, not one inside a
-# unit, like the ones through analyze.enrich that #138 broke. #139 splits the one left.
-KNOWN_CYCLES = [{"reflow.analyze.layout", "reflow.analyze.pageplan"}]
+# unit, like the ones through analyze.enrich that broke an earlier layering. None is known.
+KNOWN_CYCLES: list[set[str]] = []
 
 
 def import_cycles(root: Path = stagecache.PACKAGE_ROOT) -> list[set[str]]:
@@ -87,7 +87,7 @@ def import_cycles(root: Path = stagecache.PACKAGE_ROOT) -> list[set[str]]:
     modules = _modules(root)
     graph = {}
     for module, path in modules.items():
-        must, may = stagecache._imports(path, module)
+        must, may = stagecache.module_imports(path, module)
         graph[module] = {_resolve(t, modules) for t in must | may} - {module}
     index: dict[str, int] = {}
     low: dict[str, int] = {}

@@ -1,4 +1,4 @@
-"""Unread figures (#84) from the page scan of a real scanned page: what makes one, and what does
+"""Unread figures from the page scan of a real scanned page: what makes one, and what does
 not."""
 
 from contextlib import closing
@@ -80,7 +80,7 @@ def test_signature_ink_outside_reliable_ocr_is_an_unread_figure(tmp_path, recogn
 
 def test_signature_ink_read_as_words_is_still_a_region(tmp_path):
     # OCR reads the signature as "Sara Smith": "Sara" is doubtful and stays in the text layer,
-    # "Smith" is tall script it leaves out (#83). Only the kept word masks its ink.
+    # "Smith" is tall script it leaves out. Only the kept word masks its ink.
     path, doc = _scanned(tmp_path, _signature)
     sara = GradedWord((296, 196, 330, 240), "Sara", "Sara", 66, Grade.DOUBT, None, 1.0, line=1)
     smith = GradedWord((332, 196, 400, 240), "Smith", "", 40, Grade.UNREAD, None, 2.0)

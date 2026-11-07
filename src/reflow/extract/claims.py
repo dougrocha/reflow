@@ -1,4 +1,4 @@
-"""What a witness says about a page (#138): the claims the extract readers (reflow.extract.tags,
+"""What a witness says about a page: the claims the extract readers (reflow.extract.tags,
 reflow.extract.links) and the other engines produce, and that reflow.analyze.evidence fuses into
 the heuristic tree. Kept apart from the fusion so a reader imports no analysis code."""
 

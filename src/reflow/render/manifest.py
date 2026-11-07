@@ -7,7 +7,6 @@ from collections import Counter
 
 from reflow.model import Document, Node, Role
 from reflow.render.chunks import Chunk
-from reflow.run import PAGE_WIDTH
 
 
 def _lines(node: Node) -> int:
@@ -58,7 +57,7 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
 TEXT_SIZE_BASE = 1.1  # the manifest's "textBase": each size step is a factor of 1.1
 
 
-def _encode_size(n: int) -> int:
+def encode_size(n: int) -> int:
     """`n` as a step on a geometric scale: k = round(log(n + 1) / log(TEXT_SIZE_BASE)).
     Decoded (round(base**k - 1), as the viewer does) it is off by at most half a step, a
     relative error of sqrt(1.1) - 1 = 4.9%, plus up to 0.5 of integer rounding: at most 5.3% for
@@ -66,32 +65,27 @@ def _encode_size(n: int) -> int:
     return round(math.log(n + 1) / math.log(TEXT_SIZE_BASE))
 
 
-def _decode_size(k: int) -> int:
+def decode_size(k: int) -> int:
+    """The Python statement of the viewer's decoder (count = round(textBase**step - 1)). Nothing
+    in a conversion calls it: the round-trip tests use it to bound encode_size's error against
+    what the viewer will read."""
     return round(TEXT_SIZE_BASE ** k - 1)
 
 
-def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[Chunk],
-                  toc: list[dict], labels: dict[int, str], has_page_images: bool,
-                  version: str = "", page_widths: tuple[int, ...] = (PAGE_WIDTH,),
-                  inline_chunks: int = 1) -> dict:
-    """Compact index of the output for other front ends (e.g. a web app).
+def make_manifest(doc: Document, *, title: str, lang: str, rtl: bool, ltr_lang: str | None,
+                  chunks: list[Chunk], toc: list[dict], toc_complete: bool,
+                  title_on_page: bool, labels: dict[int, str], page_widths: tuple[int, ...], version: str) -> dict:
+    """The whole of manifest.json, which the viewer reads (schema/manifest.schema.json).
 
-    v2 format: uses the most common page size as default and only includes page
-    entries for pages that differ. Page→chunk mapping is derived from chunks.
-    "text" is one [characters, blocks, lines] triple per page, in page order, each count
-    encoded by _encode_size (see page_text_sizes); it is a parallel array rather than page entries, because every page
-    has one.
-    "inlineChunks" is how many chunks, from the first, index.html already contains.
-    "v" is the format number (2) unless `version` is given: the caller passes a digest of
-    the published output (reflow.output.stamp_version), which the viewer appends to its
-    asset URLs so that a changed conversion is fetched again.
-    """
-    # Find the most common page size (rounded to 0.1 pt)
+    The most common page size is the default and only the pages that differ have an entry;
+    the page-to-chunk mapping is derived from `chunks`. "text" is one [characters, blocks,
+    lines] triple per page, in page order, each count encoded by encode_size (see
+    page_text_sizes): a parallel array rather than page entries, because every page has one.
+    `page_widths` are the page image widths written, `()` for a document with no page images.
+    "v" is `version`, the digest of the published output the viewer appends to its asset URLs
+    (reflow.output.stamp_version), or the format number 2 when there is none."""
     page_dims = [(round(p.width, 1), round(p.height, 1)) for p in doc.pages]
-    size_counts = {}
-    for size in page_dims:
-        size_counts[size] = size_counts.get(size, 0) + 1
-    page_size = max(size_counts, key=size_counts.get)
+    page_size = Counter(page_dims).most_common(1)[0][0]
 
     # Printed numbering usually runs at a fixed offset from the PDF page number
     # (page 310 prints "308"), so labels are stored only where they break that pattern.
@@ -100,7 +94,6 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
 
     sizes = page_text_sizes(doc)
 
-    # Build sparse pages object: only include entries with overrides
     pages = {}
     for p in doc.pages:
         overrides = {}
@@ -114,32 +107,36 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
             pages[str(p.number)] = overrides
 
     origin = next((f.data.get("origin") for f in doc.root.facts if f.code == "title"), None)
-    return {
+    manifest = {
         "v": version or 2,
         "title": title,
         # The converter found no title and fell back to the file name (analyze.title).
         **({"titleFromFileName": True} if origin == "filename" else {}),
+        # Page 1 already opens with the title (a title the converter found on it, which no
+        # contents entry lists), so the viewer does not print it a second time.
+        **({"titleOnPage": True} if title_on_page else {}),
         "lang": lang,
+        **({"ltrLang": ltr_lang} if ltr_lang else {}),
         "dir": "rtl" if rtl else "ltr",  # the text direction of the whole document
         "pageCount": len(doc.pages),
         "pageSize": list(page_size),
         "labelOffset": label_offset,
-        "images": has_page_images,  # each page's image is pages/NNNN.webp
-        # The widths written, ascending. The first is pages/NNNN.webp; each other is
-        # pages/NNNN-<width>.webp. Viewers build srcset from them; absent: the first only.
-        **({"imageWidths": list(page_widths)} if has_page_images else {}),
+        # The first width is pages/NNNN.webp; each other is pages/NNNN-<width>.webp. Viewers
+        # build srcset from them. Absent: the document has no page images.
+        **({"imageWidths": list(page_widths)} if page_widths else {}),
         "pages": pages,
-        "inlineChunks": inline_chunks,
-        "chunks": [{"href": c.href, "first": c.pages[0], "last": c.pages[-1],
-                    "heading": c.first_heading} for c in chunks],
+        "chunks": [{"href": c.href, "first": c.pages[0], "last": c.pages[-1]} for c in chunks],
         "toc": [{"level": e["level"], "text": e["text"], "href": e["href"], "page": e["page"]}
                 for e in toc],
+        "tocComplete": toc_complete,
         # Only used to size a page's placeholder before its chunk loads, so the counts are
-        # stored as steps of a geometric scale (_encode_size; "textBase" marks it, absent: the
-        # plain counts of older manifests): exact numbers cost ~10 KB gzip on a 2,600-page
-        # document, and a step is within 4.9% of the count, so a placeholder is never more
-        # than ~5% off.
+        # stored as steps of a geometric scale (encode_size; "textBase" marks it): exact numbers
+        # cost ~10 KB gzip on a 2,600-page document, and a step is within 4.9% of the count, so
+        # a placeholder is never more than ~5% off.
         "textBase": TEXT_SIZE_BASE,
-        "text": [[_encode_size(c), _encode_size(b), _encode_size(l)]
+        "text": [[encode_size(c), encode_size(b), encode_size(l)]
                  for c, b, l in (sizes[p.number] for p in doc.pages)],
     }
+    if any(n.role == Role.FIELD and n.attrs.get("name") for n in doc.root.walk()):
+        manifest["fillable"] = True  # the original PDF has named AcroForm fields to fill
+    return manifest

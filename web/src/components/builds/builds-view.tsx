@@ -9,9 +9,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BuildProgress } from "./build-status";
 import { useBuilds } from "./context";
-import type { JobRecord } from "@/lib/builds/record";
-import { doing, formatAgo, formatDuration, progressOf, queuePosition } from "@/lib/builds/view";
+import { doing, formatAgo, progressOf, queuePosition, type JobRecord } from "@/lib/builds/view";
+import { formatDuration } from "@/lib/format";
 import { variantTitle } from "@/pipelines";
+import { overviewUrl } from "@/lib/urls";
 
 const WHO = { ui: "Started on this page", cli: "Started from the command line" } as const;
 const END: Record<string, string> = { done: "Built", failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted" };
@@ -44,7 +45,7 @@ function JobRow({ job, title, position }: { job: JobRecord; title: string; posit
     >
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/docs/${job.slug}`} className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
+          <Link href={overviewUrl(job.slug)} className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
             {title}
           </Link>
           <Badge variant="outline" className="type-caption">{WHO[job.who]}</Badge>
@@ -90,13 +91,13 @@ function JobRow({ job, title, position }: { job: JobRecord; title: string; posit
   );
 }
 
-/** The queue and the recent builds, live. `titles` maps a slug to its document's title. */
-export function BuildsView({ titles }: { titles: Record<string, string> }) {
+/** The queue and the recent builds, live. */
+export function BuildsView() {
   const builds = useBuilds();
   if (!builds) return <p className="type-small text-muted-foreground">Checking builds…</p>;
   const { data, error } = builds;
   if (!data) return <p className="type-small text-muted-foreground">{error ? `${error} Retrying automatically…` : "Checking builds…"}</p>;
-  const title = (slug: string) => titles[slug] ?? variantTitle(slug) ?? slug;
+  const title = (slug: string) => variantTitle(slug) ?? slug;
   return (
     <div className="flex flex-col gap-10">
       {error ? <p className="type-small text-destructive">{error}</p> : null}

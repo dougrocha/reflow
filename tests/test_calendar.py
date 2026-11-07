@@ -7,7 +7,7 @@ from datetime import date
 
 from reflow.analyze.calendar import (KeyEntry, annotate, day_status, find_calendars,
                                      read_dated_list, read_key)
-from reflow.analyze.layout import table_node
+from reflow.analyze.table_nodes import table_node
 from reflow.extract.drawings import Fill
 from calendarpage import PITCH, ROW, _line, month_lines
 
@@ -115,7 +115,7 @@ def test_february_in_a_leap_and_a_common_year(year, month):
     assert sum(1 for w in grid.weeks for l in w if l) == calendar.monthrange(year, month)[1]
 
 
-# --- the colour key and the days it marks (#96) ---
+# --- the colour key and the days it marks ---
 
 RED, GREY, GREEN, YELLOW, TEAL = (255, 22, 22), (162, 170, 173), (126, 217, 87), (255, 222, 89), (0, 194, 203)
 PINK = (255, 102, 196)
@@ -213,7 +213,7 @@ def test_a_near_colour_matches_and_a_far_one_is_unmapped():
     (fact,) = [f for f in tables[0].facts if f[0] == "calendar-colour-unmapped"]
     assert fact[2]["days"] == ["JULY 2024 11"] and fact[2]["colours"] == ["#9b7a7a"]
     assert fact[2]["boxes"] == list(band(11, far, 0).bbox)
-    assert not any("day" in a and a["day"].get("status") for (r, c), a in tables[0].cell_attrs.items()
+    assert not any(day.get("status") for (r, c), day in tables[0].days.items()
                    if tables[0].rows[r][c] == "11")
 
 
@@ -243,7 +243,7 @@ def test_a_star_beside_the_numeral_marks_its_day():
     assert found[next(k for k in found if grid.cell_text(*k) == "24")][0].evidence == mark.bbox
 
 
-# --- the dated list (#96) ---
+# --- the dated list ---
 
 SCHOOL_YEAR = [(2024, m) for m in range(7, 13)] + [(2025, m) for m in range(1, 7)]
 
@@ -361,7 +361,7 @@ def facts_of(table):
 
 
 def cell(table, day):
-    return next(table.cell_attrs.get((r, c), {}).get("day", {}) for r, row in enumerate(table.rows)
+    return next(table.days.get((r, c), {}) for r, row in enumerate(table.rows)
                 for c, text in enumerate(row) if r and text == f"{day:02d}")
 
 

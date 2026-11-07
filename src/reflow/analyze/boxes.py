@@ -1,6 +1,5 @@
 """Ruled boxes of text: a rectangle the page rules around a few blocks of text (an address box, a
-"Fee / Pay to" panel, a "Key points" group) is published as one group, not as loose paragraphs
-(#170).
+"Fee / Pay to" panel, a "Key points" group) is published as one group, not as loose paragraphs.
 
 A box is drawn one of three ways, the first two read from the page's rules:
   * a frame: one drawing of at most FRAME_PATHS stroked paths and no fill (a rectangle, or its
@@ -8,7 +7,7 @@ A box is drawn one of three ways, the first two read from the page's rules:
   * a band: the only two horizontal rules of their span (within SPAN_TOL) on the page, one above
     the other, at least BAND_WIDTH wide. A span ruled three times or more is a table's rules or a
     column's separators, not a box, and a top rule with text sitting on it is an underline. On a born-digital page the rules are its vector drawings;
-    on a scanned page they are the page scan's rule regions (extract.scan, #81);
+    on a scanned page they are the page scan's rule regions (extract.scan);
   * a fill: a tinted rectangle behind the text (a callout), which the page paints as a filled
     box with no rule round it. It is a box only when it is clearly smaller than the page, no
     other fill of the page repeats its colour and width (a table's stripes), and it holds the
@@ -38,9 +37,8 @@ from reflow import geometry
 from reflow.extract.drawings import Fill
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
-from reflow.model import BBox, Node, Role, Source
+from reflow.model import BBox, HEADING_ROLES, Node, Role, Source
 
-HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
 # Nodes a box of text may hold; anything else in it (a table, a figure, a form field) means the
 # rectangle is not a box of text.
 TEXT_ROLES = {Role.P, Role.LIST, Role.LI, Role.NOTE, Role.CAPTION}
@@ -133,11 +131,6 @@ def _fills(page: PageContent, area: float) -> list[Candidate]:
             if shapes[(f.rgb, round(f.bbox[0]), round(f.bbox[2]))] < FILL_STRIPES]
 
 
-def _centre_in(box: BBox, inner: BBox) -> bool:
-    x, y = (inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2
-    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
-
-
 def _shrunk(box: BBox, by: float = 1.0) -> BBox:
     return (box[0] + by, box[1] + by, box[2] - by, box[3] - by)
 
@@ -164,8 +157,8 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
            ) -> tuple[list[Node], bool]:
     rect, interior = box.bbox, _shrunk(box.bbox)
     flow = [i for i, n in enumerate(nodes) if n.role != Role.ARTIFACT]
-    inner = [i for i in flow if nodes[i].bbox and _centre_in(rect, nodes[i].bbox)]
-    held = [l for l in lines if _centre_in(rect, l.bbox)]
+    inner = [i for i in flow if nodes[i].bbox and geometry.centre_in(nodes[i].bbox, rect)]
+    held = [l for l in lines if geometry.centre_in(l.bbox, rect)]
     if (not inner or len(held) < MIN_LINES or not any(WORD.search(l.text) for l in held)
             or (box.shape == "fill" and (not FILL_BLOCKS[0] <= len(inner) <= FILL_BLOCKS[1]
                                          or any(nodes[i].attrs.get("context") for i in inner)))):
@@ -193,7 +186,7 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
             return nodes, False
         first.fact("ruled-box-doubt", Source.HEURISTIC,
                    f"A ruled {box.shape} around this text was not published as a group: {doubt}",
-                   bbox=[round(v, 2) for v in rect])
+                   bbox=geometry.rounded(rect))
         return nodes, False
     opening = min(held, key=lambda l: (l.bbox[1], l.bbox[0]))
     name = opening.text.replace(SOFT_HYPHEN, "").strip()
@@ -206,7 +199,7 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
     at = inner[0]
     # A heading printed under the box opens what follows it, not the box: a box beside a
     # column (a mail-to panel beside the form's title) comes before that column's next heading.
-    while (at > 0 and nodes[at - 1].role in HEADINGS and nodes[at - 1].bbox
+    while (at > 0 and nodes[at - 1].role in HEADING_ROLES and nodes[at - 1].bbox
            and nodes[at - 1].bbox[1] >= rect[3] - EDGE_SLACK):
         at -= 1
     rest = [n for i, n in enumerate(nodes) if i not in set(inner)]

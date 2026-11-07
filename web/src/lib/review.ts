@@ -34,7 +34,7 @@ export type ReviewItem = {
   findings?: ReviewFinding[];
 };
 
-export type ReviewAnchor = { page: number; bbox: number[]; text_sha: string; crop_sha: string; hint: string };
+type ReviewAnchor = { page: number; bbox: number[]; text_sha: string; crop_sha: string; hint: string };
 export type ReviewFinding = { code: string; severity: "error" | "warning"; id: string };
 
 /** OCR's reading of a word, the reading the document suggests, the rule that found it, and the
@@ -52,7 +52,7 @@ export function suggestionText(s: OcrSuggestion): string {
   return `OCR read ‘${s.was}’ · suggested ‘${s.now}’ (${RULE_NAMES[s.rule] ?? s.rule})`;
 }
 
-export type ReviewTarget = { code: string; box: number[] };
+type ReviewTarget = { code: string; box: number[] };
 
 /** The boxes to draw for an item: its targets, or its bbox when it has none. */
 export function reviewBoxes(item: ReviewItem): number[][] {
@@ -93,40 +93,4 @@ export function groupByType(items: ReviewItem[]): [string, ReviewItem[]][] {
     groups.set(type, [...(groups.get(type) ?? []), item]);
   }
   return [...groups].sort((a, b) => b[1].length - a[1].length);
-}
-
-/** The review walk: review.json's order, document items first, then the least trustworthy page
- *  first (reflow's review.items). The inspector and the first-issue link follow it. */
-export function orderedItems(items: ReviewItem[]): ReviewItem[] {
-  return items;
-}
-
-/** The inspector's deep link: a page of one document, optionally with one item selected. */
-export function inspectUrl({ slug, page, item }: { slug: string; page?: number | null; item?: string }): string {
-  const query = new URLSearchParams();
-  if (page) query.set("page", String(page));
-  if (item) query.set("item", item);
-  const search = query.toString();
-  return `/inspect/${slug}${search ? `?${search}` : ""}`;
-}
-
-/** The inspector link of one queue item: a document item also names its code, since its id is the document's. */
-export function itemUrl(slug: string, item: ReviewItem): string {
-  const url = inspectUrl({ slug, page: item.page, item: item.id });
-  return item.role === "doc" && item.warn ? `${url}${url.includes("?") ? "&" : "?"}warn=${encodeURIComponent(item.warn)}` : url;
-}
-
-/** The viewer's link to one page of a document. */
-export function viewerUrl({ slug, page }: { slug: string; page?: number | null }): string {
-  return page ? `/view/${slug}?page=${page}` : `/view/${slug}`;
-}
-
-/** The document overview page. */
-export function overviewUrl(slug: string): string {
-  return `/docs/${slug}`;
-}
-
-/** Plural-aware count: count(1, "error") → "1 error", count(3, "error") → "3 errors". */
-export function count(n: number, noun: string): string {
-  return `${n} ${n === 1 ? noun : `${noun}s`}`;
 }

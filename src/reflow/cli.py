@@ -2,36 +2,40 @@
 
 from __future__ import annotations
 
+import dataclasses
+import inspect as pyinspect
+import json
 import sys
 import threading
 import time
+import typing
 from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 
 import pikepdf
 import typer
-from typer.core import TyperCommand
 from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
+from typer.core import TyperCommand
 
-from reflow import budget
+from reflow import budget, progress_lines
 from reflow.analyze.vision import ProviderUnavailable
-from reflow.analyze.label_assist import DEFAULT_MAX_CALLS as DEFAULT_LABEL_MAX_CALLS
-from reflow.convert import DocResult, Summary, convert_many, default_jobs
-from reflow.convert import convert as run_convert
-from reflow.ingest.pages import ingest
-from reflow.prepare import RestrictedPdf
-from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
-from reflow.model import Document
-from reflow.providers import DEFAULT_ASSIST_PROVIDER
-from reflow.render.pagenames import page_count_text
-from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
-from reflow.run import DEVICES, ENGINES
-import json
 from reflow.checks.doctor import probes
 from reflow.checks.source import audit as run_audit
+from reflow.convert import DocResult, Summary, convert_many
+from reflow.convert import convert as run_convert
+from reflow.ingest.ocr import OcrUnavailable
+from reflow.ingest.pages import ingest
+from reflow.model import Document
+from reflow.names import PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON
+from reflow.prepare import RestrictedPdf
+from reflow.render.pagenames import page_count_text
+from reflow.run import FLAG, Options
+from reflow.steps import STEPS
 
 app = typer.Typer(no_args_is_help=True, help="Turn PDFs into accessible HTML.")
 err = Console(stderr=True)
@@ -72,6 +76,47 @@ PasswordOpt = Annotated[str, typer.Option(
          "An explicit value is visible in the process list.")]
 
 
+@contextmanager
+def _pdf_errors(pdf: Path) -> Iterator[None]:
+    """Turn the errors of opening `pdf` into a message and an exit code: 2 for a password it
+    needs, 1 for a file that is not a PDF or cannot be repaired."""
+    try:
+        yield
+    except pikepdf.PasswordError:
+        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
+        raise typer.Exit(2)
+    except pikepdf.PdfError as e:
+        err.print(f"[red]Could not open {pdf}: {e}[/red]")
+        raise typer.Exit(1)
+
+
+class JsonProgress:
+    """`--progress-json`: a conversion's progress as JSON lines on stdout, throttled to about
+    four a second per output folder, plus the first of every stage and the one that reaches its
+    total. Called from the threads of convert-many."""
+
+    def __init__(self) -> None:
+        self._last: dict[Path, tuple[str, int, float]] = {}
+        self._lock = threading.Lock()
+
+    def __call__(self, out_dir: Path, stage: str, done: int, total: int | None) -> None:
+        now = time.monotonic()
+        with self._lock:
+            prev = self._last.get(out_dir)
+            finished = total is not None and done >= total
+            if prev and prev[0] == stage and (prev[1] == done or (not finished and now - prev[2] < 0.25)):
+                return
+            self._last[out_dir] = (stage, done, now)
+            print(progress_lines.progress_line(str(out_dir), stage, done, total), flush=True)
+
+
+def _ok_detail(summary: Summary) -> str:
+    """The details of a document's `ok` line (convert-many, rerender --progress-json)."""
+    return (f"{page_count_text(summary.pages)}, {summary.figures} figures, "
+            f"{summary.tables} tables, {sum(summary.seconds.values()):.0f}s"
+            + (f", model: {summary.model}" if summary.model else ""))
+
+
 @app.command(cls=PasswordCommand)
 def inspect(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
@@ -80,18 +125,11 @@ def inspect(
     output: Annotated[Path | None, typer.Option("-o", "--output", help="Write JSON to a file.")] = None,
 ) -> None:
     """Read a PDF's metadata and classify each page."""
-    try:
-        with Progress(console=err, transient=True) as progress:
-            task = progress.add_task("Reading pages", total=None)
-            doc = ingest(pdf, password,
-                         on_page=lambda done, total: progress.update(task, completed=done,
-                                                                     total=total))
-    except pikepdf.PasswordError:
-        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
-        raise typer.Exit(2)
-    except pikepdf.PdfError as e:
-        err.print(f"[red]Could not open {pdf}: {e}[/red]")
-        raise typer.Exit(1)
+    with _pdf_errors(pdf), Progress(console=err, transient=True) as progress:
+        task = progress.add_task("Reading pages", total=None)
+        doc = ingest(pdf, password,
+                     on_page=lambda done, total: progress.update(task, completed=done,
+                                                                 total=total))
 
     if output:
         output.write_text(doc.to_json(), encoding="utf-8")
@@ -102,158 +140,57 @@ def inspect(
         _print_summary(doc)
 
 
-# Each option is declared once and shared by `convert` and `convert-many`.
-PageImagesOpt = Annotated[bool, typer.Option(help="Render page images for \"view original\".")]
-EngineOpt = Annotated[str, typer.Option(
-    help=f"Layout engine: {', '.join(ENGINES)}. docling needs the docling extra (ML models); "
-         "hybrid runs the heuristics, with docling on hard pages; direct has a model transcribe "
-         "each page (--direct-model, docs/direct.md).")]
-DeviceOpt = Annotated[str, typer.Option(help=f"Device for docling and local models: {', '.join(DEVICES)}. "
-         "auto picks cuda, then mps, else cpu.")]
-AltTextOpt = Annotated[str, typer.Option(
-    "--alt-text", help="none (default): figures without alt text are listed in review.json "
-                       "for you to fix. Or draft suggestions for you to check, labelled "
-                       "AI-drafted and listed in review.json: ollama (a local Ollama server, "
-                       "nothing leaves the machine), anthropic (the Anthropic API with your "
-                       "ANTHROPIC_API_KEY: each figure's crop and nearby text leave the "
-                       "machine), or local (an on-device model in this process: GPU, docling "
-                       "extra). See docs/assist.md.")]
-AltTextModelOpt = Annotated[str | None, typer.Option(
-    "--alt-text-model", help="The model --alt-text uses, instead of its default (ollama: "
-                             "qwen3-vl:8b; anthropic: claude-haiku-5-5).")]
-AssistOpt = Annotated[str, typer.Option(
-    "--assist", help="none (default) or local: transcribe hard scans/handwriting after OCR "
-                     "with an on-device model. Drafts are labelled and queued for review. "
-                     "Requires torch, transformers and a CUDA GPU. Figure alt text is "
-                     "--alt-text.")]
-AssistLabelsOpt = Annotated[bool, typer.Option(
-    "--assist-labels", help="Off by default. Ask a model (on this machine by default; see "
-        "--assist-provider) which printed caption labels each form "
-        "field the rules could not name. Sends, per question, a PNG crop of the page around "
-        "the field, the candidate captions' texts and boxes, and the field's PDF name and "
-        "tooltip: forms can hold personal data. See docs/assist.md.")]
-AssistStructureOpt = Annotated[bool, typer.Option(
-    "--assist-structure", help="Off by default. Ask a model (same provider and model as "
-        "--assist-labels) whether each heading of a form that the rules are unsure of is really a "
-        "heading, a label or a value. Sends, per question, a PNG crop of the page around the "
-        "line, its text, box and neighbouring lines. See docs/assist.md.")]
-AssistStructureMaxCallsOpt = Annotated[int, typer.Option(
-    "--assist-structure-max-calls", min=0,
-    help="Most uncached questions asked per document by --assist-structure.")]
-AssistPageVisionOpt = Annotated[bool, typer.Option(
-    "--assist-page-vision", help="Off by default. A local vision model (Ollama) looks at each "
-        "page with reflow's blocks outlined and proposes heading changes (demote a heading, "
-        "promote a paragraph). A proposal changes nothing until you accept it with `reflow "
-        "review`; the next conversion with this flag applies it, if the text is unchanged. "
-        "It never writes text. Sends one page picture per page to the local server.")]
-AssistPageVisionMaxPagesOpt = Annotated[int, typer.Option(
-    "--assist-page-vision-max-pages", min=0,
-    help="Most uncached pages asked per document by --assist-page-vision.")]
-AssistPageVisionUnreadOpt = Annotated[bool, typer.Option(
-    "--assist-page-vision-unread", help="Off by default. With --assist-page-vision, also "
-        "propose hiding an OCR paragraph in an unread crop where the model calls it "
-        "handwriting, noise or a figure label and a rule already doubts it (an unsure OCR "
-        "word, no word printed elsewhere in the document, or beside a figure). Like every "
-        "proposal it changes nothing until you accept it; the text stays in the PDF's layer.")]
-AssistPageVisionModelOpt = Annotated[str, typer.Option(
-    "--assist-page-vision-model", help="The Ollama model --assist-page-vision asks.")]
-AssistFormRepairOpt = Annotated[bool, typer.Option(
-    "--assist-form-repair", help="Off by default. Where OCR left a form's text unread (a row "
-        "of field labels, lines of small print), a local vision model (Ollama) reads just that "
-        "region, and its reading is checked against the page: field numbers, cells, letters "
-        "and controls. A reading that passes is a review item beside the OCR text; nothing in "
-        "the transcript changes. Born-digital pages are never read. Sends one PNG crop per "
-        "region to the local server. See docs/assist.md.")]
-AssistFormRepairMaxCallsOpt = Annotated[int, typer.Option(
-    "--assist-form-repair-max-calls", min=0,
-    help="Most uncached model calls per document by --assist-form-repair, rereads included.")]
-AssistFormRepairModelOpt = Annotated[str, typer.Option(
-    "--assist-form-repair-model", help="The Ollama model --assist-form-repair asks.")]
-DirectModelOpt = Annotated[str, typer.Option(
-    "--direct-model", help="With --engine direct: the model that transcribes each page. A Claude "
-        "model (claude-haiku-5-5, the default, claude-sonnet-5-5, claude-opus-5-5) runs on the "
-        "Anthropic API with your ANTHROPIC_API_KEY: each uncached page's picture and text layer "
-        "leave the machine. Any other name is a model on the local Ollama server, such as "
-        "glm-ocr. See docs/direct.md.")]
-DirectPromptOpt = Annotated[str, typer.Option(
-    "--direct-prompt", help="With --engine direct: the prompt variant (docs/direct.md). base (the "
-        "default); complete: transcribe every entry, never summarize; forms: stricter form "
-        "rules; example: a short example of the HTML wanted.")]
-PolishOpt = Annotated[bool, typer.Option(
-    "--polish", help="Off by default. After reflow's own pipeline, a model sees each page's "
-        "picture and its transcript and proposes structural edits (heading levels, lists, table "
-        "headers, reading order, form groups). An edit that would change the page's text is "
-        "rejected; each applied one is marked AI-drafted. Sends each uncached page's picture and "
-        "transcript to the Anthropic API. See docs/polish.md.")]
-PolishModelOpt = Annotated[str, typer.Option(
-    "--polish-model", help="With --polish: the Claude model that proposes the edits.")]
-PolishMaxDollarsOpt = Annotated[float, typer.Option(
-    "--polish-max-dollars", min=0,
-    help="With --polish: the most a run spends on uncached pages; the rest stay unpolished.")]
-DirectMaxDollarsOpt = Annotated[float, typer.Option(
-    "--direct-max-dollars", min=0,
-    help="With --engine direct: the most a run spends on uncached pages. At the cap it stops, "
-         "keeps the pages it finished and flags the rest.")]
-ScanFieldsOpt = Annotated[bool, typer.Option(
-    "--scan-fields", help="Off by default. Find the form fields of a scanned form that has no "
-        "fillable fields: rules read the page image (underlines, blank cells, digit boxes, "
-        "checkbox squares) and keep the places they are sure of. No model, nothing leaves the "
-        "machine. Skipped for a PDF with a form of its own. See docs/assist.md.")]
-AssistScanFieldsOpt = Annotated[bool, typer.Option(
-    "--assist-scan-fields", help="Off by default; implies --scan-fields. Also ask a model (same "
-        "provider and model as --assist-labels) about the places the rules are unsure of, and "
-        "which printed caption names each field it found. Sends, per question, a PNG crop of the "
-        "scanned page around the place with the place outlined, its shape and box, and the "
-        "nearby text: forms can hold personal data. See docs/assist.md.")]
-AssistScanFieldsMaxCallsOpt = Annotated[int, typer.Option(
-    "--assist-scan-fields-max-calls", min=0,
-    help="Most uncached questions asked per document by --assist-scan-fields.")]
-AssistProviderOpt = Annotated[str, typer.Option(
-    "--assist-provider", help="Where --assist-labels, --assist-structure and --assist-scan-fields run the model: "
-        "ollama (default; a local Ollama server, nothing leaves the machine: `ollama serve`, "
-        "`ollama pull gemma4:e4b`) or anthropic (the Anthropic API; needs the anthropic "
-        "package and ANTHROPIC_API_KEY).")]
-AssistModelOpt = Annotated[str | None, typer.Option(
-    "--assist-model", help="Model for --assist-labels, --assist-structure and --assist-scan-fields (default: "
-        "gemma4:e4b for ollama, claude-haiku-5-5 for anthropic).")]
-AssistLabelsMaxCallsOpt = Annotated[int, typer.Option(
-    "--assist-labels-max-calls", min=0,
-    help="Most uncached questions asked per document by --assist-labels.")]
-OcrOpt = Annotated[str, typer.Option(
-    "--ocr", help=f"OCR for image-only pages: {', '.join(OCR_MODES)}. auto (default) runs "
-                  "OCRmyPDF when it is installed and flags the pages otherwise; none never "
-                  "runs it; ocrmypdf requires it (see reflow doctor).")]
-AllowRestrictedOpt = Annotated[bool, typer.Option(
-    "--allow-restricted", help="Convert a PDF whose owner forbids text extraction, and flag "
-                               "it in review.json. Without it such a PDF is refused (exit 3).")]
-PageWidthsOpt = Annotated[str, typer.Option(
-    "--page-widths", help="Page image widths in px, comma-separated and ascending (default 800,1200). The first is "
-                         "the default image; the others are srcset candidates for high-DPI "
-                         "screens (about 2.25x the image pixels with 800,1200). A single width "
-                         "turns srcset off.")]
-SrcsetMaxPagesOpt = Annotated[int, typer.Option(
-    "--srcset-max-pages", min=0, help="Documents with more pages than this get only the first "
-                                      "page width, to bound storage. 0 means no limit.")]
+def _declared(field: dataclasses.Field) -> pyinspect.Parameter:
+    """The typer parameter of an Options field declared with `option`: its type and default from
+    the field, its help from its Flag."""
+    flag = field.metadata[FLAG]
+    kind, default = typing.get_type_hints(Options)[field.name], field.default
+    if isinstance(default, tuple):   # page_widths: "800,1200" on the command line
+        kind, default = str, ",".join(map(str, default))
+    keywords = {"help": flag.help, **flag.args, **({"min": flag.min} if flag.min is not None else {})}
+    flags = [] if flag.pair else ["--" + field.name.replace("_", "-")]
+    return pyinspect.Parameter(field.name, pyinspect.Parameter.POSITIONAL_OR_KEYWORD, default=default,
+                             annotation=Annotated[kind, typer.Option(*flags, **keywords)])
 
-DecisionsOpt = Annotated[Path | None, typer.Option(
-    "--decisions", dir_okay=False,
-    help="Off by default. A reviewer's decisions file (JSONL, docs/review-decisions.md): "
-         "corrections, kept readings, alt texts and dismissed warnings. Each is applied only "
-         "where it still matches the page exactly; the rest go to review.json. Writes "
-         "decisions.json beside the site. A missing file is an empty store; the converter "
-         "never writes it.")]
+
+def declared_params(command: str) -> list[pyinspect.Parameter]:
+    """The parameters `command` takes from Options, in field order."""
+    return [_declared(f) for f in dataclasses.fields(Options)
+            if FLAG in f.metadata and command in f.metadata[FLAG].commands]
+
+
+def with_options(command: str, after: str):
+    """Give the command function (whose `**options` collects them) the typer parameters of every
+    Options field declared for `command`, placed after the parameter `after`."""
+    def decorate(func):
+        hints = typing.get_type_hints(func, include_extras=True)
+        params = [p.replace(annotation=hints.get(p.name, p.annotation))
+                  for p in pyinspect.signature(func).parameters.values()
+                  if p.kind is not pyinspect.Parameter.VAR_KEYWORD]
+        at = next(i for i, p in enumerate(params) if p.name == after) + 1
+        params[at:at] = declared_params(command)
+        func.__signature__ = pyinspect.Signature(params)
+        func.__annotations__ = {p.name: p.annotation for p in params}
+        return func
+    return decorate
+
+
+def option_of(name: str):
+    """The typer annotation of one Options field, for a command that takes just that setting."""
+    return _declared(next(f for f in dataclasses.fields(Options) if f.name == name)).annotation
+
+
 DecisionsDirOpt = Annotated[Path | None, typer.Option(
     "--decisions-dir", file_okay=False,
     help="Off by default. A folder of decisions files: each document reads "
          "<folder>/<its output folder name>.jsonl. See `reflow convert --decisions`.")]
 
-StageCacheOpt = Annotated[Path | None, typer.Option(
-    "--stage-cache", file_okay=False,
-    help="Off by default. Keep the reading of each PDF (the working copy, OCR, text extraction and "
-         "the page reads) in this directory, and reuse it when the same PDF is converted again "
-         "with the same reading code and package versions, so a change to analysis or rendering "
-         "converts faster. Processes can share it. reflow never removes what it keeps there; "
-         "the page-check harness prunes its own cache by size and age (reflow.stagecache).")]
+StageCacheOpt = option_of("stage_cache")
+
+
+def _convert_options(options: dict) -> dict:
+    """The keywords of `convert` for the settings typer parsed from the command line."""
+    return {**options, "page_widths": parse_widths(options["page_widths"])}
 
 
 def parse_widths(text: str) -> tuple[int, ...]:
@@ -274,6 +211,82 @@ AuditJobsOpt = Annotated[int, typer.Option(
     "--jobs", "-j", min=1,
     help="Worker processes that parse the pages of a long tag tree (default: CPU count minus 2, "
          "at least 1), within the machine's worker budget. The report is the same for any count.")]
+
+
+def _transcription(a: dict, out_dir: Path) -> str:
+    return (f"AI transcription ({a['provider']}): {a['drafted']} drafted, "
+            f"{a['cached']} from cache, {a['failed']} failed (see review.json)")
+
+
+def _structure_assist(a: dict, out_dir: Path) -> str:
+    return (f"AI structure assist ({a['model']}): {a['accepted']} lines turned into "
+            f"paragraphs, {a['confirmed']} headings kept, {a['none']} unsure, "
+            f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
+            f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left to the rules "
+            "(see review.json)")
+
+
+def _scan_fields(a: dict, out_dir: Path) -> str:
+    if a["mode"] == "assist":
+        return (f"AI scan-field assist ({a['model']}): {a['injected']} fields on "
+                f"{a['pages']} scanned pages, {a['certain']} sure from the rules, "
+                f"{a['accepted']} accepted, {a['none']} none, {a['dropped']} printed text, "
+                f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
+                f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left out "
+                "(see review.json)")
+    left = f"; {a['doubtful']} doubtful places left out (--assist-scan-fields asks the model)" \
+        if a["doubtful"] else ""
+    broke = f"; {a['errors']} pages skipped after an error (see review.json)" if a.get("errors") else ""
+    return (f"Scan fields: {a['injected']} fields on {a['pages']} scanned pages "
+            f"(see review.json){left}{broke}")
+
+
+def _label_assist(a: dict, out_dir: Path) -> str:
+    return (f"AI label assist ({a['model']}): {a['accepted']} captions chosen, "
+            f"{a['confirmed']} rules' guesses kept, {a['none']} none, {a['rejected']} rejected by the page, "
+            f"{a['cached']} from cache, {a['calls']} calls, {a['failed']} failed, "
+            f"{a['skipped']} left to the rules (see review.json)")
+
+
+def _page_vision(a: dict, out_dir: Path) -> str:
+    waiting = (f"; {a['pending']} waiting for review (reflow review {out_dir})"
+               if a["pending"] else "")
+    return (f"AI page check: {a['pages']} pages read ({a['cached']} from cache, "
+            f"{a['calls']} calls, {a['failed']} failed, {a['answers_rejected']} answers "
+            f"rejected, {a['skipped']} skipped); {a['proposals']} heading proposals: "
+            f"{a['applied']} applied, {a['rejected']} rejected, {a['stale']} stale"
+            f"{waiting}")
+
+
+def _direct(a: dict, out_dir: Path) -> str:
+    unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
+    stop = " (stopped at the spending cap)" if a["stopped"] else ""
+    return (f"Direct transcription ({a['model']}): {a['read']} pages read, "
+            f"{a['cached']} from cache{unread}{stop}; {a['tokens_in']} tokens in, "
+            f"{a['tokens_out']} out, ${a['usd']:.4f} for these pages, "
+            f"${a['spent']:.4f} spent this run")
+
+
+def _polish(a: dict, out_dir: Path) -> str:
+    unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
+    return (f"AI polish ({a['model']}): {a['read']} pages read, {a['cached']} from "
+            f"cache{unread}; {a['applied']} edits applied, {a['rejected']} rejected; "
+            f"${a['usd']:.4f} for these pages, ${a['spent']:.4f} spent this run")
+
+
+def _form_repair(a: dict, out_dir: Path) -> str:
+    return (f"AI form repair ({a['model']}): {a['regions']} unread regions, "
+            f"{a['proposed']} readings for review, {a['unresolved']} unresolved, "
+            f"{a['skipped']} skipped; {a['calls']} calls, {a['cached']} from cache, "
+            f"{a['failed']} failed (see review.json)")
+
+
+# One report line per AI step (reflow.steps.STEPS), from the step's stats and the output folder.
+REPORTS: dict[str, Callable[[dict, Path], str]] = {
+    "assist": _transcription, "label_assist": _label_assist, "structure_assist": _structure_assist,
+    "scan_fields": _scan_fields, "direct": _direct, "polish": _polish, "page_vision": _page_vision,
+    "form_repair": _form_repair,
+}
 
 
 def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> None:
@@ -311,67 +324,9 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
                       "description")
     for e in s.alt_text_errors[:5]:
         err.print(f"[yellow]  {e}[/yellow]")
-    if s.assist:
-        a = s.assist
-        console.print(f"AI transcription ({a['provider']}): {a['drafted']} drafted, "
-                      f"{a['cached']} from cache, {a['failed']} failed (see review.json)")
-    if s.structure_assist:
-        a = s.structure_assist
-        console.print(f"AI structure assist ({a['model']}): {a['accepted']} lines turned into "
-                      f"paragraphs, {a['confirmed']} headings kept, {a['none']} unsure, "
-                      f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
-                      f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left to the rules "
-                      "(see review.json)")
-    if s.scan_fields:
-        a = s.scan_fields
-        if a["mode"] == "assist":
-            console.print(f"AI scan-field assist ({a['model']}): {a['injected']} fields on "
-                          f"{a['pages']} scanned pages, {a['certain']} sure from the rules, "
-                          f"{a['accepted']} accepted, {a['none']} none, {a['dropped']} printed text, "
-                          f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
-                          f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left out "
-                          "(see review.json)")
-        else:
-            left = f"; {a['doubtful']} doubtful places left out (--assist-scan-fields asks the model)" \
-                if a["doubtful"] else ""
-            broke = f"; {a['errors']} pages skipped after an error (see review.json)" if a.get("errors") else ""
-            console.print(f"Scan fields: {a['injected']} fields on {a['pages']} scanned pages "
-                          f"(see review.json){left}{broke}")
-    if s.label_assist:
-        a = s.label_assist
-        console.print(f"AI label assist ({a['model']}): {a['accepted']} captions chosen, "
-                      f"{a['confirmed']} rules' guesses kept, {a['none']} none, {a['rejected']} rejected by the page, "
-                      f"{a['cached']} from cache, {a['calls']} calls, {a['failed']} failed, "
-                      f"{a['skipped']} left to the rules (see review.json)")
-    if s.page_vision:
-        a = s.page_vision
-        waiting = (f"; {a['pending']} waiting for review (reflow review {out_dir})"
-                   if a["pending"] else "")
-        console.print(f"AI page check: {a['pages']} pages read ({a['cached']} from cache, "
-                      f"{a['calls']} calls, {a['failed']} failed, {a['answers_rejected']} answers "
-                      f"rejected, {a['skipped']} skipped); {a['proposals']} heading proposals: "
-                      f"{a['applied']} applied, {a['rejected']} rejected, {a['stale']} stale"
-                      f"{waiting}")
-    if s.direct:
-        a = s.direct
-        unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
-        stop = " (stopped at the spending cap)" if a["stopped"] else ""
-        console.print(f"Direct transcription ({a['model']}): {a['read']} pages read, "
-                      f"{a['cached']} from cache{unread}{stop}; {a['tokens_in']} tokens in, "
-                      f"{a['tokens_out']} out, ${a['usd']:.4f} for these pages, "
-                      f"${a['spent']:.4f} spent this run")
-    if s.polish:
-        a = s.polish
-        unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
-        console.print(f"AI polish ({a['model']}): {a['read']} pages read, {a['cached']} from "
-                      f"cache{unread}; {a['applied']} edits applied, {a['rejected']} rejected; "
-                      f"${a['usd']:.4f} for these pages, ${a['spent']:.4f} spent this run")
-    if s.form_repair:
-        a = s.form_repair
-        console.print(f"AI form repair ({a['model']}): {a['regions']} unread regions, "
-                      f"{a['proposed']} readings for review, {a['unresolved']} unresolved, "
-                      f"{a['skipped']} skipped; {a['calls']} calls, {a['cached']} from cache, "
-                      f"{a['failed']} failed (see review.json)")
+    for step in STEPS:
+        if stats := getattr(s, step.key):
+            console.print(REPORTS[step.key](stats, out_dir))
     r = s.review
     if r["errors"] or r["warnings"]:
         errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"
@@ -390,96 +345,34 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
 
 
 @app.command(cls=PasswordCommand)
+@with_options("convert", after="password")
 def convert(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     output: Annotated[Path, typer.Option("-o", "--output", help="Output directory.")] = Path("out"),
     password: PasswordOpt = "",
-    page_images: PageImagesOpt = True,
-    page_widths: PageWidthsOpt = ",".join(map(str, PAGE_WIDTHS)),
-    srcset_max_pages: SrcsetMaxPagesOpt = LARGE_WIDTH_MAX_PAGES,
-    engine: EngineOpt = "heuristic",
-    device: DeviceOpt = "auto",
-    alt_text: AltTextOpt = "none",
-    alt_text_model: AltTextModelOpt = None,
-    assist: AssistOpt = "none",
-    assist_labels: AssistLabelsOpt = False,
-    assist_structure: AssistStructureOpt = False,
-    assist_structure_max_calls: AssistStructureMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
-    scan_fields: ScanFieldsOpt = False,
-    assist_scan_fields: AssistScanFieldsOpt = False,
-    assist_scan_fields_max_calls: AssistScanFieldsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
-    assist_provider: AssistProviderOpt = DEFAULT_ASSIST_PROVIDER,
-    assist_model: AssistModelOpt = None,
-    assist_labels_max_calls: AssistLabelsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
-    assist_page_vision: AssistPageVisionOpt = False,
-    assist_page_vision_max_pages: AssistPageVisionMaxPagesOpt = 100,
-    assist_page_vision_model: AssistPageVisionModelOpt = "qwen3-vl:8b",
-    assist_page_vision_unread: AssistPageVisionUnreadOpt = False,
-    assist_form_repair: AssistFormRepairOpt = False,
-    assist_form_repair_max_calls: AssistFormRepairMaxCallsOpt = 24,
-    assist_form_repair_model: AssistFormRepairModelOpt = "qwen3-vl:8b",
-    direct_model: DirectModelOpt = "claude-haiku-5-5",
-    direct_max_dollars: DirectMaxDollarsOpt = 5.0,
-    direct_prompt: DirectPromptOpt = "base",
-    polish: PolishOpt = False,
-    polish_model: PolishModelOpt = "claude-haiku-5-5",
-    polish_max_dollars: PolishMaxDollarsOpt = 5.0,
-    ocr: OcrOpt = "auto",
-    allow_restricted: AllowRestrictedOpt = False,
-    decisions: DecisionsOpt = None,
-    stage_cache: StageCacheOpt = None,
-    jobs: JobsOpt = default_jobs(),
+    jobs: JobsOpt = budget.cpu_slots(),
+    **options,
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
-    try:
-        with Progress(console=err, transient=True) as progress, budget.lease() as lease:
-            jobs = lease.pool(jobs)   # within the machine's worker budget
-            tasks: dict[str, int] = {}
+    with _pdf_errors(pdf):
+        try:
+            with Progress(console=err, transient=True) as progress, budget.lease() as lease:
+                jobs = lease.pool(jobs)   # within the machine's worker budget
+                tasks: dict[str, int] = {}
 
-            def update(stage: str, done: int, total: int | None) -> None:
-                if stage not in tasks:
-                    tasks[stage] = progress.add_task(stage, total=total)
-                progress.update(tasks[stage], completed=done, total=total)
+                def update(stage: str, done: int, total: int | None) -> None:
+                    if stage not in tasks:
+                        tasks[stage] = progress.add_task(stage, total=total)
+                    progress.update(tasks[stage], completed=done, total=total)
 
-            summary = run_convert(pdf, output, password=password, page_images=page_images,
-                                  page_widths=parse_widths(page_widths),
-                                  srcset_max_pages=srcset_max_pages,
-                                  engine=engine, device=device, alt_text=alt_text, assist=assist, ocr=ocr,
-                                  alt_text_model=alt_text_model,
-                                  assist_labels=assist_labels,
-                                  assist_structure=assist_structure,
-                                  assist_structure_max_calls=assist_structure_max_calls,
-                                  scan_fields=scan_fields,
-                                  assist_scan_fields=assist_scan_fields,
-                                  assist_scan_fields_max_calls=assist_scan_fields_max_calls,
-                                  assist_provider=assist_provider,
-                                  assist_model=assist_model,
-                                  assist_labels_max_calls=assist_labels_max_calls,
-                                  assist_page_vision=assist_page_vision,
-                                  assist_page_vision_max_pages=assist_page_vision_max_pages,
-                                  assist_page_vision_model=assist_page_vision_model,
-                                  assist_page_vision_unread=assist_page_vision_unread,
-                                  assist_form_repair=assist_form_repair,
-                                  assist_form_repair_max_calls=assist_form_repair_max_calls,
-                                  assist_form_repair_model=assist_form_repair_model,
-                                  direct_model=direct_model, direct_max_dollars=direct_max_dollars,
-                                  direct_prompt=direct_prompt, polish=polish,
-                                  polish_model=polish_model, polish_max_dollars=polish_max_dollars,
-                                  allow_restricted=allow_restricted, stage_cache=stage_cache,
-                                  decisions=decisions, jobs=jobs,
-                                  on_progress=update)
-    except RestrictedPdf as e:
-        err.print(f"[red]{e}[/red]")
-        raise typer.Exit(3)
-    except (ProviderUnavailable, OcrUnavailable, ValueError) as e:
-        err.print(f"[red]{e}[/red]")
-        raise typer.Exit(2)
-    except pikepdf.PasswordError:
-        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
-        raise typer.Exit(2)
-    except pikepdf.PdfError as e:
-        err.print(f"[red]Could not open {pdf}: {e}[/red]")
-        raise typer.Exit(1)
+                summary = run_convert(pdf, output, password=password, jobs=jobs, on_progress=update,
+                                      **_convert_options(options))
+        except RestrictedPdf as e:
+            err.print(f"[red]{e}[/red]")
+            raise typer.Exit(3)
+        except (ProviderUnavailable, OcrUnavailable, ValueError) as e:
+            err.print(f"[red]{e}[/red]")
+            raise typer.Exit(2)
     report(summary, output, Console(), err)
 
 
@@ -501,7 +394,7 @@ def rerender(
     progress_json: Annotated[bool, typer.Option(
         "--progress-json", help="Print `start`, then `ok` or `FAILED`, and progress as JSON "
         "lines on stdout, as convert-many does.")] = False,
-    jobs: JobsOpt = default_jobs(),
+    jobs: JobsOpt = budget.cpu_slots(),
 ) -> None:
     """Apply a decisions file to a conversion without converting it again.
 
@@ -511,25 +404,17 @@ def rerender(
     versions, options and PDF. Else it changes nothing and exits 4, naming what moved.
     Exits 2 when OUT_DIR holds no conversion or the decisions file is not readable."""
     from reflow.rerender import CannotRerender, NoConversion, rerender as replay
-    last: dict[str, tuple[str, int, float]] = {}
+    emit = JsonProgress()
 
-    def say(*parts: str) -> None:
+    def say(status: str, out: str, details: str) -> None:
         if progress_json:
-            print(*parts, sep="\t", flush=True)
+            print(progress_lines.status_line(status, out, details), flush=True)
 
     def on_progress(stage: str, done: int, total: int | None) -> None:
-        if not progress_json:
-            return
-        now = time.monotonic()
-        prev = last.get("p")
-        finished = total is not None and done >= total
-        if prev and prev[0] == stage and (prev[1] == done or (not finished and now - prev[2] < 0.25)):
-            return
-        last["p"] = (stage, done, now)
-        print(json.dumps({"event": "progress", "out": str(out_dir), "stage": stage,
-                          "done": done, "total": total}), flush=True)
+        if progress_json:
+            emit(out_dir, stage, done, total)
 
-    say("start", str(out_dir), out_dir.name)
+    say(progress_lines.START, str(out_dir), out_dir.name)
     try:
         with budget.lease() as lease:
             expected = {k: v for k, v in (("engine", engine), ("alt_text", alt_text)) if v}
@@ -537,19 +422,17 @@ def rerender(
                              jobs=lease.pool(jobs), on_progress=on_progress,
                              source=source, options=expected)
     except (NoConversion, ValueError) as e:
-        say("FAILED", str(out_dir), f"{type(e).__name__}: {e}")
+        say(progress_lines.FAILED, str(out_dir), f"{type(e).__name__}: {e}")
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2)
     except CannotRerender as e:
-        say("FAILED", str(out_dir), f"CannotRerender: {e}")
+        say(progress_lines.FAILED, str(out_dir), f"{progress_lines.CANNOT_RERENDER}: {e}")
         err.print(f"[red]Cannot apply the decisions without a full conversion ({e}).[/red]")
         raise typer.Exit(4)
     except Exception as e:  # noqa: BLE001 - reported on the progress channel, then raised
-        say("FAILED", str(out_dir), f"{type(e).__name__}: {e}")
+        say(progress_lines.FAILED, str(out_dir), f"{type(e).__name__}: {e}")
         raise
-    say("ok", str(out_dir), f"{page_count_text(summary.pages)}, {summary.figures} figures, "
-        f"{summary.tables} tables, {sum(summary.seconds.values()):.0f}s"
-        + (f", model: {summary.model}" if summary.model else ""))
+    say(progress_lines.OK, str(out_dir), _ok_detail(summary))
     report(summary, out_dir, Console(), err)
 
 
@@ -569,16 +452,17 @@ def review(
     proposals, each only if the document's text is still the text you reviewed."""
     from reflow.analyze import page_vision as pv
     from reflow.analyze import proposals as pr
+    from reflow.analyze.decisions import Verdict
 
     try:
-        listed = pv.read_proposals(out_dir / pv.PROPOSALS_JSON)
-        decisions = dict(pr.load_decisions(out_dir / pr.DECISIONS_JSON).by_id)
+        listed = pv.read_proposals(out_dir / PROPOSALS_JSON)
+        decisions = dict(pr.load_decisions(out_dir / PROPOSAL_DECISIONS_JSON).by_id)
     except ValueError as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2) from None
     by_id = {p.id: p for p in listed}
-    asked = [(pid, pr.Verdict.ACCEPT) for pid in accept or []] + \
-        [(pid, pr.Verdict.REJECT) for pid in reject or []]
+    asked = [(pid, Verdict.ACCEPT) for pid in accept or []] + \
+        [(pid, Verdict.REJECT) for pid in reject or []]
     unknown = [pid for pid, _ in asked if pid not in by_id]
     twice = {pid for pid, _ in asked if sum(1 for q, _ in asked if q == pid) > 1}
     if unknown or twice:
@@ -591,8 +475,8 @@ def review(
         for pid, verdict in asked:
             p = by_id[pr.ProposalId(pid)]
             decisions[p.id] = pr.Decided(verdict, p.document_text)
-        pr.save_decisions(out_dir / pr.DECISIONS_JSON, pr.Decisions(decisions))
-        crops = any(d.verdict is pr.Verdict.ACCEPT and pid in by_id
+        pr.save_decisions(out_dir / PROPOSAL_DECISIONS_JSON, pr.Decisions(decisions))
+        crops = any(d.verdict is Verdict.ACCEPT and pid in by_id
                     and by_id[pid].change is pr.Change.UNREAD_CROP
                     for pid, d in decisions.items())   # every saved accept, not only these
         flags = "--assist-page-vision" + (" --assist-page-vision-unread" if crops else "")
@@ -609,42 +493,22 @@ def review(
     Console().print(table)
 
 
-@app.command("convert-many")
+@app.command("convert-many", cls=PasswordCommand)
+@with_options("convert-many", after="max_docs")
 def convert_many_cmd(
     pairs: Annotated[list[Path], typer.Argument(
         help="PDF and output directory, alternating: <pdf> <out> [<pdf> <out> ...].")],
-    jobs: JobsOpt = default_jobs(),
+    password: PasswordOpt = "",
+    jobs: JobsOpt = budget.cpu_slots(),
     max_docs: Annotated[int, typer.Option(
         min=1, help="Documents converted at the same time.")] = 2,
-    page_images: PageImagesOpt = True,
-    page_widths: PageWidthsOpt = ",".join(map(str, PAGE_WIDTHS)),
-    srcset_max_pages: SrcsetMaxPagesOpt = LARGE_WIDTH_MAX_PAGES,
-    engine: EngineOpt = "heuristic",
-    device: DeviceOpt = "auto",
-    alt_text: AltTextOpt = "none",
-    alt_text_model: AltTextModelOpt = None,
-    assist: AssistOpt = "none",
-    assist_labels: AssistLabelsOpt = False,
-    assist_structure: AssistStructureOpt = False,
-    scan_fields: ScanFieldsOpt = False,
-    assist_scan_fields: AssistScanFieldsOpt = False,
-    assist_page_vision: AssistPageVisionOpt = False,
-    assist_provider: AssistProviderOpt = DEFAULT_ASSIST_PROVIDER,
-    assist_model: AssistModelOpt = None,
-    direct_model: DirectModelOpt = "claude-haiku-5-5",
-    direct_max_dollars: DirectMaxDollarsOpt = 5.0,
-    direct_prompt: DirectPromptOpt = "base",
-    polish: PolishOpt = False,
-    polish_model: PolishModelOpt = "claude-haiku-5-5",
-    polish_max_dollars: PolishMaxDollarsOpt = 5.0,
-    ocr: OcrOpt = "auto",
     decisions_dir: DecisionsDirOpt = None,
-    stage_cache: StageCacheOpt = None,
     progress_json: Annotated[bool, typer.Option(
         "--progress-json", help="Also print progress as JSON lines on stdout, for a program "
         "to read: {\"event\": \"progress\", \"out\": <output directory>, \"stage\": ..., "
         "\"done\": n, \"total\": n or null}. At most about four a second per document, plus "
         "the first of every stage and the one that reaches its total. The other output is unchanged.")] = False,
+    **options,
 ) -> None:
     """Convert several PDFs at once on one shared process pool.
 
@@ -661,11 +525,11 @@ def convert_many_cmd(
             raise typer.Exit(2)
     lock = threading.Lock()
     stages: dict[int, str] = {}
-    last_json: dict[int, tuple[str, int, float]] = {}  # document -> (stage, done, time printed)
+    emit = JsonProgress()
 
-    def say(*parts: str) -> None:
+    def say(status: str, out: str, details: str) -> None:
         with lock:
-            print(*parts, sep="\t", flush=True)
+            print(progress_lines.status_line(status, out, details), flush=True)
 
     def on_progress(i: int, stage: str, done: int, total: int | None) -> None:
         if stages.get(i) != stage:  # one line per stage change, not per page
@@ -673,45 +537,19 @@ def convert_many_cmd(
             with lock:
                 print(f"  {docs[i][1].name}: {stage}", file=sys.stderr, flush=True)
         if progress_json:
-            emit_progress(i, stage, done, total)
-
-    def emit_progress(i: int, stage: str, done: int, total: int | None) -> None:
-        now = time.monotonic()
-        with lock:
-            prev = last_json.get(i)
-            last = total is not None and done >= total
-            if prev and prev[0] == stage and not last and now - prev[2] < 0.25:
-                return
-            if prev and prev[0] == stage and prev[1] == done:
-                return
-            last_json[i] = (stage, done, now)
-            print(json.dumps({"event": "progress", "out": str(docs[i][1]), "stage": stage,
-                              "done": done, "total": total}), flush=True)
+            emit(docs[i][1], stage, done, total)
 
     def on_done(i: int, r: DocResult) -> None:
         if r.ok:
-            s = r.summary
-            say("ok", str(r.out_dir), f"{page_count_text(s.pages)}, {s.figures} figures, "
-                f"{s.tables} tables, {sum(s.seconds.values()):.0f}s"
-                + (f", model: {s.model}" if s.model else ""))
+            say(progress_lines.OK, str(r.out_dir), _ok_detail(r.summary))
         else:
-            say("FAILED", str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
+            say(progress_lines.FAILED, str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
 
     with budget.lease() as lease:   # the shared pool, within the machine's worker budget
         results = convert_many(docs, jobs=lease.pool(jobs), max_docs=max_docs,
-                               on_start=lambda i: say("start", str(docs[i][1]), docs[i][0].name),
-                               on_done=on_done, on_progress=on_progress,
-                               page_images=page_images, page_widths=parse_widths(page_widths),
-                               srcset_max_pages=srcset_max_pages, engine=engine, device=device,
-                               alt_text=alt_text, alt_text_model=alt_text_model, assist=assist,
-                               assist_labels=assist_labels, assist_structure=assist_structure,
-                               scan_fields=scan_fields, assist_scan_fields=assist_scan_fields,
-                               assist_page_vision=assist_page_vision,
-                               assist_provider=assist_provider, assist_model=assist_model,
-                               direct_model=direct_model, direct_max_dollars=direct_max_dollars,
-                               direct_prompt=direct_prompt, polish=polish,
-                               polish_model=polish_model, polish_max_dollars=polish_max_dollars,
-                               ocr=ocr, stage_cache=stage_cache, decisions_dir=decisions_dir)
+                               on_start=lambda i: say(progress_lines.START, str(docs[i][1]), docs[i][0].name),
+                               on_done=on_done, on_progress=on_progress, password=password,
+                               decisions_dir=decisions_dir, **_convert_options(options))
     failed = sum(not r.ok for r in results)
     if failed:
         err.print(f"[red]{failed} of {len(results)} documents failed.[/red]")
@@ -757,7 +595,7 @@ def audit(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     password: PasswordOpt = "",
     as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
-    jobs: AuditJobsOpt = default_jobs(),
+    jobs: AuditJobsOpt = budget.cpu_slots(),
 ) -> None:
     """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails."""
     report = run_audit(pdf, password, jobs=jobs)   # within the machine's worker budget

@@ -1,13 +1,13 @@
-"""Region routing for the form repair pass (#253): which gaps in a page's text are worth reading
+"""Region routing for the form repair pass: which gaps in a page's text are worth reading
 again, found from the page's rules and unread ink, never from fixed coordinates."""
 
-import subprocess
 from pathlib import Path
 
 import pypdfium2 as pdfium
 import pytest
 from PIL import Image, ImageDraw
 
+from reflow import checkout
 from reflow.analyze import form_regions as fr
 from reflow.analyze import scan_rules as sr
 from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
@@ -16,16 +16,7 @@ S = sr.SCALE
 REPO = Path(__file__).resolve().parents[1]
 
 
-def _sample(rel: str) -> Path:
-    here = REPO / rel
-    if here.exists():
-        return here
-    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                            cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
-    return Path(common).parent / rel
-
-
-DENTAL = _sample("samples/azblue/site/dental-claim-form.pdf")
+DENTAL = checkout.sample(REPO, "samples/azblue/site/dental-claim-form.pdf")
 
 
 class Page:

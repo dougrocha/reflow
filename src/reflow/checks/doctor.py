@@ -1,4 +1,4 @@
-"""`reflow doctor`: what this machine can run (phase-next U13; #64, SPEC §10 risk 5)."""
+"""`reflow doctor`: what this machine can run (SPEC §10 risk 5)."""
 
 from __future__ import annotations
 
@@ -21,64 +21,56 @@ class Probe:
 
 _CHROMIUM = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome")
 
+type Outcome = tuple[Literal["ok", "missing", "broken"], str]   # status, detail
+
 
 def _version(module) -> str:
     return str(getattr(module, "__version__", "") or "installed")
 
 
-def _qpdf() -> Probe:
-    return Probe("qpdf", "repairing and normalizing the working copy", "ok",
-                 f"libqpdf {pikepdf.__libqpdf_version__} via pikepdf {pikepdf.__version__}")
+def _qpdf() -> Outcome:
+    return "ok", f"libqpdf {pikepdf.__libqpdf_version__} via pikepdf {pikepdf.__version__}"
 
 
-def _tesseract() -> Probe:
+def _tesseract() -> Outcome:
     path = shutil.which("tesseract")
-    if path:
-        return Probe("tesseract", "OCR of scanned pages (--ocr)", "ok", path)
-    return Probe("tesseract", "OCR of scanned pages (--ocr)", "missing",
-                 "not on PATH; install the tesseract package")
+    return ("ok", path) if path else ("missing", "not on PATH; install the tesseract package")
 
 
-def _ocrmypdf() -> Probe:
-    needed = "OCR of scanned pages (--ocr ocrmypdf)"
+def _ocrmypdf() -> Outcome:
     try:
         module = importlib.import_module("ocrmypdf")
     except ImportError as e:
-        return Probe("ocrmypdf", needed, "missing", f"not installed ({e})")
-    return Probe("ocrmypdf", needed, "ok", _version(module))
+        return "missing", f"not installed ({e})"
+    return "ok", _version(module)
 
 
-def _docling() -> Probe:
-    needed = "ML layout (--engine docling|hybrid) and local alt text"
+def _docling() -> Outcome:
     try:
         module = importlib.import_module("docling")
     except ImportError as e:
-        return Probe("docling", needed, "missing", f"not installed ({e}); pip extra 'docling'")
-    return Probe("docling", needed, "ok", _version(module))
+        return "missing", f"not installed ({e}); pip extra 'docling'"
+    return "ok", _version(module)
 
 
-def _cuda() -> Probe:
-    needed = "optional GPU to speed up docling and local alt text (they run on the CPU without one)"
+def _cuda() -> Outcome:
     try:
         torch = importlib.import_module("torch")
     except ImportError as e:
-        return Probe("cuda", needed, "missing", f"torch not installed ({e})")
+        return "missing", f"torch not installed ({e})"
     if torch.cuda.is_available():
-        name = torch.cuda.get_device_name(0)
-        return Probe("cuda", needed, "ok", f"{name} (torch {_version(torch)})")
-    return Probe("cuda", needed, "missing", f"torch {_version(torch)} sees no CUDA device")
+        return "ok", f"{torch.cuda.get_device_name(0)} (torch {_version(torch)})"
+    return "missing", f"torch {_version(torch)} sees no CUDA device"
 
 
-def _chromium() -> Probe:
-    needed = "the web a11y checks"
+def _chromium() -> Outcome:
     for name in _CHROMIUM:
-        path = shutil.which(name)
-        if path:
-            return Probe("chromium", needed, "ok", path)
-    return Probe("chromium", needed, "missing", "no chromium or google-chrome on PATH")
+        if path := shutil.which(name):
+            return "ok", path
+    return "missing", "no chromium or google-chrome on PATH"
 
 
-PROBES: tuple[tuple[str, str, Callable[[], Probe]], ...] = (
+PROBES: tuple[tuple[str, str, Callable[[], Outcome]], ...] = (
     ("qpdf", "repairing and normalizing the working copy", _qpdf),
     ("tesseract", "OCR of scanned pages (--ocr)", _tesseract),
     ("ocrmypdf", "OCR of scanned pages (--ocr ocrmypdf)", _ocrmypdf),
@@ -91,9 +83,10 @@ PROBES: tuple[tuple[str, str, Callable[[], Probe]], ...] = (
 def probes() -> list[Probe]:
     """Every probe, each one isolated: a broken import never stops the others."""
     out = []
-    for name, needed, fn in PROBES:
+    for name, needed, probe in PROBES:
         try:
-            out.append(fn())
+            status, detail = probe()
         except Exception as e:  # noqa: BLE001 - a probe that raises is itself the finding
-            out.append(Probe(name, needed, "broken", f"{type(e).__name__}: {e}"))
+            status, detail = "broken", f"{type(e).__name__}: {e}"
+        out.append(Probe(name, needed, status, detail))
     return out

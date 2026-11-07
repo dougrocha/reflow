@@ -1,4 +1,4 @@
-from reflow.model import FIGURE_ROLES, Document, Node, PageInfo, Role
+from reflow.model import Document, Node, PageInfo, Role
 from reflow.render.alt import figure_alt, figure_headings, figure_role
 
 BOX = (10.0, 20.0, 200.0, 140.0)
@@ -57,10 +57,9 @@ def test_the_fallback_names_the_page_and_the_heading_and_never_figure_on_page():
     assert "Figure on page" not in text
 
 
-def test_a_stored_role_wins_and_every_role_is_one_of_four():
+def test_a_stored_role_wins_over_the_decorative_flag():
     assert figure_role(fig(figure_role="icon", decorative=True)) == "icon"
     assert figure_role(fig()) == "content"
-    assert set(FIGURE_ROLES) == {"content", "decorative", "logo", "icon"}
 
 
 def test_the_heading_of_a_figure_is_the_nearest_one_before_it():

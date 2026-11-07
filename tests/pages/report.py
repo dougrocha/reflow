@@ -23,13 +23,14 @@ import json
 import os
 import sys
 from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from checks import CheckFailed, page_text, recall, run_check  # noqa: E402
-from corpus import REPO, TIMING_FILE, Corpus, load_specs, source_text  # noqa: E402
+from checks import CheckFailed, page_text, recall  # noqa: E402
+from corpus import REPO, TIMING_FILE, Corpus  # noqa: E402
+from reflow.names import REVIEW_JSON  # noqa: E402
+from specs import load_specs, run_assertion  # noqa: E402
 
 DEFAULT_SCORECARD = "docs/corpus-scorecard.md"
 
@@ -86,19 +87,8 @@ def main(argv: list[str] | None = None) -> int:
             card.errors += 1
             continue
         for a in spec.assertions:
-            if doc.page_map is not None and a.check == "heading" and not a.xfail:
-                # As in test_pages.py: an excerpt ranks font sizes over its own pages, so
-                # check the heading, not its level.
-                a = replace(a, value={k: v for k, v in a.value.items() if k != "levels"})
-
-            def pdf_text() -> str:
-                if a.check == "min_recall" and isinstance(a.value, dict):
-                    ref = a.value["reference"]
-                    return source_text(ref["doc"], ref["page"])
-                return pdf
-
             try:
-                run_check(a, pg, pdf_text, doc.shell, doc, spec.page)
+                run_assertion(spec, a, doc, pg, pdf)
                 ok, msg = True, ""
             except CheckFailed as e:
                 ok, msg = False, str(e)
@@ -182,7 +172,7 @@ class DocCard:
             return
         self._attached = True
         self.excerpt = doc.page_map is not None
-        review = doc.out_dir / "review.json"
+        review = doc.out_dir / REVIEW_JSON
         if review.exists():
             self.review.update(item.get("severity", "?")
                                for item in json.loads(review.read_text(encoding="utf-8")))

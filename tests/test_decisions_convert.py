@@ -1,4 +1,4 @@
-"""A conversion that is given a decisions file (#103): the option, the pass in the pipeline, the
+"""A conversion that is given a decisions file: the option, the pass in the pipeline, the
 ledger and manifest it publishes, the summary line, convert-many's per-document stores, and page
 vision's use of the store's proposal decisions."""
 
@@ -14,11 +14,11 @@ from typer.testing import CliRunner
 import decisions_kit as kit
 from conftest import make_text_pdf
 from reflow import provenance, saved
-from reflow.analyze import page_vision as pv
 from reflow.analyze import proposals as pr
+from reflow.analyze.decisions import Verdict
 from reflow.cli import app
 from reflow.convert import convert, convert_many
-from reflow.names import DECISIONS_LEDGER, PUBLIC_NAMES
+from reflow.names import DECISIONS_LEDGER, PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON
 from reflow.run import Options
 
 NOW = "2026-10-28T09:14:03Z"
@@ -109,13 +109,6 @@ def test_a_missing_store_changes_only_the_ledger_and_the_manifest(tmp_path):
         return files
 
     assert comparable(plain) == comparable(with_missing)
-    manifest = json.loads((with_missing / "manifest.json").read_text())
-    assert manifest["reviewed"] == {"corrections": 0, "alts": 0, "dismissed": 0, "orphaned": 0}
-    assert "reviewed" not in json.loads((plain / "manifest.json").read_text())
-
-
-def test_the_ledger_is_a_public_name_and_the_old_decisions_file_is_not():
-    assert DECISIONS_LEDGER == "decisions.json" and DECISIONS_LEDGER in PUBLIC_NAMES
 
 
 # -- a dismissal, end to end ---------------------------------------------------------------------
@@ -137,7 +130,6 @@ def test_a_dismissed_warning_is_gone_from_review_json_and_listed_in_the_ledger(t
     ledger = json.loads((out / DECISIONS_LEDGER).read_text())
     assert [d["code"] for d in ledger["dismissed"]] == ["language-mismatch"]
     assert ledger["source"] == {"sha256": sha_of(first)}
-    assert json.loads((out / "manifest.json").read_text())["reviewed"]["dismissed"] == 1
     assert summary.decisions == {"applied": 0, "dismissed": 1, "orphaned": 0}
     assert summary.review["warnings"] == 0
     assert (out / "document.json").read_text() != (first / "document.json").read_text()
@@ -221,13 +213,13 @@ def test_the_stores_proposal_decision_applies_and_wins_over_the_carried_one(tmp_
     out = tmp_path / "on"
     convert(pdf, out, page_images=False, assist_page_vision=True,
             page_vision_provider=StubProvider())
-    proposals = json.loads((out / pv.PROPOSALS_JSON).read_text())["proposals"]
+    proposals = json.loads((out / PROPOSALS_JSON).read_text())["proposals"]
     demote = next(p for p in proposals if p["change"] == "demote-heading"
                   and p["text"] == "Findings")
     sha = sha_of(out)
     # the carried file rejects it; the store accepts it, and the store wins
-    pr.save_decisions(out / pr.DECISIONS_JSON, pr.Decisions(
-        {pr.ProposalId(demote["id"]): pr.Decided(pr.Verdict.REJECT, pr.TextDigest(
+    pr.save_decisions(out / PROPOSAL_DECISIONS_JSON, pr.Decisions(
+        {pr.ProposalId(demote["id"]): pr.Decided(Verdict.REJECT, pr.TextDigest(
             demote["document_text"]))}))
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "report")
@@ -235,7 +227,7 @@ def test_the_stores_proposal_decision_applies_and_wins_over_the_carried_one(tmp_
                             text=demote["document_text"]))
     convert(pdf, out, page_images=False, assist_page_vision=True, decisions=path)
     status = {p["id"]: p["status"]
-              for p in json.loads((out / pv.PROPOSALS_JSON).read_text())["proposals"]}
+              for p in json.loads((out / PROPOSALS_JSON).read_text())["proposals"]}
     assert status[demote["id"]] == "applied"
     ledger = json.loads((out / DECISIONS_LEDGER).read_text())
     assert [p["proposal"] for p in ledger["proposals"]] == [demote["id"]]
@@ -247,7 +239,7 @@ def test_a_proposal_decision_made_on_another_pdf_does_not_apply(tmp_path):
     out = tmp_path / "on"
     convert(pdf, out, page_images=False, assist_page_vision=True,
             page_vision_provider=StubProvider())
-    demote = next(p for p in json.loads((out / pv.PROPOSALS_JSON).read_text())["proposals"]
+    demote = next(p for p in json.loads((out / PROPOSALS_JSON).read_text())["proposals"]
                   if p["change"] == "demote-heading" and p["text"] == "Findings")
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "report")
@@ -255,7 +247,7 @@ def test_a_proposal_decision_made_on_another_pdf_does_not_apply(tmp_path):
                             text=demote["document_text"]))
     convert(pdf, out, page_images=False, assist_page_vision=True, decisions=path)
     status = {p["id"]: p["status"]
-              for p in json.loads((out / pv.PROPOSALS_JSON).read_text())["proposals"]}
+              for p in json.loads((out / PROPOSALS_JSON).read_text())["proposals"]}
     assert status[demote["id"]] == "pending"
     ledger = json.loads((out / DECISIONS_LEDGER).read_text())
     assert [o["reason"] for o in ledger["orphaned"]] == ["other-pdf"]
@@ -301,7 +293,7 @@ def _ocr_available() -> bool:
 def test_a_scanned_page_takes_a_correction_a_kept_reading_and_a_dismissal(tmp_path):
     """samples/scan.pdf has no OCR suggestion, so the decisions answer words its OCR graded as
     doubtful (a doubt mark is a span reflow itself flagged): one corrected, one kept."""
-    from reflow.analyze import anchors, decisions as dec
+    from reflow.analyze import anchors, decisions as dec, decisions_apply as da
     from reflow.model import Document, Role, Source
     from reflow.render.passages import passages as quotable
 
@@ -318,7 +310,7 @@ def test_a_scanned_page_takes_a_correction_a_kept_reading_and_a_dismissal(tmp_pa
         body = record(sha, kind, target={"anchor": anchors.anchor_of(node).to_dict(), "range": {
             "was": mark.text, "before": before, "after": after, "rule": "ocr-doubt"}}, **extra)
         parsed = dec.parse_record(body)
-        return body if isinstance(dec.match(doc, parsed), dec.Target) else None
+        return body if isinstance(da.match(doc, parsed), da.Target) else None
 
     chosen, used = [], set()
     ids = {p.id for p in quotable(doc)}     # a paragraph Ask can quote
@@ -406,5 +398,4 @@ def test_a_manifest_with_a_ledger_validates_against_the_published_schema(tmp_pat
     out = tmp_path / "out"
     convert(pdf, out, page_images=False, decisions=tmp_path / "missing.jsonl")
     manifest = json.loads((out / "manifest.json").read_text())
-    assert manifest["reviewed"] == {"corrections": 0, "alts": 0, "dismissed": 0, "orphaned": 0}
     assert list(Draft202012Validator(schema).iter_errors(manifest)) == []

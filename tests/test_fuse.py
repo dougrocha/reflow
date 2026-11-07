@@ -1,4 +1,4 @@
-"""Evidence fusion: tag-tree and bookmark claims matched to nodes, as facts and fills (#43)."""
+"""Evidence fusion: tag-tree and bookmark claims matched to nodes, as facts and fills."""
 
 from reflow.analyze.evidence import fuse, match_claims
 from reflow.extract.claims import Claim, PageClaims

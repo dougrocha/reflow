@@ -1,4 +1,4 @@
-"""A printed table of contents becomes one list, nested by its printed sections (#281, S4)."""
+"""A printed table of contents becomes one list, nested by its printed sections."""
 
 from reflow.analyze.contents import fold_contents
 from reflow.model import Node, Role

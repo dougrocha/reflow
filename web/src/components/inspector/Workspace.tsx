@@ -8,8 +8,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { PageImageSet } from "@/reflow/core";
 import { usePersisted } from "@/lib/storage";
 import type { BuildInfo } from "@/lib/build-info";
-import type { VariantTab } from "@/components/app/variant-tabs";
-import { inspectUrl } from "@/lib/review";
+import type { VariantTab } from "@/lib/variants/view";
+
 import { styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@/lib/inspect";
 import { PagePanel, type Zoom } from "./PagePanel";
 import { TEXT_SCALES, TranscriptPanel } from "./TranscriptPanel";
@@ -18,6 +18,7 @@ import { Help, InspectorToolbar, MoreMenu } from "./TopBar";
 import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
 import { DEFAULT_LAYOUT, LAYOUT_KEY, migrateLayout, validLayout } from "./layout-state";
 import { DockLayout } from "./DockLayout";
+import { inspectUrl } from "@/lib/urls";
 
 const TEXT_KEY = "reflow:inspect-text-size";
 
@@ -33,7 +34,7 @@ function subscribeDesktop(onChange: () => void) {
 }
 const readDesktop = () => window.matchMedia(DESKTOP).matches;
 
-export type WorkspaceProps = {
+type WorkspaceProps = {
   slug: string;
   title: string;
   base: string;
@@ -184,6 +185,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
     <TranscriptPanel
       title={title}
       base={base}
+      version={rev}
       page={page}
       pageText={pageText}
       nodes={nodes}

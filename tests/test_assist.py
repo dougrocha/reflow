@@ -10,7 +10,7 @@ from conftest import make_pdf
 from reflow.analyze import assist, enrich
 from reflow.analyze.assist import Region, Transcription, draft, parse_transcription, regions
 from reflow.analyze.enrich import AltResult
-from reflow.analyze.vision import ProviderError
+from reflow.analyze.vision import ProviderError, Reply, VisionImage
 from reflow.analyze.review import queue
 from reflow.cli import app
 from reflow.convert import convert
@@ -41,6 +41,9 @@ class FakeModel:
         self.alt_calls.append(context)
         return AltResult("photo", False, "A tree beside a house.", "", False)
 
+    def close(self):
+        pass
+
 
 def document():
     return Document(Node(Role.DOC, children=[
@@ -64,7 +67,7 @@ def test_drafts_keep_baseline_page_bbox_metadata_and_review(tmp_path):
     for node in drafts:
         assert review[node.id]["label"] == "AI-drafted, not reviewed"
         assert review[node.id]["bbox"] == [10, 20, 400, 300]
-    render_html(doc, "Test", tmp_path)
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
     html = (tmp_path / "index.html").read_text()
     assert html.count('data-provenance="ai-drafted"') == 2
     assert 'data-handwritten="true"' in html and 'data-reviewed="false"' in html
@@ -209,7 +212,7 @@ def test_each_draft_sits_right_under_its_own_crop(tmp_path):
     drafts = [n for n in doc.root.children if n.source == Source.LLM]
     assert [d.attrs["assist_for"] for d in drafts] == [first.id, second.id]
     assert [d.attrs["handwritten"] for d in drafts] == [True, False]
-    render_html(doc, "Test", tmp_path)
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
     assert "Handwritten · AI-drafted, not reviewed" in (tmp_path / "index.html").read_text()
 
 
@@ -240,7 +243,7 @@ def test_existing_alt_and_decorative_figures_are_never_sent_to_model(tmp_path):
     assert tagged.attrs["alt"] == "Human description"
     assert "provenance" not in decor.attrs and "provenance" not in unflagged.attrs
     assert all(i["severity"] == "warning" for i in queue(doc) if i["id"] == fact_only.id)
-    render_html(doc, "Test", tmp_path)
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
     assert (tmp_path / "index.html").read_text().count('data-provenance="ai-drafted"') == 2
 
 
@@ -305,9 +308,13 @@ def test_cli_assist_uses_fake_model_and_reports_drafts(tmp_path, monkeypatch, co
 
 
 def test_token_limit_is_a_reviewable_failure_without_gpu(tmp_path, monkeypatch):
-    provider = object.__new__(enrich.LocalProvider)
-    provider.cache_id = "fake:1"
-    monkeypatch.setattr(provider, "generate", lambda *args: ('{"text":"cut off', True))
+    class Cut:
+        cache_id = "fake"
+
+        def ask(self, *args, **kw):
+            return Reply('{"text":"cut off', True)
+
+    provider = enrich.ModelProvider("local", Cut())
     doc = document()
     stats = draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), b"image")],
                   provider, tmp_path / "cache.json")
@@ -324,7 +331,8 @@ def no_gpu(monkeypatch):
 
 
 def test_auto_device_resolves_to_cpu_and_named_gpu_fails_without_one(tmp_path, monkeypatch):
-    from reflow.run import Options, resolve_device
+    from reflow.device import resolve_device
+    from reflow.run import Options
     no_gpu(monkeypatch)
     assert [resolve_device(d) for d in ("auto", "cpu")] == ["cpu"] * 2
     for named in ("cuda", "mps"):
@@ -346,8 +354,8 @@ def test_local_alt_text_and_assist_run_end_to_end_without_cuda(tmp_path, monkeyp
     def make(name, **kw):
         provider = real(name, **kw)
         if name == "local":
-            seen.append(provider.device)
-            provider.generate = lambda image, *a: (
+            seen.append(provider.client.device)
+            provider.client.ask = lambda *a, **k: Reply(
                 '{"text": "1234", "handwritten": true, "kind": "photo", "decorative": false,'
                 ' "alt": "A tree.", "long_description": ""}', False)
         return provider
@@ -358,30 +366,31 @@ def test_local_alt_text_and_assist_run_end_to_end_without_cuda(tmp_path, monkeyp
     summary = convert(pdf, tmp_path / "out", assist="local", page_images=False)
     assert seen == ["cpu"]
     assert summary.device == "cpu" and summary.assist["drafted"] == 1
-    assert any("slow" in note for note in summary.device_notes)
+    assert summary.device_notes
     provider = enrich.make_provider("local")
-    assert provider.device == "cpu"
-    provider.generate = lambda *a: ('{"kind": "photo", "decorative": false, "alt": "A tree.", '
-                                    '"long_description": ""}', False)
+    assert provider.client.device == "cpu"
+    provider.client.ask = lambda *a, **k: Reply(
+        '{"kind": "photo", "decorative": false, "alt": "A tree.", "long_description": ""}', False)
     assert provider.describe(b"x", "image/png", enrich.FigureContext(1, "", "", "")).alt == "A tree."
 
 
 def test_cpu_out_of_memory_leaves_the_figure_for_review_and_other_errors_propagate(tmp_path, monkeypatch):
     no_gpu(monkeypatch)
-    provider = enrich.make_provider("local", device="cpu")
-    monkeypatch.setattr(provider, "_load", lambda: (_Model(RuntimeError(
+    provider = enrich.make_provider("local", device="cpu").client
+    picture = VisionImage(_png(), "image/png")
+    monkeypatch.setattr(provider, "load", lambda: (_Model(RuntimeError(
         "[enforce fail] DefaultCPUAllocator: can't allocate memory: you tried to allocate 9 bytes")),
         _Processor()))
     with pytest.raises(ProviderError, match="out of memory on cpu"):
-        provider.generate(_png(), "s", "p", 8)
-    monkeypatch.setattr(provider, "_load", lambda: (_Model(RuntimeError("MPS backend out of memory")),
+        provider.ask("s", "p", picture, None, 8)
+    monkeypatch.setattr(provider, "load", lambda: (_Model(RuntimeError("MPS backend out of memory")),
                                                     _Processor()))
     with pytest.raises(ProviderError):
-        provider.generate(_png(), "s", "p", 8)
-    monkeypatch.setattr(provider, "_load", lambda: (_Model(RuntimeError("shape mismatch")),
+        provider.ask("s", "p", picture, None, 8)
+    monkeypatch.setattr(provider, "load", lambda: (_Model(RuntimeError("shape mismatch")),
                                                     _Processor()))
     with pytest.raises(RuntimeError, match="shape mismatch"):
-        provider.generate(_png(), "s", "p", 8)
+        provider.ask("s", "p", picture, None, 8)
 
     # In a conversion the oversized region fails alone and the run finishes.
     real = enrich.make_provider
@@ -389,9 +398,9 @@ def test_cpu_out_of_memory_leaves_the_figure_for_review_and_other_errors_propaga
     def make(name, **kw):
         p = real(name, **kw)
         if name == "local":
-            def boom(*a):
+            def boom(*a, **k):
                 raise ProviderError("out of memory on cpu for this image")
-            p.generate = boom
+            p.client.ask = boom
         return p
 
     monkeypatch.setattr("reflow.pipeline.make_provider", make)

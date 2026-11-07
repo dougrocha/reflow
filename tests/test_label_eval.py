@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from reflow.providers import ASSIST_MODELS
 from reflow.analyze import label_assist as la
+from reflow.analyze.vision import Reply
 from reflow.convert import convert
 from reflow.model import Document
 
@@ -37,7 +39,7 @@ def test_the_label_set_covers_the_three_forms_and_is_well_formed():
 def test_the_committed_cache_holds_only_recorded_model_answers():
     """Answers from `reflow convert --assist-labels` (carried ai-assist-cache.json)."""
     cache = json.loads(ev.CACHE.read_text())
-    assert cache and any(e["model"] == la.REFERENCE_MODEL for e in cache.values())
+    assert cache and any(e["model"] == ASSIST_MODELS["anthropic"] for e in cache.values())
     for entry in cache.values():
         assert entry["kind"] == "label" and entry["model"]
         assert entry["prompt_version"] == la.PROMPT_VERSION
@@ -57,7 +59,7 @@ def test_rules_only_scores_and_empty_cache_reports_assist_as_not_measured(tmp_pa
     assert 0 < sum(r.rules for r in rows) < len(rows)
     assert not any(r.cached for r in rows)
     assert [r.rules for r in rows] == [r.assisted for r in rows]   # nothing replayed, nothing changed
-    text = ev.report(rows, la.DEFAULT_MODEL)
+    text = ev.report(rows, ASSIST_MODELS["ollama"])
     assert "not measured (no cached answers)" in text
 
 
@@ -68,15 +70,15 @@ def test_replaying_scripted_answers_changes_only_the_asked_fields(tmp_path):
               json.loads(ev.LABELS.read_text())["forms"]["fw9"]["labels"] if "name" in label}
 
     class Oracle:
-        cache_id = la.DEFAULT_MODEL
+        cache_id = ASSIST_MODELS["ollama"]
 
         def choose(self, question, image, crop):
             for (page, name), label in labels.items():
                 if page == question.page and question.name.endswith(name):
                     for c in question.candidates:
                         if ev.norm(label["caption"]) in ev.norm(c.text):
-                            return c.id
-            return "none"
+                            return Reply(c.id)
+            return Reply("none")
 
     out = tmp_path / "fw9"
     convert(ROOT / "samples/fw9.pdf", out, page_images=False, jobs=1)
@@ -84,7 +86,7 @@ def test_replaying_scripted_answers_changes_only_the_asked_fields(tmp_path):
     cache = tmp_path / "cache.json"
     stats = la.assist(doc, Oracle(), cache, image_for=lambda q: (b"", (0, 0, 1, 1)))
     assert stats["calls"] > 0
-    rows = ev.evaluate(cache_path=cache, model=la.DEFAULT_MODEL, forms={"fw9"},
+    rows = ev.evaluate(cache_path=cache, model=ASSIST_MODELS["ollama"], forms={"fw9"},
                        work=tmp_path / "again")
     asked = [r for r in rows if r.cached]
     assert asked and all(r.assisted >= r.rules for r in rows)

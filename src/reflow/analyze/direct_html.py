@@ -1,5 +1,5 @@
 """A model's transcript of one page (HTML, or markdown from an OCR model) as reflow nodes, for
-the prompt-only pipeline (analyze.direct, #276).
+the prompt-only pipeline (analyze.direct).
 
 The model's markup is never published. It is parsed into a small tree, and only the elements in
 the allowed set become nodes: headings, paragraphs, lists, tables, figures with alt, notes,
@@ -17,11 +17,13 @@ import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
-from reflow.model import BBox, Mark, Node, Role, Source, Span, make_id, mark_order
+from reflow.analyze.constants import DOCLING_TITLE_SIZE
+from reflow.model import (BBox, HEADING_BY_LEVEL, Mark, Node, Role, Source, Span, ai_draft_attrs,
+                          make_id, mark_order)
+from reflow.text_quality import squash
 
 CONFIDENCE = 0.85   # one value for every node the model wrote, like Docling's
-HEADINGS = {f"h{n}": role for n, role in
-            enumerate((Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6), 1)}
+HEADINGS = {role.value: role for role in HEADING_BY_LEVEL}
 INLINE_MARKS = {"strong": "strong", "b": "strong", "em": "em", "i": "em", "sup": "sup"}
 # Elements whose content is not page text: dropped whole.
 DROPPED = {"script", "style", "svg", "math", "iframe", "object", "embed", "noscript", "template",
@@ -76,12 +78,12 @@ class _Builder(HTMLParser):
                 del self.stack[i:]
                 return
 
-    def _open(self, tag: str) -> list[str]:
+    def _open_tags(self) -> list[str]:
         return [e.tag for e in self.stack]
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag = tag.lower()
-        open_tags = self._open(tag)
+        open_tags = self._open_tags()
         if tag in BLOCKS and "p" in open_tags and tag not in ("img", "label", *CONTROLS):
             self._close_to("p")
         if tag == "li" and open_tags[-1:] != ["ul"] and open_tags[-1:] != ["ol"]:
@@ -115,7 +117,7 @@ class _Builder(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag in self._open(tag)[1:]:
+        if tag in self._open_tags()[1:]:
             self._close_to(tag)
 
     def handle_data(self, data: str) -> None:
@@ -306,7 +308,7 @@ class Converter:
                 # As Docling's title: ranked above every section heading, so the title pass
                 # promotes it (evidence.witness); fix_heading_levels sets the rest.
                 node.role = Role.H2
-                node.attrs["font_size"] = 1000.0
+                node.attrs["font_size"] = DOCLING_TITLE_SIZE
             return [node] if node else []
         if tag in ("p", "dt", "dd", "pre", "legend"):
             if _holds_block(e) or _holds_control(e):
@@ -399,8 +401,7 @@ class Converter:
                     words = self.gather(cell.children, marks=("cell",))
                     text, _, marks, spans = words.result()
                     node = self.node(role, text, **attrs)
-                    node.marks, node.spans = marks, spans
-                    node.marks = sorted(marks, key=mark_order)
+                    node.marks, node.spans = sorted(marks, key=mark_order), spans
                     node.children = [f for f in (self.field(x) for x in _walk(cell, stop={"label"})
                                                  if x.tag in (*CONTROLS, "label"))
                                      if f is not None and f.role == Role.FIELD]
@@ -414,15 +415,16 @@ class Converter:
 
     def figure(self, e: Element) -> list[Node]:
         img = e if e.tag == "img" else next((x for x in _walk(e) if x.tag == "img"), None)
-        alt = " ".join((img.attrs.get("alt", "") if img else "").split())
-        attrs: dict = {"provenance": "ai-drafted", "reviewed": False}
+        alt = squash(img.attrs.get("alt", "") if img else "")
+        attrs: dict = ai_draft_attrs()
         if img is not None and "alt" in img.attrs and not alt:
             attrs["decorative"] = True
         if alt:
             attrs["alt"] = alt
         figure = self.node(Role.FIGURE, **attrs)
         if not alt and not attrs.get("decorative"):
-            del figure.attrs["provenance"], figure.attrs["reviewed"]
+            for key in ai_draft_attrs():
+                del figure.attrs[key]
             figure.attrs["needs"] = "alt"
         if img is not None and (box := self.box(img.attrs.get("data-box", ""))) is not None:
             figure.bbox = box
@@ -473,7 +475,7 @@ class Converter:
         if kind in ("checkbox", "radio") and "checked" in control.attrs:
             attrs["checked"] = True
         if kind == "combo":
-            attrs["options"] = [" ".join(self.gather(o.children).result()[0].split())
+            attrs["options"] = [squash(self.gather(o.children).result()[0])
                                 for o in _walk(control) if o.tag == "option"]
         if group is not None and kind == "radio":
             attrs["group"] = group

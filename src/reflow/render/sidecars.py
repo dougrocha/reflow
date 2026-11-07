@@ -1,10 +1,10 @@
-"""Per-page layout sidecars (phase-next U12; #48, #63).
+"""Per-page layout sidecars.
 
-document.json is up to 109 MB (budget-appendix) and web/src/lib/docs-data.ts holds every
-parsed one for the life of the server. The inspector and "Show on page" only ever need one
-page. So the conversion writes `layout/0001.json` per page, a few KB each, and the web
-reads those; document.json stays as the complete model but is no longer published (it is
-an INTERNAL output name in reflow.names).
+document.json is up to 109 MB (budget-appendix), and the inspector and "Show on page" only ever
+need one page. So the conversion writes `layout/0001.json` per page, a few KB each, and the web
+reads those. document.json stays as the complete model but is not published (it is an INTERNAL
+output name in reflow.names); the web reads it only for the full text of the blocks whose
+sidecar text was cut at TEXT_LIMIT.
 
 Sidecar shape (one file per page; keys short, like the manifest):
 

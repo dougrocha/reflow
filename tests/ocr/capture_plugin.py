@@ -1,4 +1,4 @@
-"""Capture what OCRmyPDF hands Tesseract and what Tesseract returns, changing nothing (#83 step 1).
+"""Capture what OCRmyPDF hands Tesseract and what Tesseract returns, changing nothing.
 
 Loaded by the system OCRmyPDF (`--plugin tests/ocr/capture_plugin.py --capture-dir DIR`), it
 copies each page's hOCR to DIR/<page>.hocr and the page image to DIR/<page>.png. tests/ocr/capture.py

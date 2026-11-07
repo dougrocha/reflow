@@ -36,6 +36,19 @@ def _build_in_process(root: str, pdf: str, log: str, start: str) -> None:
         f.write(f"{value['built by']}\n")
 
 
+def _stored(root, pdf):
+    """The value saved for the key, which must not be built again."""
+    value, hit = stagecache.cached(root, "pages", ENTRIES, pdf, lambda: None, "part")
+    assert hit
+    return value
+
+
+def _entry_file(root):
+    """The one saved entry under `root` (beside its lock file and any temp)."""
+    [entry] = [p for p in root.glob("pages/*/*") if not p.name.startswith(".")]
+    return entry
+
+
 def test_two_processes_writing_one_key_build_it_once(tmp_path):
     root, pdf = tmp_path / "cache", _pdf(tmp_path / "a.pdf")
     log, start = tmp_path / "builds", tmp_path / "go"
@@ -52,8 +65,8 @@ def test_two_processes_writing_one_key_build_it_once(tmp_path):
     assert len(builders) == 1                       # the second writer waited, then read
     seen = (tmp_path / "builds.seen").read_text().split()
     assert seen == builders * 2                     # both got the one value that was built
-    entry = stagecache._pickled_entry(root, "pages", ENTRIES, pdf, ("part",))
-    assert stagecache.load(root, "pages", ENTRIES, pdf, "part") == {"built by": int(builders[0])}
+    entry = _entry_file(root)
+    assert _stored(root, pdf) == {"built by": int(builders[0])}
     assert not [p for p in entry.parent.iterdir() if ".tmp-" in p.name]   # no temp left
 
 
@@ -202,22 +215,22 @@ def test_a_killed_writers_temp_files_are_swept(tmp_path):
 
 def test_a_corrupt_stage_entry_is_rebuilt_under_the_lock(tmp_path):
     root, pdf = tmp_path / "cache", _pdf(tmp_path / "a.pdf")
-    stagecache.save(root, "pages", ENTRIES, pdf, "old", "part")
-    entry = stagecache._pickled_entry(root, "pages", ENTRIES, pdf, ("part",))
+    stagecache.cached(root, "pages", ENTRIES, pdf, lambda: "old", "part")
+    entry = _entry_file(root)
     entry.write_bytes(b"not a pickle")
     assert stagecache.cached(root, "pages", ENTRIES, pdf, lambda: "new", "part") == ("new", False)
-    assert stagecache.load(root, "pages", ENTRIES, pdf, "part") == "new"
+    assert _stored(root, pdf) == "new"
 
 
 def test_stage_eviction_walks_stage_pdf_key(tmp_path):
     root, pdf = tmp_path / "cache", _pdf(tmp_path / "a.pdf")
-    stagecache.save(root, "pages", ENTRIES, pdf, "v", "part")
-    entry = stagecache._pickled_entry(root, "pages", ENTRIES, pdf, ("part",))
-    report = stagecache.evict(root, budget=0, max_age=86400, dry_run=False)
+    stagecache.cached(root, "pages", ENTRIES, pdf, lambda: "v", "part")
+    entry = _entry_file(root)
+    report = cachedir.evict(root, 3, budget=0, max_age=86400, dry_run=False)
     assert report.removed == [] and entry.exists()   # used just now: kept over the budget
     old = time.time() - cachedir.MIN_IDLE - 60
     os.utime(entry, (old, old))
-    report = stagecache.evict(root, budget=0, max_age=86400, dry_run=False)
+    report = cachedir.evict(root, 3, budget=0, max_age=86400, dry_run=False)
     assert [r.path for r in report.removed] == [entry] and not entry.exists()
 
 

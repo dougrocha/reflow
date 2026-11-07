@@ -1,4 +1,4 @@
-"""Rendering a saved model after a render-only change (#184, reflow.saved): a conversion with
+"""Rendering a saved model after a render-only change: a conversion with
 the stage cache renders the model it can prove, from the previous output or the stage root,
 and publishes what a full conversion publishes; anything it cannot prove is built again."""
 
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from reflow import pipeline, saved, stagecache
+from reflow import identity, pipeline, saved
 from reflow.convert import convert
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, MODEL_JSON
 from reflow.pipeline import Model
@@ -201,5 +201,5 @@ def test_a_model_whose_ocr_failed_is_not_kept(full, tmp_path, monkeypatch):
 
 def test_the_saved_model_has_the_stage_root_layout(full):
     [entry] = list((full / "root" / "model").glob("*/*"))
-    assert entry.parent.name == stagecache.source_hash(RESNET)[:16]
+    assert entry.parent.name == identity.file_sha256(RESNET)[:16]
     assert json.loads((entry / BUILD_JSON).read_text())["model"]["key"] == entry.name

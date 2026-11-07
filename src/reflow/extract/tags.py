@@ -1,9 +1,6 @@
-"""The PDF's own structure: tag tree, bookmarks (phase-next U4; #43).
-
-Thirteen of the 24 samples are tagged, and the heading issues #20-#26 re-derive what the
-tags or the bookmarks already state. This module reads them and offers them as a Witness
-(reflow.analyze.evidence) rather than as a second tree: the heuristics keep the text and the
-backbone; the tags confirm, dispute or fill.
+"""The PDF's own structure: tag tree, bookmarks. Offered as a Witness (reflow.analyze.evidence)
+rather than as a second tree: the heuristics keep the text and the backbone; the tags confirm,
+dispute or fill.
 
 How the chars are reached: pdfplumber >= 0.11 puts `mcid` and `tag` on every char (fw9
 page 1: 5,615 of 5,615 chars carry one). The struct tree is walked with pikepdf from
@@ -34,8 +31,10 @@ import pikepdf
 
 from reflow import geometry
 from reflow.extract.claims import Claim, PageClaims
-from reflow.extract.pagecontent import PageContent, PageReader, reader_for
-from reflow.model import BBox, Fact, Role, Source
+from reflow.extract.pagecontent import PlumberPage, PageReader, reader_for
+from reflow.extract.pdfnav import Destinations, displayed_width, page_numbers
+from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, Role, Source
+from reflow.text_quality import squash
 
 TRUSTED_SHARE = 0.8
 # Standard structure types → model roles. Anything else maps to None (order only).
@@ -86,7 +85,6 @@ class Bookmark:
 _NOT_COUNTED = {"/Div", "/Span", "/NonStruct", "/Artifact", "/Document", "/Part", "/Sect",
                 "/Art"}
 STANDARD = frozenset(ROLE_OF_TAG) - _NOT_COUNTED
-_HEADING_ROLES = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
 _SCOPE = {"/Row": "row", "/Column": "col", "/Both": "both"}
 _MAX_DEPTH = 200
 _DEFAULT_WIDTH = 612.0
@@ -141,10 +139,6 @@ def _resolve_tag(tag: str, rolemap: dict[str, str]) -> str:
             break
         tag = rolemap[tag]
     return tag
-
-
-def _page_numbers(pdf: pikepdf.Pdf) -> dict[tuple[int, int], int]:
-    return {page.objgen: number for number, page in enumerate(pdf.pages, 1)}
 
 
 def _as_list(kids) -> list:
@@ -203,7 +197,7 @@ class _Walker:
                 self.standard_mcids.add((page, mcid))
 
 
-def _build(raw: _Raw, page: int, content: PageContent) -> TagElement | None:
+def _build(raw: _Raw, page: int, content: PlumberPage) -> TagElement | None:
     mcids = raw.by_page.get(page)
     if not mcids:
         return None
@@ -237,7 +231,7 @@ def walk_tags(pdf: Path) -> Walked:
             root = doc.Root.get("/StructTreeRoot")
             if root is None or root.get("/K") is None:
                 return Walked()
-            walker = _Walker(_rolemap(root), _page_numbers(doc))
+            walker = _Walker(_rolemap(root), page_numbers(doc))
             top = [raw for leaf in _as_list(root.get("/K"))
                    if isinstance(leaf, pikepdf.Dictionary) and "/S" in leaf
                    if (raw := walker.walk(leaf, None, 0, False)) is not None]
@@ -293,67 +287,14 @@ def _outline_items(first):
             item, level = child, level + 1
 
 
-class _Destinations:
-    """Named destinations: the /Names /Dests name tree, then the old /Dests dictionary."""
-
-    def __init__(self, pdf: pikepdf.Pdf):
-        names = pdf.Root.get("/Names")
-        tree = names.get("/Dests") if isinstance(names, pikepdf.Dictionary) else None
-        self._tree = pikepdf.NameTree(tree) if tree is not None else None
-        legacy = pdf.Root.get("/Dests")
-        self._legacy = legacy if isinstance(legacy, pikepdf.Dictionary) else None
-
-    def lookup(self, name):
-        key = str(name) if isinstance(name, pikepdf.String) else str(name)[1:]
-        if self._tree is not None:
-            try:
-                return self._tree[key]
-            except (KeyError, ValueError, TypeError, pikepdf.PdfError):
-                pass
-        if self._legacy is not None:
-            return self._legacy.get("/" + key)
-        return None
-
-
-def _dest_array(dest, names: _Destinations):
-    for _ in range(4):
-        if isinstance(dest, pikepdf.Array):
-            return dest
-        if isinstance(dest, pikepdf.Dictionary):
-            dest = dest.get("/D")
-        elif isinstance(dest, (pikepdf.Name, pikepdf.String)):
-            dest = names.lookup(dest)
-        else:
-            return None
-    return None
-
-
-def _bookmark_target(item, names: _Destinations):
+def _bookmark_destination(item):
+    """What a bookmark points at: its /Dest, or the target of a GoTo action."""
     dest = item.get("/Dest")
     if dest is None:
         action = item.get("/A")
         if isinstance(action, pikepdf.Dictionary) and str(action.get("/S")) == "/GoTo":
             dest = action.get("/D")
-    return _dest_array(dest, names)
-
-
-def _number(value) -> float | None:
-    try:
-        return float(value) if value is not None else None
-    except (TypeError, ValueError, pikepdf.PdfError):
-        return None
-
-
-def _destination_top(dest, mediabox_top: float) -> float | None:
-    """The destination's y converted to the top-left origin: /XYZ left top zoom, /FitH top."""
-    kind = str(dest[1]) if len(dest) > 1 else ""
-    if kind == "/XYZ" and len(dest) > 3:
-        y = _number(dest[3])
-    elif kind in ("/FitH", "/FitBH") and len(dest) > 2:
-        y = _number(dest[2])
-    else:
-        return None
-    return None if y is None else mediabox_top - y
+    return dest
 
 
 def read_bookmarks(pdf: Path) -> list[Bookmark]:
@@ -365,20 +306,15 @@ def read_bookmarks(pdf: Path) -> list[Bookmark]:
                 outlines, pikepdf.Dictionary) else None
             if first is None:
                 return []
-            names = _Destinations(doc)
-            page_of = _page_numbers(doc)
+            dests = Destinations(doc)
             result = []
             for item, level in _outline_items(first):
-                title = " ".join(str(item.get("/Title", "")).split())
+                title = squash(str(item.get("/Title", "")))
                 page = top = width = None
-                dest = _bookmark_target(item, names)
-                if dest is not None and len(dest) > 0:
-                    page = page_of.get(dest[0].objgen) if isinstance(
-                        dest[0], pikepdf.Dictionary) else None
-                if page is not None:
-                    box = [float(v) for v in doc.pages[page - 1].mediabox]
-                    width = box[2] - box[0]
-                    top = _destination_top(dest, box[3])
+                resolved = dests.resolve(_bookmark_destination(item))
+                if resolved is not None:
+                    page, top = resolved
+                    width = displayed_width(dests.frame(page))
                 result.append(Bookmark(title, level, page, top, width))
             return result
     except pikepdf.PdfError:
@@ -393,7 +329,7 @@ def _key(text: str) -> str:
 
 
 def _heading_role(level: int) -> Role:
-    return _HEADING_ROLES[min(max(level, 1), 6) - 1]
+    return HEADING_BY_LEVEL[min(max(level, 1), 6) - 1]
 
 
 # Documents longer than this skip the tag-tree read (a page costs about 0.07 s of CPU to parse).
@@ -408,14 +344,14 @@ def shared_tags(run) -> dict[int, TagPage]:
 
     {} for an untagged PDF, a document over MAX_TAG_PAGES, or a read that failed; a failure
     leaves an "order-unchecked" fact on the root and a log line, and never aborts the
-    conversion. The result is kept in `run.cache` ("tags")."""
-    cache = run.cache
-    if "tags" not in cache:
+    conversion. The result is kept in `run.state.tags`."""
+    state = run.state
+    if state.tags is None:
         tags: dict[int, TagPage] = {}
         if len(run.doc.pages) <= MAX_TAG_PAGES:
+            walked, state.walked = state.walked, None
             try:
-                tags = read_tags(run.working, reader=reader_for(run),
-                                 walked=run.cache.pop("walked", None))
+                tags = read_tags(run.working, reader=reader_for(run), walked=walked)
             except Exception as error:  # optional evidence: any failure leaves the tags unread
                 detail = f"{type(error).__name__}: {error}"
                 _log.warning("tag tree unreadable, structure and reading-order checks "
@@ -423,8 +359,8 @@ def shared_tags(run) -> dict[int, TagPage]:
                 run.doc.root.facts.append(Fact(
                     "order-unchecked", Source.TAGS,
                     f"The tag tree could not be read ({detail})"))
-        cache["tags"] = tags
-    return cache["tags"]
+        state.tags = tags
+    return state.tags
 
 
 class TagWitness:
@@ -472,14 +408,12 @@ class TagWitness:
             if element.tag == "/H":
                 level = min(max(sects, 1), 6)
                 role = _heading_role(level)
-            elif role in _HEADING_ROLES:
-                level = _HEADING_ROLES.index(role) + 1
+            elif role in HEADING_LEVEL:
+                level = HEADING_LEVEL[role]
             own = role is not None or (
                 not claimed and not element.children and bool(element.text))
             if own:
                 attrs: dict = {} if level is None else {"level": level}
-                if element.tag == "/H":
-                    attrs["generic"] = True   # the level is a guess from /Sect nesting
                 if element.tag == "/H":
                     attrs["generic"] = True   # the level is a guess from /Sect nesting
                 for name in ("alt", "actual_text", "scope"):
@@ -495,7 +429,7 @@ class TagWitness:
 
 
 def _fold(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return squash(text).casefold()
 
 
 class BookmarkWitness:

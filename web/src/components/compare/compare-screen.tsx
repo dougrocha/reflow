@@ -11,12 +11,11 @@ import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { BuildInfo } from "@/lib/build-info";
-import {
-  COLUMN_DRAG, compareUrl, diffColumn, moveCol, pdfWordsOf, sameBlock, roleTag, summarize, type Block, type BlockDiff, type PageSummary, type Word,
-} from "@/lib/compare";
+import { COLUMN_DRAG, diffColumn, moveCol, pdfWordsOf, sameBlock, roleTag, summarize, type Block, type BlockDiff, type PageSummary, type Word } from "@/lib/compare";
 import { pageText } from "@/lib/pages";
-import { overviewUrl } from "@/lib/review";
+
 import { cn } from "@/lib/utils";
+import { compareUrl, overviewUrl } from "@/lib/urls";
 
 export type CompareColumn = {
   name: string;
@@ -30,7 +29,7 @@ export type CompareColumn = {
 type Hover = { from: string; id: string | null; role: string; bbox: number[] } | null;
 
 /**
- * The compare screen (#262). The original page image is the first column; each variant is a column
+ * The compare screen. The original page image is the first column; each variant is a column
  * of the same page's blocks, matched by where they sit. The first variant column is the reference:
  * the others mark what differs from it (words, a heading's level, a field's label, alt text), and
  * every column marks the words the PDF's own text does not have. Hovering or focusing a block

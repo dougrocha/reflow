@@ -21,8 +21,13 @@ beforeEach(async () => {
   await mkdir(join(web, "src/lib"), { recursive: true });
   await cp(join(WEB, "src/lib/builds"), join(web, "src/lib/builds"), { recursive: true });
   await cp(join(WEB, "src/lib/decisions"), join(web, "src/lib/decisions"), { recursive: true });
+  await copyFile(join(WEB, "src/lib/paths.ts"), join(web, "src/lib/paths.ts"));
   for (const name of ["docs.ts", "pipelines.ts"]) await copyFile(join(WEB, "src", name), join(web, "src", name));
   for (const name of ["build-docs.ts", "build-process.py", "freshness.ts"]) await copyFile(join(WEB, "scripts", name), join(web, "scripts", name));
+  await cp(join(WEB, "scripts/lib"), join(web, "scripts/lib"), { recursive: true });
+  // The converter fixture prints its lines through the real protocol module.
+  await mkdir(join(root, "src/reflow"), { recursive: true });
+  for (const name of ["__init__.py", "progress_lines.py"]) await copyFile(join(WEB, "../src/reflow", name), join(root, "src/reflow", name));
   await mkdir(join(root, "samples"));
   for (const slug of ["fw9", "resnet"]) await writeFile(join(root, "samples", `${slug}.pdf`), "fixture");
   await mkdir(join(root, ".venv/bin"), { recursive: true });
@@ -44,6 +49,7 @@ echo manifest.json
   // ignoring TERM, or with FIXTURE_SUCCESS=1 reports every document ok at once.
   await writeFile(join(root, ".venv/bin/reflow"), `#!/usr/bin/python3
 import json, os, signal, sys, time
+from reflow.progress_lines import FAILED, OK, START, status_line
 if sys.argv[1] == "audit":
     if os.environ.get("FIXTURE_AUDIT_CHILD") == "1":
         # A descendant that ignores TERM and holds none of the audit's output open.
@@ -71,15 +77,15 @@ def publish(out):
         json.dump({"pageCount": pages, "v": "fixture-%d" % pages}, f)
 if os.environ.get("FIXTURE_PLAN"):
     for out in outs.values():
-        print("start\t" + out + "\t", flush=True)
+        print(status_line(START, out, ""), flush=True)
     began = time.monotonic()
     for slug, status, at in json.loads(os.environ["FIXTURE_PLAN"]):
         time.sleep(max(0, began + at - time.monotonic()))
         if status == "ok":
             publish(outs[slug])
-            print("ok\\t" + outs[slug] + "\\t1 page", flush=True)
+            print(status_line(OK, outs[slug], "1 page"), flush=True)
         else:
-            print("FAILED\\t" + outs[slug] + "\\tfixture failure for " + slug, flush=True)
+            print(status_line(FAILED, outs[slug], "fixture failure for " + slug), flush=True)
     if os.environ.get("FIXTURE_THEN") == "hang":
         while True: time.sleep(0.05)
     sys.exit(0)
@@ -87,7 +93,7 @@ signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if os.environ.get("FIXTURE_SUCCESS") == "1":
     for out in outs.values():
         publish(out)
-        print("ok\\t" + out + "\\t1 page", flush=True)
+        print(status_line(OK, out, "1 page"), flush=True)
     sys.exit(0)
 while True: time.sleep(0.05)
 `);

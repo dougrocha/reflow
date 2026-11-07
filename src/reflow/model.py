@@ -50,6 +50,12 @@ class Role(StrEnum):
     ARTIFACT = "artifact"  # headers, footers, page numbers: not part of the content
 
 
+HEADING_BY_LEVEL = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)  # index = level - 1
+HEADING_ROLES = frozenset(HEADING_BY_LEVEL)
+HEADING_LEVEL = {role: level for level, role in enumerate(HEADING_BY_LEVEL, 1)}
+SUBHEADING_ROLES = HEADING_ROLES - {Role.H1}  # the title (h1) is not a section heading
+
+
 class Source(StrEnum):
     HEURISTIC = "heuristic"
     TAGS = "tags"  # the PDF's own tag tree, bookmarks and link annotations
@@ -58,6 +64,23 @@ class Source(StrEnum):
     LLM = "llm"
     ASSIST = "assist"  # an opt-in AI answer to a narrow question, checked against the page
     HUMAN = "human"
+
+
+# Codes of the page facts that one pass writes and a later one reads by name.
+FACT_OCR_PAGE = "ocr-page"          # OCR read the page (ingest.ocr)
+FACT_OCR_MISSING = "ocr-missing"    # an image-only page nobody read
+FACT_SCAN_NOISY = "scan-noisy"      # a grainy scan no figure was looked for in (page_integrity)
+FACT_SCAN_FIELDS = "scan-fields"    # fields found on a scan by reading its image (scan_fields)
+
+
+class LabelSource(StrEnum):
+    """Where a form control's accessible name came from (`attrs["label"]` of a FIELD or GROUP)."""
+    PRINTED = "printed"  # the printed label it is bound to
+    PRINTED_NEARBY = "printed-nearby"  # a printed caption near it: a guess
+    TOOLTIP = "tooltip"  # the author's tooltip
+    CELL_HEADER = "cell-header"  # the header of its table cell: a guess
+    NONE = "none"
+    ASSIST = "assist"  # a caption the AI chose among the candidates
 
 
 class PageKind(StrEnum):
@@ -69,7 +92,7 @@ class PageKind(StrEnum):
 
 @dataclass(frozen=True)
 class Fact:
-    """One piece of evidence about a node, a page or the document (design: phase-next.md).
+    """One piece of evidence about a node, a page or the document.
 
     A fact says *who* found *what*; it never says what it is worth. The code's meaning
     (label, severity, effect on confidence) lives once, in reflow.analyze.confidence.CODES,
@@ -235,7 +258,7 @@ def make_id(page: int | None, bbox: BBox | None, text: str | None) -> str:
 
 # What a figure is for, set on every figure by the figure pass (figure_role, below): a picture
 # that carries the page's meaning, art that carries none, a mark repeated as a letterhead, or a
-# glyph too small to describe. The transcript shows each kind its own way (#169).
+# glyph too small to describe. The transcript shows each kind its own way.
 type FigureRole = Literal["content", "decorative", "logo", "icon"]
 FIGURE_ROLES: tuple[FigureRole, ...] = ("content", "decorative", "logo", "icon")
 
@@ -243,7 +266,7 @@ FIGURE_ROLES: tuple[FigureRole, ...] = ("content", "decorative", "logo", "icon")
 def figure_role(node: Node) -> FigureRole:
     """What the figure is for: the role the figure pass stored, else what its alt says (a
     decorative figure is decorative, a figure whose kind is logo is a logo). An unread crop
-    (#84) is content: it stands for words a reader needs."""
+    is content: it stands for words a reader needs."""
     stored = node.attrs.get("figure_role")
     if stored in FIGURE_ROLES:
         return stored
@@ -254,6 +277,33 @@ def figure_role(node: Node) -> FigureRole:
     if node.attrs.get("kind") == "logo":
         return "logo"
     return "content"
+
+
+# A node a model wrote or changed carries attrs["provenance"] AI_DRAFTED and attrs["reviewed"]
+# False until a reviewer settles it (decisions then set "reviewer" and True), and an AI_DRAFTED
+# fact that review shows as a warning.
+AI_DRAFTED = "ai-drafted"
+
+
+def ai_draft_attrs() -> dict[str, Any]:
+    return {"provenance": AI_DRAFTED, "reviewed": False}
+
+
+def mark_ai_draft(node: Node, detail: str = "", **data: Any) -> None:
+    """Label `node` as a model's draft, with its AI_DRAFTED fact unless it has one."""
+    node.attrs.update(ai_draft_attrs())
+    if not any(f.code == AI_DRAFTED for f in node.facts):
+        node.fact(AI_DRAFTED, Source.LLM, detail, **data)
+
+
+def is_ai_draft(node: Node) -> bool:
+    return node.attrs.get("provenance") == AI_DRAFTED
+
+
+def is_model_text(node: Node) -> bool:
+    """Whether the text is a model's, not the document's own: a draft, or anything marked
+    unreviewed."""
+    return is_ai_draft(node) or node.attrs.get("reviewed") is False
 
 
 NodeAttrs = TypedDict("NodeAttrs", {
@@ -367,7 +417,7 @@ class Node:
     source: Source
     # Evidence about this node (see Fact). The engines append; reflow.analyze.confidence is
     # the one writer of `confidence` from it, and reflow.analyze.review the one reader for
-    # review.json. Empty until the phase-next units land.
+    # review.json.
     facts: list[Fact]
     # Inline links and note references over `text` (see Span), in offset order.
     spans: list[Span]
@@ -475,7 +525,7 @@ class Node:
 
     def restore_text(self, text: str | None, spans: list[Span], marks: list[Mark]) -> None:
         """Put back a text with the spans and marks it had, as they were: no rebasing, no loss
-        facts. For `analyze.decisions.revert`, which returns a node to its saved state."""
+        facts. For `analyze.decisions_apply.revert`, which returns a node to its saved state."""
         self._text, self.spans, self.marks = text, spans, marks
 
     def join_inline(self, parts: Sequence[Node], sep: str = " ") -> None:
@@ -628,6 +678,12 @@ class Document:
     root: Node
     pages: list[PageInfo] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)  # title, lang, sha256, producer...
+
+    @property
+    def decisions_ledger(self) -> dict | None:
+        """What a reviewer's decisions did (applied, dismissed, orphaned), or None when the
+        conversion was given no decisions file (written by analyze.decisions_apply)."""
+        return (self.meta.get("decisions") or {}).get("ledger")
 
     def ensure_unique_ids(self) -> None:
         """Disambiguate the rare collision (same text, same rounded bbox, same page)."""

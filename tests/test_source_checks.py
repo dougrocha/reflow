@@ -177,10 +177,10 @@ def test_to_dict_round_trips_through_json(tmp_path):
 
 # ---- doctor -----------------------------------------------------------------------------------
 
-def test_doctor_lists_every_probe():
-    names = [p.name for p in doctor.probes()]
-    assert names == ["qpdf", "tesseract", "ocrmypdf", "docling", "cuda", "chromium"]
-    qpdf = doctor.probes()[0]
+def test_doctor_runs_every_probe():
+    probes = doctor.probes()
+    assert [p.name for p in probes] == [name for name, _, _ in doctor.PROBES]
+    qpdf = probes[0]
     assert qpdf.status == "ok" and "libqpdf" in qpdf.detail
 
 

@@ -58,7 +58,7 @@ def test_table_row_in_the_bottom_band_is_content():
 
 
 def test_a_bold_title_block_of_three_rows_on_every_page_is_a_running_head():
-    """#159: the charter prints its name on two rows and its date on a third at the top of every
+    """The charter prints its name on two rows and its date on a third at the top of every
     page. The first page keeps them; the others drop them."""
     def build(n):
         return [line(n, 34, "BLUE CROSS AND BLUE SHIELD OF ARIZONA, INC.", x0=168, bold=True),
@@ -167,7 +167,7 @@ def test_faint_watermark_repeated_on_every_page_is_an_artifact():
         return [line(n, 300, "Body text of the opinion."),
                 drawn(n, 380, WATERMARK, ink=0.15)]
     pages = document(20, build)
-    assert reason_of(pages, WATERMARK) == [f"watermark: faint text repeated on 20 pages"] * 20
+    assert reason_of(pages, WATERMARK) == ["watermark: faint text repeated on 20 pages"] * 20
     assert reason_of(pages, "Body text of the opinion.") == [None] * 20
 
 
@@ -295,13 +295,14 @@ def test_a_short_number_run_does_not_make_an_artifact_column():
 
 
 def test_a_margin_line_of_unknown_size_is_not_tight_against_body_text():
-    # A NaN size (or coordinate) makes every gap unknown: such a line is never right against
-    # another, as `gap <= reach` is false for NaN, so it stays furniture rather than text.
-    from reflow.analyze.artifacts import _is_text_block
-    head = line(1, 20, "Annual Report 2025", size=math.nan)
-    page = PageContent(number=1, width=WIDTH, height=HEIGHT, images=[],
-                       lines=[head, line(1, 300, "Body text in the same column.")])
-    assert _is_text_block(page, head) is False
+    # A NaN size makes every gap unknown, so such a line is never right against body text and
+    # stays furniture; the same head with a known size, 3 points above body text, is its text.
+    def head_over_body(size):
+        return document(10, lambda n: [line(n, 70, "Annual Report 2025", size=size),
+                                       line(n, 86, f"Body text of page {n}.")])
+
+    assert set(reason_of(head_over_body(BODY), "Annual Report 2025")) == {None}
+    assert None not in reason_of(head_over_body(math.nan), "Annual Report 2025")
 
 
 def test_a_running_head_of_two_rows_is_dropped_though_one_row_is_two_lines():

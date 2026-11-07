@@ -1,4 +1,4 @@
-"""The complexity-routing scorer (scripts/eval_complexity.py, #220), its held-out labels and the
+"""The complexity-routing scorer (scripts/eval_complexity.py), its held-out labels and the
 committed cache of real page-vision answers. Nothing here calls a model."""
 
 import importlib.util
@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from reflow import checkout
+from reflow.providers import PAGE_VISION_MODEL
 from reflow.analyze import page_vision as pv
 from reflow.analyze.vision import ProviderError
 
@@ -19,7 +21,7 @@ sys.modules[spec.name] = ev
 spec.loader.exec_module(ev)
 
 LABELS = json.loads(ev.LABELS.read_text())["pages"]
-CENSUS = ev.source_pdf("samples/scan-census-1960.pdf")
+CENSUS = checkout.sample(ev.REPO, "samples/scan-census-1960.pdf")
 
 
 def test_every_page_is_labelled_on_every_class():
@@ -78,7 +80,7 @@ def test_the_committed_cache_holds_only_page_vision_answers():
     cache = json.loads(ev.CACHE.read_text())
     assert len(cache) >= 80
     for entry in cache.values():
-        assert entry["kind"] == "page-vision" and entry["model"] == pv.DEFAULT_MODEL
+        assert entry["kind"] == "page-vision" and entry["model"] == PAGE_VISION_MODEL
         assert entry["prompt_version"] == pv.PROMPT_VERSION and entry["page"] >= 1
 
 
@@ -88,5 +90,5 @@ def test_replaying_the_cache_scores_the_census_scan_and_calls_nothing(tmp_path):
     assert [r.page for r in rows] == [1, 2]
     assert all(r.asked and r.answered for r in rows)   # from the cache: there is no provider
     assert all(r.labels["poor_scan"] for r in rows)
-    out = ev.report(rows, pv.DEFAULT_MODEL, pages=True)
+    out = ev.report(rows, PAGE_VISION_MODEL, pages=True)
     assert "| poor_scan | vision raw |" in out and "a predictor gets wrong" in out

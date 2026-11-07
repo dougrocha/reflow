@@ -1,4 +1,4 @@
-"""The school district calendar's twelve month grids (#95), found on the real page.
+"""The school district calendar's twelve month grids, found on the real page.
 
 `da-school-district-calendar` is one page of twelve month grids (three across, four down), a colour
 key and a dated list. Each month must be found from where its lines lie, and each must pass the

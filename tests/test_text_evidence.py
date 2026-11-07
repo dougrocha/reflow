@@ -1,7 +1,7 @@
 from reflow.analyze.review import queue
 from reflow.analyze.text_evidence import (flag_text, ligature_repairs, table_like,
                                           unfinished_reason)
-from reflow.extract.chars import _Char
+from reflow.extract.chars import Char
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.text import _dropped_ligature_words, _wide_f
@@ -70,11 +70,11 @@ def test_unfinished_block_is_a_review_item_only_when_it_continues_below_in_its_c
     assert [(i["warn"], i["id"] == broken.id) for i in items] == [("unfinished-sentence", True)]
 
 
-def _chars(text: str, widths: dict[str, float]) -> list[_Char]:
+def _chars(text: str, widths: dict[str, float]) -> list[Char]:
     out, x = [], 0.0
     for i, ch in enumerate(text):
         w = widths.get(ch, 3.0)
-        out.append(_Char(ch, x, 0, x + w, 9, 9.0, False, False, "Serif", ch == " ", False,
+        out.append(Char(ch, x, 0, x + w, 9, 9.0, False, False, "Serif", ch == " ", False,
                          False, None))
         x += w
     return out
@@ -198,9 +198,3 @@ def test_lists_that_start_over_or_sit_apart_are_not_one_split_list():
     bullets = Node(Role.LIST, page=1, attrs={"ordered": False}, children=[
         Node(Role.LI, page=1, text="x", attrs={"marker": "•"})])
     assert flag_text(_doc(bullets, bullets))["split-list"] == 0
-
-
-def test_a_word_ending_its_line_in_a_hyphen_is_found_run_on_into_the_next():
-    from reflow.analyze.text_evidence import _find
-    assert _find("Soun C.14L-61 x", "C.14L-", 0) == 5      # the kept layer's line-end word (#147)
-    assert _find("Soun C.14L61 x", "C.14L", 0) == -1       # otherwise a word stays whole

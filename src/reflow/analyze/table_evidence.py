@@ -3,10 +3,10 @@
 Two uses share the tokens below:
   * hybrid adoption (`compare`): a Docling table may replace heuristic content only if it
     keeps every value of it whole and keeps each heuristic row's numbers in one row. A
-    multiset of letters and digits can't tell 12 from 21 (#15).
+    multiset of letters and digits can't tell 12 from 21.
   * the review queue (`flag_structure`): tables and headings whose shape says the
     conversion is probably wrong get a `warn` code, so a document with known structural
-    failures doesn't show "No issues" (#16).
+    failures doesn't show "No issues".
 """
 
 from __future__ import annotations
@@ -17,7 +17,8 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from reflow.model import Node, Role
+from reflow.model import HEADING_ROLES, Node, Role
+from reflow.text_quality import squash
 
 # Punctuation around a value that isn't part of it: "(12.5)," → "12.5". Signs, decimal
 # points, percent and currency marks inside or leading a value are kept.
@@ -35,11 +36,8 @@ RECALL_MIN = 0.95
 
 
 def tokens(text: str) -> list[str]:
-    """Return whitespace-delimited tokens after compatibility and quote/dash folding.
-
-    Surrounding punctuation is stripped, while internal punctuation remains; "12.5%"
-    and "1,024" therefore stay whole. The normalization is shared by table checks.
-    """
+    """Whitespace-delimited tokens after compatibility and quote/dash folding. Surrounding
+    punctuation is stripped, internal punctuation stays: "12.5%" and "1,024" stay whole."""
     out = []
     normalized = unicodedata.normalize("NFKC", text).translate(_FOLD).casefold()
     for raw in normalized.split():
@@ -67,7 +65,6 @@ def numbers(text: str) -> list[str]:
 
 
 def _letters_digits(texts: Sequence[str]) -> Counter[str]:
-    """Multiset of NFKC, case-folded letters and digits in text."""
     chars = "".join(texts).translate(_SUPER).translate(_FOLD)
     normalized = unicodedata.normalize("NFKC", chars).casefold()
     return Counter(char for char in normalized if char.isalpha() or char.isdigit())
@@ -100,7 +97,6 @@ class Comparison:
     split_rows: int                    # replaced table rows whose numbers no candidate row holds
 
     def problem(self) -> str | None:
-        """Why the candidate must not be adopted, or None."""
         reasons = []
         if self.missing_numbers:
             shown = ", ".join(self.missing_numbers[:5])
@@ -117,8 +113,7 @@ class Comparison:
 def compare(replaced: Sequence[Node], candidate: Node) -> Comparison:
     """Compare a candidate TABLE with the heuristic nodes it would replace (tables, figures,
     text blocks). Row checks apply only to replaced TABLE nodes; text blocks have no rows.
-    Captions are not content. Row labels and captions are excluded, as in the hybrid
-    engine's former text collector."""
+    Row labels and captions are not content."""
     wanted = [part for node in replaced for part in node_text(node)]
     have = node_text(candidate)
     wanted_count = _letters_digits(wanted)
@@ -167,8 +162,8 @@ def compare(replaced: Sequence[Node], candidate: Node) -> Comparison:
 
 
 def table_warning(table: Node) -> str | None:
-    """A review `warn` code for a TABLE whose shape is probably wrong, else None.
-    Code: "table-collapsed", named in web/src/lib/review.ts."""
+    """A review `warn` code for a TABLE whose shape is probably wrong ("table-giant-cell",
+    "table-collapsed", both named in confidence.CODES), else None."""
     rows = [row for row in table.children if row.role == Role.TR]
     cells = [cell for row in rows for cell in row.children
              if cell.role in (Role.TD, Role.TH)]
@@ -199,20 +194,12 @@ def table_warning(table: Node) -> str | None:
     return None
 
 
-def heading_warning(heading: Node, siblings: Sequence[Node]) -> str | None:
-    """A review `warn` code for a heading that is probably a fragment or a label rather
-    than a section title, else None."""
-    return _heading_warnings(siblings).get(id(heading))
-
-
-def _heading_warnings(siblings: Sequence[Node]) -> dict[int, str]:
+def heading_warnings(siblings: Sequence[Node]) -> dict[int, str]:
     """Flag obvious labels and adjacent, geometrically close short headings in one pass."""
-    headings = [n for n in siblings if n.role in {
-        Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6
-    }]
+    headings = [n for n in siblings if n.role in HEADING_ROLES]
     warnings: dict[int, str] = {}
     for heading in headings:
-        text = " ".join((heading.text or "").split())
+        text = squash(heading.text or "")
         normalized = text.casefold().strip(" .:;–—-")
         if ((normalized in {"tip", "caution"} and _callout_label(heading, siblings))
                 or re.fullmatch(r"\d+(?:\.\d+)*", normalized)):
@@ -268,13 +255,13 @@ def flag_structure(root: Node) -> Counter[str]:
     counts: Counter[str] = Counter()
 
     def visit(parent: Node) -> None:
-        heading_warnings = _heading_warnings(parent.children)
+        warned = heading_warnings(parent.children)
         for node in parent.children:
             warning = None
             if node.role == Role.TABLE:
                 warning = table_warning(node)
-            elif node.role in {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}:
-                warning = heading_warnings.get(id(node))
+            elif node.role in HEADING_ROLES:
+                warning = warned.get(id(node))
             if warning:
                 if not node.attrs.get("warn"):
                     node.attrs["warn"] = warning

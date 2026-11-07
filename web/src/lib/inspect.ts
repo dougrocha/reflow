@@ -21,7 +21,7 @@ export type InspectNode = {
 };
 
 // A section of the page (the sidecar's `sections`): the heading it opens and its box.
-export type InspectSection = { id: string; level: number; bbox: number[] };
+type InspectSection = { id: string; level: number; bbox: number[] };
 
 // One page's sidecar, as the server reads it.
 export type PageSidecar = {
@@ -67,7 +67,7 @@ export type ReviewBar = {
 // they sit inside the table box and would hide it.
 // All at least 4.9:1 on the white page image (WCAG 1.4.11 needs 3:1). Boxes are drawn on bg-white
 // in both themes, so one palette serves both.
-export const ROLE_STYLE: Record<string, { label: string; color: string; on: boolean }> = {
+const ROLE_STYLE: Record<string, { label: string; color: string; on: boolean }> = {
   h1: { label: "Heading 1", color: "#1d4ed8", on: true },
   h2: { label: "Heading 2", color: "#1d4ed8", on: true },
   h3: { label: "Heading 3", color: "#1d4ed8", on: true },

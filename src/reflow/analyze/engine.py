@@ -27,7 +27,7 @@ from reflow.run import ENGINES, Run
 if TYPE_CHECKING:
     from reflow.analyze.hybrid import Routing
     from reflow.analyze.direct import Reader as DirectReader
-    from reflow.analyze.label_assist import LabelProvider
+    from reflow.analyze.ask import ChoiceProvider
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ class Backbone:
     routing: Routing | None             # hybrid only: hard pages, decisions; None otherwise
 
 
-def _extract(run: Run, provider: LabelProvider | None = None
+def _extract(run: Run, provider: ChoiceProvider | None = None
              ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
     """The pages of the document, with the check boxes a form with no fields draws as squares
     (analyze.drawn_boxes), the fields that the printed blanks of its text layer make
@@ -65,7 +65,7 @@ def _read_pages(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]
     # What each page weighs, to cut the chunks by. Read before `early` starts its thread: with the
     # thread running, the parent loop that reads them waits for the GIL on every call (0.7 s on p17).
     weights = page_weights(run.working, len(run.doc.pages)) if run.workers.pool is not None else None
-    run.cache["page_weights"] = weights   # the reader cuts its parse runs by them too
+    run.state.page_weights = weights   # the reader cuts its parse runs by them too
     prefetch.early(run)   # the tag tree and the links, read from the file while the pool extracts
     with run.step("extract", "Extracting text and tables", total=len(run.doc.pages)) as tick:
         # A partial, not a closure here: the stage cache keys extraction on the code of
@@ -96,7 +96,8 @@ def _hand_over_parse(run: Run, result: tuple[list[PageContent], dict[int, list[T
     return result
 
 
-def _heuristic(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backbone]:
+def _heuristic(run: Run, provider: ChoiceProvider | None, reader: DirectReader | None
+               ) -> tuple[list[Node], Backbone]:
     pages, tables = _extract(run, provider)
     trace: dict = {}  # what the layout saw, line by line (output.publish writes one file per page)
     with run.step("layout", "Analyzing layout"):
@@ -106,22 +107,24 @@ def _heuristic(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Ba
     return nodes, Backbone(pages, tables, trace, None)
 
 
-def _docling(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backbone]:
+def _docling(run: Run, provider: ChoiceProvider | None, reader: DirectReader | None
+             ) -> tuple[list[Node], Backbone]:
     from reflow.analyze.docling_layout import analyze_docling
     with run.step("docling", f"Docling ({run.options.device})"):
         nodes = analyze_docling(run.working, device=run.options.device)
     return nodes, Backbone(None, {}, {}, None)
 
 
-def _direct(run: Run, provider: LabelProvider | None,
-            reader: DirectReader | None = None) -> tuple[list[Node], Backbone]:
+def _direct(run: Run, provider: ChoiceProvider | None, reader: DirectReader | None
+            ) -> tuple[list[Node], Backbone]:
     from reflow.analyze import direct
     nodes = direct.transcribe(run, reader or direct.make_reader(run.options.direct_model,
                                                                       run.options.direct_prompt))
     return nodes, Backbone(None, {}, {}, None)
 
 
-def _hybrid(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backbone]:
+def _hybrid(run: Run, provider: ChoiceProvider | None, reader: DirectReader | None
+            ) -> tuple[list[Node], Backbone]:
     from reflow.analyze.hybrid import analyze_hybrid
     pages, tables = _extract(run, provider)
     with run.step("layout", f"Layout + Docling on hard pages ({run.options.device})"):
@@ -130,23 +133,21 @@ def _hybrid(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backb
     return nodes, Backbone(pages, tables, {}, routing)
 
 
-_BUILDERS: dict[str, Callable[[Run, LabelProvider | None], tuple[list[Node], Backbone]]] = {
+_BUILDERS: dict[str, Callable[[Run, ChoiceProvider | None, DirectReader | None],
+                              tuple[list[Node], Backbone]]] = {
     "heuristic": _heuristic, "docling": _docling, "hybrid": _hybrid, "direct": _direct,
 }
 if set(_BUILDERS) != set(ENGINES):
     raise RuntimeError("run.ENGINES and engine._BUILDERS disagree")
 
 
-def build(run: Run, provider: LabelProvider | None = None,
+def build(run: Run, provider: ChoiceProvider | None = None,
           reader: DirectReader | None = None) -> Backbone:
     """Run the engine named in run.options, set run.doc.root.children, and apply the one text
     invariant every engine must meet: no U+FFFD in the tree (its counts stay on the nodes as
     `unicode_errors`, which confidence.apply reads as unicode-errors facts). `provider` is the
     model the scan-field pass asks (--assist-scan-fields); None replays the cache only."""
-    if run.options.engine == "direct":
-        nodes, backbone = _direct(run, provider, reader)
-    else:
-        nodes, backbone = _BUILDERS[run.options.engine](run, provider)
+    nodes, backbone = _BUILDERS[run.options.engine](run, provider, reader)
     run.doc.root.children = nodes
     normalize_document(run.doc)
     return backbone

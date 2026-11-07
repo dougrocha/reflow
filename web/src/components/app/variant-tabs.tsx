@@ -13,15 +13,16 @@ import {
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { COLUMN_DRAG, compareColsFrom, compareUrl } from "@/lib/compare";
-import type { VariantState, VariantView, VariantsAnswer } from "@/lib/variants";
+import { COLUMN_DRAG, compareColsFrom } from "@/lib/compare";
+import { variantState, type VariantState, type VariantTab, type VariantView, type VariantsAnswer } from "@/lib/variants/view";
 import { cn } from "@/lib/utils";
-import { pipelineOf, variantKey, variantOf } from "@/pipelines";
-
-export type VariantTab = { name: string; label: string; key: string };
+import { DEFAULT_PIPELINE, variantKey, variantOf } from "@/pipelines";
+import { compareUrl, inspectUrl, viewerUrl } from "@/lib/urls";
 
 /** The questions an API run may ask at most: the cap of each assist step it turns on. */
 const CAP = 25;
+/** The most an API run may spend on one build. */
+const BUILD_CAP = "$5";
 
 const STATE_TEXT: Record<VariantState, string> = {
   built: "Built", stale: "Stale", queued: "Queued", running: "Building", failed: "Failed", "not built": "Not built",
@@ -37,19 +38,17 @@ function StateIcon({ state, className }: { state: VariantState; className?: stri
 }
 
 /** The href of `key` in the same view, on the same page. */
-function hrefOf(key: string, view: "view" | "inspect", page: number | null): string {
-  return `/${view}/${key}${page ? `?page=${page}` : ""}`;
-}
+const hrefOf = (key: string, view: "view" | "inspect", page: number | null): string =>
+  (view === "view" ? viewerUrl : inspectUrl)({ slug: key, page });
 
 /**
- * The variants of a document as tabs (#262), and the build dropdown beside them. A tab is a built
+ * The variants of a document as tabs, and the build dropdown beside them. A tab is a built
  * variant, the variant shown, or one with a build in the queue (its tab is loading: the page shows
  * the build's progress and refreshes when it is published). The dropdown lists every pipeline with
  * its state; picking one opens its tab, and one that is not built is queued first (an API run after
  * a confirmation). Building is local only: with builds off the dropdown lists the built variants.
  */
 export function VariantTabs({ slug, active, built, view, page }: {
-  /** The document's slug. */
   slug: string;
   /** The key of the variant shown. */
   active: string;
@@ -84,14 +83,13 @@ export function VariantTabs({ slug, active, built, view, page }: {
   // One document with no other variant, on a server that cannot build: no strip.
   if (!builds && tabs.size <= 1) return null;
   const stateOf = (key: string): VariantState | null => {
-    const job = jobs.find((j) => j.slug === key);
-    if (job) return job.state === "running" ? "running" : "queued";
-    return built.some((t) => t.key === key) || published[key] ? null : "not built";
+    const state = variantState(jobs.find((j) => j.slug === key), built.some((t) => t.key === key) || Boolean(published[key]));
+    return state === "built" ? null : state;
   };
 
   const builtNames = built.map((t) => t.name);
   const variantKeyOf = (name: string) => variantKey(slug, name);
-  const activeName = variantOf(active)?.pipeline.name ?? "default";
+  const activeName = variantOf(active)?.pipeline.name ?? DEFAULT_PIPELINE;
   const compareHref = compareUrl(slug, compareColsFrom(activeName, builtNames), page);
 
   async function load() {
@@ -208,25 +206,25 @@ export function VariantTabs({ slug, active, built, view, page }: {
             <DialogTitle>Build with {confirm?.label} through the Anthropic API?</DialogTitle>
             <DialogDescription>This run sends parts of the document to Anthropic, billed to the ANTHROPIC_API_KEY in the server&apos;s .env.</DialogDescription>
           </DialogHeader>
-          {confirm && pipelineOf(confirm.name)?.options.engine === "direct" ? (
+          {confirm?.sends === "pages" ? (
             <div className="space-y-2 type-small">
               <p className="font-medium">What leaves this machine</p>
               <ul className="list-disc space-y-1 pl-5">
                 <li>A picture of every page, and the text the PDF holds for it, for the model to transcribe.</li>
               </ul>
               <p>
-                <span className="font-medium">Cost:</span> one request per page, capped at $5 for the build. Pages from an earlier
+                <span className="font-medium">Cost:</span> one request per page, capped at {BUILD_CAP} for the build. Pages from an earlier
                 build with the same model are reused at no cost.
               </p>
             </div>
-          ) : confirm && pipelineOf(confirm.name)?.options.polish ? (
+          ) : confirm?.sends === "pages-and-transcript" ? (
             <div className="space-y-2 type-small">
               <p className="font-medium">What leaves this machine</p>
               <ul className="list-disc space-y-1 pl-5">
                 <li>A picture of every page, and reflow&apos;s transcript of it, for the model to propose structural edits.</li>
               </ul>
               <p>
-                <span className="font-medium">Cost:</span> one request per page, capped at $5 for the build. Pages from an earlier
+                <span className="font-medium">Cost:</span> one request per page, capped at {BUILD_CAP} for the build. Pages from an earlier
                 build with the same model and transcript are reused at no cost.
               </p>
             </div>
@@ -238,7 +236,7 @@ export function VariantTabs({ slug, active, built, view, page }: {
               <li>Each figure that has no alt text, to describe it.</li>
             </ul>
             <p>
-              <span className="font-medium">Questions:</span> up to {confirm?.steps.filter((s) => s.includes("picks")).length ? 3 * CAP : 0} ({CAP} per step for field labels,
+              <span className="font-medium">Questions:</span> up to {confirm?.asks ? 3 * CAP : 0} ({CAP} per step for field labels,
               headings and scanned-form fields), plus one per figure. Answers from an earlier build of this variant are reused.
             </p>
           </div>

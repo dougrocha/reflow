@@ -126,3 +126,19 @@ def test_overlap_share_iou_and_union_follow_their_definitions():
         boxes = [random_box(rng, rng.random() < 0.2) for _ in range(rng.randint(1, 6))]
         assert geometry.union(boxes) == (min(x[0] for x in boxes), min(x[1] for x in boxes),
                                          max(x[2] for x in boxes), max(x[3] for x in boxes))
+
+
+def test_centre_in_reads_the_centre_not_the_edges():
+    box = (100, 100, 300, 300)
+    assert geometry.centre_in((220, 150, 360, 160), box)       # crosses the right edge, centre inside
+    assert not geometry.centre_in((280, 150, 500, 160), box)   # centre outside
+    assert geometry.centre_in((300, 100, 300, 100), box)       # on the corner
+    assert not geometry.centre_strictly_in((300, 100, 300, 100), box)
+
+
+def test_edge_distance_is_straight_and_axis_gap_is_the_larger_axis():
+    a, b = (0, 0, 10, 10), (13, 14, 20, 20)
+    assert geometry.edge_distance(a, b) == 5.0
+    assert geometry.axis_gap(a, b) == 4.0
+    assert geometry.edge_distance(a, (5, 5, 20, 20)) == 0.0
+    assert geometry.axis_gap(a, (5, 5, 20, 20)) == 0.0

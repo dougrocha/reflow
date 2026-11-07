@@ -45,14 +45,15 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO / "tests"))
 
-from eval_label_assist import norm, source_pdf  # noqa: E402
-from prosepage import PROSE_ASCII, PROSE_EDGES, list_page, prose_page  # noqa: E402
+from eval_label_assist import norm  # noqa: E402
+from prosepage import PROSE_EDGES, list_page, prose_page  # noqa: E402
 
-from reflow.analyze import label_assist, scan_rules  # noqa: E402
+from reflow.analyze import ask, label_assist, scan_rules  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
-from reflow import providers  # noqa: E402
+from reflow import checkout, providers  # noqa: E402
+from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
 
 LABELS = REPO / "tests/scan_fields/fields.json"
 CACHE = REPO / "tests/scan_fields/answers-cache.json"
@@ -61,7 +62,7 @@ CSV_COLUMNS = ("form", "model", "kind", "page", "seconds", "answer")
 PAD = 3.0            # points a detected box is grown by before it must contain a label's centre
 KINDS = ("text", "checkbox")
 RECORD_MAX_CALLS = 200
-# Pages of the real scans kept out of tuning (issue #76). The rules were tuned on the other pages,
+# Pages of the real scans kept out of tuning. The rules were tuned on the other pages,
 # so these are the check on whether a rule generalizes. Their misses and false fields are not
 # listed unless --show-holdout is given; only the counts are.
 PROSE_PDFS = ("samples/naca-ocr.pdf",)          # a real scanned report: text, tables, charts, no form
@@ -216,7 +217,6 @@ class Refuse:
     """The provider of a replay: a question the cache cannot answer fails and nothing is sent."""
 
     cache_id = ""
-    last_confidence = None
 
     def choose(self, question, image, crop):
         raise ProviderError("replay only: a call would reach a model")
@@ -233,15 +233,15 @@ class FormResult:
 
 
 def _read(out: Path) -> Document:
-    return Document.from_json((out / "document.json").read_text())
+    return Document.from_json((out / DOCUMENT_JSON).read_text())
 
 
 def cached_for(cache_path: Path, model: str) -> int:
-    return sum(1 for e in label_assist.load_cache(cache_path).values()
+    return sum(1 for e in ask.load_cache(cache_path).values()
                if isinstance(e, dict) and e.get("model") == model)
 
 
-def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = label_assist.DEFAULT_MODEL,
+def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = providers.ASSIST_MODELS[providers.DEFAULT_ASSIST_PROVIDER],
              forms: set[str] | None = None, work: Path | None = None, rules_only: bool = False) -> list[FormResult]:
     results: list[FormResult] = []
     replay = not rules_only and cached_for(cache_path, model) > 0
@@ -249,7 +249,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
         for form, (entry, labels) in load_labels(labels_path).items():
             if forms and form not in forms:
                 continue
-            pdf = source_pdf(entry["pdf"])
+            pdf = checkout.sample(REPO, entry["pdf"])
             if not pdf.exists():
                 print(f"skip {form}: {pdf} is missing", file=sys.stderr)
                 continue
@@ -261,7 +261,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
             if replay:
                 out = root / "assist"
                 out.mkdir()
-                (out / "ai-assist-cache.json").write_text(cache_path.read_text())
+                (out / ASSIST_CACHE).write_text(cache_path.read_text())
                 convert(pdf, out, page_images=False, jobs=1, assist_scan_fields=True,
                         assist_provider=providers.DEFAULT_ASSIST_PROVIDER, assist_model=model, label_provider=Refuse())
                 doc = _read(out)
@@ -278,16 +278,13 @@ class TimedProvider:
         self.inner, self.form, self.rows = inner, form, rows
         self.cache_id = inner.cache_id
 
-    @property
-    def last_confidence(self):
-        return getattr(self.inner, "last_confidence", None)
-
     def choose(self, question, image, crop):
-        kind = "label" if isinstance(question, label_assist.Question) else "scan-field"
+        kind = "label" if isinstance(question, label_assist.LabelQuestion) else "scan-field"
         start, answer = time.perf_counter(), "error"
         try:
-            answer = self.inner.choose(question, image, crop)
-            return answer
+            reply = self.inner.choose(question, image, crop)
+            answer = reply.text
+            return reply
         finally:
             self.rows.append({"form": self.form, "model": self.cache_id, "kind": kind, "page": question.page,
                               "seconds": round(time.perf_counter() - start, 3), "answer": answer})
@@ -299,7 +296,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, calls_csv: Path
     """Convert each labelled form with the assist on and REAL model calls; append the calls to the CSV and
     merge the answers into the cache file. Returns the per-form scan-field stats."""
     model = providers.resolve_model(provider, model)
-    cache = label_assist.load_cache(cache_path)
+    cache = ask.load_cache(cache_path)
     rows: list[dict] = []
     stats = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -307,11 +304,11 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, calls_csv: Path
             if forms and form not in forms:
                 continue
             out = Path(tmp) / form
-            summary = convert(source_pdf(entry["pdf"]), out, page_images=False, jobs=1, assist_scan_fields=True,
+            summary = convert(checkout.sample(REPO, entry["pdf"]), out, page_images=False, jobs=1, assist_scan_fields=True,
                               assist_provider=provider, assist_model=model, assist_scan_fields_max_calls=max_calls,
-                              label_provider=TimedProvider(label_assist.make_provider(provider, model), form, rows))
+                              label_provider=TimedProvider(ask.make_provider(provider, model), form, rows))
             stats[form] = getattr(summary, "scan_fields", {})
-            cache.update(label_assist.load_cache(out / "ai-assist-cache.json"))
+            cache.update(ask.load_cache(out / ASSIST_CACHE))
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     fresh = not calls_csv.exists()
     calls_csv.parent.mkdir(parents=True, exist_ok=True)

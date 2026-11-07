@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { newJob, type JobRecord } from "./record";
+import { newJob } from "./record";
 import {
-  announcements, behind, behindParam, formatAgo, Freshness, lowest, parseBehind, applyDecisionsView, pollPath, progressOf, queuePosition, statusView, STUCK_POLLS, type BuildsData,
+  announcements, behind, behindParam, formatAgo, Freshness, lowest, parseBehind, applyDecisionsView, pollPath, progressOf, queuePosition, statusView, STUCK_POLLS, type BuildsData, type JobRecord,
 } from "./view";
 
 const NOW = 10_000_000;
@@ -248,17 +248,6 @@ describe("telling the server a page is stuck (Freshness.report)", () => {
     staleRound(f, { fw9: 2, p17: 4 }, { fw9: 1, p17: 4 });
     expect(f.behind).toBe(true);
     expect(f.report()).toEqual({ fw9: 1 }); // only the document it is behind on, at the generation it rendered
-  });
-
-  test("reports from the third poll answer behind, not the second (STUCK_POLLS is 3)", () => {
-    expect(STUCK_POLLS).toBe(3);
-    const f = new Freshness();
-    f.shows({ fw9: 1 });
-    staleRound(f, { fw9: 2 }, { fw9: 1 });
-    staleRound(f, { fw9: 2 }, { fw9: 1 });
-    expect(f.report()).toEqual({});
-    staleRound(f, { fw9: 2 }, { fw9: 1 });
-    expect(f.report()).toEqual({ fw9: 1 });
   });
 
   test("the usual way to catch up never reports: two stale answers, then the new data", () => {

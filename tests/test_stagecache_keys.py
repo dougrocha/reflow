@@ -1,4 +1,4 @@
-"""What a stage-cache key holds (#182): the whole import closure of the stage's code, its
+"""What a stage-cache key holds: the whole import closure of the stage's code, its
 resources, the OCR engine's data, and the artifacts the stage reads. Each hole has a test that a
 change to the missing input misses, and each stage's closure is pinned to an allow-list."""
 
@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pikepdf
 import pytest
+from conftest import extract_cached
 
 from reflow import stagecache
-from reflow.extract.pagecontent import CACHE_ENTRIES
 from reflow.ingest.ocr import OcrmypdfRunner, OcrPage, OcrPlan
 from reflow.stagecache import CachedRunner, ClosureError, code_hash
 
@@ -126,6 +126,7 @@ def test_a_resource_beside_the_stage_s_code_is_in_the_key(tmp_path):
 
 class Runner:
     name = "fake"
+    grades = False
 
     def __init__(self) -> None:
         self.calls, self.env = 0, "data-1"
@@ -231,13 +232,13 @@ def test_extraction_is_keyed_on_the_word_grades_beside_the_working_copy(tmp_path
     from reflow.ingest.ocr_trust import sidecar_path
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     working = _pdf(tmp_path / "working.pdf")
-    stagecache.save_extract(root, pdf, working, "with no grades")
-    assert stagecache.load_extract(root, pdf, working) == "with no grades"
+    assert extract_cached(root, pdf, working)[1] is False
+    assert extract_cached(root, pdf, working)[1] is True
     sidecar_path(working).write_text('{"pages": {}}')
-    assert stagecache.load_extract(root, pdf, working) is None
-    stagecache.save_extract(root, pdf, working, "with grades")
+    assert extract_cached(root, pdf, working)[1] is False
+    assert extract_cached(root, pdf, working)[1] is True
     sidecar_path(working).write_text('{"pages": {"1": []}}')
-    assert stagecache.load_extract(root, pdf, working) is None
+    assert extract_cached(root, pdf, working)[1] is False
 
 
 def test_the_working_copy_is_the_same_bytes_every_time_it_is_made(tmp_path):
@@ -262,7 +263,7 @@ def test_a_build_outside_the_stage_s_closure_is_refused(tmp_path):
         with pytest.raises(ClosureError):
             stagecache.cached_extract(root, pdf, pdf, build)
     with pytest.raises(ClosureError):
-        stagecache.cached(root, "pages", CACHE_ENTRIES, pdf, partial(outside), "part")
+        stagecache.cached(root, "pages", stagecache.STAGES["pages"], pdf, partial(outside), "part")
 
 
 def test_the_real_builds_are_inside_their_stage_s_closure(tmp_path):
@@ -279,18 +280,18 @@ def test_the_real_builds_are_inside_their_stage_s_closure(tmp_path):
 
 ALLOWED = {
     "ingest": {
-        "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py",
+        "reflow/__init__.py", "reflow/identity.py", "reflow/model.py", "reflow/pdfobjects.py",
         "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/load.py",
-        "reflow/ingest/pages.py",
+        "reflow/ingest/pages.py", "reflow/pool.py",
     },
     "ocr": {
-        "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py",
+        "reflow/__init__.py", "reflow/identity.py", "reflow/model.py", "reflow/pdfobjects.py",
         "reflow/ingest/__init__.py", "reflow/ingest/ocr.py", "reflow/ingest/ocr_trust.py",
     },
     "extract": {
         "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py", "reflow/leaders.py",
-        "reflow/cachedir.py", "reflow/stagecache.py",
-        "reflow/geometry.py", "reflow/text_quality.py",
+        "reflow/cachedir.py", "reflow/stagecache.py", "reflow/names.py", "reflow/identity.py",
+        "reflow/geometry.py", "reflow/text_quality.py", "reflow/patterns.py", "reflow/pool.py",
         "reflow/extract/__init__.py", "reflow/extract/chars.py", "reflow/extract/drawings.py",
         "reflow/extract/fonts.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
         "reflow/extract/images.py", "reflow/extract/lines.py", "reflow/extract/ocrwords.py",
@@ -300,10 +301,10 @@ ALLOWED = {
         "reflow/extract/tables/ruled.py", "reflow/extract/text.py", "reflow/extract/weights.py",
         "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/ocr_trust.py",
     },
-    # The pdfplumber parse reads none of the text extractor (#139 emptied extract/__init__.py).
+    # The pdfplumber parse reads none of the text extractor (extract/__init__.py is empty).
     "pages": {
         "reflow/__init__.py", "reflow/model.py", "reflow/cachedir.py", "reflow/stagecache.py",
-        "reflow/geometry.py",
+        "reflow/names.py", "reflow/identity.py", "reflow/geometry.py", "reflow/pool.py",
         "reflow/extract/__init__.py", "reflow/extract/pagecontent.py", "reflow/extract/weights.py",
         "reflow/ingest/__init__.py", "reflow/ingest/ocr_trust.py",
     },
@@ -311,7 +312,6 @@ ALLOWED = {
 
 
 def test_each_stage_s_closure_is_its_allow_list():
-    assert stagecache.STAGES["pages"] == CACHE_ENTRIES
     closures = {kind: {p.relative_to(stagecache.PACKAGE_ROOT).as_posix()
                        for p in stagecache.closure(entries)}
                 for kind, entries in stagecache.STAGES.items() if kind != "model"}
@@ -353,7 +353,7 @@ def test_an_analysis_or_rendering_edit_keeps_every_stage_s_key(tmp_path):
     assert edited["extract"] != after["extract"] and edited["pages"] == after["pages"]
 
 
-# The model stage (#184): the model's key holds every pass and none of the renderer.
+# The model stage: the model's key holds every pass and none of the renderer.
 
 RENDERER = ("reflow/output.py", "reflow/convert.py", "reflow/saved.py", "reflow/cli.py")
 

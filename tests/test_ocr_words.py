@@ -1,4 +1,4 @@
-"""OCR suggestions (#99): a likely slip, and the reading the document's own evidence suggests."""
+"""OCR suggestions: a likely slip, and the reading the document's own evidence suggests."""
 
 import re
 from types import SimpleNamespace

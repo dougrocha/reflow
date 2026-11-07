@@ -35,9 +35,10 @@
 // --record writes verified.json after a pass; src/lib/builds/crossing-verified.test.ts fails until the
 // installed Next is the recorded one. --control disables the re-mark in the copy and exits 0 only when
 // the check then fails for the right reason.
-import { chromium, type Browser } from "playwright";
+import type { Browser } from "playwright";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { launchChromium } from "../lib/browser";
 import { at, check, domContent, generation, load, poll, release, settle, sleep, stall, truth, until, watch } from "./lib";
 import { claimServer, childEnv, makeScratch, mainPython, Owned, parsePort, PORTS, removeScratch, saveLogs, type Scratch } from "./scratch";
 import { classify, controlVerdict, HarnessError, nextVersions, pinProblem, recordIfPassed, type Result } from "./verdict";
@@ -122,8 +123,7 @@ async function run(): Promise<void> {
   if (opts.control && mutations !== 1) throw new HarnessError(`the control mutation matched ${mutations} times; update it (verdict.ts REMARK)`);
   ran = JSON.parse(readFileSync(join(realpathSync(join(s.web, "node_modules")), "next/package.json"), "utf8")).version;
   if (ran !== installed) throw new HarnessError(`the scratch tree runs next ${ran}, not the installed ${installed}`);
-  const chromePath = process.env.CHROME_PATH ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
-  const browser: Browser = await chromium.launch({ executablePath: chromePath, env: childEnv(s, "browser"), handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+  const browser: Browser = await launchChromium({ env: childEnv(s, "browser"), handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
   owned.before(() => release(s.gate));
   owned.before(() => Promise.race([browser.close(), sleep(5000)]));
   check(results, "P1", "premise", true, `preflight: next ${ran} declared, installed and in the scratch tree; python, temp folder and Chromium ready`, print);

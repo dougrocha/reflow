@@ -18,7 +18,7 @@ import { escapeAction, submitAction, useAsk } from "./useAsk";
  * Escape in the box or on Submit cancels a question in flight; otherwise it clears a non-empty box;
  * in an empty box it asks the viewer to collapse the section (`onCollapse`), which focuses its header.
  */
-export function AskForm({ value, onChange, onSubmit, onCancel, onCollapse, busy, repeat, message, inputRef, children }: {
+function AskForm({ value, onChange, onSubmit, onCancel, onCollapse, busy, repeat, message, inputRef, children }: {
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;

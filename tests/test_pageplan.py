@@ -38,12 +38,9 @@ def _line(text: str, top: float) -> Line:
     return Line(1, (10, top, 90, top + 12), text, 12.0, False, False, "Helvetica")
 
 
-def test_a_block_keeps_its_memo_across_a_pickle_only_while_it_is_valid():
+def test_a_block_changed_after_it_was_read_pickles_with_its_current_text():
     lines = [_line("alpha beta", 10), _line("gamma", 24)]
     block = Block(lines=lines)
-    box, text = block.bbox, block.text
-    other = pickle.loads(pickle.dumps(block))
-    assert (other.bbox, other.text) == (box, text)
-    assert {"bbox", "text"} <= set(other._memo)
-    block.lines.append(lines[0])   # the memo is stale now: it must not travel
-    assert "bbox" not in pickle.loads(pickle.dumps(block))._memo
+    assert pickle.loads(pickle.dumps(block)).text == block.text == "alpha beta gamma"
+    block.lines.append(lines[0])
+    assert pickle.loads(pickle.dumps(block)).text == block.text == "alpha beta alpha beta gamma"

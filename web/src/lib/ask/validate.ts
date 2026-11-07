@@ -8,7 +8,7 @@ import { asciiDigits, locateQuote, numbersIn } from "./quote";
 /** A verified citation. `quote` is the document's slice of `passage.text` at the located offsets,
  *  clipped to ASK_QUOTE_CHARS at a word boundary; the model's own string is never forwarded. */
 /** `at`: where the quote starts in the passage's text. */
-export type Citation = { passage: Passage; quote: string; at?: number };
+type Citation = { passage: Passage; quote: string; at?: number };
 
 export type Verdict =
   | { kind: "answer"; answer: string; picks: [Citation, ...Citation[]] }

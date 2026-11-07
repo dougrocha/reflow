@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -24,17 +23,19 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
-from reflow.analyze import label_assist  # noqa: E402
+from reflow.analyze import ask, label_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402
-from reflow import providers  # noqa: E402
+from reflow import checkout, providers  # noqa: E402
+from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
+from reflow.text_quality import squash  # noqa: E402
 
 LABELS = REPO / "tests/label_assist/labels.json"
 CACHE = REPO / "tests/label_assist/answers-cache.json"
 
 
 def norm(text: str) -> str:
-    return " ".join(re.sub(r"[^0-9a-z]+", " ", text.lower().replace("'", "").replace("’", "")).split())
+    return squash(re.sub(r"[^0-9a-z]+", " ", text.lower().replace("'", "").replace("’", "")))
 
 
 def accessible_name(node: Node) -> str:
@@ -73,34 +74,24 @@ class Row:
     cached: bool
 
 
-def source_pdf(rel: str) -> Path:
-    """Some samples are gitignored and live only in the main checkout (see tests/pages/corpus)."""
-    here = REPO / rel
-    if here.exists():
-        return here
-    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                            cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
-    return Path(common).parent / rel
-
-
 def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
-             model: str = label_assist.DEFAULT_MODEL, work: Path | None = None,
+             model: str = providers.ASSIST_MODELS[providers.DEFAULT_ASSIST_PROVIDER], work: Path | None = None,
              forms: set[str] | None = None) -> list[Row]:
     spec = json.loads(labels_path.read_text())["forms"]
-    cache = label_assist.load_cache(cache_path)
+    cache = ask.load_cache(cache_path)
     rows: list[Row] = []
     with tempfile.TemporaryDirectory() as tmp:
         for form, entry in spec.items():
             if forms and form not in forms:
                 continue
-            pdf = source_pdf(entry["pdf"])
+            pdf = checkout.sample(REPO, entry["pdf"])
             if not pdf.exists():
                 print(f"skip {form}: {pdf} is missing", file=sys.stderr)
                 continue
             out = (work or Path(tmp)) / form
             convert(pdf, out, page_images=False, jobs=1)
-            rules_doc = Document.from_json((out / "document.json").read_text())
-            assisted_doc = Document.from_json((out / "document.json").read_text())
+            rules_doc = Document.from_json((out / DOCUMENT_JSON).read_text())
+            assisted_doc = Document.from_json((out / DOCUMENT_JSON).read_text())
             sha = str(rules_doc.meta.get("sha256", ""))
             asked = {q.node: label_assist.cache_key(sha, q, model) in cache
                      for q in label_assist.questions(rules_doc)}
@@ -123,18 +114,18 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str]
     Ollama server by default), merge the answers into the cache file and return the
     per-form assist stats. Entries recorded under an older prompt version are dropped."""
     spec = json.loads(labels_path.read_text())["forms"]
-    cache = {k: v for k, v in label_assist.load_cache(cache_path).items()
+    cache = {k: v for k, v in ask.load_cache(cache_path).items()
              if v.get("prompt_version") == label_assist.PROMPT_VERSION}
     stats = {}
     with tempfile.TemporaryDirectory() as tmp:
         for form, entry in spec.items():
             if forms and form not in forms:
                 continue
-            pdf = source_pdf(entry["pdf"])
+            pdf = checkout.sample(REPO, entry["pdf"])
             out = Path(tmp) / form
             summary = convert(pdf, out, page_images=False, jobs=1, assist_labels=True, **assist_options)
             stats[form] = summary.label_assist
-            cache.update(label_assist.load_cache(out / "ai-assist-cache.json"))
+            cache.update(ask.load_cache(out / ASSIST_CACHE))
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     return stats
 
@@ -173,7 +164,7 @@ def main() -> None:
                         choices=providers.ASSIST_PROVIDERS, help="provider used by --record")
     parser.add_argument("--model", default=None,
                         help="model key to replay / record (default: the provider's default; "
-                             f"the Claude reference is {label_assist.REFERENCE_MODEL})")
+                             f"the Claude reference is {providers.ASSIST_MODELS["anthropic"]})")
     parser.add_argument("--form", action="append", help="only this form (repeatable)")
     parser.add_argument("--record", action="store_true",
                         help="make REAL calls through --provider (a local Ollama server by default) for every labelled form and merge "

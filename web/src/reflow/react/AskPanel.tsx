@@ -15,7 +15,7 @@ import { OCR_DOUBT, summaryBy } from "./ask-copy";
  * it shows. Text only, never HTML.
  */
 /** The quote as it is, with each word OCR is unsure of marked as the transcript marks it. */
-export function quoteParts(ev: Evidence): ReactNode {
+function quoteParts(ev: Evidence): ReactNode {
   if (!ev.doubt?.length) return ev.quote;
   const parts: ReactNode[] = [];
   let at = 0;

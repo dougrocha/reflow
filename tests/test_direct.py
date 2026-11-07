@@ -1,20 +1,22 @@
-"""The prompt-only pipeline (analyze.direct, analyze.direct_html, #276): the model's markup as
+"""The prompt-only pipeline (analyze.direct, analyze.direct_html): the model's markup as
 nodes of the allowed set only, the cache, the spending cap, retries, the join across page breaks,
 and a whole conversion with a fake model."""
 
 from __future__ import annotations
 
+import io
 import json
 import threading
 from pathlib import Path
 
 import pytest
 
-from reflow.analyze import direct
+from reflow.analyze import direct, vision
 from reflow.analyze.direct import Cache, PageInput, Reading, Spend, join_across_pages, read_pages
 from reflow.analyze.direct_html import page_nodes
 from reflow.analyze.vision import ProviderError
 from reflow.model import Node, Role
+from reflow.providers import DIRECT_PROMPTS
 from reflow.run import Options
 
 REPO = Path(__file__).resolve().parents[1]
@@ -141,7 +143,7 @@ def test_a_control_in_a_table_cell_is_its_child_not_its_text():
 
 
 def test_a_control_in_a_list_item_is_its_child_and_is_rendered():
-    """The W-4's "Enter the amount here 3(a) $ <input>" items lost their controls (#276 eval)."""
+    """The W-4's "Enter the amount here 3(a) $ <input>" items lost their controls."""
     from reflow.render.html import NodeRenderer
     (lst,), _ = nodes_of('<ol><li>Multiply by $2,200 <label>3(a) $ <input type="text"></label>'
                          '<ul><li>Sub</li></ul></li><li>Plain</li></ol>')
@@ -270,15 +272,40 @@ def test_a_local_model_costs_nothing():
     assert direct.provider_of("claude-sonnet-5-5") == "anthropic"
 
 
-def test_glm_ocr_gets_the_picture_alone_with_its_task_prompt():
+def sent_to_ollama(monkeypatch, model: str, page_input: PageInput, **kw) -> tuple[dict, direct.Reading]:
+    """What `OllamaReader.read` sends to a fake Ollama server, and the Reading it makes."""
+    requests = []
+
+    def urlopen(request, timeout=None):
+        requests.append(json.loads(request.data))
+        return io.BytesIO(json.dumps({"message": {"content": "<p>x</p>"}, "prompt_eval_count": 5,
+                                      "eval_count": 3}).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    reading = direct.OllamaReader(model, **kw).read(page_input)
+    return requests[0], reading
+
+
+def test_glm_ocr_gets_the_picture_alone_with_its_task_prompt(monkeypatch):
     reader = direct.OllamaReader("glm-ocr")
     assert reader.reads_text is False and reader.prompt.startswith("glm-ocr-")
-    payload = reader.payload(page(1, ""))
-    (message,) = payload["messages"]
+    sent, reading = sent_to_ollama(monkeypatch, "glm-ocr", page(1, ""))
+    (message,) = sent["messages"]
     assert message["content"] == direct.OCR_PROMPT and len(message["images"]) == 1
-    other = direct.OllamaReader("qwen3-vl:8b").payload(page(1, "the text"))
+    assert "format" not in sent and reading.markdown
+    other, reading = sent_to_ollama(monkeypatch, "qwen3-vl:8b", page(1, "the text"))
     assert other["messages"][0]["content"] == direct.SYSTEM_PROMPT
     assert "the text" in other["messages"][1]["content"]
+    assert (reading.tokens_in, reading.tokens_out, reading.markdown) == (5, 3, False)
+
+
+def test_a_thinking_only_model_gets_the_empty_think_turn_under_the_direct_engine_too(monkeypatch):
+    sent, _ = sent_to_ollama(monkeypatch, "qwen3-vl:8b", page(1))
+    assert sent["messages"][-1] == {"role": "assistant", "content": vision.EMPTY_THINK}
+    assert sent["options"]["num_ctx"] == direct.OLLAMA_NUM_CTX
+    assert sent["options"]["num_predict"] == direct.OLLAMA_MAX_TOKENS
+    sent, _ = sent_to_ollama(monkeypatch, "glm-ocr", page(1))
+    assert all(m["role"] != "assistant" for m in sent["messages"])
 
 
 def test_a_page_with_no_text_layer_says_so():
@@ -384,8 +411,6 @@ def test_a_conversion_transcribes_every_page_and_records_what_it_cost(tmp_path):
     assert again.direct["pages"]["1"] == {**meta["pages"]["1"], "cached": True}
 
 
-# ---------------------------------------------------------------------------- review round 1
-
 def test_the_cap_reserves_the_most_a_request_can_cost():
     spend = Spend("claude-opus-5-5", 5.0)
     dense = PageInput(1, 1, b"image", "漢" * 1000)   # 3 bytes, so at most 3 tokens, a character
@@ -437,10 +462,10 @@ def test_a_field_inside_emphasis_or_with_a_select_keeps_its_label():
         (Role.FIELD, "Name", "text"), (Role.FIELD, "State", "combo")]
 
 
-# ---------------------------------------------------------------------------- prompt variants (#280)
+# ---------------------------------------------------------------------------- prompt variants
 
-def test_each_prompt_variant_has_its_own_id_and_the_base_keeps_276s():
-    assert direct.prompt_id("base") == "html-1"     # the answers #276 cached stay valid
+def test_each_prompt_variant_has_its_own_id_and_the_base_keeps_its_cached_answers(monkeypatch):
+    assert direct.prompt_id("base") == "html-1"     # the answers cached under it stay valid
     ids = {direct.prompt_id(v) for v in direct.PROMPTS}
     assert len(ids) == len(direct.PROMPTS)
     for variant, prompt in direct.PROMPTS.items():
@@ -448,7 +473,8 @@ def test_each_prompt_variant_has_its_own_id_and_the_base_keeps_276s():
         reader = direct.make_reader("claude-haiku-5-5", variant)
         assert (reader.prompt, reader.system) == (direct.prompt_id(variant), prompt)
     assert direct.PROMPTS["base"] == direct.SYSTEM_PROMPT
-    other = direct.OllamaReader("qwen3-vl:8b", variant="forms").payload(page(1))
+    assert tuple(direct.PROMPTS) == DIRECT_PROMPTS
+    other, _ = sent_to_ollama(monkeypatch, "qwen3-vl:8b", page(1), variant="forms")
     assert other["messages"][0]["content"] == direct.PROMPTS["forms"]
     assert direct.OllamaReader("glm-ocr", variant="forms").prompt == "glm-ocr-1"
 

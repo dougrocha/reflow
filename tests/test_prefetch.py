@@ -5,15 +5,15 @@ from types import SimpleNamespace
 
 from reflow.analyze import prefetch
 from reflow.extract import pagecontent, tags
-from reflow.extract.pagecontent import PageContent
-from reflow.extract.tags import Walked, _Raw
+from reflow.extract.pagecontent import PlumberPage
+from reflow.run import RunState
 
 BOX = (0.0, 0.0, 10.0, 10.0)
 
 
 def fake_run(pages: int) -> SimpleNamespace:
     return SimpleNamespace(
-        pdf=Path("doc.pdf"), working=Path("working.pdf"), cache={},
+        pdf=Path("doc.pdf"), working=Path("working.pdf"), state=RunState(),
         doc=SimpleNamespace(pages=[None] * pages),
         workers=SimpleNamespace(pool=object(), jobs=2),
         options=SimpleNamespace(stage_cache=None), ocr=SimpleNamespace(runner="", done=[]))
@@ -24,11 +24,10 @@ def prefetched(monkeypatch, *, pages, link_pages, tagged_pages):
 
     def read_contents(pdf, numbers, jobs, executor=None, words=False, weights=None):
         requests.append((list(numbers), words))
-        return [(n, PageContent(0, {}, {})) for n in numbers]
+        return [(n, PlumberPage(0, {}, {})) for n in numbers]
 
-    top = _Raw("P", 0, by_page={p: [0] for p in tagged_pages})
     monkeypatch.setattr(pagecontent, "read_contents", read_contents)
-    monkeypatch.setattr(prefetch, "walk_tags", lambda pdf: Walked([top] if tagged_pages else []))
+    monkeypatch.setattr(prefetch, "walk_tags", lambda pdf: SimpleNamespace(pages=list(tagged_pages)))
     monkeypatch.setattr(prefetch, "scan_links",
                         lambda pdf, pages=None: {p: [(BOX, "https://example.com", "uri", None)]
                                                  for p in link_pages})

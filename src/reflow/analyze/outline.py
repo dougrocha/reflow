@@ -1,4 +1,4 @@
-"""Heading levels from printed section numbers (#92).
+"""Heading levels from printed section numbers.
 
 `heading_levels` ranks heading styles by size, so "3.1 CAD SYSTEM" at 14 pt and "3.2 INTERFACES"
 at 11 pt bold could never be siblings. In a document that numbers its sections the number says
@@ -9,8 +9,7 @@ from __future__ import annotations
 
 import re
 
-from reflow.analyze.constants import HEADING_ROLES
-from reflow.model import Node, Role
+from reflow.model import HEADING_BY_LEVEL, HEADING_ROLES, Node, Role
 
 MIN_NUMBERED = 3  # headings with a section number, for a document to count as numbered
 MIN_SHARE = 0.7  # of the headings that start with a number, the share that must parse
@@ -52,5 +51,5 @@ def relevel_numbered(nodes: list[Node]) -> None:
                 level = earlier_level + 1
                 break
         level = min(level, 6)
-        node.role = HEADING_ROLES[level - 1]
+        node.role = HEADING_BY_LEVEL[level - 1]
         open_sections.append((number, level))

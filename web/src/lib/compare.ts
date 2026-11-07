@@ -1,7 +1,7 @@
 import type { InspectNode } from "@/lib/inspect";
 import { DEFAULT_PIPELINE } from "@/pipelines";
 
-// The compare screen (#262): one page of a document, the original page image first, then a column
+// The compare screen: one page of a document, the original page image first, then a column
 // per built variant. Blocks are matched across columns by where they sit on the page, and each
 // column's differences are worked out against the first variant column (the reference) and the
 // PDF's own text. Pure functions, so the screen and the tests share them.
@@ -197,16 +197,6 @@ export function compareColsFrom(active: string, built: string[]): string[] {
   return [...new Set([...(built.includes(DEFAULT_PIPELINE) ? [DEFAULT_PIPELINE] : []), ...(other ? [other] : [])])];
 }
 
-/** The compare screen's URL: its columns (pipeline names) and its page. */
-export function compareUrl(slug: string, cols: string[], page?: number | null): string {
-  const q = new URLSearchParams();
-  if (cols.length) q.set("cols", cols.join(","));
-  if (page && page > 1) q.set("page", String(page));
-  const s = q.toString().replace(/%2C/g, ",");
-  return `/docs/${slug}/compare${s ? `?${s}` : ""}`;
-}
-
-/** `cols` with `name` moved to `index`. */
 export function moveCol(cols: string[], name: string, index: number): string[] {
   const rest = cols.filter((c) => c !== name);
   rest.splice(Math.max(0, Math.min(index, rest.length)), 0, name);

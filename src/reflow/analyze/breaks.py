@@ -10,6 +10,7 @@ from collections.abc import Sequence
 
 from reflow.analyze.blocks import (
     Block,
+    Break,
     at_text_x,
     column_right,
     ends_hyphenated,
@@ -38,7 +39,7 @@ from reflow.analyze.lists import continuable, index_items, list_items
 from reflow.analyze.rhythm import Rhythm, line_gap
 from reflow.analyze.worksheets import worksheet_rows
 from reflow.extract.lines import Line
-from reflow.model import BBox
+from reflow.model import HEADING_ROLES, BBox, Node, Role, Source
 from reflow.leaders import is_contents_entry
 
 
@@ -94,7 +95,7 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     continues = (prev.edge_style("tail")[0] == line.edge_style("head")[0]
                  and line.text.strip()[:1].islower())
     if prev.bold != line.bold and not word_split and not continues:
-        return "bold changes"
+        return Break.BOLD_CHANGES
     gap = line_gap(prev, line, rhythm)
     if (prev.bold and prev.font != line.font and gap < -0.5 * prev.height
             and NUMBERED_TITLE.match(prev.text.strip())):
@@ -125,11 +126,11 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
             and line.top >= prev.top + 0.5 * prev.height
             and indent > limit
             and not wraps_entry(prev, line, page_lines)):
-        return "first-line indent"
+        return Break.FIRST_LINE_INDENT
     if starts is None:
         starts = LIST_MARKER.match(line.text) is not None
     if starts:
-        return "starts with a list marker"
+        return Break.LIST_MARKER
     return None
 
 
@@ -190,7 +191,7 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
                                   page_lines=None if index else lines)
             if reason is None and head.row:
                 reason = "ends the worksheet row"
-            if index and reason in ("first-line indent", "bold changes") \
+            if index and reason in (Break.FIRST_LINE_INDENT, Break.BOLD_CHANGES) \
                     and _carries_on(head.lines[-1], line):
                 reason = None  # a wrapped index entry: a hanging indent, or a bracket in roman type
             if reason is None and index and not wraps_entry(head.lines[-1], line) \
@@ -258,7 +259,7 @@ def _centred_title_ends(prev: Line, line: Line, lines: Sequence[Line]) -> bool:
     solid on it: it does not end a sentence, it is set in from both ends of `line` and centred
     on it, and `line` starts at the left edge of the line under it, as a paragraph does, or is
     a paragraph of one line with the next title under it. Each line of a centred paragraph has
-    its own left edge. ("RECLAMOS DE BLACK LUNG Y FECA" over "El proveedor acepta ...", #158.)"""
+    its own left edge. ("RECLAMOS DE BLACK LUNG Y FECA" over "El proveedor acepta ...")"""
     text = prev.text.strip()
     inset = TITLE_INSET * prev.size
     if not (text.isupper() and len(text.split()) >= 2 and not text.endswith(".")
@@ -375,3 +376,40 @@ def attach_continued(blocks: list[Block], artifacts: list[Line]) -> list[Block]:
             out.append(Block(head[-1:] + block.lines))
     # After the bare "(continued)" lines have joined their banners, so each banner is whole.
     return _join_banner_stacks(out)
+
+
+def _context_label(text: str) -> str:
+    """ "FAMILY NURSE PRACTITIONER (continued)" → "Family Nurse Practitioner"."""
+    label = CONTINUED.sub("", text).strip()
+    if label.isupper():
+        label = re.sub(r"[A-Za-z]+('[A-Za-z]+)?", lambda m: m[0].capitalize(), label)
+    return label
+
+
+def merge_context(nodes: list[Node]) -> list[Node]:
+    """Fold the "X (continued)" context paragraphs that open a page into one breadcrumb,
+    "Continued: Non-Physicians › Family Nurse Practitioner › Gilbert". When the page then
+    starts with something other than a heading (addresses of a provider named on the
+    previous page), say so. Context paragraphs further down keep their own line."""
+    lead = 0
+    while lead < len(nodes) and nodes[lead].attrs.get("context"):
+        lead += 1
+    for node in nodes[lead:]:
+        if node.attrs.get("context"):
+            # A label, not page text in place: no span or mark means anything on it.
+            node.spans, node.marks = [], []
+            node.set_text(f"Continued: {_context_label(node.text or '')}")
+    if not lead:
+        return nodes
+    head, rest = nodes[:lead], nodes[lead:]
+    trail = [label for n in head if (label := _context_label(n.text or ""))]
+    text = "Continued: " + " › ".join(trail)
+    if rest and rest[0].role not in HEADING_ROLES:
+        text += " (continued from the previous page)"
+    boxes = [n.bbox for n in head if n.bbox]
+    bbox = ((min(b[0] for b in boxes), min(b[1] for b in boxes),
+             max(b[2] for b in boxes), max(b[3] for b in boxes)) if boxes else None)
+    crumb = Node(Role.P, page=head[0].page, bbox=bbox, text=text,
+                 attrs={"context": True, "trail": trail},
+                 confidence=min(n.confidence for n in head), source=Source.HEURISTIC)
+    return [crumb, *rest]

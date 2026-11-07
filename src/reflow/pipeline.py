@@ -15,9 +15,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from reflow.analyze import (
+    ask,
     assist,
     confidence,
-    decisions,
+    decisions_apply,
     direct,
     engine,
     enrich,
@@ -49,21 +50,19 @@ SCHEMA = 1   # of MODEL_JSON
 class Providers:
     """The models a conversion may ask, made before anything is written, so ProviderUnavailable
     comes first. Transcription (assist, local only) and figure description (alt_text) share one
-    LocalProvider, one copy of the model, when both are local. `label` and `page_vision` replace
+    ModelProvider, one copy of the model, when both are local. `label` and `page_vision` replace
     the assist provider and the local page-vision model (tests)."""
     transcriber: enrich.Provider | None
     alt: enrich.Provider
     options: Options
-    label: label_assist.LabelProvider | None = None
+    label: ask.ChoiceProvider | None = None
     page_vision: page_vision.PageProvider | None = None
     direct: direct.Reader | None = None       # replaces the direct engine's model (tests)
     polish: direct.Reader | None = None       # replaces the polish model (tests)
 
     @classmethod
-    def make(cls, opts: Options, label: label_assist.LabelProvider | None = None,
-             page_vision: page_vision.PageProvider | None = None,
-             direct: direct.Reader | None = None,
-             polish: direct.Reader | None = None) -> Providers:
+    def make(cls, opts: Options, **replacements) -> Providers:
+        """The providers `opts` asks for; `replacements` are the optional fields above."""
         transcriber = make_provider("local", device=opts.device) if opts.assist == "local" else None
         model = {"model": opts.alt_text_model} if opts.alt_text_model else {}
         if opts.alt_text == "local" and transcriber is not None and not model:
@@ -72,25 +71,21 @@ class Providers:
             alt = make_provider("local", device=opts.device, **model)
         else:
             alt = make_provider(opts.alt_text, **model)
-        return cls(transcriber, alt, opts, label, page_vision, direct, polish)
+        return cls(transcriber, alt, opts, **replacements)
 
-    def ask(self) -> label_assist.LabelProvider:
-        return self.label or label_assist.make_provider(self.options.assist_provider,
+    def ask(self) -> ask.ChoiceProvider:
+        return self.label or ask.make_provider(self.options.assist_provider,
                                                         self.options.assist_model_id)
 
     def vision(self) -> page_vision.PageProvider:
         return self.page_vision or page_vision.make_provider(self.options.assist_page_vision_model)
 
     def close(self) -> None:
-        """Unload the local models and give back their GPU lease (enrich.LocalProvider.close).
+        """Unload the local models and give back their GPU lease (analyze.local_model.LocalModel.close).
         Idempotent: `finish` closes each once it is done with it, and convert again at the end."""
         for provider in (self.transcriber, self.alt):
-            _close(provider)
-
-
-def _close(provider) -> None:
-    if (close := getattr(provider, "close", None)) is not None:
-        close()
+            if provider is not None:
+                provider.close()
 
 
 @dataclass(frozen=True)
@@ -151,11 +146,11 @@ def decide(run: Run) -> list[ReviewItem]:
     run has a decisions file, score the model from the converter's own state and apply the
     store, then build the review queue. `finish` runs it on a fresh model; `redecide` runs it on
     a saved one, so a full build and a replay cannot drift."""
-    decisions.revert(run.doc)
-    if (snapshot := decisions.snapshot_of(run)) is not None:   # a reviewer's decisions file
+    decisions_apply.revert(run.doc)
+    if (snapshot := decisions_apply.snapshot_of(run)) is not None:   # a reviewer's decisions file
         with run.step("decisions"):
             confidence.apply(run.doc)       # scored from the converter's own state, before any decision
-            decisions.apply(run, snapshot)
+            decisions_apply.apply(run, snapshot)
     with run.step("review"):
         return review.queue(run.doc)        # confidence.apply, then the review items
 
@@ -175,10 +170,10 @@ def redecide(run: Run, model: Model) -> Model:
 
 def read_pages(run: Run, providers: Providers) -> Backbone:
     """The engine (root.children; lines, tables, trace, routing; the scan-field pass asks its
-    model), then the OCR word grades onto the tree, before the title (#83)."""
+    model), then the OCR word grades onto the tree, before the title."""
     backbone = engine.build(run, providers.ask() if run.options.assist_scan_fields else None,
                             providers.direct)
-    # Every pass runs in a timed step, so the stage seconds add up to the run (#183).
+    # Every pass runs in a timed step, so the stage seconds add up to the run.
     with run.step("ocr_marks"):
         text_evidence.flag_ocr_marks(run.doc, text_evidence.ocr_evidence(run, backbone.pages))
     return backbone
@@ -191,8 +186,8 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     with run.step("prefetch"):
         prefetch.finish(run)                # the pages the evidence reads, parsed on the pool
     with run.step("evidence"):
-        evidence.witness(run, backbone)     # the title (U20: witnesses → facts and fills)
-    with run.step("order"):                 # tag-tree or Docling order disagrees (#58)
+        evidence.witness(run, backbone)     # the title; witnesses → facts and fills
+    with run.step("order"):                 # tag-tree or Docling order disagrees
         order_evidence.apply(run, docling=backbone.routing.docling if backbone.routing else ())
     with run.step("structure"):
         structure.finish(run, backbone)     # structure facts, row headers, labels, ids
@@ -215,9 +210,9 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     if providers.transcriber is not None:
         assist.transcribe(run, providers.transcriber)
         if providers.transcriber is not providers.alt:   # its model and GPU lease go before alt text
-            _close(providers.transcriber)
+            providers.transcriber.close()
     described = enrich.describe(run, providers.alt)   # figure crops + alt text
-    _close(providers.alt)
+    providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:
         page_integrity.flag_empty(run.doc, run.working)
     items = decide(run)                     # a reviewer's decisions, then the review queue

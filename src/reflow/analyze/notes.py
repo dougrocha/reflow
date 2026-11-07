@@ -1,20 +1,19 @@
-"""Footnotes: NOTE nodes and their references (phase-next U22; #18 via #59).
+"""Footnotes: NOTE nodes and their references.
 
-Footnotes "stay inline where they fall" (TODO.md). A footnote block is a paragraph at the
-foot of a page, set smaller than the body, that starts with a marker (a number, *, †, a
-letter) which also appears as a reference in the page's body text (a superscript run, or a
-bracketed number). After U22:
+A footnote block is a paragraph at the foot of a page, set smaller than the body, that starts
+with a marker (a number, *, †, a letter) which also appears as a reference in the page's body
+text (a superscript run, or a bracketed number). Such a block is changed like this:
 
   * the block becomes Role.NOTE with attrs {"marker": "3"}, placed at the end of its page's
     flow (after the body, before the next page) so reading order is not interrupted;
   * the body node carrying the reference gets Span(start, end, "noteref", note.id);
   * the renderer emits <a role="doc-noteref" href="#n-<id>">3</a> and
-    <aside role="doc-footnote" id="n-<id>"> (DPUB-ARIA), see render.html.
+    <aside role="doc-footnote" id="n-<id>"> (DPUB-ARIA), see render.links.
 
 Signals come from the lines: font size (Line.size vs body size), position (the bottom
 FOOT_SHARE of the page), and a superscript (Line.sup: a run of small glyphs raised above the
 line's baseline, recorded by the extractor). The heuristic engine knows the body size
-(layout.body_size). Only a note and a reference that agree on the marker are changed.
+(headings.body_size). Only a note and a reference that agree on the marker are changed.
 """
 
 from __future__ import annotations
@@ -22,19 +21,18 @@ from __future__ import annotations
 import re
 from statistics import median
 
+from reflow.extract.lines import SOFT_HYPHEN
 from reflow import geometry
 from reflow.extract.pages import PageContent
-from reflow.model import Node, Role, Span
+from reflow.model import Node, Role, SUBHEADING_ROLES, Span
 
 FOOT_SHARE = 0.25      # footnotes sit in the bottom quarter of the page
 NOTE_SIZE_MAX = 0.9    # x body size: footnotes are set smaller
 MARKER = re.compile(r"^(\d{1,3}|[*†‡§¶]|[a-z])[\s.)]")
 # Roles whose text can hold a reference.
-HOSTS = (Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH,
-         Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
+HOSTS = frozenset({Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH, *SUBHEADING_ROLES})
 # Characters before the marker that identify its place in the node's text.
 CONTEXT = 12
-SOFT_HYPHEN = "\u00ad"
 
 
 def attach_footnotes(nodes: list[Node], pages: list[PageContent], body: float) -> int:
@@ -107,16 +105,10 @@ def _candidates(on_page: list[Node], page: PageContent, body: float) -> list[tup
         match = MARKER.match(node.text)
         if match is None:
             continue
-        sizes = [l.size for l in page.lines if not l.rotated and _inside(l, node)]
+        sizes = [l.size for l in page.lines if not l.rotated and geometry.centre_in(l.bbox, node.bbox)]
         if sizes and median(sizes) <= NOTE_SIZE_MAX * body:
             out.append((node, match.group(1)))
     return out
-
-
-def _inside(line, node: Node) -> bool:
-    x0, top, x1, bottom = node.bbox
-    cx, cy = (line.x0 + line.x1) / 2, (line.top + line.bottom) / 2
-    return x0 <= cx <= x1 and top <= cy <= bottom
 
 
 def _letters_are_a_sequence(markers: set[str]) -> bool:
@@ -137,12 +129,12 @@ def _place(note: Node, marker: str, refs, page: PageContent,
         if found != marker:
             continue
         line = page.lines[index]
-        if _inside(line, note) or line.top >= note.bbox[1]:
+        if geometry.centre_in(line.bbox, note.bbox) or line.top >= note.bbox[1]:
             continue
         context = line.text[:offset].replace(SOFT_HYPHEN, "")[-CONTEXT:]
         if not context:
             continue
-        inside = [h for h in hosts if _inside(line, h)]
+        inside = [h for h in hosts if geometry.centre_in(line.bbox, h.bbox)]
         for host in sorted(inside, key=lambda n: geometry.area(n.bbox)):
             at = _find_free(host, context + marker, len(context), placed)
             if at is not None:

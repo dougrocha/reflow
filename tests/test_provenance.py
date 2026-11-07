@@ -9,12 +9,16 @@ from pathlib import Path
 
 import pytest
 
-from reflow import output, provenance
-from reflow.provenance import Published, check, environment, inputs, make_record, record_path
-from reflow.run import LARGE_WIDTH_MAX_PAGES
+from reflow import identity, output, provenance
+from reflow.provenance import Published, check, environment, inputs, make_record
+from reflow.pageimages import LARGE_WIDTH_MAX_PAGES
 from reflow.run import Options
 
 VERSION = "0123456789ab"
+
+
+def record_path(data: Path, slug: str) -> Path:
+    return data / ".provenance" / f"{slug}.json"
 
 
 def _package(root: Path) -> Path:
@@ -169,8 +173,8 @@ def test_a_changed_pdf_options_or_dependency_makes_it_stale(tmp_path, monkeypatc
     assert d.verdict(Options(engine="hybrid", device="cpu")).status == "stale"
     reasons = d.verdict(Options(srcset_max_pages=10)).reasons
     assert reasons == (f"the conversion options differ: srcset_max_pages {LARGE_WIDTH_MAX_PAGES} -> 10",)
-    real = provenance.dependency_versions()
-    monkeypatch.setattr(provenance, "dependency_versions", lambda: {**real, "pdfplumber": "0.0.1"})
+    real = identity.dependency_versions()
+    monkeypatch.setattr(identity, "dependency_versions", lambda: {**real, "pdfplumber": "0.0.1"})
     v = d.verdict()
     assert v.status == "stale" and "pdfplumber" in v.reasons[0] and "0.0.1" in v.reasons[0]
     monkeypatch.undo()
@@ -344,8 +348,23 @@ def test_build_info_is_the_public_part_of_a_build(tmp_path):
     assert str(tmp_path) not in json.dumps(info)
 
 
+def test_build_info_lists_every_step_that_ran_in_registry_order_form_repair_included(tmp_path):
+    data = tmp_path / "doc"
+    data.mkdir()
+    meta = {"form_repair": {"model": "qwen3-vl:8b", "proposed": 3, "unresolved": 1, "calls": 5,
+                            "skipped": 2}}
+    (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
+    opts = provenance.options_record(Options(
+        assist_page_vision=True, assist_form_repair=True, assist_scan_fields=True,
+        assist_provider="anthropic", assist_form_repair_max_calls=9))
+    info = provenance.build_info({"options": opts, "source": {}}, data)
+    assert [step["step"] for step in info["ai"]] == ["Scanned-form fields", "Page vision", "Form repair"]
+    assert info["ai"][-1] == {"step": "Form repair", "provider": "ollama", "model": "qwen3-vl:8b",
+                              "answers": 4, "sent": 5, "cap": 9, "unasked": 2}
+
+
 def test_a_direct_build_records_what_its_transcript_cost(tmp_path):
-    """--engine direct (#276): the model, the pages read and left unread, and the tokens, dollars
+    """--engine direct: the model, the pages read and left unread, and the tokens, dollars
     and seconds per page and in all, in build_info and in the record docs:build writes."""
     data = tmp_path / "doc"
     data.mkdir()

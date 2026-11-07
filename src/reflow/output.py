@@ -18,20 +18,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from reflow.names import (
-    ASSETS_DIR,
     CARRIED,
-    CHUNKS_DIR,
     DECISIONS_LEDGER,
-    FIGURES_DIR,
-    INDEX_HTML,
-    MANIFEST_JSON,
-    ORIGINAL_PDF,
+    IMMUTABLE_DIRS,
     OUTPUT_NAMES,
     PAGES_DIR,
-    TOC_JSON,
+    VERSIONED,
 )
-from reflow.run import PAGES_CARRIED
-from reflow.render.pages import render_pages, widths_for
+from reflow.render.pages import render_pages
+from reflow.render.pages import start_page_images as start_images
 from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
 from reflow.render.site import render_html
@@ -100,20 +95,13 @@ class SiteStats:
     largest_chunk_bytes: int
 
 
-def page_widths(run: Run, page_count: int) -> tuple[int, ...]:
-    """The page image widths this run writes: options.page_widths, less the large ones for a
-    document past options.srcset_max_pages."""
-    return widths_for(run.options.page_widths, page_count, run.options.srcset_max_pages)
-
-
 def start_page_images(run: Run) -> None:
     """Start the page images on the run's pool, if it has one; `publish` collects them. They
     need only the working PDF, so the pool renders them while the parent does its serial passes."""
-    if not run.options.page_images or run.workers.pool is None or run.cache.get(PAGES_CARRIED):
+    if not run.options.page_images or run.workers.pool is None or run.state.pages_carried:
         return
-    from reflow.render.pages import start_page_images as start
-    widths = page_widths(run, len(run.doc.pages))
-    run.cache["page_images"] = start(
+    widths = run.options.written_widths(len(run.doc.pages))
+    run.state.page_images = start_images(
         run.working, run.stage / PAGES_DIR, len(run.doc.pages), run.workers.pool,
         width=widths[0], extra_widths=widths[1:], workers=run.workers.jobs)
 
@@ -130,8 +118,8 @@ def publish(run: Run, model: Model) -> SiteStats:
     The swap into out_dir stays in `staged`."""
     doc, stage = model.doc, run.stage
     with run.step("publish"):
-        widths = page_widths(run, len(doc.pages))
-        if run.options.page_images and not run.cache.get(PAGES_CARRIED):
+        widths = run.options.written_widths(len(doc.pages))
+        if run.options.page_images and not run.state.pages_carried:
             done = 0
 
             def page_done(k: int) -> None:
@@ -139,7 +127,7 @@ def publish(run: Run, model: Model) -> SiteStats:
                 done += k
                 run.progress("Rendering page images", done, len(doc.pages))
 
-            started = run.cache.pop("page_images", None)
+            started, run.state.page_images = run.state.page_images, None
             if started is not None:   # begun by start_page_images, on the pool
                 started.finish(page_done)
             else:   # no pool (jobs=1) renders in this process, as the CLI's --jobs help promises
@@ -147,15 +135,14 @@ def publish(run: Run, model: Model) -> SiteStats:
                              extra_widths=widths[1:], on_done=page_done,
                              executor=run.workers.pool, workers=run.workers.jobs)
         write_page_layouts(doc, stage)
-        if (ledger := (doc.meta.get("decisions") or {}).get("ledger")) is not None:
+        if (ledger := doc.decisions_ledger) is not None:
             (stage / DECISIONS_LEDGER).write_text(
                 json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
         run.progress("Writing HTML", 0, None)
         site = render_html(doc, doc.root.attrs["title"], stage, figures=model.figures,
                            labels={p.number: p.label for p in doc.pages},
-                           has_page_images=run.options.page_images,
-                           page_widths=widths,
-                           original_pdf=ORIGINAL_PDF, version=VERSION_SLOT)
+                           page_widths=widths if run.options.page_images else (),
+                           version=VERSION_SLOT)
         digest = stamp_version(stage, model.body)
         write_passages(doc, stage, digest)
     return SiteStats(**site)
@@ -165,10 +152,6 @@ def publish(run: Run, model: Model) -> SiteStats:
 # hex, so it is never a digest, and it has the digest's length, so the sizes render_html
 # measures are those of the stamped files.
 VERSION_SLOT = "reflow-vslot"
-# The files that carry the version, and the ones served immutable at a versioned URL
-# (web/next.config.ts): together, everything the version must change with.
-VERSIONED = (INDEX_HTML, MANIFEST_JSON, TOC_JSON)
-IMMUTABLE_DIRS = (ASSETS_DIR, CHUNKS_DIR, FIGURES_DIR, PAGES_DIR)
 
 
 def stamp_version(stage: Path, body: str) -> str:

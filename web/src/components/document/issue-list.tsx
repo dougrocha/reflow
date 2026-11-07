@@ -6,12 +6,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { SeverityBadge } from "@/components/app/severity-badge";
-import { groupByType, itemUrl, suggestionText, type ReviewItem } from "@/lib/review";
+import { groupByType, suggestionText, type ReviewItem } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 import type { PageImages } from "@/lib/docs-data";
 import { DecidedBadge } from "@/components/builds/controls";
 import { PagePreviewDialog } from "./page-preview-dialog";
+import { itemUrl } from "@/lib/urls";
 
 export function IssueList({ slug, title, items, images }: { slug: string; title: string; items: ReviewItem[]; images: PageImages }) {
   const [viewing, setViewing] = useState<number | null>(null);

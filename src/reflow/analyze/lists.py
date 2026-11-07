@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 from reflow.analyze.blocks import (
     Block,
+    Break,
     Marker,
     at_text_x,
     follows,
@@ -25,6 +26,7 @@ from reflow.analyze.constants import (
     HANGING_MIN,
     INDEX_REFERENCE,
     LEGAL_CHAIN,
+    LIST_BULLETS,
     LIST_MARKER,
     PAGE_REFERENCE,
     ROMAN_VALUES,
@@ -32,7 +34,7 @@ from reflow.analyze.constants import (
 from reflow.analyze.context import PageContext
 from reflow.analyze.rhythm import Rhythm, line_gap
 from reflow.extract.lines import Line
-from reflow.extract.tables.cells import NUMBER
+from reflow.patterns import NUMBER
 from reflow.model import Node, Role
 
 
@@ -239,7 +241,7 @@ def list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             break
     for i in cands:
         b = blocks[i]
-        if not b.item and b.why == "starts with a list marker":
+        if not b.item and b.why == Break.LIST_MARKER:
             b.why = "starts like a list marker, but no list context follows"
     out: list[Block] = []
     for b in blocks:
@@ -258,7 +260,7 @@ def list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             elif (not piece.item and len(piece.lines) == 1 and NUMBER.match(piece.text.strip())
                   and line.x0 < piece.first.x0 - 2 * piece.first.size):
                 # The value set at the end of the item's row ("Other coinsurance ... 50%") does
-                # not run on into the line under the item, which starts back at the left (#159).
+                # not run on into the line under the item, which starts back at the left.
                 out.append(piece)
                 piece = Block([line], why="a value ends the item's row: the next line starts to its left")
             else:
@@ -381,9 +383,6 @@ def continue_roman_items(contexts: list[PageContext]) -> None:
             head.item = True
 
 
-BULLETS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨-–—*·"
-
-
 def group_lists(nodes: list[Node]) -> list[Node]:
     """Wrap runs of list items in a list node; strip each item's marker into attrs. Then nest
     the items that are indented under the item above them (see _nest_items)."""
@@ -417,7 +416,7 @@ def group_lists(nodes: list[Node]) -> list[Node]:
                 scope = _shift_into_chain(node, scope)
                 node.attrs["marker"] = marker[1]
                 node.set_text(node.text[marker.end():])
-                ordered = marker[1] not in BULLETS
+                ordered = marker[1] not in LIST_BULLETS
         _add_item(out, node, ordered, contents)
     for lst in out:
         if lst.role == Role.LIST:

@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from checks import CHECKS, SHELL_CHECKS, Assertion, CheckFailed, parse_html, recall, run_check
-from corpus import DOCUMENTS, PageSpec, load_specs, source_text
+from corpus import DOCUMENTS, source_text
+from specs import PageSpec, load_specs
 
 
 def test_every_corpus_document_has_a_page_spec():
@@ -24,7 +25,7 @@ def test_every_corpus_document_has_a_page_spec():
 ])
 def test_mark_layer_prepares_only_the_selected_documents(keyword, slugs):
     """`-k resnet` converts resnet alone, the counted test its three documents, a run without
-    -k every document of the module (#176)."""
+    -k every document of the module."""
     import test_mark_layer
 
     class Collected:
@@ -108,7 +109,7 @@ def test_report_evaluates_reference_recall_on_a_scan(monkeypatch, capsys, tmp_pa
     ({"floor": "sixty", "reference": {"doc": "fw9", "page": 1}}, "floor must be a number"),
 ])
 def test_load_specs_rejects_an_invalid_reference(tmp_path, monkeypatch, value, message):
-    monkeypatch.setattr("corpus.SPEC_DIR", tmp_path)
+    monkeypatch.setattr("specs.SPEC_DIR", tmp_path)
     (tmp_path / "scan-1.json").write_text(json.dumps({
         "doc": "scan", "page": 1, "assertions": [{"min_recall": value}],
     }))
@@ -119,8 +120,8 @@ def test_load_specs_rejects_an_invalid_reference(tmp_path, monkeypatch, value, m
 @pytest.mark.parametrize("has_ocr", [False, True])
 def test_load_specs_only_expects_missing_ocr_failures_without_a_runner(tmp_path, monkeypatch,
                                                                      has_ocr):
-    monkeypatch.setattr("corpus.SPEC_DIR", tmp_path)
-    monkeypatch.setattr("corpus.make_runner", lambda mode: object() if has_ocr else None)
+    monkeypatch.setattr("specs.SPEC_DIR", tmp_path)
+    monkeypatch.setattr("specs.make_runner", lambda mode: object() if has_ocr else None)
     (tmp_path / "scan-1.json").write_text(json.dumps({
         "doc": "scan", "page": 1, "assertions": [
             {"xfail_without_ocr": "No OCR runner", "contains": ["Recovered text"]},
@@ -134,21 +135,37 @@ def test_load_specs_only_expects_missing_ocr_failures_without_a_runner(tmp_path,
     assert unconditional.xfail == "Known structure defect"
 
 
-def test_corpus_cache_separates_ocr_availability(monkeypatch):
-    from corpus import Corpus
+def _counting_convert_many(monkeypatch, calls, failed=None):
+    """Replace the conversion with a fake that writes one cacheable entry per document."""
+    import reflow.convert
 
-    monkeypatch.setattr("corpus.make_runner", lambda mode: None)
-    corpus = Corpus(quick=False)
-    without_ocr = corpus._key("scan")
-    monkeypatch.setattr("corpus.make_runner", lambda mode: object())
-    assert corpus._key("scan") != without_ocr
-    monkeypatch.setattr("corpus.make_runner", lambda mode: None)
-    assert corpus._key("scan") == without_ocr
+    def fake_convert_many(docs, **kwargs):
+        results = []
+        for _, out_dir in docs:
+            calls.append(out_dir)
+            _entry(out_dir, "converted")
+            ocr = SimpleNamespace(runner="tesseract", failed=failed or {})
+            summary = SimpleNamespace(ocr=ocr, seconds={}, pages=1, model="")
+            results.append(SimpleNamespace(ok=True, error=None, summary=summary))
+        return results
+
+    monkeypatch.setattr(reflow.convert, "convert_many", fake_convert_many)
+
+
+def test_corpus_cache_separates_ocr_availability(tmp_path, monkeypatch):
+    import corpus as corpus_module
+
+    monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
+    calls = []
+    _counting_convert_many(monkeypatch, calls)
+    for has_ocr, converted in ((False, 1), (True, 2), (False, 2)):   # the last is a hit
+        monkeypatch.setattr("corpus.make_runner", lambda mode, on=has_ocr: object() if on else None)
+        corpus_module.Corpus(quick=False).prepare(["scan"])
+        assert len(calls) == converted
 
 
 @pytest.mark.parametrize("digital_warnings", [0, 1, 2])
-def test_queue_cap_excludes_ocr_without_diluting_born_digital_warnings(tmp_path, monkeypatch,
-                                                                   digital_warnings):
+def test_queue_cap_excludes_ocr_without_diluting_born_digital_warnings(tmp_path, digital_warnings):
     import test_calibration as calibration
 
     # Twenty born-digital nodes including the root, alongside a much larger OCR page.
@@ -164,14 +181,12 @@ def test_queue_cap_excludes_ocr_without_diluting_born_digital_warnings(tmp_path,
     review.append({"source": "heuristic", "page": 2, "severity": "error"})
     (tmp_path / "review.json").write_text(json.dumps(review))
     corpus = SimpleNamespace(doc=lambda slug: SimpleNamespace(out_dir=tmp_path))
-    monkeypatch.setattr(calibration, "_xfail_pages", lambda: [("mixed", 1, "mixed-1")])
-    monkeypatch.setattr(calibration, "MIN_ITEMS", {})
 
+    over = calibration.queue_over_cap(corpus, ["mixed"])
     if digital_warnings <= 1:
-        calibration.test_queue_stays_usable(corpus)
+        assert over == []
     else:
-        with pytest.raises(AssertionError, match=r"2 items for 20 nodes \(10.0%\)"):
-            calibration.test_queue_stays_usable(corpus)
+        assert len(over) == 1 and "2 items for 20 nodes (10.0%)" in over[0]
 
 
 def _table(spec: dict, html: str) -> None:
@@ -420,31 +435,22 @@ def test_publish_keeps_an_existing_entry_unless_replacing(tmp_path):
 
 def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypatch, capsys):
     import corpus as corpus_module
-    import reflow.convert
 
     monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
-    ocr = SimpleNamespace(runner="tesseract", failed={1: "timeout"})
-
-    def fake_convert_many(docs, **kwargs):
-        results = []
-        for _, out_dir in docs:
-            _entry(out_dir, "converted")
-            summary = SimpleNamespace(ocr=ocr, seconds={}, pages=1, model="")
-            results.append(SimpleNamespace(ok=True, error=None, summary=summary))
-        return results
-
-    monkeypatch.setattr(reflow.convert, "convert_many", fake_convert_many)
+    calls = []
+    _counting_convert_many(monkeypatch, calls, failed={1: "timeout"})
     c = corpus_module.Corpus(quick=False)
     c.prepare(["scan"])
 
     assert "OCR failed on pages [1]" in capsys.readouterr().err
-    assert not c._path("scan").exists()  # not in the cache
-    assert (c.doc("scan").out_dir / "marker").read_text() == "converted"  # but usable this run
+    assert (c.doc("scan").out_dir / "marker").read_text() == "converted"  # usable this run
+    corpus_module.Corpus(quick=False).prepare(["scan"])
+    assert len(calls) == 2   # but not cached: the next run converts again
 
-    ocr.failed = {}
-    fresh = corpus_module.Corpus(quick=False)
-    fresh.prepare(["scan"])
-    assert (fresh._path("scan") / "manifest.json").exists()  # a clean conversion is cached
+    _counting_convert_many(monkeypatch, calls)   # OCR works now
+    corpus_module.Corpus(quick=False).prepare(["scan"])
+    corpus_module.Corpus(quick=False).prepare(["scan"])
+    assert len(calls) == 3   # a clean conversion is cached
 
 
 NOTE_PAGE = (
@@ -928,7 +934,7 @@ def test_alt_checks_read_the_page_images():
 
 
 def test_load_specs_rejects_alt_not_without_a_figure_count(tmp_path, monkeypatch):
-    monkeypatch.setattr("corpus.SPEC_DIR", tmp_path)
+    monkeypatch.setattr("specs.SPEC_DIR", tmp_path)
     (tmp_path / "scan-1.json").write_text(json.dumps({
         "doc": "scan", "page": 1, "assertions": [{"alt_not": ["^Figure on page"]}]}))
     with pytest.raises(ValueError, match="alt_not needs a figures or min_figures check"):
@@ -1197,14 +1203,14 @@ def _controls(*controls: str) -> object:
 def test_control_order_finds_the_names_in_document_order():
     pg = _controls('<input id="a" aria-label="First">', '<label for="b">Second</label><input id="b">',
                    '<input id="c" aria-label="Third">')
-    run_check(Assertion("control_order", ["First", "Second", "Third"]), pg, lambda: "", None, None, 1)
+    run_check(Assertion("control_order", ["First", "Second", "Third"]), pg, lambda: "", None, 1)
     with pytest.raises(CheckFailed):
-        run_check(Assertion("control_order", ["Third", "First"]), pg, lambda: "", None, None, 1)
+        run_check(Assertion("control_order", ["Third", "First"]), pg, lambda: "", None, 1)
 
 
 def test_labels_in_names_fails_a_box_that_took_its_neighbours_caption():
     ok = _controls('<label for="a">Last Name</label><input id="a" aria-label="Last Name">')
-    run_check(Assertion("labels_in_names", True), ok, lambda: "", None, None, 1)
+    run_check(Assertion("labels_in_names", True), ok, lambda: "", None, 1)
     bad = _controls('<label for="a">Member ID</label><input id="a" aria-label="First Name">')
     with pytest.raises(CheckFailed):
-        run_check(Assertion("labels_in_names", True), bad, lambda: "", None, None, 1)
+        run_check(Assertion("labels_in_names", True), bad, lambda: "", None, 1)

@@ -1,4 +1,4 @@
-"""Form fields on a scanned form that has no AcroForm (issue #76, step 3).
+"""Form fields on a scanned form that has no AcroForm.
 
 A scanned page is an image with an invisible OCR text layer, so the PDF names no fields. The
 rules in analyze.scan_rules read the page image and propose `Candidate`s: underlines, blank
@@ -41,8 +41,6 @@ ScanFieldQuestion.prompt. Never the PDF, other pages or the file name.
 
 from __future__ import annotations
 
-import hashlib
-import io
 import json
 import logging
 from collections.abc import Sequence
@@ -51,14 +49,16 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw
 
-from reflow.analyze import label_assist as la
-from reflow.analyze import scan_rules
+from reflow import geometry
+from reflow.analyze import ask, scan_rules
+from reflow.analyze.ask import ChoiceProvider
 from reflow.analyze.scan_rules import DOUBT_TEXT, Candidate, Doubt, Shape
-from reflow.extract.forms import FF_COMB, FF_MULTILINE, Detection, Widget
+from reflow.extract.forms import FF_COMB, FF_MULTILINE, Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.ingest.classify import OCR_LAYER_MIN_COVERAGE, SCANNED_MIN_COVERAGE
-from reflow.model import BBox, Fact, PageInfo, Source
+from reflow.model import FACT_OCR_PAGE, FACT_SCAN_FIELDS, BBox, Fact, PageInfo, Source
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -66,7 +66,7 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 
 SCAN_PROMPT_VERSION = 3     # part of the cache key: bump with any change to the prompt or the schema
-FIELD, CHECKBOX, LABEL, NONE = "field", "checkbox", "label", "none"
+FIELD, CHECKBOX, LABEL, NONE = "field", "checkbox", "label", ask.NONE
 CHOICES = (FIELD, CHECKBOX, LABEL, NONE)
 NEAR_RADIUS = 72.0          # OCR lines within this many points of the candidate are shown
 MAX_NEAR = 6
@@ -110,17 +110,14 @@ class Near:
 
 
 @dataclass(frozen=True)
-class ScanFieldQuestion:
+class ScanFieldQuestion(ask.Question):
     page: int
     node: str               # "s{page}-{n}": the candidate's id, stored in the cache entry
     candidate: Candidate
     near: tuple[Near, ...]
 
     answer_key = "kind"
-
-    @property
-    def system_prompt(self) -> str:
-        return SYSTEM_PROMPT
+    system_prompt = SYSTEM_PROMPT
 
     @property
     def choices(self) -> list[str]:
@@ -132,34 +129,23 @@ class ScanFieldQuestion:
 
     @property
     def criteria(self) -> dict[str, str]:
-        """What each option means, for a decision model (the definitions of SYSTEM_PROMPT)."""
         return dict(CRITERIA)
 
-    def crop_box(self, page_size: tuple[float, float]) -> BBox:
-        boxes = [self.candidate.bbox, *(n.bbox for n in self.near)]
-        x0 = max(0.0, min(b[0] for b in boxes) - la.CROP_PAD)
-        top = max(0.0, min(b[1] for b in boxes) - la.CROP_PAD)
-        x1 = min(page_size[0], max(b[2] for b in boxes) + la.CROP_PAD)
-        bottom = min(page_size[1], max(b[3] for b in boxes) + la.CROP_PAD)
-        return (x0, top, x1, bottom)
+    def boxes(self) -> list[BBox]:
+        return [self.candidate.bbox, *(n.bbox for n in self.near)]
 
     def prompt(self, crop: BBox) -> str:
         """The text part of the request: exactly what the model is told besides the picture."""
         c = self.candidate
         return json.dumps({
             "candidate": {"shape": c.shape.value,
-                          "box": [round(v, 1) for v in c.bbox],
+                          "box": geometry.rounded(c.bbox, 1),
                           "doubts": [DOUBT_TEXT[d] for d in sorted(c.doubts)]},
-            "image": {"page": self.page, "box_in_page_points": [round(v, 1) for v in crop],
-                      "pixels_per_point": la.SCALE},
-            "nearby": [{"text": la.clip(n.text, NEAR_CHARS), "box": [round(v, 1) for v in n.bbox]}
-                       for n in self.near],
+            "image": {"page": self.page, "box_in_page_points": geometry.rounded(crop, 1),
+                      "pixels_per_point": ask.SCALE},
+            "nearby": [{"text": ask.clip_ends(n.text, NEAR_CHARS),
+                        "box": geometry.rounded(n.bbox, 1)} for n in self.near],
         }, ensure_ascii=False, indent=1)
-
-    def schema(self) -> dict:
-        return {"type": "object",
-                "properties": {self.answer_key: {"type": "string", "enum": self.choices}},
-                "required": [self.answer_key], "additionalProperties": False}
 
 
 # -- eligibility -----------------------------------------------------------------------------
@@ -171,14 +157,13 @@ def eligible(info: PageInfo, page: PageContent) -> bool:
     layer. Born-digital pages are never eligible."""
     if not page.lines:
         return False
-    ocr_now = any(f.code == "ocr-page" for f in info.facts)
+    ocr_now = any(f.code == FACT_OCR_PAGE for f in info.facts)
     covered = info.image_coverage >= (SCANNED_MIN_COVERAGE if ocr_now else OCR_LAYER_MIN_COVERAGE)
     invisible = sum(1 for line in page.lines if line.ocr)
     return covered and invisible >= MIN_OCR_SHARE * len(page.lines)
 
 
 def has_widgets(pages: Sequence[PageContent]) -> bool:
-    """Whether the PDF has a form of its own (then there is nothing to detect)."""
     return any(p.widgets for p in pages)
 
 
@@ -186,11 +171,10 @@ def has_widgets(pages: Sequence[PageContent]) -> bool:
 
 
 def nearby(candidate: Candidate, lines: Sequence[Line]) -> tuple[Near, ...]:
-    """The OCR lines within NEAR_RADIUS points of the candidate, nearest first."""
     found = []
     for line in lines:
-        text = la._norm(line.text)
-        gap = la._gap(candidate.bbox, line.bbox)
+        text = squash(line.text)
+        gap = geometry.edge_distance(candidate.bbox, line.bbox)
         if text and gap <= NEAR_RADIUS:
             found.append((gap, line.bbox[1], line.bbox[0], text, line.bbox))
     found.sort(key=lambda f: f[:3])
@@ -217,28 +201,22 @@ def cache_key(pdf_sha256: str, question: ScanFieldQuestion, model: str) -> str:
     asked_about = [c.shape.value, [round(v) for v in c.bbox], c.cells,
                    sorted(d.value for d in c.doubts),
                    [[n.text, [round(v) for v in n.bbox]] for n in question.near]]
-    digest = hashlib.sha256(json.dumps(
-        ["scan-field", pdf_sha256, question.page, asked_about, model, SCAN_PROMPT_VERSION],
-        ensure_ascii=False).encode())
-    return digest.hexdigest()
+    return ask.cache_digest("scan-field", pdf_sha256, question.page, asked_about, model,
+                            SCAN_PROMPT_VERSION)
 
 
-class MarkedCropRenderer(la.CropRenderer):
+class MarkedCropRenderer(ask.CropRenderer):
     """The crops the model sees, with the candidate outlined in red so it need not read
-    coordinates. Callers hold the pdfium lock around `crop` and `close`."""
+    coordinates."""
 
-    def crop(self, question: ScanFieldQuestion) -> tuple[bytes, BBox]:
-        data, box = super().crop(question)
-        image = Image.open(io.BytesIO(data)).convert("RGB")
+    def mark(self, image: Image.Image, question: ScanFieldQuestion, box: BBox,
+             scale: float) -> None:
         x0, top, x1, bottom = question.candidate.bbox
         pad = OUTLINE_WIDTH / 2
         ImageDraw.Draw(image).rectangle(
-            [(x0 - box[0]) * la.SCALE - pad, (top - box[1]) * la.SCALE - pad,
-             (x1 - box[0]) * la.SCALE + pad, (bottom - box[1]) * la.SCALE + pad],
+            [(x0 - box[0]) * scale - pad, (top - box[1]) * scale - pad,
+             (x1 - box[0]) * scale + pad, (bottom - box[1]) * scale + pad],
             outline=OUTLINE, width=OUTLINE_WIDTH)
-        buf = io.BytesIO()
-        image.save(buf, "PNG")
-        return buf.getvalue(), box
 
 
 # -- the pass --------------------------------------------------------------------------------
@@ -257,7 +235,7 @@ def _rank(candidate: Candidate) -> tuple[float, float]:
     return (candidate.bbox[1], candidate.bbox[0])
 
 
-def run_pass(run: Run, pages: list[PageContent], provider: la.LabelProvider | None) -> None:
+def run_pass(run: Run, pages: list[PageContent], provider: ChoiceProvider | None) -> None:
     """The engine's pass over the extracted pages (analyze.engine._extract). `provider` None
     replays the cache only. Mutates `page.widgets` and `page.lines` of the eligible pages, the
     page facts and `run.doc.meta["scan_fields"]`."""
@@ -275,7 +253,7 @@ def run_pass(run: Run, pages: list[PageContent], provider: la.LabelProvider | No
                     if not c.certain and Doubt.FEW_FIELDS not in c.doubts]
         stats["unasked"] = stats["doubtful"] - len(doubtful)
         kept: dict[int, list[tuple[Candidate, Detection]]] = {
-            p.number: [(c, Detection("rules", c.shape.value)) for c in cs if c.certain]
+            p.number: [(c, Detection(DetectionSource.RULES, c.shape.value)) for c in cs if c.certain]
             for p, cs in found}
         if asking and doubtful:
             accepted = _ask(run, doubtful, provider, model, stats, ASSIST_CACHE)
@@ -314,13 +292,10 @@ def _detect(run: Run, pages: Sequence[PageContent], stats: dict[str, int]
 
 
 def _ask(run: Run, doubtful: list[tuple[PageContent, Candidate]],
-         provider: la.LabelProvider | None, model: str, stats: dict[str, int], cache_name: str
+         provider: ChoiceProvider | None, model: str, stats: dict[str, int], cache_name: str
          ) -> list[tuple[PageContent, Candidate, Detection]]:
-    """Ask about the doubtful candidates; the ones the model accepted, with their provenance."""
-    cache_path = run.stage / cache_name
-    cache = la.load_cache(cache_path)
     sha = str(run.doc.meta.get("sha256", ""))
-    renderer = MarkedCropRenderer(run.working)
+    renderer = MarkedCropRenderer(run.working, run.workers.pdfium)
     by_node: dict[str, tuple[PageContent, Candidate]] = {}
     qs = []
     for n, (page, candidate) in enumerate(doubtful):
@@ -330,29 +305,23 @@ def _ask(run: Run, doubtful: list[tuple[PageContent, Candidate]],
         qs.append(q)
     accepted: list[tuple[PageContent, Candidate, Detection]] = []
 
-    def apply(question: ScanFieldQuestion, answer: str, confidence: float | None = None) -> str:
+    def apply(question: ScanFieldQuestion, answer: str, confidence: float | None) -> str:
         page, candidate = by_node[question.node]
         verdict = judge(candidate, answer)
         if verdict == "accepted":
             accepted.append((page, candidate, Detection(
-                "assist", candidate.shape.value, tuple(sorted(d.value for d in candidate.doubts)),
+                DetectionSource.ASSIST, candidate.shape.value, tuple(sorted(d.value for d in candidate.doubts)),
                 model, None if confidence is None else round(confidence, 3))))
         return verdict
 
-    def image_for(question: ScanFieldQuestion) -> tuple[bytes, BBox]:
-        with run.workers.pdfium:
-            return renderer.crop(question)
-
     try:
-        la.ask_questions(qs, lambda q: cache_key(sha, q, model), apply, provider, cache,
-                         image_for, run.options.assist_scan_fields_max_calls, stats,
-                         kind="scan-field", version=SCAN_PROMPT_VERSION, model=model, none=NONE)
+        with ask.Store(run.stage / cache_name).saving() as store:
+            asker = ask.Asker(store, provider, kind="scan-field", model=model,
+                              version=SCAN_PROMPT_VERSION,
+                              max_calls=run.options.assist_scan_fields_max_calls, stats=stats)
+            ask.ask_choices(qs, lambda q: cache_key(sha, q, model), apply, asker, renderer.crop)
     finally:
-        with run.workers.pdfium:
-            renderer.close()
-        if stats["calls"]:
-            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
-                                  encoding="utf-8")
+        renderer.close()
     return accepted
 
 
@@ -367,9 +336,9 @@ def _inject(run: Run, found: list[tuple[PageContent, list[Candidate]]],
             continue
         page.widgets.extend(to_widget(c, i, d) for i, (c, d) in enumerate(chosen))
         page.lines = scan_rules.scrub(page.lines, [c for c, _ in chosen])
-        assisted = sum(d.source == "assist" for _, d in chosen)
+        assisted = sum(d.source == DetectionSource.ASSIST for _, d in chosen)
         info[page.number].facts.append(Fact(
-            "scan-fields", Source.HEURISTIC,
+            FACT_SCAN_FIELDS, Source.HEURISTIC,
             "Form fields on this scanned page were found by reading its image; check them "
             "against the page", {"fields": len(chosen), "assisted": assisted}))
         stats["injected"] += len(chosen)

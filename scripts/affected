@@ -22,7 +22,7 @@ offered as a first run while you iterate.
 The time of the quick suite depends on what the page-check harness's stage cache can reuse. Each
 stage is keyed by its code's import closure (reflow.stagecache.closure), which this script reads
 from the working tree.
-Standard library only, so any python3 runs it.
+Standard library only (reflow.stagecache, reflow.checkout), so any python3 runs it.
 """
 
 from __future__ import annotations
@@ -36,6 +36,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "tests/pages"))
+
+from reflow import stagecache   # noqa: E402  (standard library, reflow.cachedir and reflow.names only)
+from reflow.checkout import main_checkout   # noqa: E402
+from checks import assertion_kind   # noqa: E402  (tests/pages/checks.py: the standard library only)
+
 SKILL = ".claude/skills/verify-parallel-conversion/SKILL.md"
 CHECKS_PY = "tests/pages/checks.py"
 SPEC_DIR = "tests/pages/specs"
@@ -68,7 +75,7 @@ CHECKS = {
     "eval-scan": Check("scan-field eval", "{py} scripts/eval_scan_fields.py", 120,
                        "compare the accuracy it prints with main's"),
     "capture": Check("captures", "cd web && bun run capture", 21,
-                     "needs a dev server on port 3417 and its five documents current (see Testing). "
+                     "needs this worktree's dev server (`scripts/dev start`) and its five documents current (see Testing). "
                      "`docs:build --stale --stage-cache` of the five took 9 s"),
 }
 # The quick suite by what the stage cache still holds: "warm" (a change to analysis or
@@ -128,15 +135,20 @@ AREAS = [
     Area("Docling and hybrid engines (opt-in)", ("src/reflow/analyze/docling_layout.py",
                                                  "src/reflow/analyze/hybrid.py"), ("unit",),
          ("tests/pages/test_docling_order.py",)),
-    Area("Transcription, vision, page vision and polish (opt-in)", (
+    Area("Models, transcription, vision, page vision and polish (opt-in)", (
         "src/reflow/analyze/assist.py", "src/reflow/analyze/vision.py",
+        "src/reflow/analyze/vision_gates.py", "src/reflow/analyze/ask.py",
+        "src/reflow/analyze/local_model.py", "src/reflow/analyze/direct.py",
+        "src/reflow/analyze/direct_html.py", "src/reflow/analyze/form_repair.py",
         "src/reflow/analyze/page_vision.py", "src/reflow/analyze/proposals.py",
         "src/reflow/analyze/polish.py"), ("unit",)),
-    Area("CLI, audit, worker budget, caches, provenance", (
+    Area("Progress-line protocol (read by the web build)", ("src/reflow/progress_lines.py",),
+         ("unit", "web", "web-test")),
+    Area("CLI, audit, worker budget, caches, provenance, checkout lookup", (
         "src/reflow/cli.py", "src/reflow/checks/**", "src/reflow/budget.py",
-        "src/reflow/cachedir.py", "src/reflow/provenance.py"), ("unit",)),
+        "src/reflow/cachedir.py", "src/reflow/provenance.py", "src/reflow/checkout.py"), ("unit",)),
     # A warm page-check run reads no stage-cache entry, so only this check proves that a cached
-    # stage publishes what an uncached conversion does (#185).
+    # stage publishes what an uncached conversion does.
     Area("Stage cache", ("src/reflow/stagecache.py", "tests/stage_equivalence.py"), ("unit",),
          ("tests/pages/test_stage_equivalence.py",)),
     Area("Viewer CSS and JS", ("src/reflow/viewer/**",), ("capture",)),
@@ -144,7 +156,8 @@ AREAS = [
     Area("A page spec", (f"{SPEC_DIR}/*.json",), how="spec"),
     Area("A page-check function", (CHECKS_PY,), files=("tests/pages/test_checks.py",),
          how="check-fn"),
-    Area("Page-check harness", ("tests/pages/corpus.py", "tests/pages/test_pages.py",
+    Area("Page-check harness", ("tests/pages/corpus.py", "tests/pages/specs.py",
+                                "tests/pages/test_pages.py",
                                 "tests/conftest.py", "tests/pages/fixtures/**"), ("unit", "pages")),
     Area("A test file", ("tests/**/test_*.py",), how="test-file"),
     Area("Label-assist eval and its data", ("scripts/eval_label_assist.py", "tests/label_assist/**"),
@@ -160,7 +173,7 @@ AREAS = [
          files=("tests/test_complexity_eval.py",)),
     Area("Direct-transcription eval", ("scripts/eval_direct.py",),
          files=("tests/test_direct_eval.py",)),
-    Area("Other test helpers", ("tests/**",), ("unit",)),
+    Area("Other test helpers", ("tests/**",), how="test-helper"),
     Area("Long-run jobs", ("scripts/long-run",), files=("tests/test_long_run.py",
                                                         "tests/test_nightly.py")),
     Area("Nightly runner", ("scripts/nightly",), files=("tests/test_nightly.py",)),
@@ -207,10 +220,12 @@ FEATURES = [
     Feature("the review queue", ("src/reflow/analyze/review.py", "src/reflow/analyze/confidence.py"),
             ("review_has", "review_lacks", "max_review_items", "signature_items", "title_suspect"), seconds=40.4),
     Feature("the title", ("src/reflow/analyze/title.py",), ("doc_title", "title_suspect"), seconds=41.3),
-    Feature("tables", (*(f"src/reflow/extract/tables/{m}.py" for m in
-                         ("__init__", "cells", "rows", "scanned", "aligned", "repair", "ruled")),
-                       "src/reflow/extract/grid.py",
-                       "src/reflow/analyze/row_headers.py", "src/reflow/analyze/table_evidence.py"),
+    Feature("tables", (*(f"src/reflow/extract/tables/{m}.py" for m in ("__init__", "cells", "ruled")),
+                       *(f"src/reflow/analyze/tables/{m}.py" for m in
+                         ("__init__", "cells", "rows", "scanned", "aligned", "repair", "vetoes")),
+                       "src/reflow/extract/grid.py", "src/reflow/render/tables.py",
+                       "src/reflow/analyze/row_headers.py", "src/reflow/analyze/table_evidence.py",
+                       "src/reflow/analyze/table_nodes.py"),
             ("table", "tables"), seconds=36.5),
     Feature("lists", ("src/reflow/analyze/lists.py",), ("list_items", "nested_list"), seconds=25.3),
     Feature("contents pages", ("src/reflow/leaders.py",), ("toc_on_page", "toc_lacks"), seconds=12.3),
@@ -274,6 +289,13 @@ class Change:
         return sorted(f"{folder}/{name}" for name in
                       git("ls-tree", "--name-only", f"{self.new}:{folder}").split())
 
+    def python_files(self, folder: str) -> list[str]:
+        """Every .py file under `folder`, on the new side."""
+        if self.new is None:
+            return sorted(str(p.relative_to(REPO)) for p in (REPO / folder).rglob("*.py"))
+        names = git("ls-tree", "-r", "--name-only", self.new, "--", folder).split()
+        return sorted(n for n in names if n.endswith(".py"))
+
     def new_lines(self, path: str) -> list[int]:
         """The changed lines on the new side. A deletion gives the line after it."""
         lines: list[int] = []
@@ -308,18 +330,11 @@ def coverage_files() -> list[str]:
 
 def stage_closures() -> dict[str, set[str]]:
     """The files each stage of the stage cache is keyed by, from reflow.stagecache itself."""
-    sys.path.insert(0, str(REPO / "src"))
-    from reflow import stagecache   # standard library and reflow.cachedir only
-
-    text = (REPO / "src/reflow/extract/pagecontent.py").read_text(encoding="utf-8")
-    m = re.search(r"^CACHE_ENTRIES = (\(.*\))", text, re.M)
-    page_reads = ast.literal_eval(m.group(1)) if m else ("reflow.extract.pagecontent",)
-
     def files(entries: tuple[str, ...]) -> set[str]:
         return {str(p.relative_to(REPO)) for p in stagecache.closure(entries, REPO / "src")}
 
     return {"cold": files(stagecache.INGEST_ENTRIES) | files(stagecache.OCR_ENTRIES),
-            "extract": files(stagecache.EXTRACT_ENTRIES) | files(page_reads)}
+            "extract": files(stagecache.EXTRACT_ENTRIES) | files(stagecache.STAGES["pages"])}
 
 
 def reading(paths: list[str]) -> str:
@@ -346,7 +361,7 @@ def load_specs(ch: Change) -> list[Spec]:
         data = json.loads(ch.read(path) or "{}")
         kinds, ocr = set(), False
         for a in data.get("assertions", []):
-            kind = next(k for k in a if k not in ("xfail", "xfail_without_ocr", "why"))
+            kind = assertion_kind(a)
             kinds.add(kind)
             ocr |= "xfail_without_ocr" in a or (kind == "min_recall" and isinstance(a[kind], dict))
         out.append(Spec(Path(path).stem, data.get("doc", ""), frozenset(kinds), ocr))
@@ -408,6 +423,37 @@ def is_page_file(path: str, ch: Change | None = None) -> bool:
     """A test file marked `pages`, which the unit suite skips."""
     text = ch.read(path) if ch else (REPO / path).read_text(encoding="utf-8")
     return "pytestmark = pytest.mark.pages" in (text or "")
+
+
+def imported_modules(source: str) -> set[str]:
+    """The top-level names a module imports, wherever the import stands."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+def test_files_using(ch: Change, helper: str) -> list[str]:
+    """The test files that import `helper` (a tests/ module), directly or through other helpers.
+    The tests put tests/ and tests/pages on the path, so a module is imported by its file name."""
+    importers: dict[str, set[str]] = {}   # module name → the files importing it
+    for f in ch.python_files("tests"):
+        for name in imported_modules(ch.read(f) or ""):
+            importers.setdefault(name, set()).add(f)
+    found: set[str] = set()
+    seen = {Path(helper).stem}
+    todo = [Path(helper).stem]
+    while todo:
+        for f in importers.get(todo.pop(), ()):
+            if Path(f).name.startswith("test_"):
+                found.add(f)
+            elif Path(f).stem not in seen:
+                seen.add(Path(f).stem)
+                todo.append(Path(f).stem)
+    return sorted(found)
 
 
 def k_filter(spec_ids: list[str], words: tuple[str, ...] = ()) -> str:
@@ -479,6 +525,12 @@ def plan(ch: Change) -> Plan:
                 p.page_files.setdefault(path, set()).add(path)
             else:
                 p.unit_files.setdefault(path, set()).add(path)
+        elif area.how == "test-helper":
+            users = test_files_using(ch, path) if status != "D" else []
+            if not users:
+                p.checks.setdefault("unit", set()).add(path)
+            for t in users:
+                (p.page_files if is_page_file(t, ch) else p.unit_files).setdefault(t, set()).add(path)
         elif area.how == "sample":
             slug = sample_docs(ch).get(path)
             ids = [s.id for s in all_specs() if s.doc == slug] if slug else []
@@ -608,6 +660,7 @@ def table() -> str:
     how = {"spec": "page checks, -k: that page",
            "check-fn": "page checks, -k: the specs whose checks use the changed functions",
            "test-file": "that file",
+           "test-helper": "the test files that import it, else unit tests",
            "sample": "page checks, -k: its document's specs"}
     lines += ["", "| Area | Files | Checks |", "| --- | --- | --- |"]
     for a in AREAS:
@@ -637,9 +690,8 @@ def main(argv: list[str]) -> int:
     elif argv[:1] == ["--write-table"]:
         write_table()
     else:
-        main_checkout = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent
         ch = Change.of(argv)
-        print(report(ch, plan(ch), str(main_checkout / ".venv/bin/python")))
+        print(report(ch, plan(ch), str(main_checkout(REPO) / ".venv/bin/python")))
     return 0
 
 

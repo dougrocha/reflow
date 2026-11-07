@@ -1,35 +1,42 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { loadChunkPages } from "./core";
+import { BASE, published, serveContract } from "./contract-fixture";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
-describe("loadChunkPages", () => {
-  test("keeps the OCR note and data-source while removing the page label", async () => {
-    const chunk = '<html><body><div class="chunk-content"><section class="pg" data-page="3">'
-      + '<p class="pg-label">Page 3</p>'
-      + '<p class="ocr-note" role="note" data-generated>Text on this page was read by OCR.</p>'
-      + '<p data-node="n1" data-source="ocr">Hello</p></section></div></body></html>';
-    globalThis.fetch = (async () => new Response(chunk)) as unknown as typeof fetch;
-    const pages = await loadChunkPages("https://x.test/doc/", "chunks/0001.html");
-    const html = pages.get(3) ?? "";
-    expect(html).not.toContain("pg-label");
+const load = async (name: string) => {
+  globalThis.fetch = serveContract;
+  return loadChunkPages(BASE, `chunks/${name}.html`);
+};
+
+describe("loadChunkPages, on the chunk pages Python publishes", () => {
+  test("splits a chunk into its pages and drops the page label", async () => {
+    const pages = await load("0002");
+    expect([...pages.keys()]).toEqual([2, 3]);
+    for (const html of pages.values()) expect(html).not.toContain("pg-label");
+    expect(published("chunks/0002.html")).toContain("pg-label");
+  });
+
+  test("keeps the OCR note and data-source", async () => {
+    const html = (await load("0003")).get(4) ?? "";
     expect(html).toContain('class="ocr-note"');
     expect(html).toContain("data-generated");
     expect(html).toContain('data-source="ocr"');
   });
 
   test("keeps page, note and backlink fragments in the viewer", async () => {
-    const chunk = '<html><body><div class="chunk-content"><section class="pg" data-page="2">'
-      + '<p>See <a href="chunks/0003.html#p5">page 5</a>.<a role="doc-noteref" href="chunks/0002.html#n-3:ab12" id="r-3:ab12">3</a></p>'
-      + '<aside class="footnote" id="n-3:ab12"><a role="doc-backlink" href="chunks/0002.html#r-3:ab12">3</a> A note.</aside>'
-      + '<img src="figures/p0002-1.webp" alt=""><a href="other.html#intro">x</a></section></div></body></html>';
-    globalThis.fetch = (async () => new Response(chunk)) as unknown as typeof fetch;
-    const html = (await loadChunkPages("https://x.test/doc/", "chunks/0002.html")).get(2) ?? "";
-    expect(html).toContain('href="#p5"');
-    expect(html).toContain('href="#n-3:ab12"');
-    expect(html).toContain('href="#r-3:ab12"');
-    expect(html).toContain('src="/doc/figures/p0002-1.webp"');
-    expect(html).toContain('href="/doc/other.html"');
+    const first = (await load("0001")).get(1) ?? "";
+    expect(first).toMatch(/role="doc-noteref" href="#n-1:\w+" id="r-1:\w+"/);
+    expect(first).toMatch(/role="doc-backlink" href="#r-1:\w+"/);
+    expect((await load("0002")).get(2) ?? "").toContain('href="#p4"');
+  });
+
+  test("points figures at the document and other links at the site", async () => {
+    const html = (await load("0002")).get(2) ?? "";
+    expect(html).toContain('src="/doc/figures/p0002-1.webp?v=0123456789ab"');
+    globalThis.fetch = (async () => new Response(
+      published("chunks/0002.html").replace("</div></div>", '<a href="other.html#intro">x</a></div></div>'))) as unknown as typeof fetch;
+    expect((await loadChunkPages(BASE, "chunks/0002.html")).get(3) ?? "").toContain('href="/doc/other.html"');
   });
 });
