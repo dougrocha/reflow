@@ -8,8 +8,8 @@ import {
 // (src/reflow/analyze/decisions.py). Handlers get typed values.
 
 const ID = /^[0-9a-z]{1,13}-[0-9a-f]{8}$/;
-const HEX64 = /^[0-9a-f]{64}$/;
-const HEX16 = /^[0-9a-f]{16}$/;
+export const HEX64 = /^[0-9a-f]{64}$/;
+export const HEX16 = /^[0-9a-f]{16}$/;
 
 type Obj = Record<string, unknown>;
 
