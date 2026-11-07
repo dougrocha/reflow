@@ -26,7 +26,7 @@ import { passagesPath, readSidecar } from "../src/lib/published";
 import { boxPercent } from "../src/lib/source-region";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
 import { waitFor } from "./lib/net";
-import { norm } from "./lib/text";
+import { kb, norm } from "./lib/text";
 import type { AskResult } from "../src/lib/ask-contract";
 
 const web = resolve(import.meta.dir, "..");
@@ -631,7 +631,7 @@ async function main(): Promise<void> {
     }
     const askChunk = await holdsAsk(scripts);
     check(askChunk > 0, "opening the section loaded the Ask code");
-    note(`scripts of /view/resnet with Ask closed: ${(closedTotal / 1024).toFixed(1)} KB gzip; after opening Ask: ${(total / 1024).toFixed(1)} KB; the Ask chunk is ${(askChunk / 1024).toFixed(1)} KB gzip`);
+    note(`scripts of /view/resnet with Ask closed: ${kb(closedTotal)} gzip; after opening Ask: ${kb(total)}; the Ask chunk is ${kb(askChunk)} gzip`);
     await fresh.close();
   });
 
