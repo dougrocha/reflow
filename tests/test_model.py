@@ -4,6 +4,7 @@ import pytest
 
 from reflow.model import (Document, Mark, Node, PageInfo, PageKind, Role, Source, Span,
                           make_id)
+from testkit import mark_at
 
 
 def test_id_is_stable_across_float_noise():
@@ -69,17 +70,12 @@ def test_ensure_unique_ids():
 
 # --- inline marks ---------------------------------------------------------------------------
 
-def _mark(text: str, word: str, kind: str, **kw) -> Mark:
-    at = text.index(word)
-    return Mark(at, at + len(word), kind, word, **kw)
-
-
 def test_marks_round_trip_with_and_without():
     plain = Node(Role.P, page=1, text="abc")
     assert "marks" not in plain.to_dict()
     text = "Do not attach it"
     node = Node(Role.P, page=1, text=text, marks=[
-        _mark(text, "not", "strong"), _mark(text, "attach", "doubt", alt="attack")])
+        mark_at(text, "not", "strong"), mark_at(text, "attach", "doubt", alt="attack")])
     d = node.to_dict()
     assert d["marks"] == [[3, 6, "strong", "not"], [7, 13, "doubt", "attach", "attack"]]
     assert Node.from_dict(json.loads(json.dumps(d))).marks == node.marks
@@ -113,7 +109,7 @@ def test_alt_belongs_to_doubt_only():
 
 def test_set_text_shifts_a_mark_after_a_cut():
     text = "....... See the Note here"
-    node = Node(Role.P, page=1, text=text, marks=[_mark(text, "Note", "strong")],
+    node = Node(Role.P, page=1, text=text, marks=[mark_at(text, "Note", "strong")],
                 spans=[Span(text.index("here"), len(text), "link", "https://x.test")])
     node.set_text("See the Note here")
     assert node.marks == [Mark(8, 12, "strong", "Note")]
@@ -123,7 +119,7 @@ def test_set_text_shifts_a_mark_after_a_cut():
 
 def test_set_text_keeps_a_doubt_over_an_edited_word():
     text = "the cat sat"
-    node = Node(Role.P, page=1, text=text, marks=[_mark(text, "cat", "doubt", alt="cut")])
+    node = Node(Role.P, page=1, text=text, marks=[mark_at(text, "cat", "doubt", alt="cut")])
     node.set_text("the cut sat")
     assert node.marks == [Mark(4, 7, "doubt", "cut")]    # alt equals the new text: cleared
     node.set_text("the cart sat")
@@ -134,7 +130,7 @@ def test_set_text_keeps_a_doubt_over_an_edited_word():
 def test_set_text_reports_a_lost_semantic_mark_only():
     text = "keep struck words"
     node = Node(Role.P, page=1, text=text,
-                marks=[_mark(text, "struck", "del"), _mark(text, "words", "strong")])
+                marks=[mark_at(text, "struck", "del"), mark_at(text, "words", "strong")])
     node.set_text("keep ")
     assert node.marks == []
     assert [(f.code, f.data) for f in node.facts] == [
@@ -175,8 +171,8 @@ def test_join_inline_shifts_the_second_part():
 def test_tracked_change_marks_round_trip():
     text = "a [] court, or the business court"
     node = Node(Role.P, page=1, text=text, marks=[
-        Mark(3, 3, "del-unread", ""), _mark(text, ", or the business court", "ins"),
-        _mark(text, "business", "doubt")])
+        Mark(3, 3, "del-unread", ""), mark_at(text, ", or the business court", "ins"),
+        mark_at(text, "business", "doubt")])
     d = node.to_dict()
     assert d["marks"][0] == [3, 3, "del-unread", ""]
     assert Node.from_dict(json.loads(json.dumps(d))).marks == node.marks

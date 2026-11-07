@@ -13,13 +13,10 @@ from reflow.model import Document, Node, Role
 from reflow.output import SiteStats
 from reflow.pipeline import Model, ModelFacts
 from reflow.run import Options, Run, Workers
+from testkit import heading
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 BACKBONE = Backbone(pages=None, tables={}, trace={}, routing=None)
-
-
-def heading(text, font_size=14.0, page=1, role=Role.H2, **attrs):
-    return Node(role, page=page, text=text, attrs={"font_size": font_size, **attrs})
 
 
 def make_run(pdf: Path, nodes: list[Node], meta: dict | None = None) -> Run:

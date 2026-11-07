@@ -18,6 +18,7 @@ from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.render.site import render_html
 from reflow.run import Options
 from reflow.names import ASSIST_CACHE
+from testkit import para
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 
@@ -27,10 +28,6 @@ def field(box=(100, 200, 200, 214), page=1, **attrs):
                 attrs={"kind": "text", "fid": "f1-1", "name": "f1", "label": "none", **attrs})
     node.fact("label-missing", Source.HEURISTIC, "no tooltip, printed label or cell header")
     return node
-
-
-def para(text, box, page=1):
-    return Node(Role.P, page=page, bbox=box, text=text)
 
 
 def document(*nodes):

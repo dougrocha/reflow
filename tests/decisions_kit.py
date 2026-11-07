@@ -83,3 +83,11 @@ def append(path: Path, record: Mapping[str, Any]) -> None:
                 if f.read(1) != b"\n":
                     repair = b"\n"
         _write(path, repair + data, os.O_APPEND)
+
+
+NOW = "2026-10-28T09:14:03Z"
+
+
+def record(sha: str, kind: str, **fields) -> dict:
+    """A decision record of `kind` for the PDF `sha`, minted now and stamped NOW."""
+    return {"v": 1, "id": mint_id(), "at": NOW, "pdf": sha, "kind": kind, **fields}

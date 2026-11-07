@@ -18,26 +18,17 @@ from reflow.convert import convert
 from reflow.model import Document, Role, Source
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, PAGES_DIR
 from reflow.run import Options
+from testkit import no_build, ocr_available
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
-NOW = "2026-10-28T09:14:03Z"
 SAME = ("document.json", "review.json", "decisions.json", "passages.jsonl", "index.html",
         "manifest.json", "toc.json", "chunks", "layout", "figures", "trace")
 
 
-def _ocr_available() -> bool:
-    from reflow.ingest.ocr import make_runner
-    return make_runner("auto") is not None
-
-
 def needs_ocr(test):
-    test = pytest.mark.skipif(not _ocr_available(),
+    test = pytest.mark.skipif(not ocr_available(),
                               reason="No OCR runner (xfail_without_ocr)")(test)
     return pytest.mark.pages(test)
-
-
-def record(sha: str, kind: str, **fields) -> dict:
-    return {"v": 1, "id": kit.mint_id(), "at": NOW, "pdf": sha, "kind": kind, **fields}
 
 
 def files(root: Path, names=SAME) -> dict[str, bytes]:
@@ -50,12 +41,6 @@ def files(root: Path, names=SAME) -> dict[str, bytes]:
             out.update({p.relative_to(root).as_posix(): p.read_bytes()
                         for p in sorted(path.rglob("*")) if p.is_file()})
     return out
-
-
-def no_build(monkeypatch):
-    def refuse(*_):
-        raise AssertionError("the model was built again")
-    monkeypatch.setattr(pipeline, "read_pages", refuse)
 
 
 def doc_of(out: Path) -> Document:
@@ -87,7 +72,7 @@ def resnet(tmp_path_factory):
                    if f["severity"] == "warning")
 
     def alt(fig, text):
-        return record(sha, "alt", target={"anchor": anchors.anchor_of(fig).to_dict()},
+        return kit.record(sha, "alt", target={"anchor": anchors.anchor_of(fig).to_dict()},
                       alt={"text": text, "decorative": False})
 
     first, second = alt(figs[0], "A reviewer's first reading"), alt(figs[1], "Another reading")
@@ -95,8 +80,8 @@ def resnet(tmp_path_factory):
     for path in (s0, s):
         kit.new_store(path, "resnet")
         kit.append(path, first)
-    for body in (record(sha, "dismiss", findings=[warning]), second,
-                 record(sha, "undo", of=first["id"])):
+    for body in (kit.record(sha, "dismiss", findings=[warning]), second,
+                 kit.record(sha, "undo", of=first["id"])):
         kit.append(s, body)
     return work, figs, s0, s
 
@@ -176,7 +161,7 @@ def test_a_scanned_page_replays_a_store_and_an_undo_brings_ocrs_reading_back(
     ids = {p.id for p in quotable(doc)}
 
     def target(node, mark, kind, **extra):
-        body = record(sha, kind, target={"anchor": anchors.anchor_of(node).to_dict(), "range": {
+        body = kit.record(sha, kind, target={"anchor": anchors.anchor_of(node).to_dict(), "range": {
             "was": mark.text, "before": node.text[max(0, mark.start - 20):mark.start],
             "after": node.text[mark.end:mark.end + 20], "rule": "ocr-doubt"}}, **extra)
         return body if isinstance(da.match(doc, dec.parse_record(body)), da.Target) else None
@@ -203,7 +188,7 @@ def test_a_scanned_page_replays_a_store_and_an_undo_brings_ocrs_reading_back(
     for path in (s0, s):
         kit.new_store(path, "scan")
         kit.append(path, correction)
-    for body in (keep, other, record(sha, "undo", of=correction["id"])):
+    for body in (keep, other, kit.record(sha, "undo", of=correction["id"])):
         kit.append(s, body)
 
     out = tmp_path / "out"
@@ -242,7 +227,7 @@ def _store(tmp_path: Path, pdf: Path, out: Path) -> Path:
                    if f["severity"] == "warning")
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "fw9")
-    kit.append(path, record(doc.meta["sha256"], "dismiss", findings=[warning]))
+    kit.append(path, kit.record(doc.meta["sha256"], "dismiss", findings=[warning]))
     return path
 
 

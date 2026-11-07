@@ -20,7 +20,6 @@ PDF = "a1" * 32
 OTHER = "b2" * 32
 BOX = (72.0, 100.0, 300.0, 112.0)
 ZIP = "Englewood, CO 8011O"
-NOW = "2026-10-28T09:14:03Z"
 
 
 def build(*nodes: Node, pages: int = 3, sha: str = PDF, **meta) -> Document:
@@ -54,7 +53,7 @@ def store(tmp_path: Path, *records: dict, name: str = "s.jsonl") -> d.Snapshot:
 
 
 def rec(kind: str, pdf: str = PDF, **fields) -> dict:
-    return {"v": 1, "id": kit.mint_id(), "at": NOW, "pdf": pdf, "kind": kind, **fields}
+    return kit.record(pdf, kind, **fields)
 
 
 def dismiss(*findings: str, pdf: str = PDF) -> dict:
