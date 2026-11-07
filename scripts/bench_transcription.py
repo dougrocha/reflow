@@ -35,7 +35,6 @@ import argparse
 import hashlib
 import json
 import re
-import shutil
 import statistics
 import sys
 import time
@@ -48,13 +47,13 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 from benchlib import (  # noqa: E402
     GpuSampler,
+    fresh_route,
     gpu_processes,
     idle_mib,
     ollama_host,
     ollama_load,
     ollama_loaded,
     ollama_stop,
-    route_dir,
     track_usage,
 )
 
@@ -145,13 +144,7 @@ def run(route: str, work: Path, host: str) -> None:
     from reflow.analyze.vision import ProviderError
     from reflow.model import Document, Source
 
-    base = route_dir(work, route)
-    if base.exists():
-        shutil.rmtree(base)
-    base.mkdir(parents=True)
-    record: dict = {"route": route, "gpu_processes_before": gpu_processes(),
-                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}
-    print(f"{route}: GPU processes before: {record['gpu_processes_before']}", flush=True)
+    base, record = fresh_route(work, route)
     kind, _, tag = route.partition(":")
     transcriber = None if route == "none" else make_transcriber(route, host)
     calls: list[dict] = []

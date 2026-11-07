@@ -4,6 +4,7 @@ loading and unloading models."""
 from __future__ import annotations
 
 import json
+import shutil
 import statistics
 import subprocess
 import threading
@@ -139,3 +140,16 @@ def track_usage(client) -> dict:
 def route_dir(work: Path, route: str) -> Path:
     """The output folder of one route (`ollama:TAG`, `local`) under `work`."""
     return work / route.replace("/", "_").replace(":", "_")
+
+
+def fresh_route(work: Path, route: str) -> tuple[Path, dict]:
+    """The route's output folder, emptied, and its run record started with the GPU processes
+    already running (printed too)."""
+    base = route_dir(work, route)
+    if base.exists():
+        shutil.rmtree(base)
+    base.mkdir(parents=True)
+    record: dict = {"route": route, "gpu_processes_before": gpu_processes(),
+                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}
+    print(f"{route}: GPU processes before: {record['gpu_processes_before']}", flush=True)
+    return base, record
