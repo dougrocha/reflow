@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { transaction } from "../builds/lock";
 import { parseSnapshot } from "./parse";
+import { stamp } from "./validate";
 import { dataRoot, decisionsDir, storePath } from "../paths";
 import { MAX_LINE, NO_HEADER, toWire, VERSION, type Snapshot, type StoreRecord } from "./types";
 
@@ -54,8 +55,6 @@ async function readBytes(path: string): Promise<Buffer> {
 export async function readStore(slug: string, root: string = dataRoot()): Promise<Snapshot> {
   return parseSnapshot(await readBytes(storePath(root, slug)));
 }
-
-const stamp = (): string => new Date().toISOString().replace(/\.\d+Z$/, "Z");
 
 async function writeAll(path: string, flags: number, data: Buffer): Promise<void> {
   const fh = await open(path, flags | O_NOFOLLOW, 0o644);
