@@ -1,3 +1,4 @@
+import { isRecord } from "../guards";
 import {
   KINDS, MAX_LINE, NO_HEADER, VERSION,
   type Anchor, type Box, type Entry, type Header, type Parsed, type Range, type Snapshot, type StoreRecord,
@@ -14,7 +15,6 @@ type Obj = Record<string, unknown>;
 
 class Bad extends Error {}
 
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function str(d: Obj, key: string, empty = true): string {
   const v = d[key];
@@ -28,7 +28,7 @@ function hex(d: Obj, key: string, pattern: RegExp, width: number): string {
 }
 function obj(d: Obj, key: string): Obj {
   const v = d[key];
-  if (!isObj(v)) throw new Bad(`${key} must be an object`);
+  if (!isRecord(v)) throw new Bad(`${key} must be an object`);
   return v;
 }
 function num(v: unknown): number {
@@ -137,7 +137,7 @@ function lineObject(line: Uint8Array): Obj | null {
   if (line.length > MAX_LINE) return null;
   try {
     const value: unknown = JSON.parse(decoder.decode(line));
-    return isObj(value) ? value : null;
+    return isRecord(value) ? value : null;
   } catch {
     return null;
   }
@@ -172,7 +172,7 @@ export function parseSnapshot(data: Uint8Array): Snapshot {
 /** The `anchor` of a published review item or suggestion (a text anchor has `text_sha`, a figure's
  *  has `crop_sha`), or null when it is not exactly one. */
 export function readAnchor(container: unknown, text: boolean): Anchor | null {
-  if (!isObj(container)) return null;
+  if (!isRecord(container)) return null;
   try {
     return anchor({ anchor: container }, text);
   } catch (e) {

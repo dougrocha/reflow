@@ -1,3 +1,4 @@
+import { isRecord } from "../guards";
 import { randomBytes } from "node:crypto";
 import { fold } from "./fold";
 import {
@@ -32,7 +33,6 @@ export type Request =
   | { choice: "reattach"; rev: string; item: string };
 
 type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const bad = (error: string): Conflict => conflict(400, error);
 const MAX_FINDINGS = 64;
 
@@ -45,7 +45,7 @@ function text(body: Obj, key: string): string | Conflict {
   const v = body[key];
   return typeof v === "string" && v !== "" ? v : bad(`${key} must be a non-empty string.`);
 }
-const isConflict = (x: unknown): x is Conflict => isObj(x) && (x as Obj).ok === false;
+const isConflict = (x: unknown): x is Conflict => isRecord(x) && (x as Obj).ok === false;
 
 /** The decision's fields, by the `choice` the body names. */
 export function parseRequest(body: Obj): { ok: true; request: Request } | Conflict {
@@ -109,7 +109,7 @@ export function parseRequest(body: Obj): { ok: true; request: Request } | Confli
         return typeof now === "string" ? { ok: true, request: { choice, target: target as TextTarget, now } } : bad("now must be a string.");
       }
       const a = body.alt;
-      if (!isObj(a) || only(a, "text", "decorative") || typeof a.text !== "string" || typeof a.decorative !== "boolean") {
+      if (!isRecord(a) || only(a, "text", "decorative") || typeof a.text !== "string" || typeof a.decorative !== "boolean") {
         return bad("alt must be {text, decorative}.");
       }
       return { ok: true, request: { choice, target: target as AltTarget, alt: { text: a.text, decorative: a.decorative } } };
