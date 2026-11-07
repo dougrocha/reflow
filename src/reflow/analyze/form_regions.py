@@ -1,4 +1,4 @@
-"""Where a page's text was not read, and what a targeted reread of it should be asked (#253).
+"""Where a page's text was not read, and what a targeted reread of it should be asked.
 
 Whole-page transcription can drop a form's small field labels, and OCR can miss a band of them
 outright: on a scan of the ADA dental claim form, Tesseract reads fields 1 to 23 and the rows
@@ -27,22 +27,23 @@ field numbers missing from the page's sequence that fall inside it (`expected`),
 its rules make, and the controls the rules found inside it.
 
 Bounds. A region taller than MAX_SHARE of the page is not read (`too-large`): a band that
-size is a whole form, which the issue's table-collapse failure shows a model reads worse than
-its parts. At most MAX_PER_PAGE regions per page and `max_regions` per document, the gaps with
+size is a whole form, which a model reads worse than its parts (it collapses the form into a
+table). At most MAX_PER_PAGE regions per page and `max_regions` per document, the gaps with
 the most unread glyphs first; the rest are `budget`.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from reflow import geometry
 from reflow.analyze import scan_rules
-from reflow.model import BBox, Document, PageInfo, Role, Source
+from reflow.model import FACT_OCR_PAGE, BBox, Document, PageInfo, Role, Source
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -99,6 +100,9 @@ class Region:
     inked: int = 0                  # of those cells, the ones that hold ink, read or not
     controls: tuple[Control, ...] = ()
 
+    def crop_box(self, page_size: tuple[float, float]) -> BBox:
+        return self.bbox
+
 
 @dataclass(frozen=True)
 class Skip:
@@ -125,7 +129,7 @@ class Text:
 
 def origin(info: PageInfo, ocr_nodes: bool) -> Origin | None:
     """Where the page's text came from, or None for a born-digital page's own text."""
-    if any(f.code in ("ocr-page", "ocr-band-missing") for f in info.facts):
+    if any(f.code in (FACT_OCR_PAGE, "ocr-band-missing") for f in info.facts):
         return Origin.OCR
     if ocr_nodes:
         return Origin.OCR_LAYER
@@ -133,11 +137,6 @@ def origin(info: PageInfo, ocr_nodes: bool) -> Origin | None:
 
 
 # -- geometry ---------------------------------------------------------------------------------
-
-
-def _union(boxes: Iterable[BBox]) -> BBox:
-    xs0, ys0, xs1, ys1 = zip(*boxes, strict=True)
-    return (min(xs0), min(ys0), max(xs1), max(ys1))
 
 
 def _covered(glyph: BBox, texts: Sequence[Text]) -> bool:
@@ -212,7 +211,7 @@ def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox]
     rows = {g: _band(g, rules) for g in unread}
     lines = [g for g in _groups(unread, lambda a, b: rows[a] == rows[b] and _same_line(a, b))
              if len(g) >= 2]
-    boxes = {_union(line): line for line in lines}
+    boxes = {geometry.union(line): line for line in lines}
     out = []
     bands = {b: _band(b, rules) for b in boxes}
     for group in _groups(list(boxes), lambda a, b: bands[a] == bands[b] and _same_gap(a, b)):
@@ -220,7 +219,7 @@ def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox]
         if count < MIN_GLYPHS or max(len(boxes[b]) for b in group) < MIN_LINE:
             continue
         heights = sorted(b[3] - b[1] for b in group)
-        out.append(_Gap(_union(group), count, heights[len(heights) // 2]))
+        out.append(_Gap(geometry.union(group), count, heights[len(heights) // 2]))
     return out
 
 
@@ -262,7 +261,7 @@ def _cells(box: BBox, survey: scan_rules.Survey) -> list[BBox]:
 def _inked(cells: Sequence[BBox], glyphs: Sequence[BBox]) -> int:
     """How many of the cells hold a glyph, read or not."""
     letters = [g for g in glyphs if MIN_GLYPH <= g[3] - g[1] <= MAX_GLYPH]
-    return sum(any(_inside(g, c) for g in letters) for c in cells)
+    return sum(any(geometry.centre_in(g, c) for g in letters) for c in cells)
 
 
 def _whole_lines(box: BBox, texts: Sequence[Text]) -> BBox:
@@ -275,12 +274,7 @@ def _whole_lines(box: BBox, texts: Sequence[Text]) -> BBox:
     return (x0, y0, x1, y1)
 
 
-def _inside(inner: BBox, outer: BBox) -> bool:
-    cx, cy = (inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2
-    return outer[0] <= cx <= outer[2] and outer[1] <= cy <= outer[3]
-
-
-def _lines(texts: Sequence[Text]) -> tuple[str, ...]:
+def text_lines(texts: Sequence[Text]) -> tuple[str, ...]:
     """The texts as lines of words, top to bottom, each left to right."""
     lines: list[list[Text]] = []
     for t in sorted(texts, key=lambda t: (t.bbox[1], t.bbox[0])):
@@ -299,7 +293,6 @@ def _lines(texts: Sequence[Text]) -> tuple[str, ...]:
 
 
 def field_ids(texts: Sequence[Text]) -> list[tuple[str, BBox]]:
-    """Each numbered field label the page's text holds, with its box."""
     out = []
     for t in texts:
         for m in FIELD_ID.finditer(t.text):
@@ -348,7 +341,7 @@ def route_page(number: int, size: tuple[float, float], source: Origin,
             plain.append((gap.bbox, gap))
     found: list[tuple[BBox, Task, int, tuple[int, int], str]] = []
     for row in rows.values():
-        box = _union(cell for _, cell in row)
+        box = geometry.union(cell for _, cell in row)
         count = sum(g.glyphs for g, _ in row)
         cells = _cells(box, survey)
         columns = len(cells)
@@ -367,7 +360,7 @@ def route_page(number: int, size: tuple[float, float], source: Origin,
         box = _whole_lines(box, texts)
         box = (max(0.0, box[0] - PAD), max(0.0, box[1] - PAD),
                min(width, box[2] + PAD), min(height, box[3] + PAD))
-        if any(_inside(box, r.bbox) or _inside(r.bbox, box) for r in regions):
+        if any(geometry.centre_in(box, r.bbox) or geometry.centre_in(r.bbox, box) for r in regions):
             continue
         if box[3] - box[1] > MAX_SHARE * height:
             skips.append(Skip(number, "too-large", box))
@@ -376,9 +369,9 @@ def route_page(number: int, size: tuple[float, float], source: Origin,
                          if span[1] - 1 <= (box[1] + box[3]) / 2 <= span[3] + 1)
         if expected:
             why += f"; field numbers {expected[0]}–{expected[-1]} are missing from the page"
-        known = _lines([t for t in texts if _inside(t.bbox, box) and t.text.strip()])
+        known = text_lines([t for t in texts if geometry.centre_in(t.bbox, box) and t.text.strip()])
         controls = tuple(Control(c.shape.value, c.bbox, c.cells) for c in survey.candidates
-                         if _inside(c.bbox, box))
+                         if geometry.centre_in(c.bbox, box))
         regions.append(Region(number, box, task, source, why, count, known, expected,
                               columns, inked, controls))
     for extra in regions[MAX_PER_PAGE:]:
@@ -436,7 +429,7 @@ def route(doc: Document, read: Callable[[int], PageRead],
     sizes = {p.number: p.width * p.height for p in doc.pages}
     pictures: dict[int, list[BBox]] = {}
     for n in doc.root.walk():
-        # An unread figure is text OCR doubted (layout._figure_node): its ink is what is sought.
+        # An unread figure is text OCR doubted (figures.figure_node): its ink is what is sought.
         if n.role in (Role.FIGURE, Role.ARTIFACT) and n.page and n.bbox and \
                 not n.attrs.get("unread") and \
                 (n.bbox[2] - n.bbox[0]) * (n.bbox[3] - n.bbox[1]) < MAX_PICTURE * sizes[n.page]:

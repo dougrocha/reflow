@@ -2,7 +2,10 @@
 
 from reflow.analyze.blocks import Block
 from reflow.analyze.headings import heading_decision, join_wrapped_headings
+from reflow.analyze.layout import analyze
 from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
+from reflow.model import Role
 import pytest
 from dataclasses import replace
 
@@ -10,6 +13,12 @@ from dataclasses import replace
 def line(top, text, *, size=10.0, bold=False, x0=72.0, width=200.0):
     return Line(page=1, bbox=(x0, top, x0 + width, top + 10), text=text, size=size,
                 bold=bold, italic=False, font="Helvetica")
+
+
+def roles_on_a_page(*lines):
+    """The roles analyze gives the lines of one page, artifacts left out."""
+    page = PageContent(1, 612, 792, list(lines), [])
+    return [(n.role, n.text) for n in analyze([page]) if n.role != Role.ARTIFACT]
 
 
 def heading(blocks, index=0, body=10.0):
@@ -124,13 +133,9 @@ def test_a_heading_followed_by_a_sentence_is_still_a_heading():
     "Section 4: Evaluation",
 ])
 def test_numbered_section_heading_is_not_emitted_as_the_document_title(text):
-    from reflow.analyze.layout import _block_node
-    from reflow.model import Role
+    body = [line(130 + 12 * i, "Proposals are scored on the criteria in this section.") for i in range(6)]
 
-    block = Block([line(100, text, size=15.0)])
-    node = _block_node(block, [block], 1, 10.0, {(15.0, False): 1}, 0)
-
-    assert node.role == Role.H2
+    assert roles_on_a_page(line(100, text, size=15.0), *body)[0] == (Role.H2, text)
 
 
 def test_overlapping_small_brand_text_does_not_split_a_wrapped_display_title():
@@ -561,21 +566,18 @@ def test_a_capitals_line_at_the_margin_or_in_a_ruled_box_is_not_a_section_title(
     assert heading_decision(centred, 10.3, [centred, text], [box])[0] is None
 def test_a_callout_label_is_a_note_not_a_heading():
     # p17 p25 and p94: "TIP" set at 9.2 pt, 1.15x body text, over the paragraph it labels
-    from reflow.analyze.layout import _block_node
-    from reflow.model import Role
     tip = Block([line(100, "TIP", size=9.2, bold=True)])
     text = Block([line(112, "Use the worksheet to check your figures before you file.", size=8.0)])
-    blocks = [tip, text]
-    assert heading(blocks, body=8.0) is None
-    assert _block_node(tip, blocks, 1, 8.0, {}, 0).role == Role.NOTE
+    assert heading([tip, text], body=8.0) is None
+    assert roles_on_a_page(line(100, "TIP", size=9.2, bold=True),
+                           line(112, "Use the worksheet to check your figures before you file.", size=8.0))[0] \
+        == (Role.NOTE, "TIP")
 
 
 def test_a_callout_label_with_a_colon_is_a_note():
-    from reflow.analyze.layout import _block_node
-    from reflow.model import Role
-    caution = Block([line(100, "CAUTION:", size=9.2, bold=True)])
-    text = Block([line(112, "Keep a copy of every form you send to the IRS.", size=8.0)])
-    assert _block_node(caution, [caution, text], 1, 8.0, {}, 0).role == Role.NOTE
+    nodes = roles_on_a_page(line(100, "CAUTION:", size=9.2, bold=True),
+                            line(112, "Keep a copy of every form you send to the IRS.", size=8.0))
+    assert nodes[0] == (Role.NOTE, "CAUTION:")
 
 
 def test_a_title_case_word_is_not_a_callout_label():
@@ -589,7 +591,7 @@ def test_a_title_case_word_is_not_a_callout_label():
     "LINE 11", "LINE 1a LINE 2", "LINE33", "J. LI N E 24a", "LINE 25 LINE 28 LINE 33",
     "Insured\u2019s name (LINE 4)", "ID number (LINE 1a)"])
 def test_the_label_of_a_line_of_a_form_is_text_not_a_heading(text):
-    # az-claim-form-instruction-booklet p3 and p4 (#281): the red "LINE 11" labels beside the
+    # az-claim-form-instruction-booklet p3 and p4: the red "LINE 11" labels beside the
     # picture of a claim form and in the list under it, bold and set large, as OCR reads them
     label = Block([line(100, text, size=14.0, bold=True)])
     body = Block([line(130, "Your diagnosis, found on the statement from your provider.", size=10.0)])
@@ -648,7 +650,7 @@ def test_a_chapter_numeral_with_body_text_under_it_is_not_joined():
     assert len(joined([numeral, text], body=8.0)) == 2
 
 
-# --- L7: #22, #24, #28 ---------------------------------------------------------------------
+# --- stacked titles, bold sentences, index letters ---------------------------------------------------------------------
 
 def test_a_part_title_stacked_in_a_narrow_column_is_a_heading():
     # p17 p94: "Standard / Deduction, / Itemized / Deductions, and / Other / Deductions" at 17.5 pt
@@ -715,13 +717,13 @@ def test_a_single_letter_heading_without_an_index_marker_keeps_the_stack_level()
 
 def _outline(items):
     """Run fix_heading_levels over (natural level, page, text, label_caps) and return the levels."""
-    from reflow.analyze.constants import HEADING_ROLES
+    from reflow.model import HEADING_BY_LEVEL
     from reflow.analyze.headings import fix_heading_levels
     from reflow.model import Node
-    nodes = [Node(HEADING_ROLES[level - 1], page=page, text=text, attrs={"label_caps": True} if caps else {})
+    nodes = [Node(HEADING_BY_LEVEL[level - 1], page=page, text=text, attrs={"label_caps": True} if caps else {})
              for level, page, text, caps in items]
     fix_heading_levels(nodes)
-    return [HEADING_ROLES.index(n.role) + 1 for n in nodes]
+    return [HEADING_BY_LEVEL.index(n.role) + 1 for n in nodes]
 
 
 def test_a_bold_caps_label_under_a_numbered_section_ranks_one_level_below_it():
@@ -867,7 +869,7 @@ def test_a_heavy_ocr_line_with_a_doubtful_word_is_not_a_heading():
 
 
 def test_a_heavy_line_its_text_refuses_keeps_its_ink_cue_for_review_and_its_rank():
-    # #154: naca's bold head "APPARATU A D PROCEDUR E", which a sure reading contradicts, may not
+    # naca's bold head "APPARATU A D PROCEDUR E", which a sure reading contradicts, may not
     # be navigation, but the reviewer must still be told it looks like a heading (refused_ink).
     # A size heading the gate refuses still ranks its style: the levels follow the type, not how
     # well OCR read it.
@@ -950,7 +952,7 @@ def test_an_unranked_style_takes_the_level_of_the_ranked_style_closest_in_size()
 
 
 def test_a_section_number_line_that_holds_the_title_is_a_heading():
-    # legislation p34 (#223): OCR reads the justified row as two lines, and the added section's
+    # legislation p34: OCR reads the justified row as two lines, and the added section's
     # body, opened by its printed label, sits beside the title on the same row.
     title = Block([line(745, "Sec. 25A.00111.", size=11.0, x0=124, width=80),
                    line(745, "JUDGE'S EXPENSES; OFFICIAL DUTIES.", size=11.0, x0=215, width=270)])
@@ -959,7 +961,7 @@ def test_a_section_number_line_that_holds_the_title_is_a_heading():
 
 
 def test_a_section_number_line_that_opens_an_amendment_sentence_is_not_a_heading():
-    # legislation p5 and p24 (#223): the SECTION line holds no title.
+    # legislation p5 and p24: the SECTION line holds no title.
     opener = Block([line(300, "SECTION 6. Section 30.015(a), Civil Practice and Remedies",
                          size=11.0, x0=124, width=420),
                     line(323, "Code, is amended to read as follows:", size=11.0, x0=78, width=250)])
@@ -967,7 +969,7 @@ def test_a_section_number_line_that_opens_an_amendment_sentence_is_not_a_heading
 
 
 def test_a_section_title_wrapped_onto_the_next_row_is_one_heading():
-    # legislation p30 (#223): the title runs to the row's end, and its last word is the next row,
+    # legislation p30: the title runs to the row's end, and its last word is the next row,
     # beside the body's printed label.
     top = Block([line(792, "Sec. 25A.0041.", x0=123, width=80),
                  line(792, "RULES RELATED TO JURISDICTIONAL", x0=215, width=330)])

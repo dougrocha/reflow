@@ -15,7 +15,7 @@ intersections, the grouping of cells into tables, the text of a cell) is pdfplum
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from pdfplumber.table import (
@@ -85,6 +85,22 @@ class RuledFinder(TableFinder):
             self.settings.intersection_y_tolerance)
         self.cells = cells_of(self.intersections)
         self.tables = [Table(self.page, group) for group in cells_to_tables(self.cells)]
+
+
+def wider_rule_groups(edges: Iterable[Mapping[str, Any]], bbox: tuple[float, float, float, float]
+                      ) -> list[tuple[float, float, list[Mapping[str, Any]]]]:
+    """The groups of three or more horizontal rules that span a table of box `bbox` and run
+    further out than it does, as (left, right, rules), the largest group first: where a
+    borderless outside column may sit (ruled._complete_open_sides)."""
+    x0, top, x1, bottom = bbox
+    groups: dict[tuple[float, float], list[Mapping[str, Any]]] = {}
+    for rule in edges:
+        if (rule.get("orientation") == "h" and top - 1 <= rule["top"] <= bottom + 1
+                and rule["x0"] <= x0 + 1 and rule["x1"] >= x1 - 1):
+            groups.setdefault((round(rule["x0"], 1), round(rule["x1"], 1)), []).append(rule)
+    return [(left, right, group)
+            for (left, right), group in sorted(groups.items(), key=lambda item: -len(item[1]))
+            if len(group) >= 3 and not (left >= x0 - 1 and right <= x1 + 1)]
 
 
 def find_ruled_tables(page: Any, settings: Any = None) -> list[Table]:

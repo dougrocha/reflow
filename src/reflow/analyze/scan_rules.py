@@ -31,7 +31,8 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from PIL import ImageChops, ImageFilter
 from PIL.Image import Resampling, Transpose
 
-from reflow.analyze.forms import ABOVE_GAP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
+from reflow import geometry
+from reflow.analyze.constants import ABOVE_GAP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
 from reflow.model import BBox
 
 if TYPE_CHECKING:
@@ -110,13 +111,12 @@ LEADER_TOKEN = re.compile(r"[.…·•_\-–]+")
 # What OCR reads an empty checkbox square as: a token made only of these.
 BOX_GLYPHS = re.compile(r"[\[\]|()Oo0D£¢©®]{1,2}")
 ROUND_NOISE = "OoDQ0"  # what OCR makes of a ring
-MARKER = "□"       # matches forms.OPTION_MARKER, so the planner splits the row's labels
+MARKER = "□"       # matches constants.OPTION_MARKER, so the planner splits the row's labels
 if not (OPTION_MARKER.fullmatch(MARKER)):
     raise RuntimeError('scan_rules: expected OPTION_MARKER.fullmatch(MARKER)')
 
 
 class Shape(StrEnum):
-    """What the rules saw."""
     UNDERLINE = "underline"   # a free horizontal rule with blank space above it
     CELL = "cell"             # the blank strip of a ruled cell under (or beside) its caption
     COMB = "comb"             # a run of equal adjacent boxes for single characters
@@ -344,11 +344,6 @@ def _inset(box: BBox, d: float) -> BBox:
     return box[0] + d, box[1] + d, box[2] - d, box[3] - d
 
 
-def _centre_in(line: Line, box: BBox) -> bool:
-    return (box[0] <= (line.x0 + line.x1) / 2 <= box[2]
-            and box[1] <= (line.top + line.bottom) / 2 <= box[3])
-
-
 class _Box(NamedTuple):
     """A closed rectangle of rules: two horizontals and the verticals between them."""
     bbox: BBox   # the sides' centre lines
@@ -391,7 +386,6 @@ class _Page:
         self.leaders = [l for l in lines if not l.rotated and LEADER.fullmatch(l.text)]
 
     def ink(self, box: BBox) -> float:
-        """The share of dark pixels in `box`."""
         x0, y0, x1, y1 = _px(box)
         if x1 <= x0 or y1 <= y0:
             return 0.0
@@ -813,8 +807,8 @@ def _blank_boxes(page: _Page, boxes: list[_Box], used: set[_Box], number: int
         # OCR reads a pale comb's dividers as text ("[ITTTITTT1]"): a line counts as printed
         # only when there is ink under it.
         inner = _inset(box.bbox, 1.5)
-        printed = [l for l in page.lines if _centre_in(l, box.bbox)
-                   and page.ink(_clip(l.bbox, inner)) > BLANK]
+        printed = [l for l in page.lines if geometry.centre_in(l.bbox, box.bbox)
+                   and page.ink(geometry.intersection(l.bbox, inner)) > BLANK]
         area, caption = _after_caption(box.bbox, [l for l in page.lines if l not in printed],
                                        PREFIX)
         ink = box.ink if caption is None else page.ink(_inset(area, 1.5))
@@ -840,10 +834,6 @@ def _blank_boxes(page: _Page, boxes: list[_Box], used: set[_Box], number: int
     return out
 
 
-def _clip(a: BBox, b: BBox) -> BBox:
-    return max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
-
-
 def _in_table(box: _Box, boxes: list[_Box], page: _Page) -> bool:
     """Most of the box's column holds printed text: an empty cell of a table, not a column of
     blanks to fill in (with at most a heading over it)."""
@@ -853,7 +843,7 @@ def _in_table(box: _Box, boxes: list[_Box], page: _Page) -> bool:
             if o not in seen:
                 seen.add(o)
                 column.append(o)
-    texted = sum(any(_centre_in(l, o.bbox) for l in page.lines) for o in column[1:])
+    texted = sum(any(geometry.centre_in(l.bbox, o.bbox) for l in page.lines) for o in column[1:])
     return texted > 1 and texted >= len(column) - 1 - texted
 
 
@@ -889,7 +879,7 @@ def _cells(page: _Page, boxes: list[_Box], claims: _Claims, number: int) -> list
             if _px(cell) in seen or x1 - x0 < MIN_UNDERLINE:
                 continue
             seen.add(_px(cell))
-            inside = [l for l in page.lines if _centre_in(l, cell)]
+            inside = [l for l in page.lines if geometry.centre_in(l.bbox, cell)]
             # The strip is under the caption's own column of text, the words of its first row
             # that follow on from `x`; text further right in the same cell (the "Check here"
             # note beside the I-9's additional information) ends the strip there.
@@ -1009,7 +999,7 @@ def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box]
             joined = rule in page.dashed or rule in page.dotted
             if any(l.top < rule.a - 2 and l.bottom > bbox[1] + 2 and l.x0 < bbox[2]
                    and l.x1 > bbox[0] and not LEADER.fullmatch(l.text) and l is not caption
-                   and (not joined or page.ink(_clip(l.bbox, (*bbox[:3], rule.a - 1))) > BLANK)
+                   and (not joined or page.ink(geometry.intersection(l.bbox, (*bbox[:3], rule.a - 1))) > BLANK)
                    for l in page.lines):
                 doubts.add(Doubt.TEXT_INSIDE)
             if caption is None and not any(
@@ -1055,17 +1045,7 @@ def _after_caption(area: BBox, lines: Sequence[Line], reach: float
 _RANK = {Shape.SQUARE: 0, Shape.CIRCLE: 0, Shape.COMB: 1, Shape.CELL: 2, Shape.UNDERLINE: 3}
 
 
-def _overlap(a: BBox, b: BBox) -> float:
-    w = min(a[2], b[2]) - max(a[0], b[0])
-    h = min(a[3], b[3]) - max(a[1], b[1])
-    if w <= 0 or h <= 0:
-        return 0.0
-    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])  # noqa: E731
-    return w * h / (area(a) + area(b) - w * h)
-
-
 def _inside(a: BBox, b: BBox, share: float = 0.8) -> bool:
-    """At least `share` of a's area lies in b."""
     w = min(a[2], b[2]) - max(a[0], b[0])
     h = min(a[3], b[3]) - max(a[1], b[1])
     return w > 0 and h > 0 and w * h >= share * (a[2] - a[0]) * (a[3] - a[1])
@@ -1111,7 +1091,7 @@ def _propose(scan: _Page, page: int) -> list[Candidate]:
     # One place, one candidate: the surest, then the most specific shape.
     kept: list[Candidate] = []
     for c in sorted(found, key=lambda c: (len(c.doubts), _RANK[c.shape])):
-        if all(_overlap(c.bbox, k.bbox) < 0.5 for k in kept):
+        if all(geometry.iou(c.bbox, k.bbox) < 0.5 for k in kept):
             kept.append(c)
     # A ruled cell that holds an underline is the same blank, drawn larger: the underline is
     # the tighter one.
@@ -1129,7 +1109,7 @@ def scrub(lines: Sequence[Line], candidates: Sequence[Candidate]) -> list[Line]:
     OCR reads a checkbox square as ("O", "]", "[") and leader dots before an underline, so the
     form rules can bind the captions. Lines that touch no candidate come back unchanged.
 
-    A row's square glyphs become MARKER, which forms.OPTION_MARKER splits the row's option
+    A row's square glyphs become MARKER, which OPTION_MARKER splits the row's option
     labels at, when there are as many of them as squares on the row; a line made only of
     leader dots (or the dash between a comb's runs) just left of a candidate is dropped, as is
     a scrap of dots and box glyphs ("- o") right before a square."""

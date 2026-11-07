@@ -1,4 +1,4 @@
-"""OCR word grades on the tree and in the outputs (#83): text_evidence.flag_ocr_marks, the review
+"""OCR word grades on the tree and in the outputs: text_evidence.flag_ocr_marks, the review
 items of its page facts, the page note, data-source, the passages' doubtful ranges, the title."""
 
 import json
@@ -12,6 +12,7 @@ from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 from reflow.render import html as render
+from reflow.render.chunks import ocr_note
 from reflow.render.passages import passages
 from reflow.render.site import render_html
 
@@ -161,15 +162,15 @@ def test_the_page_note_says_what_ocr_did():
     band = Fact("ocr-page", Source.OCR, "", {"reason": "textless-band"})
     omitted = Fact("ocr-words-omitted", Source.OCR, "", {"count": 3, "region_boxes": []})
     one = Fact("ocr-words-omitted", Source.OCR, "", {"count": 1, "region_boxes": []})
-    note = render.ocr_note(PageInfo(1, 1, 1, facts=[ocr_page, omitted]), True)
+    note = ocr_note(PageInfo(1, 1, 1, facts=[ocr_page, omitted]), True)
     assert note == ('<p class="ocr-note" role="note" data-generated>Text on this page was read '
                     'by OCR. 3 words it could not read are not shown; see the original page.</p>')
-    assert "1 word it could not read is not shown" in render.ocr_note(
+    assert "1 word it could not read is not shown" in ocr_note(
         PageInfo(1, 1, 1, facts=[ocr_page, one]), True)
-    assert "Part of the text" in render.ocr_note(PageInfo(1, 1, 1, facts=[band]), True)
-    assert "comes from an OCR layer in the PDF and was not checked" in render.ocr_note(
+    assert "Part of the text" in ocr_note(PageInfo(1, 1, 1, facts=[band]), True)
+    assert "comes from an OCR layer in the PDF and was not checked" in ocr_note(
         PageInfo(1, 1, 1), True)
-    assert render.ocr_note(PageInfo(1, 1, 1), False) == ""
+    assert ocr_note(PageInfo(1, 1, 1), False) == ""
 
 
 def test_the_note_follows_the_page_label(tmp_path):
@@ -177,7 +178,7 @@ def test_the_note_follows_the_page_label(tmp_path):
         node("Read by OCR", (72, 100, 300, 112), source=Source.OCR, ocr="graded")])),
         pages=[PageInfo(1, 612, 792, facts=[Fact("ocr-page", Source.OCR, "", {})])],
         meta={"lang": "en"})
-    render_html(doc, "T", tmp_path)
+    render_html(doc, "T", tmp_path, page_widths=(800,))
     chunk = (tmp_path / "chunks/0001.html").read_text()
     label = chunk.index('class="pg-label"')
     note = chunk.index('class="ocr-note"')
@@ -204,10 +205,10 @@ def test_a_doubtful_lead_is_no_title_and_an_ocr_lead_makes_the_candidate_ocr():
     doc = doc_of(lead, heading)
     words = page_words(word("Report", (0, 0, 60, 20)), word("for", (65, 0, 90, 20), Grade.DOUBT))
     flag_ocr_marks(doc, evidence({1: words}))
-    joined = title._heading_candidate(heading, "heading", lead)
+    joined, alone = [c for c in title.candidates(doc.root.children, None, None, "doc")
+                     if c.origin == "heading"]
     assert joined.ocr and joined.doubtful == "OCR is unsure of the word ‘for’"
     assert title.score(joined, [])[1] is not None
-    alone = title._heading_candidate(heading, "heading")
     assert alone.ocr and alone.doubtful is None
 
 
@@ -246,7 +247,7 @@ def test_an_omitted_word_a_crop_shows_leaves_the_page_error_and_one_outside_stay
 
 
 def test_a_heading_of_kept_layer_words_nothing_confirms_goes_through_the_lexical_gate():
-    # Sol's review of #147: a kept layer's unconfirmed words get no doubt mark, so a heading made
+    # A kept layer's unconfirmed words get no doubt mark, so a heading made
     # of them ("El B o") passed node_gate on any engine that hands the tree nodes. Its text is
     # judged as an ungraded layer's was; a heading of real words keeps its role.
     from dataclasses import replace

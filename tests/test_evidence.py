@@ -1,4 +1,4 @@
-"""The witness pass on a hand-built Run: the title from evidence and its fact (U18c)."""
+"""The witness pass on a hand-built Run: the title from evidence and its fact."""
 
 from pathlib import Path
 

@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  compareQueue, isFinished, listJobs, newJob, parseJob, prune, readJob, SLUG_RE, writeAtomic, writeJob,
+  isFinished, listJobs, newJob, parseJob, prune, readJob, writeAtomic, writeJob,
 } from "./record";
+import { SLUG_RE } from "../../pipelines";
 import { removeDir, tempDir } from "./testkit";
 
 let dir: string;
@@ -73,9 +74,9 @@ describe("the job record", () => {
     const b = newJob("b1", "ui", 50);
     const c = { ...newJob("c1", "ui", 100) };
     for (const j of [a, b, c]) await writeJob(dir, j);
-    const order = (await listJobs(dir)).map((j) => j.slug);
-    expect(order).toEqual([...[a, b, c]].sort(compareQueue).map((j) => j.slug));
-    expect(order[0]).toBe("b1");
+    const [first, ...rest] = (await listJobs(dir)).map((j) => j.id);
+    expect(first).toBe(b.id);
+    expect(rest).toEqual([a.id, c.id].sort());
   });
 
   test("prune keeps the newest finished jobs and every active one", async () => {

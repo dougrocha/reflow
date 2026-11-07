@@ -1,4 +1,4 @@
-"""The phase-next scaffold: Fact and Span round-trip, and the old JSON still loads."""
+"""Fact, Span and Node.fact: validation, the JSON round trip, and old JSON still loads."""
 
 import json
 

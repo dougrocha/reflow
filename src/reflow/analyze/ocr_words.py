@@ -1,4 +1,4 @@
-"""Two narrow OCR slips, and the reading the document's own evidence suggests for each (#99).
+"""Two narrow OCR slips, and the reading the document's own evidence suggests for each.
 
 OCR's reading stays the text: nothing here changes `node.text`. A suggestion is an `alt` on a
 `doubt` mark, which the reader shows as a doubtful word, and a review item, which shows what OCR
@@ -20,7 +20,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from reflow.extract.pages import PageContent
-from reflow.model import Document, Mark, Role, Source, mark_order
+from reflow import geometry
+from reflow.model import Document, Mark, Role, Source, is_ai_draft, mark_order
 
 WORD = re.compile(r"[^\W\d_]+")
 
@@ -80,7 +81,7 @@ def _evidence(nodes: Iterable) -> Iterable:
         attrs = node.attrs
         if (attrs.get("contents") or attrs.get("context")
                 or node.source in (Source.LLM, Source.ASSIST)
-                or attrs.get("provenance") == "ai-drafted"):
+                or is_ai_draft(node)):
             continue
         if node.role != Role.FIGURE:
             yield node
@@ -181,8 +182,8 @@ def _line_box(node, was: str, pages: Sequence[PageContent] | None) -> list[float
             for line in page.lines:
                 cx, cy = (line.bbox[0] + line.bbox[2]) / 2, (line.bbox[1] + line.bbox[3]) / 2
                 if x0 <= cx <= x1 and top <= cy <= bottom and was in line.text:
-                    return [round(v, 2) for v in line.bbox]
-    return [round(v, 2) for v in node.bbox] if node.bbox else []
+                    return geometry.rounded(line.bbox)
+    return geometry.rounded(node.bbox) if node.bbox else []
 
 
 def _place(node, s: Suggestion) -> None:

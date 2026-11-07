@@ -1,27 +1,15 @@
-import { stat } from "node:fs/promises";
-import { join } from "node:path";
-import { connection } from "next/server";
+import { builtAt } from "../published";
 import { buildsEnabled } from "./gate";
-import { crossSite, fail, json, notFound, readJsonObject } from "./http";
-import { isFinished, isJobId, type JobKind, type JobRecord } from "./record";
+import { crossSite, fail, json, notFound, perRequest, readJsonObject } from "../http";
+import { isFinished, isJobId } from "./record";
 import { getBuilds, type Builds } from "./system";
-import { parseBehind } from "./view";
+import { parseBehind, type JobKind, type JobRecord } from "./view";
 import { isVariantKey } from "../../pipelines";
 
 // The /api/builds routes, as functions of a Request. The route files are one line each. Every
 // handler but the probe first checks the gate (404 when off), then that the request is from this site.
 
 type Handler = (req: Request, b: Builds) => Promise<Response>;
-
-/** Make this a per-request handler, so the gate is read at request time and `next build` cannot
- *  bake a 404 into the route. Outside a Next request (the unit tests) there is nothing to wait for. */
-async function perRequest(): Promise<void> {
-  try {
-    await connection();
-  } catch (e) {
-    if (!(e instanceof Error && e.message.includes("outside a request scope"))) throw e;
-  }
-}
 
 async function guarded(req: Request, handler: Handler): Promise<Response> {
   await perRequest();
@@ -31,15 +19,9 @@ async function guarded(req: Request, handler: Handler): Promise<Response> {
   return handler(req, getBuilds());
 }
 
-/** When each document was last published: the modification time of public/docs/<slug>/manifest.json. */
+/** When each document was last published (null: not built). */
 async function builtTimes(b: Builds): Promise<Record<string, number | null>> {
-  const entries = await Promise.all(b.slugs().map(async (slug) => {
-    try {
-      return [slug, Math.round((await stat(join(b.docsRoot, slug, "manifest.json"))).mtimeMs)] as const;
-    } catch {
-      return [slug, null] as const;
-    }
-  }));
+  const entries = await Promise.all(b.slugs().map(async (slug) => [slug, await builtAt(b.docsRoot, slug)] as const));
   return Object.fromEntries(entries);
 }
 

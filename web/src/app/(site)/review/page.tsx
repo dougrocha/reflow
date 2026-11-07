@@ -7,7 +7,8 @@ import { EmptyState } from "@/components/app/empty-state";
 import { ReviewQueue } from "@/components/review/review-queue";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { documentSummaries } from "@/lib/documents";
-import { count } from "@/lib/review";
+import { plural } from "@/lib/format";
+import { overviewUrl } from "@/lib/urls";
 
 export const metadata = { title: "Review" };
 
@@ -60,10 +61,10 @@ export default async function ReviewPage() {
             <ul role="list" className="grid gap-2 sm:grid-cols-2">
               {clean.map((d) => (
                 <li key={d.slug} className="flex items-baseline justify-between gap-3 rounded-lg px-4 py-3 ring-1 ring-foreground/10">
-                  <Link href={`/docs/${d.slug}`} className="font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
+                  <Link href={overviewUrl(d.slug)} className="font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
                     {d.title}
                   </Link>
-                  <span className="shrink-0 type-small text-muted-foreground tabular-nums">{count(d.pages ?? 0, "page")}</span>
+                  <span className="shrink-0 type-small text-muted-foreground tabular-nums">{plural(d.pages ?? 0, "page")}</span>
                 </li>
               ))}
             </ul>
@@ -76,10 +77,10 @@ export default async function ReviewPage() {
               {notConverted.map((d) => (
                 <li key={d.slug} className="flex flex-col gap-2 rounded-lg px-4 py-3 ring-1 ring-foreground/10 sm:flex-row sm:items-center sm:justify-between">
                   <span className="flex flex-wrap items-baseline gap-x-3">
-                    <Link href={`/docs/${d.slug}`} className="font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
+                    <Link href={overviewUrl(d.slug)} className="font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
                       {d.title}
                     </Link>
-                    <Link href={`/docs/${d.slug}#audit`} className="type-small text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
+                    <Link href={`${overviewUrl(d.slug)}#audit`} className="type-small text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
                       Source audit<span className="sr-only"> for {d.title}</span>
                     </Link>
                   </span>

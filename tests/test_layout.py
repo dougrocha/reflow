@@ -4,7 +4,8 @@ import pytest
 
 from conftest import make_scan_pdf, make_text_pdf
 from reflow.analyze.blocks import Block, join_lines, join_wrapped, marker_of, visual_lines
-from reflow.analyze.layout import PUA_BULLETS, analyze
+from reflow.analyze.constants import PUA_BULLETS
+from reflow.analyze.layout import analyze
 from reflow.analyze.worksheets import worksheet_rows
 from reflow.extract.lines import SOFT_HYPHEN
 from reflow.extract.pages import PageContent, extract_pages
@@ -496,10 +497,9 @@ def test_sibling_headings_share_a_level():
     assert [n.role.value for n in nodes] == ["h2", "h3", "h4", "h4", "h3", "h4"]
 
 
-def test_continued_headings_are_artifacts(tmp_path):
+def test_a_continued_heading_becomes_a_context_paragraph(tmp_path):
     nodes = layout(tmp_path, [[(72, 100, 14, "CARDIOLOGY (continued)", "B"),
                                body(130, "Dr. Example, 1 Main St")]])
-    # Continued headings are emitted as a context paragraph, not as artifacts
     assert content(nodes) == [
         (Role.P, "Continued: Cardiology (continued from the previous page)"),
         (Role.P, "Dr. Example, 1 Main St")]
@@ -532,7 +532,7 @@ def test_continued_context_at_page_start_becomes_one_breadcrumb(tmp_path):
 
 
 def test_merge_context_flags_orphan_content():
-    from reflow.analyze.layout import merge_context
+    from reflow.analyze.breaks import merge_context
     from reflow.model import Node
     nodes = merge_context([Node(Role.P, page=3, text="CARDIOLOGY (continued)",
                                 attrs={"context": True}),
@@ -1410,7 +1410,7 @@ def test_a_table_atop_the_right_column_follows_the_left_column():
     # Budget p473: a page heading across both columns, then the left column's text; the right
     # column opens with a schedule continued from the page before. The table belongs after the
     # left column, not between the page heading and the left column's first paragraph.
-    from reflow.analyze.layout import _attach_tables
+    from reflow.analyze.placement import attach_tables
     from reflow.extract.tables.cells import TableData
     from reflow.model import Node
     heading = Node(Role.H2, page=1, bbox=(200, 40, 410, 56), text="DEPARTMENT OF HOMELAND SECURITY")
@@ -1419,34 +1419,34 @@ def test_a_table_atop_the_right_column_follows_the_left_column():
     right = Node(Role.P, page=1, bbox=(312, 300, 576, 330), text="Right column text")
     table = TableData(1, (312, 70, 576, 280), [["3200", "Obligated balance", "185", "98", "75"]] * 3,
                       method="aligned", header_rows=0)
-    nodes = _attach_tables([heading, *left, right], [table])
+    nodes = attach_tables([heading, *left, right], [table])
     assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == [
         heading.text, "Left 0", "Left 1", "Left 2", "table", "Right column text"]
 
 
 def test_a_table_under_a_heading_in_one_column_stays_under_it():
-    from reflow.analyze.layout import _attach_tables
+    from reflow.analyze.placement import attach_tables
     from reflow.extract.tables.cells import TableData
     from reflow.model import Node
     heading = Node(Role.H2, page=1, bbox=(36, 40, 300, 56), text="Schedule")
     after = Node(Role.P, page=1, bbox=(36, 300, 576, 330), text="After")
     table = TableData(1, (150, 70, 576, 280), [["3200", "Obligated balance", "185", "98", "75"]] * 3,
                       method="aligned", header_rows=0)
-    nodes = _attach_tables([heading, after], [table])
+    nodes = attach_tables([heading, after], [table])
     assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == ["Schedule", "table", "After"]
 
 
 def test_a_table_under_a_wide_title_stays_under_it_when_text_sits_beside_it():
     # Census p34: a title wider than its table, and a label to the right of the table (not an
     # earlier column): the table stays under its title.
-    from reflow.analyze.layout import _attach_tables
+    from reflow.analyze.placement import attach_tables
     from reflow.extract.tables.cells import TableData
     from reflow.model import Node
     title = Node(Role.H4, page=1, bbox=(53, 55, 320, 78), text="Title")
     beside = Node(Role.P, page=1, bbox=(331, 82, 370, 92), text="Beside")
     after = Node(Role.P, page=1, bbox=(57, 91, 381, 475), text="After")
     table = TableData(1, (153, 80, 319, 475), [["1984", "160.2"]] * 3, method="aligned", header_rows=0)
-    nodes = _attach_tables([title, beside, after], [table])
+    nodes = attach_tables([title, beside, after], [table])
     assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == [
         "Title", "table", "Beside", "After"]
 
@@ -1694,7 +1694,6 @@ def test_a_month_that_fails_the_weekday_arithmetic_is_still_published_as_printed
 
 
 def test_a_block_carries_its_lines_unicode_errors_to_the_review_queue():
-    from reflow.analyze.confidence import apply
     from reflow.extract.lines import Line
     from reflow.extract.pages import PageContent
     bad = Line(1, (40, 100, 240, 112), "ध्यान द यद आप", 11, False, False, "Mangal",
@@ -1784,7 +1783,7 @@ def test_scan_pictures_grouped_under_one_caption_keep_only_their_own_labels():
     assert "Section Two Overview" in flow and "Rd xa" in flow
 
 
-# Unread figures (#84): a pen region of the page scan is a crop with reflow's note, no alt to write.
+# Unread figures: a pen region of the page scan is a crop with reflow's note, no alt to write.
 def _unread_page(lines, regions, objects=None, words=None):
     from reflow.extract.scan import PageScan, ScannedObject
     objects = objects or (ScannedObject(SCAN_BOX, "text", (), 0.05),)
@@ -1842,7 +1841,7 @@ def test_a_read_line_inside_a_pen_region_stays_in_the_flow_by_position():
     assert order.index("Honorable President and Members of the Board") < order.index(Role.FIGURE)
 
 
-# Signatures (#85): a pen region on a short line or a ruling is a signature crop placed before it.
+# Signatures: a pen region on a short line or a ruling is a signature crop placed before it.
 def _role(bbox, text, conf=90):
     from reflow.extract.ocrwords import GradedWord
     from reflow.ingest.ocr_trust import Grade
@@ -1945,7 +1944,7 @@ def test_a_bold_line_on_a_scan_with_a_visible_ocr_layer_is_a_heading_too(tmp_pat
     assert any(f.code == "heading-from-ink" for f in head.facts)
 
 
-# --- form section bars (#163) ------------------------------------------------------------
+# --- form section bars ------------------------------------------------------------
 
 def _form_table():
     """A two-column form table: a bold bar over each half, regular field labels under them, and
@@ -1969,7 +1968,7 @@ def _form_table():
 
 
 def test_a_bold_bar_of_a_form_table_is_a_heading_in_its_cell():
-    from reflow.analyze.layout import mark_section_bars, table_node
+    from reflow.analyze.table_nodes import mark_section_bars, table_node
     table, lines = _form_table()
     mark_section_bars([table], {}, lines)
     node = table_node(table)
@@ -1983,16 +1982,16 @@ def test_a_bold_bar_of_a_form_table_is_a_heading_in_its_cell():
 
 
 def test_a_table_set_in_bold_has_no_bars():
-    from reflow.analyze.layout import mark_section_bars
+    from reflow.analyze.table_nodes import mark_section_bars
     table, lines = _form_table()
     lines = [replace(l, bold=True) for l in lines]
     mark_section_bars([table], {}, lines)
-    assert table.cell_attrs == {}
+    assert not table.bars and not table.bar_parts
 
 
 def test_a_row_of_column_headers_has_no_bars():
     """Bold headers each over one column of their table are not a form's section bars."""
-    from reflow.analyze.layout import mark_section_bars
+    from reflow.analyze.table_nodes import mark_section_bars
     from reflow.extract.lines import Line
     from reflow.extract.tables.cells import TableData
 
@@ -2005,4 +2004,4 @@ def test_a_row_of_column_headers_has_no_bars():
              line(12, 23, "Exam"), line(302, 23, "$0"), line(12, 35, "Lenses"), line(302, 35, "$10")]
     table = TableData(1, (10, 10, 600, 46), rows, grid=grid)
     mark_section_bars([table], {}, lines)
-    assert table.cell_attrs == {}
+    assert not table.bars and not table.bar_parts

@@ -1,4 +1,4 @@
-"""Evidence fusion: what other witnesses say about the heuristic tree (phase-next U20).
+"""Evidence fusion: what other witnesses say about the heuristic tree.
 
 The heuristic engine owns the text and the backbone of the tree (reading order, blocks,
 tables, figures). Other sources are *witnesses*: each one states, per page, what it saw,
@@ -12,18 +12,9 @@ and pages. It never rewrites the tree; it only:
     node has none: `alt` from a tag tree's /Alt, `scope` from /TH, link `spans` from link
     annotations, heading `level` from a bookmark that names the same text.
 
-Witnesses in this phase: the tag tree (reflow.extract.tags), Docling's nodes on hard pages
-(reflow.analyze.hybrid already has them), the bookmarks (headings only) and the link
-annotations (reflow.extract.links). Adding a witness is one class with `claims()`; no
-consumer changes.
-
-Usage (reflow.convert, after the engine produced `doc.root.children`):
-
-    witnesses = [w for w in (TagWitness.open(working), LinkWitness.open(working),
-                             DoclingWitness(docling_nodes)) if w is not None]
-    report = fuse(doc, witnesses)
-    confidence.apply(doc)                 # one writer of node.confidence
-    items = review.items(doc)             # one reader for review.json
+Witnesses: the tag tree (reflow.extract.tags) and the bookmarks (headings only). Adding a
+witness is one class with `claims()`; no consumer changes. Link annotations are not fused: they
+become spans (reflow.extract.links.attach_links). Docling's reading order is compared in reflow.analyze.order_evidence.
 """
 
 from __future__ import annotations
@@ -37,27 +28,20 @@ from reflow import geometry
 from reflow.analyze import title
 from reflow.analyze.marks import drop_emphasis
 from reflow.analyze.headings import fix_heading_levels, is_section_heading, is_sentence
-from reflow.text_quality import node_gate
+from reflow.text_quality import node_gate, squash
 from reflow.extract.claims import Claim, PageClaims, Witness
-from reflow.extract.links import LinkWitness
+from reflow.extract.links import attach_links, read_links
 from reflow.extract.pagecontent import reader_for
 from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
-from reflow.model import BBox, Document, Fact, Node, Role, Source
+from reflow.model import BBox, Document, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, HEADING_ROLES, Node, Role, Source
 
 if TYPE_CHECKING:
     from reflow.analyze.engine import Backbone
     from reflow.run import Run
 
-TITLE_ROLES = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
-
 # Two claims (or a claim and a node) are the same region when this share of the smaller box
 # lies in the larger (the hybrid engine's REPLACE_SHARE, which covers IoU >= 0.5).
 MATCH_SHARE = 0.5
-# Below this Kendall tau between the heuristic order and a witness' order, the page gets an
-# "order-disagreement" fact (#58). Calibrated in U24 against the contains_in_order xfails.
-ORDER_TAU_MIN = 0.6
-# A page with fewer matched regions than this has no order to compare.
-ORDER_MIN_REGIONS = 4
 
 
 @dataclass
@@ -72,7 +56,6 @@ class Match:
 class FusionReport:
     """What `fuse` did, for the conversion summary and the inspector."""
     pages_compared: int = 0
-    tau: dict[int, float] = field(default_factory=dict)          # page → order agreement
     facts: dict[str, int] = field(default_factory=dict)          # code → count appended
     filled: dict[str, int] = field(default_factory=dict)         # attr → count filled
 
@@ -81,16 +64,16 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     """What the PDF's own structure and the other engines say about the tree, as facts; and
     the title, chosen from the same evidence and written to `root.attrs["title"]`.
 
-    The title (reflow.analyze.title, #49): the metadata title, the first bookmark when it
+    The title (reflow.analyze.title): the metadata title, the first bookmark when it
     points at page 1, the top heading of the first page with headings, Docling's title and
     the file name are scored; the winner is the title, the root ledger says which one won
     (Fact "title", data.origin, which Summary.title_origin reads) and why a weak one is
     doubtful ("title-suspect"). A heading that wins becomes the tree's H1 and the headings
-    under it move up a level, as before; a metadata or bookmark title leaves the tree alone.
+    under it move up a level; a metadata or bookmark title leaves the tree alone.
 
     The tag tree and the bookmarks are then fused into the tree (`fuse`): facts on the nodes
     they confirm or dispute, and the alt text and header scopes they state. The link
-    annotations become inline spans. TODO(U20): the Docling witness."""
+    annotations become inline spans."""
     doc = run.doc
     bookmarks = read_bookmarks(run.working)   # pikepdf: no pdfium lock
     first = bookmarks[0].title if bookmarks and bookmarks[0].page == 1 else None
@@ -101,16 +84,16 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
         fix_heading_levels(doc.root.children)
     doc.root.attrs["title"] = choice.text
     doc.root.attrs["title_evidence"] = choice.evidence()
-    links = LinkWitness.open(run.working, reader=reader_for(run),
-                             scanned=run.cache.pop("links_scan", None))   # annotations → inline spans
-    if links is not None:
-        links.attach(doc.root.children, {p.number for p in doc.pages})
+    scanned, run.state.links_scan = run.state.links_scan, None
+    links = read_links(run.working, reader=reader_for(run), scanned=scanned)   # annotations → inline spans
+    if links:
+        attach_links(doc.root.children, links, {p.number for p in doc.pages})
     doc.root.facts += choice.facts
     doc.root.facts.append(Fact("title", Source.HEURISTIC, f"from the {choice.origin}",
                                {"origin": choice.origin, "score": round(choice.score, 2),
                                 "pages": choice.pages}))
     witnesses: list[Witness] = []
-    tagged = shared_tags(run)             # one bounded, failure-safe read, shared with #58
+    tagged = shared_tags(run)             # one bounded, failure-safe read, shared with order_evidence
     if tagged:
         tags = TagWitness(tagged)
         witnesses.append(tags)
@@ -133,7 +116,7 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
     if not choice.nodes:
         return None
     node = choice.nodes[-1]
-    if (not any(n is node for n in nodes) or node.role not in TITLE_ROLES
+    if (not any(n is node for n in nodes) or node.role not in HEADING_ROLES
             or is_section_heading(node.text)):
         return None
     if len(choice.nodes) > 1:
@@ -155,7 +138,7 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
     return node
 
 
-# Tagged headings (#43). A tag tree is believed about headings when, over the blocks it covers
+# Tagged headings. A tag tree is believed about headings when, over the blocks it covers
 # and has a role for, at least TAG_AGREE_SHARE sit in the same kind (heading or text) as ours,
 # it names a heading, and its headings are not all one level (when there are TAG_LEVELS_MIN or
 # more of them): a tree that tags everything /P, or every heading /H1, is an export default,
@@ -200,7 +183,7 @@ def _tag_pairs(doc: Document, tags) -> list[tuple[Node, Claim]]:
     by_page: dict[int, list[Node]] = {}
     for node in doc.root.children:
         if node.page is not None and node.bbox is not None and (
-                node.role in TITLE_ROLES or node.role == Role.P):
+                node.role in HEADING_ROLES or node.role == Role.P):
             by_page.setdefault(node.page, []).append(node)
     pairs = []
     for number in sorted(tags.pages()):
@@ -226,7 +209,6 @@ def _believe_tags(pairs: Sequence[tuple[Node, Claim]]) -> tuple[bool, str]:
     agree = sum(KIND.get(n.role) == KIND.get(c.role) for n, c in pairs)
     if agree < TAG_AGREE_SHARE * len(pairs):
         return False, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
-    levels = {c.attrs.get("level") for c in heading_claims if not c.attrs.get("generic")}
     if _flat(heading_claims):
         return True, f"the tag tree agrees with {agree} of {len(pairs)} blocks, but gives every heading the same level"
     return True, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
@@ -292,7 +274,7 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
     # re-levelled as the tags say.
     tagged: dict[object, set] = {}
     for node, claim in pairs:
-        if (id(node) in inside and node.role in TITLE_ROLES and KIND.get(claim.role) == "heading"
+        if (id(node) in inside and node.role in HEADING_ROLES and KIND.get(claim.role) == "heading"
                 and not claim.attrs.get("generic") and "style_level" in node.attrs):
             tagged.setdefault(node.attrs["style_level"], set()).add(claim.attrs.get("level"))
     gone: set[int] = set()
@@ -304,7 +286,7 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
         if node is title or id(node) in gone or id(node) not in inside:
             continue
         was = node.role
-        if (KIND.get(claim.role) == "heading" and was in TITLE_ROLES and len(covered[id(claim)]) == 1
+        if (KIND.get(claim.role) == "heading" and was in HEADING_ROLES and len(covered[id(claim)]) == 1
                 and len(tagged.get(node.attrs.get("style_level"), ())) == 1):
             continue
         if KIND.get(claim.role) == "heading":
@@ -317,7 +299,7 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
                     node.attrs.setdefault("why", []).append(
                         f"paragraph: {reason} (the tag tree has it as a heading)")
                 continue
-            # Nor a sentence: a flyer's offer tagged /H3 is not navigation (#159).
+            # Nor a sentence: a flyer's offer tagged /H3 is not navigation.
             if was == Role.P and is_sentence(node.text):
                 node.attrs.setdefault("why", []).append(
                     "paragraph: a sentence (the tag tree has it as a heading)")
@@ -335,18 +317,18 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
                     _join(parts)
                     gone.update(id(p) for p in parts[1:])
                     report.merged += len(parts) - 1
-            node.role = TITLE_ROLES[level - 1]
+            node.role = HEADING_BY_LEVEL[level - 1]
             drop_emphasis(node)
             if was == Role.P:
                 report.promoted += 1
             elif was != node.role:
                 report.releveled += 1
-        elif (claim.role == Role.P and was in TITLE_ROLES and not report.flat
+        elif (claim.role == Role.P and was in HEADING_ROLES and not report.flat
               and (node.attrs.get("font_size") or 0) <= TAG_BODY_SIZE * body
               and geometry.area(claim.bbox) <= TAG_WHOLE * geometry.area(node.bbox)):
             node.role = Role.P
             report.demoted += 1
-        if node.role in TITLE_ROLES:
+        if node.role in HEADING_ROLES:
             last = _level(node.role)
         if node.role != was:
             node.facts.append(Fact("tag-heading", Source.TAGS,
@@ -371,7 +353,7 @@ def _demote_body_lines(doc: Document, tags) -> int:
     title = next((n for n in nodes if n.role == Role.H1), None)
     by_page: dict[int, list[Node]] = {}
     for node in nodes:
-        if node.page is not None and node.bbox is not None and node.role in TITLE_ROLES \
+        if node.page is not None and node.bbox is not None and node.role in HEADING_ROLES \
                 and node is not title:
             by_page.setdefault(node.page, []).append(node)
     demoted = 0
@@ -380,7 +362,7 @@ def _demote_body_lines(doc: Document, tags) -> int:
         if claims is None or not by_page.get(number):
             continue
         for match in match_claims(by_page[number], claims.order):
-            node, text = match.node, " ".join((match.node.text or "").split())
+            node, text = match.node, squash(match.node.text or "")
             if not text[:1].islower():
                 continue            # a heading may open a list item; a continuation never starts in lower case
             for claim in match.claims:
@@ -424,7 +406,7 @@ def _join(parts: list[Node]) -> None:
     """Fold the blocks after the first into it: text joined, boxes united."""
     first = parts[0]
     kept = [p for p in parts if p.text]
-    text = " ".join(" ".join(p.text.split()) for p in kept)
+    text = " ".join(squash(p.text) for p in kept)
     first.join_inline(kept)
     first.set_text(text)
     merge_ocr(first, parts)
@@ -452,7 +434,7 @@ def outline_toc(doc: Document, bookmarks: list) -> int:
     the contents lists the headings. Returns the number matched."""
     headings: dict[int, list[Node]] = {}
     for node in doc.root.children:
-        if node.role in TITLE_ROLES and node.text and node.page is not None:
+        if node.role in HEADING_ROLES and node.text and node.page is not None:
             headings.setdefault(node.page, []).append(node)
     taken: set[int] = set()
     found: list[tuple[Node, object]] = []
@@ -469,7 +451,7 @@ def outline_toc(doc: Document, bookmarks: list) -> int:
     if len(usable) < OUTLINE_MIN or len(found) < OUTLINE_MATCH_SHARE * len(usable):
         return 0
     for node, bookmark in found:
-        node.attrs["outline"] = {"title": " ".join(bookmark.title.split()),
+        node.attrs["outline"] = {"title": squash(bookmark.title),
                                  "level": bookmark.level}
     doc.root.attrs["toc"] = "bookmarks"
     return len(found)
@@ -479,7 +461,7 @@ def match_claims(nodes: Sequence[Node], claims: Sequence[Claim]) -> list[Match]:
     """Pair each node that has a bbox with the claims covering it (share >= MATCH_SHARE of
     the smaller box). A claim may cover several nodes (a tagged /P the heuristics split in
     two) and a node several claims (two tagged /P the heuristics joined); both are kept, the
-    best (highest IoU) first. The order comparison (#58) works on the pairs."""
+    best (highest IoU) first. The order comparison works on the pairs."""
     matches = []
     boxes = [(claim, claim.bbox) for claim in claims]
     for node in nodes:
@@ -507,18 +489,9 @@ def match_claims(nodes: Sequence[Node], claims: Sequence[Claim]) -> list[Match]:
     return matches
 
 
-def order_agreement(nodes: Sequence[Node], matches: Sequence[Match],
-                    claims: Sequence[Claim]) -> float | None:
-    """Kendall tau between the heuristic order of the matched nodes and the witness' order
-    of their claims, or None with fewer than ORDER_MIN_REGIONS matched regions."""
-    # TODO(U20): rank nodes by position in `nodes`, claims by position in `claims`; count
-    # concordant and discordant pairs over the matched (node, claim) pairs; tau-b.
-    raise NotImplementedError("phase-next U20: evidence.order_agreement")
-
-
 # What a node is, for deciding whether a witness' role contradicts it. Roles in the same kind
 # agree: a heuristic paragraph under a tagged /Note, /Caption or /LI is not a disagreement.
-KIND = {**{r: "heading" for r in TITLE_ROLES}, Role.P: "text", Role.NOTE: "text",
+KIND = {**{r: "heading" for r in HEADING_ROLES}, Role.P: "text", Role.NOTE: "text",
         Role.CAPTION: "text", Role.LI: "text", Role.TABLE: "table", Role.FIGURE: "figure",
         Role.LIST: "list"}
 # A heading's level is compared after removing the document's usual offset between the
@@ -531,11 +504,11 @@ LEVEL_DOC_SHARE = 0.25
 
 
 def _level(role: Role) -> int | None:
-    return TITLE_ROLES.index(role) + 1 if role in TITLE_ROLES else None
+    return HEADING_LEVEL.get(role)
 
 
 def _fold(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return squash(text).casefold()
 
 
 def _outline_key(text: str) -> str:
@@ -569,7 +542,7 @@ def fuse(doc: Document, witnesses: Iterable[Witness], *,
         when that scope is "row" or "both" (Fact "tag-scope"); "col" is what the renderer
         assumes already.
     A node on a page where a trusted tag tree exists but that no claim covers gets "untagged".
-    The reading-order comparison (tau, "order-disagreement") belongs to #58 and is not run."""
+    The reading-order comparison is analyze.order_evidence's."""
     report = FusionReport()
     wanted = None if pages is None else set(pages)
     by_page: dict[int, list[Node]] = {}
@@ -707,10 +680,10 @@ _FILE_ALT = re.compile(r"^[\w\- .()]*\.(png|jpe?g|gif|bmp|tiff?|svg|webp|emf|wmf
 
 def useful_alt(alt: object) -> str | None:
     """The alt text if it says something: not empty, not a generic word ("image", "figure"),
-    not a file name, not "untitled" or "image 3". None otherwise."""
+    not a file name, not "untitled" or "image 3"."""
     if not isinstance(alt, str):
         return None
-    text = " ".join(alt.split())
+    text = squash(alt)
     plain = re.sub(r"[\W_]+", " ", text).strip().casefold()
     plain = re.sub(r"\s*\d+$", "", plain)         # "Image 3", "figure_12"
     if not plain or plain in JUNK_ALT or _FILE_ALT.match(text):
@@ -772,23 +745,3 @@ def _fill_scopes(report: FusionReport, witness: Witness, nodes: list[Node],
                 report.filled["scope"] = report.filled.get("scope", 0) + 1
                 _note(report, cell, Fact("tag-scope", witness.source,
                                          f"scope {claim.attrs['scope']} from the tag tree"))
-
-
-class DoclingWitness:
-    """Docling's nodes for the hard pages, as the hybrid engine already produces them, read
-    as order and role claims. Replaces nothing (adoption of tables and figures stays in
-    reflow.analyze.hybrid._adopt); it only lets the review queue see where Docling's reading
-    order disagrees with the heuristics (#58)."""
-    source = Source.DOCLING
-    name = "Docling"
-
-    def __init__(self, nodes: Sequence[Node]):
-        self._nodes = nodes
-
-    def pages(self) -> set[int]:
-        raise NotImplementedError("phase-next U20: DoclingWitness.pages")
-
-    def claims(self, page: int) -> PageClaims | None:
-        # TODO(U20): one Claim per top-level Docling node on the page, role mapped 1:1,
-        # text key from node.text; trusted=True.
-        raise NotImplementedError("phase-next U20: DoclingWitness.claims")

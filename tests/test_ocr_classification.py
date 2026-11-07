@@ -6,8 +6,11 @@ from reflow.analyze.blocks import Block
 from reflow.analyze.headings import heading_decision
 from reflow.analyze.layout import analyze
 from reflow.extract.lines import Line
+from reflow.extract.ocrwords import GradedWord
 from reflow.extract.pages import PageContent
+from reflow.ingest.ocr_trust import Grade
 from reflow.model import Role, Source
+from reflow.text_quality import fragment_reason, ocr_gate, ocr_text_reason
 
 
 def line(top, text, *, size=10, ocr=True, unicode_errors=0):
@@ -84,11 +87,7 @@ def test_a_small_image_does_not_make_born_digital_text_ocr():
                     images=[(0, 0, 100, 100)]).role == Role.H2
 
 
-# Graded OCR (#83): the words of each line carry Tesseract's grade.
-
-from reflow.extract.ocrwords import GradedWord  # noqa: E402
-from reflow.ingest.ocr_trust import Grade  # noqa: E402
-from reflow.text_quality import fragment_reason, ocr_gate, ocr_text_reason  # noqa: E402
+# Graded OCR: the words of each line carry Tesseract's grade.
 
 
 def graded(text, *grades):
@@ -208,7 +207,7 @@ def test_a_kept_layers_unconfirmed_words_send_their_line_to_the_lexical_gate():
     words = graded("BUILDING PERMIT APPLICATIONS", Grade.READ, Grade.READ, Grade.DOUBT)
     kept = line(100, "BUILDING PERMIT APPLICATIONS", size=40)
     kept.grades = words[:2] + (replace(words[2], unconfirmed=True),)
-    assert ocr_gate([kept]) is None                       # it reads as words: navigation (#147)
+    assert ocr_gate([kept]) is None                       # it reads as words: navigation
     junk = line(100, "El B o", size=40)
     junk.grades = tuple(replace(w, grade=Grade.DOUBT, unconfirmed=True) for w in graded("El B o"))
     assert ocr_gate([junk]) == "fragmentary OCR text"

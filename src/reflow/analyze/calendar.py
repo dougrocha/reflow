@@ -32,8 +32,9 @@ from reflow import geometry
 from reflow.analyze.blocks import join_lines
 from reflow.extract.drawings import Fill
 from reflow.extract.lines import Line
-from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.cells import TableData, TableFact, TableMethod
 from reflow.model import BBox
+from reflow.text_quality import squash
 
 MONTHS = ("JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
           "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER")
@@ -112,10 +113,12 @@ class CalendarGrid:
             cells += [l.bbox for l in week if l]
             grid.append(list(self.regions[r]))
         cells += [l.bbox for _, _, l in self.crowded]
-        return TableData(page, self.bbox, rows, method="calendar", header_rows=1,
+        mismatch = self.check()
+        return TableData(page, self.bbox, rows, method=TableMethod.CALENDAR, header_rows=1,
                          why=f"month grid: {self.title}, {len(self.weeks)} weeks of printed days",
                          cells=cells, grid=grid, boxes=boxes, caption=self.title,
-                         caption_bbox=self.title_line.bbox, mismatch=self.check())
+                         caption_bbox=self.title_line.bbox,
+                         facts=[TableFact("calendar-grid-mismatch", mismatch, {})] if mismatch else [])
 
     def to_trace(self) -> dict:
         return {"title": self.title, "bbox": list(self.bbox), "weeks": len(self.weeks),
@@ -135,7 +138,6 @@ def _title_of(line: Line) -> tuple[str, int, int] | None:
 
 
 def _headers(lines: list[Line]) -> list[tuple[Line, ...]]:
-    """Runs of seven letters that read S M T W T F S on one row, left to right."""
     letters = sorted((l for l in lines if len(l.text.strip()) == 1 and l.text.strip() in "SMTWF"),
                      key=lambda l: (l.top, l.x0))
     rows: list[list[Line]] = []
@@ -352,11 +354,6 @@ def _beside(line: Line, box: BBox) -> bool:
     return shared >= 0.5 * min(line.height, box[3] - box[1])
 
 
-def _centre_in(box: BBox, region: BBox) -> bool:
-    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-    return region[0] <= x <= region[2] and region[1] <= y <= region[3]
-
-
 def _wrapped(first: Line, lines: Sequence[Line], stop: frozenset[int] = frozenset()) -> list[Line]:
     """`first` and the lines wrapped under it: each starts at its x (within SAME_X), in its size
     (within SAME_SIZE), less than WRAP_GAP of that size below the line above, and is not in
@@ -402,12 +399,12 @@ def read_key(lines: Sequence[Line], fills: Sequence[Fill],
     end = min((l.top for l in lines if l.top > anchor.bottom and l.size >= anchor.size),
               default=float("inf"))
     region = (float("-inf"), anchor.top, float("inf"), end)
-    text = [l for l in lines if l is not anchor and _centre_in(l.bbox, region)]
+    text = [l for l in lines if l is not anchor and geometry.centre_in(l.bbox, region)]
     if not text:
         return []
     height = statistics.median(l.height for l in text)
-    in_grids = [f for f in fills if any(_centre_in(f.bbox, g.bbox) for g in grids)]
-    swatches = [f for f in fills if _centre_in(f.bbox, region)
+    in_grids = [f for f in fills if any(geometry.centre_in(f.bbox, g.bbox) for g in grids)]
+    swatches = [f for f in fills if geometry.centre_in(f.bbox, region)
                 and max(f.bbox[2] - f.bbox[0], f.bbox[3] - f.bbox[1]) <= MAX_SWATCH * height
                 and any(g.shape == f.shape and _close(g.rgb, f.rgb) for g in in_grids)]
     firsts: list[tuple[Fill, Line]] = []
@@ -479,7 +476,7 @@ def day_status(grid: CalendarGrid, fills: Sequence[Fill], key: Sequence[KeyEntry
             total = sum(shares.values())
             shown = [(f.rgb, f.bbox, "box") for f, _ in seen.most_common()
                      if shares[f.rgb] >= MIN_COLOUR_SHARE * total]
-            shown += [(m.rgb, m.bbox, "mark") for m in marks if _centre_in(m.bbox, grid.regions[r][c])]
+            shown += [(m.rgb, m.bbox, "mark") for m in marks if geometry.centre_in(m.bbox, grid.regions[r][c])]
             statuses: dict[KeyEntry, Status] = {}
             missed: dict[Rgb, BBox] = {}
             for rgb, box, shape in shown:
@@ -520,12 +517,11 @@ def _dates(m: re.Match, years: dict[int, int]) -> tuple[date, ...] | None:
 
 
 def _entry(text: str, years: dict[int, int]) -> tuple[tuple[date, ...], str | None] | None:
-    """The dates and the note of a line the grammar reads, else None."""
-    plain = re.sub(r"\s*-\s*", "-", " ".join(text.translate(DASHES).split()))
+    plain = re.sub(r"\s*-\s*", "-", squash(text.translate(DASHES)))
     m = ENTRY.fullmatch(plain)
     if not m or (dates := _dates(m, years)) is None:
         return None
-    note = " ".join(text.split(":", 1)[1].split()) if m[5] is not None else None
+    note = squash(text.split(":", 1)[1]) if m[5] is not None else None
     return (dates, note) if note != "" else None
 
 
@@ -598,14 +594,10 @@ def read_dated_list(lines: Sequence[Line], fills: Sequence[Fill], key: Sequence[
     return DatedList(tuple(groups))
 
 
-def _box(box: BBox) -> list[float]:
-    return [round(v, 2) for v in box]
-
-
 def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: Sequence[Line],
              fills: Sequence[Fill]) -> None:
     """Write what the page prints about each day into its month table (`tables[i]` is
-    `grids[i]`'s): `cell_attrs[(row, column)]["day"]` holds the key labels of its colours and
+    `grids[i]`'s): `days[(row, column)]` holds the key labels of its colours and
     marks ("status") and the text of the list entries that name it ("notes"), each with the
     boxes its words are printed in. The doubts go to review as one fact per table or per page,
     never one per day: colours no key entry names (`calendar-colour-unmapped`, on the table),
@@ -624,9 +616,9 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
         found, unmapped = day_status(g, fills, key)
         good = g.check() is None
         for (r, c), statuses in found.items():
-            t.cell_attrs.setdefault((r + 1, c), {})["day"] = {"status": [
-                {"label": s.entry.label, "label_boxes": [_box(b) for b in s.entry.label_boxes],
-                 "swatch": _box(s.entry.swatch), "evidence": _box(s.evidence)} for s in statuses]}
+            t.days[(r + 1, c)] = {"status": [
+                {"label": s.entry.label, "label_boxes": [geometry.rounded(b) for b in s.entry.label_boxes],
+                 "swatch": geometry.rounded(s.entry.swatch), "evidence": geometry.rounded(s.evidence)} for s in statuses]}
         for r, week in enumerate(g.weeks):
             for c, line in enumerate(week):
                 text = g.cell_text(r, c)
@@ -637,12 +629,12 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
         if unmapped:
             days = [f"{g.title} {g.cell_text(r, c)}" for r, c, _, _ in unmapped]
             colours = ["#%02x%02x%02x" % rgb for _, _, rgb, _ in unmapped]
-            t.facts.append(("calendar-colour-unmapped",
-                            f"{g.title}: {len(days)} coloured or marked days that no entry of the "
-                            "colour key names: " + ", ".join(
-                                f"{d} ({c})" for d, c in list(zip(days, colours))[:5]),
-                            {"days": days, "colours": colours,
-                             "boxes": [v for *_, box in unmapped for v in _box(box)]}))
+            t.facts.append(TableFact("calendar-colour-unmapped",
+                                   f"{g.title}: {len(days)} coloured or marked days that no entry of the "
+                                   "colour key names: " + ", ".join(
+                                       f"{d} ({c})" for d, c in list(zip(days, colours))[:5]),
+                                   {"days": days, "colours": colours,
+                                    "boxes": [v for *_, box in unmapped for v in geometry.rounded(box)]}))
     listed = read_dated_list(lines, fills, key, grids)
     for group in listed.groups:
         for e in group.entries:
@@ -654,8 +646,8 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
             for day in e.dates:
                 if day in by_date:
                     gi, r, c = by_date[day]
-                    cell = tables[gi].cell_attrs.setdefault((r + 1, c), {}).setdefault("day", {})
-                    cell.setdefault("notes", []).append({"text": e.note, "box": _box(box)})
+                    cell = tables[gi].days.setdefault((r + 1, c), {})
+                    cell.setdefault("notes", []).append({"text": e.note, "box": geometry.rounded(box)})
 
     def quote(day: date) -> str:
         gi, r, c = by_date[day]
@@ -693,17 +685,17 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
                                                   f"entry under {group.heading} names it", line.bbox))
     first = tables[0]
     if unread:
-        first.facts.append(("calendar-list-unparsed",
-                            f"{len(unread)} lines of the dated list could not be read, so "
-                            f"{', '.join(unvalidated)} could not be checked against the "
-                            "calendar: " + "; ".join(repr(text) for text, _ in unread[:4]),
-                            {"lines": [text for text, _ in unread],
-                             "boxes": [v for _, box in unread for v in _box(box)],
-                             "unvalidated": unvalidated}))
+        first.facts.append(TableFact("calendar-list-unparsed",
+                                   f"{len(unread)} lines of the dated list could not be read, so "
+                                   f"{', '.join(unvalidated)} could not be checked against the "
+                                   "calendar: " + "; ".join(repr(text) for text, _ in unread[:4]),
+                                   {"lines": [text for text, _ in unread],
+                                    "boxes": [v for _, box in unread for v in geometry.rounded(box)],
+                                    "unvalidated": unvalidated}))
     if conflicts:
-        first.facts.append(("calendar-list-mismatch",
-                            f"{len(conflicts)} disagreements between the dated list and the "
-                            "calendar: " + "; ".join(c[2] for c in conflicts[:3]),
-                            {"entries": [c[0] for c in conflicts], "days": [c[1] for c in conflicts],
-                             "conflicts": [c[2] for c in conflicts],
-                             "boxes": [v for c in conflicts for v in _box(c[3])]}))
+        first.facts.append(TableFact("calendar-list-mismatch",
+                                   f"{len(conflicts)} disagreements between the dated list and the "
+                                   "calendar: " + "; ".join(c[2] for c in conflicts[:3]),
+                                   {"entries": [c[0] for c in conflicts], "days": [c[1] for c in conflicts],
+                                    "conflicts": [c[2] for c in conflicts],
+                                    "boxes": [v for c in conflicts for v in geometry.rounded(c[3])]}))

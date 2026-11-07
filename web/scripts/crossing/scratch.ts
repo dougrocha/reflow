@@ -4,14 +4,17 @@
 // Every child gets an environment built from nothing (childEnv), so no inherited REFLOW_*, GIT_* or
 // NODE_OPTIONS can send a write elsewhere. Every child is owned: started in a group of its own,
 // identified by pid and start time, and stopped through realProcs.killTree, never by name.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { buildsDir, docsRoot, pdfsRoot } from "../../src/lib/paths";
+import { auditPath } from "../../src/lib/published";
 import { realProcs, type ProcRef } from "../../src/lib/builds/proc";
+import { gitCommonDir, mainCheckout } from "../lib/checkout";
 import { disableRemark, HarnessError } from "./verdict";
 
 export type Scratch = {
@@ -29,10 +32,10 @@ export type Scratch = {
   checkout: string;
 };
 
-export type Phase = "build" | "serve" | "cli" | "browser";
+type Phase = "build" | "serve" | "cli" | "browser";
 
 /** Ports the check never uses: the owner's dev server, Ollama, and the shared services. */
-export const FORBIDDEN_PORTS = [3000, 11434, 11999];
+const FORBIDDEN_PORTS = [3000, 11434, 11999];
 /** The default candidates (3447 is the owner's production server, 3457 ask:ollama, 3417 the Ask docs). */
 export const PORTS = Array.from({ length: 19 }, (_, i) => 3481 + i);
 
@@ -56,8 +59,8 @@ export function childEnv(s: Scratch, phase: Phase, parent: Record<string, string
   if (phase === "browser") return env;
   const roots = {
     REFLOW_DATA_ROOT: s.data,
-    REFLOW_DOCS_OUT: join(s.web, "public", "docs"),
-    REFLOW_PDFS_OUT: join(s.web, "public", "pdfs"),
+    REFLOW_DOCS_OUT: docsRoot(s.web),
+    REFLOW_PDFS_OUT: pdfsRoot(s.web),
   };
   for (const [name, root] of Object.entries(roots)) {
     if (!realpathSync(root).startsWith(`${s.root}/`)) throw new HarnessError(`${name} ${root} is not inside the scratch tree ${s.root}`);
@@ -95,17 +98,12 @@ export function copyWeb(from: string, to: string, top = true): void {
   }
 }
 
-/** git's common dir as seen from `cwd`, with no GIT_* variable and no ceiling, or null outside git. */
-function gitCommonDir(cwd: string): string | null {
-  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "/" };
-  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, env: env as unknown as NodeJS.ProcessEnv, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
+/** git as the harness sees it: no GIT_* variable, so no ceiling and no inherited repository. */
+const gitEnv = (): Record<string, string> => ({ PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "/" });
 
 /** The main checkout's venv python (the converter's PUBLIC_NAMES read runs on it). */
 export function mainPython(checkout: string): string {
-  const common = gitCommonDir(checkout);
-  return join(common ? dirname(common) : checkout, ".venv/bin/python");
+  return join(mainCheckout(checkout, gitEnv()), ".venv/bin/python");
 }
 
 const audit = (n: number) => `${JSON.stringify({ filename: "fw9.pdf", passed: false, findings: [
@@ -116,7 +114,7 @@ const audit = (n: number) => `${JSON.stringify({ filename: "fw9.pdf", passed: fa
  *  in the copy of system.ts; it returns how often the text matched. */
 export function makeScratch(opts: { checkout: string; python: string; tmp?: string; control?: boolean }): { scratch: Scratch; mutations: number } {
   const tmp = realpathSync(opts.tmp ?? tmpdir());
-  if (gitCommonDir(tmp) !== null) throw new HarnessError(`the temp folder ${tmp} is inside a git checkout; set TMPDIR elsewhere`);
+  if (gitCommonDir(tmp, gitEnv()) !== null) throw new HarnessError(`the temp folder ${tmp} is inside a git checkout; set TMPDIR elsewhere`);
   const root = realpathSync(mkdtempSync(join(tmp, "reflow-crossing-")));
   const web = join(root, "web");
   const s: Scratch = {
@@ -147,9 +145,9 @@ function fill(s: Scratch, opts: { checkout: string; python: string; control?: bo
   cpSync(join(opts.checkout, "web/scripts/crossing/fixture/fw9"), template, { recursive: true });
   // The seed holds an audit, so every build removes it first and makes three publications.
   cpSync(template, join(s.data, "fw9"), { recursive: true });
-  writeFileSync(join(s.data, "fw9/audit.json"), audit(0));
-  cpSync(template, join(web, "public/docs/fw9"), { recursive: true });
-  mkdirSync(join(web, "public/pdfs"));
+  writeFileSync(auditPath(s.data, "fw9"), audit(0));
+  cpSync(template, join(docsRoot(web), "fw9"), { recursive: true });
+  mkdirSync(pdfsRoot(web));
   writeFileSync(join(web, "public/crossing-run.txt"), s.nonce);
   mkdirSync(join(root, "samples"));
   writeFileSync(join(root, "samples/fw9.pdf"), "%PDF-1.4\n%%EOF\n");
@@ -275,7 +273,7 @@ export async function claimServer(owned: Owned, s: Scratch, ports: number[], com
 /** Copies the run's logs, the converter's calls and the build record into `out`. */
 export function saveLogs(s: Scratch, out: string): void {
   mkdirSync(out, { recursive: true });
-  for (const [from, to] of [[s.logs, "logs"], [join(s.fixture, "calls.log"), "calls.log"], [join(s.data, ".builds"), "builds"]]) {
+  for (const [from, to] of [[s.logs, "logs"], [join(s.fixture, "calls.log"), "calls.log"], [buildsDir(s.data), "builds"]]) {
     if (existsSync(from)) cpSync(from, join(out, to), { recursive: true });
   }
 }

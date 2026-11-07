@@ -5,8 +5,9 @@ written by reflow) plus the page's text layer from the PDF. Checks are deliberat
 about structure and words, never about exact markup, so a legitimate improvement only
 breaks the page checks that describe what was wrong before.
 
-Stdlib only: the HTML is parsed with html.parser into a small tree of Node objects. The doc
-checks (DOC_CHECKS) also read reflow's fact codes, to tell which facts are review items.
+The HTML is parsed with html.parser into a small tree of Node objects. The module imports only the
+standard library (scripts/affected imports assertion_kind); one doc check imports reflow's fact
+codes when it runs, to tell which facts are review items.
 """
 
 from __future__ import annotations
@@ -171,6 +172,15 @@ class Assertion:
     spec_id: str = ""
 
 
+# The keys of an assertion entry in a spec file that are not its check: {"links": [...], "xfail": "why"}.
+ASSERTION_NOTES = ("xfail", "xfail_without_ocr", "why")
+
+
+def assertion_kind(entry: dict) -> str:
+    """The check an assertion entry of a spec file names."""
+    return next(k for k in entry if k not in ASSERTION_NOTES)
+
+
 class CheckFailed(AssertionError):
     pass
 
@@ -179,26 +189,18 @@ def _fail(msg: str) -> None:
     raise CheckFailed(msg)
 
 
-def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str],
-              shell: Callable[[], Node] | None = None, doc=None, page: int | None = None) -> None:
-    """Raise CheckFailed (an AssertionError) unless the assertion holds on the page, or on the
-    document shell (index.html, which holds the title header) for a shell check, or on the
-    document's ledger (document.json) for a doc check: `doc` is the DocOutput and `page` the
-    source page."""
-    if a.check in DOC_CHECKS:
+def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str], doc=None,
+              page: int | None = None) -> None:
+    """Raise CheckFailed (an AssertionError) unless the assertion holds on the page, on the
+    document's ledger (document.json) for a doc check, or on the document shell (index.html, which
+    holds the title header) for a shell check. `doc` is the DocOutput and `page` the source page."""
+    if a.check in DOC_CHECKS or a.check in SHELL_CHECKS:
         if doc is None or page is None:
             raise ValueError(f"{a.check} needs the converted document and the page")
-        DOC_CHECKS[a.check](a.value, doc, page)
-        return
-    if a.check in SHELL_CHECKS:
-        if shell is None:
-            raise ValueError(f"{a.check} needs the document shell")
-        SHELL_CHECKS[a.check](a.value, shell())
-        return
-    if a.check in DOC_CHECKS:
-        if doc is None or page is None:
-            raise ValueError(f"{a.check} needs the converted document and its page")
-        DOC_CHECKS[a.check](a.value, doc, page)
+        if a.check in DOC_CHECKS:
+            DOC_CHECKS[a.check](a.value, doc, page)
+        else:
+            SHELL_CHECKS[a.check](a.value, doc.shell())
         return
     fn = CHECKS.get(a.check)
     if fn is None:
@@ -538,7 +540,7 @@ def _figures(value, pg, pdf_text):
 
 
 def _unread_figures(value, pg, pdf_text):
-    """The page has this many unread figures (figure.unread, #84): a count, or {"min", "max"}."""
+    """The page has this many unread figures (figure.unread): a count, or {"min", "max"}."""
     n = sum(f.has_class("unread") for f in pg.find_all("figure"))
     low, high = ((value.get("min", 0), value.get("max", n)) if isinstance(value, dict)
                  else (value, value))
@@ -659,7 +661,7 @@ def _controls(pg: Node) -> dict[str, int]:
             kind = n.attrs.get("type", "text")
             if kind in counts:
                 counts[kind] += 1
-            elif kind in ("email", "tel"):   # typed text boxes (#281)
+            elif kind in ("email", "tel"):   # typed text boxes
                 counts["text"] += 1
         elif n.tag == "textarea":
             counts["text"] += 1
@@ -695,7 +697,7 @@ def _field_group(spec, pg, pdf_text):
             _fail(f"group {spec['legend']!r}: a label is not bound to a control inside it")
         if "type" in spec:
             inputs = fs.find_all("input")
-            # An email or telephone box is a text box with a typed keyboard (#281).
+            # An email or telephone box is a text box with a typed keyboard.
             types = sorted({"text" if n.attrs.get("type", "text") in ("email", "tel") else n.attrs.get("type", "text")
                             for n in inputs})
             if types != [spec["type"]]:
@@ -782,7 +784,7 @@ def _input_attrs(entries, pg, pdf_text):
     it, counting from 0 in reading order) and gives the attributes it must have: `type`,
     `inputmode`, `autocomplete`. A value of null means the attribute is absent. `type` is
     "text" when it is not written. The attributes are the box's own, so a box that fills a PDF
-    field with what the reader typed keeps no `type="date"` (#281)."""
+    field with what the reader typed keeps no `type="date"`."""
     boxes = {n.attrs.get("id"): n for n in pg.walk() if n.tag == "input"}
     for entry in entries:
         want = norm(entry["label"])
@@ -1202,7 +1204,7 @@ def _alt_has(values, pg, pdf_text):
 
 def _alt_not(values, pg, pdf_text):
     """No `<img alt>` on the page matches any pattern. A spec that uses it also counts the
-    page's figures (see corpus.load_specs), so a page that lost every picture cannot pass."""
+    page's figures (see specs.load_specs), so a page that lost every picture cannot pass."""
     for alt in _alts(pg):
         for pattern in values:
             if _alt_matches(pattern, alt):

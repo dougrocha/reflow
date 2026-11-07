@@ -32,18 +32,20 @@ its neighbours, and the JSON of Question.prompt. The provider (`--assist-provide
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from reflow.analyze import label_assist as la
-from reflow.analyze.constants import HEADING_ROLES
+from reflow.providers import STRUCTURE_MAX_CALLS
+from reflow import geometry
+from reflow.analyze import ask
+from reflow.analyze.ask import ChoiceProvider
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
-from reflow.model import BBox, Document, Node, Role, Source
+from reflow.model import BBox, Document, HEADING_ROLES, Node, Role, Source
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -96,9 +98,9 @@ class Neighbour:
 
 
 @dataclass(frozen=True)
-class StructureQuestion:
-    node: str              # the heading's Node.id
+class StructureQuestion(ask.Question):
     page: int
+    node: str              # the heading's Node.id
     role: str              # h2..h6
     bbox: BBox
     text: str
@@ -106,10 +108,7 @@ class StructureQuestion:
     neighbours: tuple[Neighbour, ...]
 
     answer_key = "kind"
-
-    @property
-    def system_prompt(self) -> str:
-        return SYSTEM_PROMPT
+    system_prompt = SYSTEM_PROMPT
 
     @property
     def choices(self) -> list[str]:
@@ -121,40 +120,27 @@ class StructureQuestion:
 
     @property
     def criteria(self) -> dict[str, str]:
-        """What each option means, for a decision model (the definitions of SYSTEM_PROMPT)."""
         return dict(KIND_CRITERIA)
 
-    def crop_box(self, page_size: tuple[float, float]) -> BBox:
-        boxes = [self.bbox, *(n.bbox for n in self.neighbours)]
-        x0 = max(0.0, min(b[0] for b in boxes) - la.CROP_PAD)
-        top = max(0.0, min(b[1] for b in boxes) - la.CROP_PAD)
-        x1 = min(page_size[0], max(b[2] for b in boxes) + la.CROP_PAD)
-        bottom = min(page_size[1], max(b[3] for b in boxes) + la.CROP_PAD)
-        return (x0, top, x1, bottom)
+    def boxes(self) -> list[BBox]:
+        return [self.bbox, *(n.bbox for n in self.neighbours)]
 
     def prompt(self, crop: BBox) -> str:
-        """The text part of the request: exactly what the model is told besides the picture."""
         return json.dumps({
             "line": {"text": clip(self.text), "font_size": round(self.size, 1),
-                     "box": [round(v, 1) for v in self.bbox]},
-            "image": {"page": self.page, "box_in_page_points": [round(v, 1) for v in crop],
-                      "pixels_per_point": la.SCALE},
+                     "box": geometry.rounded(self.bbox, 1)},
+            "image": {"page": self.page, "box_in_page_points": geometry.rounded(crop, 1),
+                      "pixels_per_point": ask.SCALE},
             "around": [{"where": n.where, "kind": n.kind, "text": clip(n.text),
-                        "box": [round(v, 1) for v in n.bbox]} for n in self.neighbours],
+                        "box": geometry.rounded(n.bbox, 1)} for n in self.neighbours],
         }, ensure_ascii=False, indent=1)
-
-    def schema(self) -> dict:
-        return {"type": "object",
-                "properties": {self.answer_key: {"type": "string", "enum": self.choices}},
-                "required": [self.answer_key], "additionalProperties": False}
 
 
 # -- trigger ---------------------------------------------------------------------------------
 
 
 def formish(text: str) -> bool:
-    """Whether a heading's text reads like form content rather than a title."""
-    t = " ".join(text.split())
+    t = squash(text)
     return bool(FORMISH.search(t) or t.endswith(":") or len(t) >= LONG_CHARS
                 or (t.endswith(".") and len(t.split()) >= 6))
 
@@ -169,8 +155,7 @@ def is_candidate(node: Node) -> bool:
 
 
 def questions(doc: Document) -> list[StructureQuestion]:
-    """One question per unconfirmed heading that reads like form content, in reading order."""
-    flat = flatten(doc.root.children)
+    flat = list(doc.flow())
     controls = [n for n in flat if n.role in CONTROLS and n.bbox and n.page]
     if not controls:
         return []
@@ -179,11 +164,11 @@ def questions(doc: Document) -> list[StructureQuestion]:
         if not is_candidate(node):
             continue
         near = [c for c in controls if c.page == node.page
-                and la._gap(node.bbox, c.bbox) <= NEAR_CONTROL]
+                and geometry.edge_distance(node.bbox, c.bbox) <= NEAR_CONTROL]
         if not (near or formish(node.text)):
             continue
         out.append(StructureQuestion(
-            node.id, node.page, node.role.value, node.bbox, la._norm(node.text),
+            node.page, node.id, node.role.value, node.bbox, squash(node.text),
             float(node.attrs.get("font_size") or 0.0), tuple(_around(node, i, flat, controls))))
     return out
 
@@ -196,24 +181,13 @@ def _around(node: Node, index: int, flat: list[Node], controls: list[Node]) -> l
             if other.role in CONTROLS or other.role == Role.ARTIFACT or not other.text \
                     or not other.bbox or other.page != node.page:
                 continue
-            if la._gap(node.bbox, other.bbox) <= NEIGHBOUR_RADIUS:
-                found.append(Neighbour(where, other.role.value, la._norm(other.text), other.bbox))
+            if geometry.edge_distance(node.bbox, other.bbox) <= NEIGHBOUR_RADIUS:
+                found.append(Neighbour(where, other.role.value, squash(other.text), other.bbox))
             break
-    for c in sorted((c for c in controls if c.page == node.page), key=lambda c: la._gap(node.bbox, c.bbox)):
-        if la._gap(node.bbox, c.bbox) <= NEIGHBOUR_RADIUS and len(found) < 6:
+    for c in sorted((c for c in controls if c.page == node.page), key=lambda c: geometry.edge_distance(node.bbox, c.bbox)):
+        if geometry.edge_distance(node.bbox, c.bbox) <= NEIGHBOUR_RADIUS and len(found) < 6:
             found.append(Neighbour("control", str(c.attrs.get("kind") or c.role.value), "", c.bbox))
     return found
-
-
-def flatten(nodes: list[Node]) -> list[Node]:
-    """The reading order without its SECTION wrappers (each section's heading is its first child)."""
-    out: list[Node] = []
-    for node in nodes:
-        if node.role == Role.SECTION:
-            out.extend(flatten(node.children))
-        else:
-            out.append(node)
-    return out
 
 
 # -- checks ----------------------------------------------------------------------------------
@@ -222,7 +196,7 @@ def flatten(nodes: list[Node]) -> list[Node]:
 def geometry_ok(question: StructureQuestion) -> bool:
     """A label names something and a value belongs to something: a control or another line must
     lie within LABEL_GAP points."""
-    return any(la._gap(question.bbox, n.bbox) <= LABEL_GAP for n in question.neighbours)
+    return any(geometry.edge_distance(question.bbox, n.bbox) <= LABEL_GAP for n in question.neighbours)
 
 
 def cache_key(pdf_sha256: str, question: StructureQuestion, model: str) -> str:
@@ -231,14 +205,11 @@ def cache_key(pdf_sha256: str, question: StructureQuestion, model: str) -> str:
     asked_about = [question.node, question.role, question.text, round(question.size, 1),
                    [round(v) for v in question.bbox],
                    [[n.where, n.kind, n.text, [round(v) for v in n.bbox]] for n in question.neighbours]]
-    digest = hashlib.sha256(json.dumps(
-        ["structure", pdf_sha256, question.page, asked_about, model, STRUCTURE_PROMPT_VERSION],
-        ensure_ascii=False).encode())
-    return digest.hexdigest()
+    return ask.cache_digest("structure", pdf_sha256, question.page, asked_about, model,
+                            STRUCTURE_PROMPT_VERSION)
 
 
 def has_subheadings(node: Node, root: Node) -> bool:
-    """Whether the heading opens a section that holds deeper headings."""
     def find(parent: Node) -> bool | None:
         for child in parent.children:
             if child.role == Role.SECTION:
@@ -268,8 +239,7 @@ def judge(node: Node, question: StructureQuestion, answer: str, doc: Document,
 
 def demote(doc: Document, ids: dict[str, str], model: str,
            confidences: dict[str, float | None] | None = None) -> None:
-    """Turn the accepted headings into paragraphs and rebuild the sections and levels."""
-    flat = flatten(doc.root.children)
+    flat = list(doc.flow())
     for node in flat:
         kind = ids.get(node.id)
         if kind is None:
@@ -291,59 +261,44 @@ def demote(doc: Document, ids: dict[str, str], model: str,
 # -- the pass --------------------------------------------------------------------------------
 
 
-def assist(doc: Document, provider: la.LabelProvider | None, cache_path: Path, *,
-           image_for, max_calls: int = la.DEFAULT_MAX_CALLS, model: str | None = None
+def assist(doc: Document, provider: ChoiceProvider | None, cache_path: Path, *,
+           image_for, max_calls: int = STRUCTURE_MAX_CALLS, model: str | None = None
            ) -> dict[str, int]:
     """Ask the uncertain questions, apply the accepted answers, return the counts.
     `provider` None replays the cache only (no network, no credentials)."""
-    model = model or (provider.cache_id if provider else la.DEFAULT_MODEL)
-    cache = la.load_cache(cache_path)
+    model = model or ask.default_model(provider)
     by_id = {n.id: n for n in doc.root.walk()}
-    sha = str(doc.meta.get("sha256", ""))
-    stats = {"asked": 0, "cached": 0, "accepted": 0, "confirmed": 0, "none": 0, "rejected": 0,
-             "failed": 0, "skipped": 0, "calls": 0}
     chosen: dict[str, str] = {}
     confidences: dict[str, float | None] = {}
     demoted: set[str] = set()
 
-    def apply(question: StructureQuestion, answer: str, confidence: float | None = None) -> str:
+    def apply(question: StructureQuestion, answer: str, confidence: float | None) -> str:
         confidences[question.node] = confidence
         verdict = judge(by_id[question.node], question, answer, doc, demoted)
         if verdict == "accepted":
             chosen[question.node] = answer
         return "none" if verdict == "unsure" else verdict
 
-    try:
-        la.ask_questions(questions(doc), lambda q: cache_key(sha, q, model), apply, provider,
-                         cache, image_for, max_calls, stats, kind="structure",
-                         version=STRUCTURE_PROMPT_VERSION, model=model, none="unsure")
-    finally:
-        if stats["calls"]:
-            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
-                                  encoding="utf-8")
+    stats = ask.run_choices(doc, provider, cache_path, questions(doc), cache_key, apply, image_for,
+                            kind="structure", version=STRUCTURE_PROMPT_VERSION,
+                            max_calls=max_calls, model=model, none="unsure")
     if chosen:
         demote(doc, chosen, model, confidences)
     return stats
 
 
-def run_pass(run: Run, provider: la.LabelProvider | None) -> None:
-    """The pipeline pass (after structure.finish, before the label assist)."""
+def run_pass(run: Run, provider: ChoiceProvider | None) -> None:
     from reflow.names import ASSIST_CACHE
 
     opts = run.options
-    renderer = la.CropRenderer(run.working)
-
-    def image_for(question: StructureQuestion) -> tuple[bytes, BBox]:
-        with run.workers.pdfium:
-            return renderer.crop(question)
+    renderer = ask.CropRenderer(run.working, run.workers.pdfium)
 
     with run.step("structure_assist"):
         try:
-            stats = assist(run.doc, provider, run.stage / ASSIST_CACHE, image_for=image_for,
+            stats = assist(run.doc, provider, run.stage / ASSIST_CACHE, image_for=renderer.crop,
                            max_calls=opts.assist_structure_max_calls, model=opts.assist_model_id)
         finally:
-            with run.workers.pdfium:
-                renderer.close()
+            renderer.close()
         run.doc.meta["structure_assist"] = {"model": opts.assist_model_id, **stats}
 
 

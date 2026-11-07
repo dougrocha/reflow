@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from reflow.analyze.sections import heading_of
-from reflow.model import Document, Node, Role
+from reflow.model import HEADING_LEVEL, Document, Node, Role
 from reflow.render.chunks import Chunk
-from reflow.render.html import HEADINGS, anchor
+from reflow.render.links import anchor
+from reflow.text_quality import squash
 
 
 def drop_repeats(entries: list[dict]) -> list[dict]:
@@ -19,7 +20,7 @@ def drop_repeats(entries: list[dict]) -> list[dict]:
     merged: dict[str, str] = {}  # a dropped entry's id -> the entry it repeats
 
     def norm(entry: dict) -> str:
-        return " ".join(entry["text"].casefold().split())
+        return squash(entry["text"].casefold())
 
     for entry in entries:
         last = kept[-1] if kept else None
@@ -41,7 +42,7 @@ def outline_levels(heads: list[Node]) -> dict[int, int]:
     A bookmarked heading takes its bookmark's depth, the top depth at level 2; a lone first
     bookmark that holds all the others is the document's title, and its depth does not count.
     A heading the bookmarks leave out is listed when it falls under a bookmark with no
-    bookmarks under it (one per chapter, #157), up to the next bookmark: as many levels under
+    bookmarks under it (one per chapter), up to the next bookmark: as many levels under
     that bookmark as it is under the bookmarked heading, to OUTLINE_NEST_DEPTH, or beside the
     bookmark when it is at the bookmarked heading's level or above."""
     marks = [n.attrs.get("outline") for n in heads]
@@ -62,20 +63,20 @@ def outline_levels(heads: list[Node]) -> dict[int, int]:
             level = min(max(mark["level"] - top + 2, 2), 6)
             levels[id(n)] = level
             ends = following[i] is None or following[i] <= mark["level"]
-            leaf = (level, HEADINGS[n.role]) if ends else None
+            leaf = (level, HEADING_LEVEL[n.role]) if ends else None
         elif leaf is not None:
-            depth = HEADINGS[n.role] - leaf[1]
+            depth = HEADING_LEVEL[n.role] - leaf[1]
             if depth <= OUTLINE_NEST_DEPTH:
                 levels[id(n)] = min(leaf[0] + max(depth, 0), 6)
     return levels
 
 
 def cell_headings(node: Node) -> list[Node]:
-    """The headings in a table's cells: the section bars of a form table (#163)."""
+    """The headings in a table's cells: the section bars of a form table."""
     if node.role != Role.TABLE:
         return []
     return [h for tr in node.children if tr.role == Role.TR for cell in tr.children
-            for h in cell.children if h.role in HEADINGS]
+            for h in cell.children if h.role in HEADING_LEVEL]
 
 
 def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
@@ -90,7 +91,7 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
     by_level: list[dict] = []  # the open entries by level, for headings outside any SECTION
 
     def listed(n: Node) -> bool:
-        return n.role in HEADINGS and n.role != Role.H1 and n.page in chunk_of
+        return n.role in HEADING_LEVEL and n.role != Role.H1 and n.page in chunk_of
 
     def heads(nodes: list[Node]) -> Iterator[Node]:
         for n in nodes:
@@ -106,7 +107,7 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
     def add(n: Node, parent: str | None, by_section: bool) -> dict | None:
         if not listed(n) or (outline and id(n) not in levels):
             return None
-        entry = {"level": levels[id(n)] if outline else HEADINGS[n.role],
+        entry = {"level": levels[id(n)] if outline else HEADING_LEVEL[n.role],
                  "text": n.text, "id": anchor(n),
                  "page": n.page, "href": f"{chunk_of[n.page].href}#{anchor(n)}"}
         if not by_section:

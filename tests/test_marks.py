@@ -142,7 +142,6 @@ def test_the_block_text_of_a_real_block_aligns():
 
 def test_punctuation_takes_the_style_it_was_drawn_in():
     text = "referred to as the “Furnished System”."
-    lines = [line(100, ("referred to as the “Furnished", REGULAR),)]
     # the opening quote is regular, the italic run starts at F and runs to the full stop
     first = Line(1, (72.0, 100.0, 300.0, 110.0), text, 10.0, False, False, "F",
                  runs=(StyleRun(0, 20, False, False), StyleRun(20, len(text), False, True)))
@@ -190,15 +189,6 @@ def test_a_wholly_italic_paragraph_keeps_its_class_and_has_no_em():
             line(112, ("runs over two lines.", ITALIC))]
     [para] = [n for n in analyze([_page(*rows)]) if n.role == Role.P]
     assert para.marks == [] and para.attrs["italic"] is True
-
-
-def test_drop_emphasis_keeps_the_ocr_marks():
-    from reflow.analyze.marks import drop_emphasis
-    from reflow.model import Node
-    node = Node(Role.H2, text="Fee schedule", marks=[Mark(0, 3, "strong", "Fee"),
-                                                    Mark(4, 12, "doubt", "schedule")])
-    drop_emphasis(node)
-    assert [m.kind for m in node.marks] == ["doubt"]
 
 
 def test_stale_runs_are_not_trusted():

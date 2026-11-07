@@ -13,8 +13,8 @@ A record holds:
     nothing.
   * pdf: the source PDF's sha256 and size.
   * options: every field of reflow.run.Options that can change the output.
-  * dependencies: stagecache.tool_versions() (Python, the parser, OCR and model packages, the OCR
-    programs: the list both caches key on), plus EXTRA_PACKAGES.
+  * dependencies: identity.dependency_versions() (Python, the parser, OCR and model packages, the
+    OCR programs: the list both caches key on, and the renderer's packages).
   * output: the "v" of the conversion's manifest.json (reflow.output.stamp_version). It ties the
     record to the one build it describes, so a conversion replaced without a new record (by an
     older docs:build, or a plain `reflow convert`) no longer matches it.
@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import importlib.metadata
 import json
 import os
 import subprocess
@@ -56,16 +55,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from reflow import identity
+from reflow.names import DECISIONS_LEDGER, DOCUMENT_JSON, MANIFEST_JSON, MODEL_JSON, WORKING_PDF
+from reflow.providers import ALT_TEXT_MODELS
+from reflow.steps import STEPS
+
 if TYPE_CHECKING:
     from reflow.run import Options
 
 SCHEMA = 1
 PACKAGE_DIR = Path(__file__).resolve().parent   # the reflow package this process runs
-RECORD_DIR = ".provenance"   # in DATA_ROOT; a slug never starts with a dot
-# Installed packages the conversion's output depends on that tool_versions() leaves out. The
-# renderer escapes text through markupsafe (jinja2's autoescape).
-EXTRA_PACKAGES = ("markupsafe",)
-STATUSES = ("current", "unverifiable", "stale", "missing")   # least to most severe
 BUILD_INFO = "build-info.json"   # build_info, published in the site's copy of a document only
 
 
@@ -100,18 +99,6 @@ def git_state(package: Path = PACKAGE_DIR) -> dict | None:
     return {"commit": commit, "uncommitted": [line[3:] for line in status.splitlines()]}
 
 
-def dependency_versions() -> dict[str, str]:
-    """{name: version} of stagecache.tool_versions() and EXTRA_PACKAGES."""
-    from reflow.stagecache import tool_versions
-    out = dict(part.split("=", 1) for part in tool_versions().split(";"))
-    for name in EXTRA_PACKAGES:
-        try:
-            out[name] = importlib.metadata.version(name)
-        except importlib.metadata.PackageNotFoundError:
-            out[name] = "absent"
-    return out
-
-
 def options_record(options: Options) -> dict[str, Any]:
     """Every field of `options` that Options compares: the ones that can change the output. The
     password is kept only as whether one was given; the stage-cache folder and the device as
@@ -132,35 +119,21 @@ def options_record(options: Options) -> dict[str, Any]:
 def uncovered(options: Options) -> list[str]:
     """What a conversion with `options` reads that no record can pin down: a model's answers,
     and the caches of them carried over from the previous output."""
+    record = options_record(options)
     out = []
     if options.alt_text != "none":
         out.append(f"figure descriptions drafted by {options.alt_text} "
                    f"({options.alt_text_model or 'its default model'}), and the alt-text cache "
                    "carried over from the previous output")
-    if options.assist != "none":
-        out.append(f"transcriptions by the {options.assist} assist model")
-    asked = [what for what, on in (("form-field labels", options.assist_labels),
-                                   ("headings", options.assist_structure),
-                                   ("scanned-form fields", options.assist_scan_fields)) if on]
-    if asked:
-        out.append(f"{', '.join(asked)} chosen by {options.assist_provider} "
-                   f"({options.assist_model or 'its default model'}), and the assist cache "
-                   "carried over from the previous output")
-    if options.engine == "direct":
-        out.append(f"page transcripts written by {options.direct_model} (prompt "
-                   f"{options.direct_prompt}), and the shared cache of its answers")
-    if options.polish:
-        out.append(f"structural edits proposed by {options.polish_model}, and the shared cache "
-                   "of its answers")
-    if options.assist_page_vision:
-        what = ("heading changes and unread crops" if options.assist_page_vision_unread
-                else "heading changes")
-        out.append(f"{what} proposed by ollama ({options.assist_page_vision_model}) "
-                   "and accepted by a reviewer, with the assist cache and the decisions carried "
-                   "over from the previous output")
-    if options.assist_form_repair:
-        out.append(f"form text OCR left unread, read by ollama ({options.assist_form_repair_model})"
-                   " for review, with the assist cache carried over from the previous output")
+    asked = [step.asks for step in STEPS if step.asks and step.on(record)]
+    for step in STEPS:
+        if step.asks and asked:
+            out.append(f"{', '.join(asked)} chosen by {options.assist_provider} "
+                       f"({options.assist_model or 'its default model'}), and the assist cache "
+                       "carried over from the previous output")
+            asked = []
+        elif step.uncovered and step.on(record):
+            out.append(step.uncovered(record))
     return out
 
 
@@ -168,14 +141,13 @@ def environment(package: Path = PACKAGE_DIR) -> dict[str, Any]:
     """The inputs every document of a build shares: the source and the dependencies."""
     digest, files = source_identity(package)
     return {"source": {"digest": digest, "files": files, "git": git_state(package)},
-            "dependencies": dependency_versions()}
+            "dependencies": identity.dependency_versions()}
 
 
 def inputs(pdf: Path, options: Options, env: dict[str, Any]) -> dict[str, Any]:
     """What a conversion of `pdf` with `options` reads, given the shared `env` (`environment`)."""
-    from reflow.stagecache import source_hash
     return {"schema": SCHEMA, **env,
-            "pdf": {"sha256": source_hash(pdf), "bytes": pdf.stat().st_size},
+            "pdf": {"sha256": identity.file_sha256(pdf), "bytes": pdf.stat().st_size},
             "options": options_record(options), "uncovered": uncovered(options)}
 
 
@@ -203,10 +175,6 @@ def make_record(before: dict[str, Any], after: dict[str, Any] | None, version: s
     return record
 
 
-def record_path(data_root: Path, slug: str) -> Path:
-    return data_root / RECORD_DIR / f"{slug}.json"
-
-
 def write_record(path: Path, record: dict[str, Any]) -> None:
     """Write `record` under a name of this writer's own, then rename it in, so a reader sees the
     old record or the new one."""
@@ -231,15 +199,14 @@ def read_json(path: Path) -> Any:
 def output_version(out_dir: Path) -> str | None:
     """The "v" of the conversion's manifest.json: the digest of what it published. None when
     there is no manifest or it has no digest."""
-    manifest = read_json(out_dir / "manifest.json")
+    manifest = read_json(out_dir / MANIFEST_JSON)
     v = manifest.get("v") if isinstance(manifest, dict) else None
     return v if isinstance(v, str) else None
 
 
-def file_sha256(path: Path) -> str | None:
-    from reflow.stagecache import source_hash
+def _sha256_or_none(path: Path) -> str | None:
     try:
-        return source_hash(path)
+        return identity.file_sha256(path)
     except OSError:
         return None
 
@@ -259,7 +226,7 @@ class Published:
 @dataclass(frozen=True)
 class Verdict:
     slug: str
-    status: str          # one of STATUSES
+    status: str          # current, unverifiable, stale or missing (web/scripts/freshness.ts)
     reasons: tuple[str, ...]
 
     def to_json(self) -> dict[str, Any]:
@@ -330,10 +297,10 @@ def check(doc: Published, now: dict[str, Any] | None) -> Verdict:
         return Verdict(doc.slug, status, reasons)
 
     version = output_version(doc.data)
-    if not (doc.data / "manifest.json").is_file():
+    if not (doc.data / MANIFEST_JSON).is_file():
         return verdict("missing", f"not converted here (no {doc.data.name}/manifest.json in the "
                                   "data folder)")
-    if doc.site is not None and not (doc.site / "manifest.json").is_file():
+    if doc.site is not None and not (doc.site / MANIFEST_JSON).is_file():
         return verdict("missing", "converted but not published (no public copy)")
     record = read_json(doc.record)
     if record is None:
@@ -351,7 +318,7 @@ def check(doc: Published, now: dict[str, Any] | None) -> Verdict:
     unsure: list[str] = []
     if doc.site is not None and output_version(doc.site) != version:
         stale.append("the published copy is not this conversion (a publish that did not finish)")
-    if doc.pdf_copy is not None and file_sha256(doc.pdf_copy) != record["pdf"]["sha256"]:
+    if doc.pdf_copy is not None and _sha256_or_none(doc.pdf_copy) != record["pdf"]["sha256"]:
         stale.append(f"public/pdfs/{doc.pdf_copy.name} is not the PDF that was converted")
     if now is None:
         unsure.append(f"the source PDF is not here to compare ({doc.pdf})")
@@ -400,26 +367,13 @@ def _document_meta(path: Path) -> dict[str, Any]:
     return {}
 
 
-def _alt_text_model(provider: str, model: str | None) -> str:
-    from reflow.analyze.enrich import ALT_OLLAMA_MODEL, LOCAL_MODEL
-    from reflow.providers import ANTHROPIC_MODEL
-    return model or {"local": LOCAL_MODEL, "ollama": ALT_OLLAMA_MODEL, "anthropic": ANTHROPIC_MODEL}[provider]
-
-
-# (document.json meta key, what the step decides, its option, its cap's option)
-ASSIST_STEPS = (("label_assist", "Form-field labels", "assist_labels", "assist_labels_max_calls"),
-                ("structure_assist", "Headings", "assist_structure", "assist_structure_max_calls"),
-                ("scan_fields", "Scanned-form fields", "assist_scan_fields", "assist_scan_fields_max_calls"))
-
-
 def model_run(data: Path, key: str = "direct") -> dict[str, Any] | None:
-    """What the page-by-page model run `key` of the conversion in `data` read and cost: "direct"
-    (--engine direct, analyze.direct) or "polish" (--polish, analyze.polish). Its model, provider
-    and prompt, the pages it read (from the cache too) and left unread, and the tokens, dollars
+    """What the page-by-page model run `key` (a steps.STEPS entry with `run`) of the conversion in
+    `data` read and cost: "direct" (--engine direct, analyze.direct) or "polish" (--polish,
+    analyze.polish). Its model, provider and prompt, the pages it read (from the cache too) and left unread, and the tokens, dollars
     and seconds per page and in all; a polish run adds the edits applied and rejected. None when
     the conversion has no such run. A cached page keeps the numbers of the request that made it,
     so this is what the run cost to make."""
-    from reflow.names import DOCUMENT_JSON
     meta = _document_meta(data / DOCUMENT_JSON).get(key)
     if not isinstance(meta, dict):
         return None
@@ -446,34 +400,20 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
     engine, the pages OCR ran on, each AI step with its provider, resolved model, the answers it
     gave and the questions it was sent against the cap, the alt text, the reviewer's decisions
     applied, and the converter commit ("+edits" when its tree was dirty) and the build time."""
-    from reflow.names import DECISIONS_LEDGER, DOCUMENT_JSON, MODEL_JSON
-    from reflow.providers import resolve_model
     opts = record["options"]
     model = read_json(data / MODEL_JSON) or {}
     meta = _document_meta(data / DOCUMENT_JSON)
     ocr = model.get("ocr") if isinstance(model.get("ocr"), dict) else {}
-    steps: list[dict[str, Any]] = []
-    if opts.get("assist") == "local":
-        steps.append({"step": "Transcription", "provider": "local",
-                      "model": _alt_text_model("local", None)})
-    for key, what, flag, cap in ASSIST_STEPS:
-        if not opts.get(flag):
-            continue
-        stats = meta.get(key) if isinstance(meta.get(key), dict) else {}
-        steps.append({"step": what, "provider": opts["assist_provider"],
-                      "model": stats.get("model") or resolve_model(opts["assist_provider"],
-                                                                   opts.get("assist_model")),
-                      "answers": stats.get("asked", 0), "sent": stats.get("calls", 0),
-                      "cap": opts[cap], "unasked": stats.get("skipped", 0)})
-    if opts.get("assist_page_vision"):
-        steps.append({"step": "Page vision", "provider": "ollama",
-                      "model": opts["assist_page_vision_model"],
-                      "cap": opts["assist_page_vision_max_pages"]})
+    steps = []
+    for step in STEPS:
+        if step.info is not None and step.on(opts):
+            stats = meta.get(step.meta) if step.meta else None
+            steps.append(step.info(opts, stats if isinstance(stats, dict) else {}))
     alt = None
     if opts.get("alt_text", "none") != "none":
         stats = model.get("alt_text") if isinstance(model.get("alt_text"), dict) else {}
         alt = {"provider": opts["alt_text"],
-               "model": _alt_text_model(opts["alt_text"], opts.get("alt_text_model")),
+               "model": opts.get("alt_text_model") or ALT_TEXT_MODELS[opts["alt_text"]],
                "described": stats.get("described", 0), "cached": stats.get("cached", 0)}
     ledger = read_json(data / DECISIONS_LEDGER)
     applied = ledger.get("applied") if isinstance(ledger, dict) else None
@@ -490,9 +430,9 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
                       if git else None),
         "built": (built or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    for key in ("direct", "polish"):
-        if (made := model_run(data, key)) is not None:
-            info[key] = made
+    for step in STEPS:
+        if step.run and (made := model_run(data, step.key)) is not None:
+            info[step.key] = made
     return info
 
 
@@ -519,7 +459,7 @@ def _published(spec: dict) -> list[Published]:
                       path(d.get("site")), path(d.get("pdfCopy"))) for d in spec["docs"]]
 
 
-def run(command: str, spec: dict) -> Any:
+def _dispatch(command: str, spec: dict) -> Any:
     from reflow.run import Options
     expected = spec.get("src")
     if expected and Path(expected).resolve() != PACKAGE_DIR:
@@ -546,12 +486,12 @@ def run(command: str, spec: dict) -> Any:
                 out[doc.slug] = {"error": "no snapshot from the start of the build"
                                  if before is None else "no converted manifest with a digest"}
                 continue
-            cache = ({"working": file_sha256(doc.data / "working.pdf")}
+            cache = ({"working": _sha256_or_none(doc.data / WORKING_PDF)}
                      if spec.get("stageCache") else None)
             made = make_record(before, now(doc), version, stage_cache=cache)
-            for key in ("direct", "polish"):   # what the model run cost, per page and in all
-                if (ran := model_run(doc.data, key)) is not None:
-                    made[key] = ran
+            for step in STEPS:   # what a model run cost, per page and in all
+                if step.run and (ran := model_run(doc.data, step.key)) is not None:
+                    made[step.key] = ran
             write_record(doc.record, made)
             out[doc.slug] = {"written": True, "changed": made.get("changed_during_build", []),
                              "info": build_info(made, doc.data)}
@@ -565,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         print(USAGE, file=sys.stderr)
         return 2
     spec = json.loads(Path(args[1]).read_text(encoding="utf-8"))
-    print(json.dumps(run(args[0], spec)))
+    print(json.dumps(_dispatch(args[0], spec)))
     return 0
 
 

@@ -1,4 +1,4 @@
-"""Scored eval of --engine direct (#276, docs/direct.md): each model transcribes the spec pages of
+"""Scored eval of --engine direct (docs/direct.md): each model transcribes the spec pages of
 the page-check suite, and the suite's own checks score the result, with reflow's heuristic
 pipeline (`default`) on the same pages as the baseline row.
 
@@ -10,7 +10,7 @@ excerpt ranks fonts over its own pages). An assertion passes or fails; its `xfai
 ignored, so `default` is scored on its known defects too. A page a model left unread fails all
 of its checks.
 
-A row (`--models`) is one way to make the transcript (#280):
+A row (`--models`) is one way to make the transcript:
 
 - `default`: reflow's heuristics;
 - `assist:<model>`: the heuristics with every assist step and the alt text on a Claude model (the
@@ -58,9 +58,11 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "tests" / "pages"))
 
-from checks import CheckFailed, run_check  # noqa: E402
-from corpus import Corpus, DocOutput, PageSpec, load_specs, source, source_text  # noqa: E402
+from checks import CheckFailed  # noqa: E402
+from corpus import Corpus, DocOutput, source  # noqa: E402
+from specs import PageSpec, load_specs, run_assertion  # noqa: E402
 
+from reflow import providers  # noqa: E402
 from reflow.analyze import direct, vision  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 
@@ -128,10 +130,10 @@ class Tally:
         self.cap = 0.0
         self.on = False
         self._lock = threading.Lock()
-        original = vision.AnthropicVision.ask_json
+        original = vision.AnthropicVision.ask
         tally = self
 
-        def ask_json(self, system, prompt, image, schema, max_tokens=2048):
+        def ask(self, system, prompt, image, schema=None, max_tokens=2048):
             if not tally.on:
                 return original(self, system, prompt, image, schema, max_tokens)
             most = direct.dollars(self.model, direct.FIXED_INPUT_TOKENS
@@ -143,15 +145,13 @@ class Tally:
             cost = most   # a failed request (a refusal) may be billed: count the most it could cost
             try:
                 reply = original(self, system, prompt, image, schema, max_tokens)
-                stats = self.last_stats or {}
-                cost = direct.dollars(self.model, int(stats.get("input_tokens") or 0),
-                                      int(stats.get("output_tokens") or 0))
+                cost = direct.dollars(self.model, reply.usage.tokens_in, reply.usage.tokens_out)
                 return reply
             finally:
                 with tally._lock:
                     tally.reserved -= most
                     tally.dollars += cost
-        vision.AnthropicVision.ask_json = ask_json
+        vision.AnthropicVision.ask = ask
 
 
 def family(kind: str) -> str:
@@ -203,17 +203,10 @@ def score_page(score: Score, spec: PageSpec, doc: DocOutput | None, unread: bool
     except KeyError:
         pg = None
     for a in spec.assertions:
-        if a.check == "heading" and isinstance(a.value, dict):
-            a = replace(a, value={k: v for k, v in a.value.items() if k != "levels"})
         ok = False
         if pg is not None:
-            def pdf_text(a=a) -> str:
-                if a.check == "min_recall" and isinstance(a.value, dict):
-                    ref = a.value["reference"]
-                    return source_text(ref["doc"], ref["page"])
-                return doc.pdf_text(spec.page)
             try:
-                run_check(a, pg, pdf_text, doc.shell, doc, spec.page)
+                run_assertion(spec, replace(a, xfail=None), doc, pg)   # the eval knows no open defects
                 ok = True
             except (CheckFailed, KeyError) as e:
                 score.failures.append(f"{spec.id} {a.index} {a.check}: {e}")
@@ -361,11 +354,11 @@ def table(scores: list[Score]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--models", nargs="+", default=[BASELINE, direct.DEFAULT_MODEL],
+    ap.add_argument("--models", nargs="+", default=[BASELINE, providers.DIRECT_MODEL],
                     help="the rows: default, assist:<model>, polish:<model>, <model>[/<prompt>]")
     ap.add_argument("--sample", type=int, default=None, help="score N specs spread evenly")
     ap.add_argument("--only", default=None, help="keep the spec ids that contain this")
-    ap.add_argument("--max-dollars", type=float, default=direct.DEFAULT_MAX_DOLLARS,
+    ap.add_argument("--max-dollars", type=float, default=providers.DIRECT_MAX_DOLLARS,
                     help="the spending cap of each model's run (default 5)")
     ap.add_argument("--jobs", type=int, default=direct.DEFAULT_JOBS)
     ap.add_argument("--cache", type=Path, default=None, help="the answer cache (default: shared)")

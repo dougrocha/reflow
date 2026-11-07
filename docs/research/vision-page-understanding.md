@@ -320,7 +320,8 @@ they change anything. No issue above lets it write or rewrite text.
 From each branch (see each report for the exact commands), with the main checkout's venv:
 
 - Sol: `scripts/bench_page_vision.py {heuristic,hybrid} [--vision]`, then
-  `scripts/score_page_vision.py`.
+  `scripts/score_page_vision.py` (these two scripts lived on that branch only and are not in
+  the repository; `scripts/eval_complexity.py` now scores the page-vision pass).
 - Fable: `research/vision-210/fable/scripts/run_batch.sh <config> out [options]`, then
   `metrics.py`, `score_specs.py -k docaccess` and `vision_report.py`.
 

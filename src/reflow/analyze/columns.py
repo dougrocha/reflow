@@ -10,6 +10,7 @@ from statistics import median
 
 from reflow.analyze.constants import (
     CENTRE_TOL,
+    HEADING_SCALE,
     SHORT_BLOCK_WORDS,
     SPLIT_COLUMNS,
     SPLIT_NONE,
@@ -20,7 +21,7 @@ from reflow.model import BBox
 
 
 # Vertical whitespace crossed by no line separates columns when it is this wide (points): the
-# 8 pt of earlier versions, less a margin for rounding of the glyph boxes. A narrower gap (down
+# 8 pt, less a margin for rounding of the glyph boxes. A narrower gap (down
 # to MIN_GUTTER_EM font sizes: a directory's narrow columns) must have text on both sides, since
 # table cells sit just as close together.
 WIDE_GUTTER = 7.5
@@ -47,10 +48,6 @@ MIN_COLUMN_WORDS = 2
 # A crossing line this share of the region's width is a full-width break between bands; a
 # shorter one is text of a column (a title, a form row), kept with the column it mostly overlaps.
 FULL_WIDTH_SHARE = 0.6
-
-
-# A centred block is set larger than the body text (a title or a heading).
-CENTRED_SIZE = 1.15
 
 
 # A gutter that partial lines cross (lines that are neither full-width breaks nor part of a band)
@@ -99,7 +96,6 @@ def empty_gaps(intervals: list[tuple[float, float]], min_gap: float) -> list[tup
 
 
 def _in_ruled(line: Line, ruled: Sequence[BBox]) -> bool:
-    """Whether the middle of `line` sits inside one of the ruled boxes."""
     cx, cy = (line.x0 + line.x1) / 2, (line.top + line.bottom) / 2
     return any(b[0] - 2 <= cx <= b[2] + 2 and b[1] - 2 <= cy <= b[3] + 2 for b in ruled)
 
@@ -181,7 +177,7 @@ def _centred_lines(lines: list[Line], gap: float) -> set[int]:
             if l is not None and (not block or l.top - block[-1].bottom <= gap):
                 block.append(l)
                 continue
-            large = sum(1 for b in block if b.size >= CENTRED_SIZE * body)
+            large = sum(1 for b in block if b.size >= HEADING_SCALE * body)
             if (len(block) >= 2 and large >= 2
                     and max(b.x0 for b in block) - min(b.x0 for b in block) > CENTRE_TOL):
                 out.update(id(b) for b in block)
@@ -218,7 +214,7 @@ def xy_cut(lines: list[Line], line_height: float, ruled: Sequence[BBox] = ()
     """Recursive XY-cut: columns (left to right) before bands (top to bottom).
     Returns the lines in reading order and how they were split: SPLIT_NONE, SPLIT_COLUMNS
     (clean gutters), or SPLIT_SOFT (a gutter crossed by a few lines, the least reliable).
-    `ruled` are the boxes of ruled tables (see MIN_RULED_RULES): their text is never split into
+    `ruled` are the boxes of ruled tables (see drawings.MIN_RULED_RULES): their text is never split into
     columns by a soft gutter."""
     if len(lines) <= 1:
         return lines, SPLIT_NONE
@@ -279,7 +275,7 @@ def _join_column_bands(parts: list[list[Line]]) -> list[list[Line]]:
 def _has_paragraph(lines: list[Line]) -> bool:
     """Whether two of these lines sit close above each other in one column, as the lines of a
     paragraph do (a form's rows have more space between them: FORM_ROW_GAP)."""
-    return any(0 <= _gap(b, a) <= FORM_ROW_GAP * a.size and a.x0 < b.x1 and b.x0 < a.x1
+    return any(0 <= _clearance(b, a) <= FORM_ROW_GAP * a.size and a.x0 < b.x1 and b.x0 < a.x1
                for a in lines for b in lines if b.top > a.top)
 
 
@@ -326,8 +322,6 @@ def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, 
 
 
 def _same_baseline(a: Line, b: Line) -> bool:
-    """Whether two lines sit on one baseline: their tops and bottoms agree to a fraction of the
-    line height."""
     tol = FORM_ROW_TOL * min(a.height, b.height)
     return abs(a.top - b.top) <= tol and abs(a.bottom - b.bottom) <= tol
 
@@ -359,9 +353,9 @@ def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
         mates = [a for a in left if _same_baseline(a, piece) and abs(a.size - piece.size) < 0.5
                  and not any(o is not a and _side(o, lo, hi, sides) == "L" and o.top > a.top
                              and o.x0 < a.x1 and a.x0 < o.x1
-                             and _gap(o, a) <= FORM_ROW_GAP * a.size for o in lines)]
+                             and _clearance(o, a) <= FORM_ROW_GAP * a.size for o in lines)]
         if not mates or any(o is not piece and _side(o, lo, hi, sides) == "R"
-                            and (_same_baseline(o, piece) or _gap(o, piece) <= FORM_ROW_GAP * piece.size)
+                            and (_same_baseline(o, piece) or _clearance(o, piece) <= FORM_ROW_GAP * piece.size)
                             for o in lines):
             continue
         rows.setdefault(id(max(mates, key=lambda a: a.x1)), []).append(piece)
@@ -372,7 +366,7 @@ def _words(line: Line) -> int:
     return len(line.text.split())
 
 
-def _gap(a: Line, b: Line) -> float:
+def _clearance(a: Line, b: Line) -> float:
     """Vertical space between two lines (negative when they overlap)."""
     return max(a.top - b.bottom, b.top - a.bottom)
 

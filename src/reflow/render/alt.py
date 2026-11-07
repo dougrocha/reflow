@@ -12,12 +12,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from reflow.model import Document, FigureRole, Node, Role, figure_role
+from reflow.model import (AI_DRAFTED, Document, FigureRole, HEADING_ROLES, Node, Role, figure_role,
+                          is_ai_draft)
+from reflow.text_quality import squash
 
 type AltSource = Literal["reviewer", "reflow", "ai-draft", "decorative", "caption-kind", "author",
                          "fallback"]
 
-HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
 
 
 @dataclass(frozen=True)
@@ -29,15 +30,15 @@ class Alt:
 
 def same_words(a: str, b: str) -> bool:
     """Whether two texts are the same words, whatever their spacing and case."""
-    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+    return squash(a).casefold() == squash(b).casefold()
 
 
 def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:
     """One figure's alt, from its one stored slot and its provenance, in this order:
 
-    1. a reviewer's alt (#103): "" when they marked it decorative, else their text, with the
+    1. a reviewer's alt: "" when they marked it decorative, else their text, with the
        caption rule of 5;
-    2. an unread figure (#84, #85): reflow's own note, never sent to a model;
+    2. an unread figure: reflow's own note, never sent to a model;
     3. an AI draft: everything the model gave is AI, a decorative answer and the kind too;
        a distinct drafted alt shows even on a captioned figure, and the badge labels it;
     4. decorative (the tags, or the figure pass's evidence): "";
@@ -49,7 +50,7 @@ def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:
     """
     a = node.attrs
     role = figure_role(node)
-    alt = " ".join(str(a.get("alt") or "").split())
+    alt = squash(str(a.get("alt") or ""))
     caption = next((c.text or "" for c in node.children if c.role == Role.CAPTION), "")
 
     def kind() -> str:
@@ -63,7 +64,7 @@ def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:
         return Alt(text, "reviewer", role)
     if a.get("unread"):
         return Alt(alt, "reflow", role)
-    if provenance == "ai-drafted":
+    if provenance == AI_DRAFTED:
         text = "" if a.get("decorative") else (kind() if repeats else alt)
         return Alt(text, "ai-draft", role)
     if a.get("decorative"):
@@ -72,7 +73,7 @@ def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:
         return Alt(kind(), "caption-kind", role)
     if alt:
         return Alt(alt, "author", role)
-    under = f" under “{' '.join(heading.split())}”" if heading and heading.strip() else ""
+    under = f" under “{squash(heading)}”" if heading and heading.strip() else ""
     return Alt(f"Picture on page {page_label}{under}; no description yet", "fallback", role)
 
 
@@ -81,7 +82,7 @@ def figure_headings(doc: Document) -> dict[str, str]:
     out: dict[str, str] = {}
     heading = ""
     for node in doc.flow():
-        if node.role in HEADINGS and node.attrs.get("provenance") != "ai-drafted":
+        if node.role in HEADING_ROLES and not is_ai_draft(node):
             heading = node.text or ""
         elif node.role == Role.FIGURE and heading:
             out[node.id] = heading

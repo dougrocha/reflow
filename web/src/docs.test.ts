@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SAMPLE_DOCS, collectionOf } from "./docs";
+import { collectionOf } from "./docs";
 
 describe("collectionOf", () => {
   test("names the collection by the source's top folder", () => {
@@ -14,9 +14,5 @@ describe("collectionOf", () => {
     // Only the folder counts, not a file named like one.
     expect(collectionOf("azblue.pdf")).toBe("other");
     expect(collectionOf("corpus/docaccess/x.pdf")).toBe("other");
-  });
-
-  test("every sample carries the collection of its source", () => {
-    for (const d of SAMPLE_DOCS) expect(d.collection).toBe(collectionOf(d.source));
   });
 });

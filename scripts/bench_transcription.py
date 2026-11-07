@@ -1,4 +1,4 @@
-"""Benchmark the transcription routes for hard scans and handwriting (#209).
+"""Benchmark the transcription routes for hard scans and handwriting.
 
 Each page of PAGES is cut out of its sample into a one-page PDF, then converted once per route
 through `reflow.convert.convert`, into a fresh output folder:
@@ -46,13 +46,25 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
 
-from bench_alt_text import Sampler, gpu_processes  # noqa: E402
+from benchlib import (  # noqa: E402
+    GpuSampler,
+    gpu_processes,
+    idle_mib,
+    ollama_host,
+    ollama_load,
+    ollama_loaded,
+    ollama_stop,
+    route_dir,
+    track_usage,
+)
 
-MAIN = Path("/home/doug/dev/reflow")   # the gitignored samples live in the main checkout
+from reflow import checkout  # noqa: E402
+from reflow.names import DOCUMENT_JSON  # noqa: E402
+
+MAIN = checkout.main_checkout(REPO)   # the gitignored samples and research live there
 SAMPLES = MAIN / "samples" / "docaccess"
-HOST = "http://localhost:11434"
 
-# page id -> (sample, 1-based page). The hard pages of #209 and docaccess-comparison.md.
+# page id -> (sample, 1-based page). The hard pages named in docaccess-comparison.md.
 PAGES = {
     "chem-math-p1": ("01-chem-math.pdf", 1),
     "permit-p1": ("02-building-permit-applications.pdf", 1),
@@ -63,10 +75,6 @@ PAGES = {
     "carmel-p4": ("11-timelines-difficult-graphics.pdf", 4),
     "brochure-p2": ("08-multi-column-brochure.pdf", 2),
 }
-
-
-def route_dir(work: Path, route: str) -> Path:
-    return work / route.replace("/", "_").replace(":", "_")
 
 
 def page_pdf(work: Path, page: str) -> Path:
@@ -119,41 +127,13 @@ def forced_tesseract(pdf: Path, out: Path) -> str:
         doc.close()
 
 
-def ollama_api(host: str, path: str, body: dict | None = None, timeout: float = 30) -> dict:
-    import urllib.request
-
-    request = urllib.request.Request(
-        host + path, json.dumps(body).encode() if body is not None else None,
-        {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read())
-
-
-def ollama_loaded(host: str, tag: str) -> dict | None:
-    names = {tag, tag if ":" in tag.rpartition("/")[2] else f"{tag}:latest"}
-    return next((m for m in ollama_api(host, "/api/ps").get("models", [])
-                 if m["name"] in names), None)
-
-
-def ollama_stop(host: str, tag: str) -> None:
-    """Unload only this model (keep_alive 0), and wait until Ollama reports it gone."""
-    if ollama_loaded(host, tag) is None:
-        return
-    ollama_api(host, "/api/generate", {"model": tag, "keep_alive": 0}, timeout=120)
-    for _ in range(120):
-        if ollama_loaded(host, tag) is None:
-            return
-        time.sleep(0.5)
-    raise RuntimeError(f"{tag} is still loaded after keep_alive 0")
-
-
 def make_transcriber(route: str, host: str):
     from reflow.analyze.assist import OllamaTranscriber
-    from reflow.analyze.enrich import LocalProvider
+    from reflow.analyze.enrich import make_provider
 
     kind, _, tag = route.partition(":")
     if kind == "local" and not tag:
-        return LocalProvider()
+        return make_provider("local")
     if kind in ("ollama", "ocr") and tag:
         return OllamaTranscriber(tag, host=host, ocr_prompt=kind == "ocr")
     raise SystemExit("ROUTE is none, local, ollama:TAG or ocr:TAG")
@@ -161,6 +141,7 @@ def make_transcriber(route: str, host: str):
 
 def run(route: str, work: Path, host: str) -> None:
     import reflow.convert as rc
+    import reflow.pipeline as rp
     from reflow.analyze.vision import ProviderError
     from reflow.model import Document, Source
 
@@ -178,6 +159,7 @@ def run(route: str, work: Path, host: str) -> None:
 
     if transcriber is not None:
         transcribe = transcriber.transcribe
+        usage = track_usage(transcriber.client)
 
         def timed(image: bytes, media_type: str):
             t0 = time.perf_counter()
@@ -192,35 +174,26 @@ def run(route: str, work: Path, host: str) -> None:
                 raise
             finally:
                 entry["seconds"] = time.perf_counter() - t0
-                client = getattr(transcriber, "client", None)
-                entry["stats"] = dict(getattr(client, "last_stats", {}) or {})
+                entry["stats"] = usage["last"]
                 calls.append(entry)
 
         transcriber.transcribe = timed
 
-    real = rc.make_provider
+    real = rp.make_provider
 
     def make_provider(name, *a, **kw):
         # convert makes a "local" provider only for --assist local (alt text stays off)
         return transcriber if name == "local" and transcriber is not None else real(name, *a, **kw)
 
-    rc.make_provider = make_provider
-    sampler = Sampler()
+    rp.make_provider = make_provider
+    sampler = GpuSampler("memory.used", 250)
     try:
-        time.sleep(1.0)
-        if kind in ("ollama", "ocr"):
-            ollama_stop(host, tag)
-            time.sleep(1.0)
-        t_idle = time.time()
-        time.sleep(3.0)
-        record["idle_mib"] = statistics.fmean(sampler.window(t_idle, time.time()))
+        record["idle_mib"] = idle_mib(sampler, host, tag if kind in ("ollama", "ocr") else None)
         t_load = time.time()
         if kind in ("ollama", "ocr"):
-            reply = ollama_api(host, "/api/generate", {"model": tag, "keep_alive": "30m"},
-                               timeout=900)
-            record["ollama_load_s"] = reply.get("load_duration", 0) / 1e9
+            record["ollama_load_s"] = ollama_load(host, tag)
         elif kind == "local":
-            transcriber._load()
+            transcriber.client.load()
         record["first_load_s"] = time.time() - t_load
         print(f"{route}: first load {record['first_load_s']:.1f} s", flush=True)
 
@@ -234,7 +207,7 @@ def run(route: str, work: Path, host: str) -> None:
                                  page_images=False, jobs=1)
             entry = {"seconds": time.perf_counter() - t0, "stages": dict(summary.seconds),
                      "pipeline_calls": len(calls) - n0}
-            doc = Document.from_json((out / "document.json").read_text(encoding="utf-8"))
+            doc = Document.from_json((out / DOCUMENT_JSON).read_text(encoding="utf-8"))
             entry["assist"] = doc.meta.get("ai_assist")
             entry["ocr_text"] = [n.text for n in doc.root.walk()
                                  if n.text and n.source != Source.LLM]
@@ -266,7 +239,7 @@ def run(route: str, work: Path, host: str) -> None:
                   f"pipeline calls, assist {entry['assist']}", flush=True)
         t_end = time.time()
         record["pages"] = pages
-        record["peak_mib"] = max(sampler.window(t_load, t_end), default=float("nan"))
+        record["peak_mib"] = max(sampler.values(t_load, t_end), default=float("nan"))
         record["peak_above_idle_mib"] = record["peak_mib"] - record["idle_mib"]
         if kind in ("ollama", "ocr"):
             ps = ollama_loaded(host, tag) or {}
@@ -278,7 +251,7 @@ def run(route: str, work: Path, host: str) -> None:
         record["calls"] = calls
     finally:
         sampler.close()
-        rc.make_provider = real
+        rp.make_provider = real
         if kind in ("ollama", "ocr"):
             ollama_stop(host, tag)
         record["gpu_processes_after"] = gpu_processes()
@@ -436,14 +409,14 @@ def main() -> None:
     r = sub.add_parser("run")
     r.add_argument("route")
     r.add_argument("--work", type=Path, default=Path("/tmp/bench209"))
-    r.add_argument("--host", default=HOST)
+    r.add_argument("--host", default=None, help="Ollama server (default: OLLAMA_HOST, else local)")
     s = sub.add_parser("score")
     s.add_argument("--work", type=Path, default=Path("/tmp/bench209"))
     s.add_argument("--truth", type=Path, default=MAIN / "research" / "transcription-2026-11" / "truth")
     s.add_argument("--json", type=Path)
     args = parser.parse_args()
     if args.cmd == "run":
-        run(args.route, args.work, args.host)
+        run(args.route, args.work, ollama_host(args.host))
     else:
         score(args.work, args.truth, args.json)
 

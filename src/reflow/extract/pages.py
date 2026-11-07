@@ -9,12 +9,12 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.extract.drawings import Drawing, Fill, page_drawings_and_fills
-from reflow.extract.fonts import _GlyphNames
+from reflow.extract.fonts import GlyphNames
 from reflow.extract.forms import Widget
 from reflow.extract.images import Icon, page_images_and_icons
 from reflow.extract.lines import Line
 from reflow.extract.ocrwords import PageWords, bind_words, unreadable_layer
-from reflow.extract.scan import PageScan
+from reflow.extract.scan import PageScan, scan_page
 from reflow.extract.text import page_lines
 from reflow.ingest.ocr_trust import read_sidecar
 from reflow.model import BBox
@@ -42,7 +42,7 @@ class PageContent:
     # The page's OCR word grades bound to its text layer (extract.ocrwords); None when reflow did
     # not OCR the page, or its grades are not current.
     words: PageWords | None = None
-    # What pdfplumber read from a page the table finder parsed anyway (pagecontent.PageContent):
+    # What pdfplumber read from a page the table finder parsed anyway (pagecontent.PlumberPage):
     # engine._extract hands it to the conversion's PageReader and clears it.
     plumber: object | None = field(default=None, repr=False, compare=False)
 
@@ -53,11 +53,9 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
     `first` and `last` (1-based, inclusive) select a run of pages; every page is extracted on
     its own, with no state carried from one to the next, so a page's content is the same
     whichever run it is extracted in."""
-    from reflow.extract.scan import scan_page
-
     grades = read_sidecar(path).pages   # the OCR word grades, read once per call
     doc = pdfium.PdfDocument(path)
-    glyphs = _GlyphNames(path)
+    glyphs = GlyphNames(path)
     try:
         stop = len(doc) if last is None else min(last, len(doc))
         for i in range(max(first, 1) - 1, stop):

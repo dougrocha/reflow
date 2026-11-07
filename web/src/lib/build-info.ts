@@ -2,7 +2,9 @@
 // (public/docs/<slug>/build-info.json, reflow.provenance.build_info), and the lines the viewer and
 // the inspector show of it.
 
-export type BuildStep = {
+import { plural, secondsLabel } from "./format";
+
+type BuildStep = {
   step: string;
   provider: string;
   /** The resolved model id, never "the default". */
@@ -20,7 +22,7 @@ export type BuildStep = {
 export type DirectRun = {
   model: string;
   provider: string;
-  /** The prompt's id, in the answer cache's key ("html-1", "html-forms-1"; #280). Older builds have none. */
+  /** The prompt's id, in the answer cache's key ("html-1", "html-forms-1"). Older builds have none. */
   prompt?: string | null;
   pages: number;
   cached: number;
@@ -35,7 +37,7 @@ export type DirectRun = {
   perPage: { page: number; tokensIn: number; tokensOut: number; dollars: number; seconds: number; cached: boolean }[];
 };
 
-/** A polish run (--polish, reflow.provenance.model_run "polish", #280): the same numbers, and the
+/** A polish run (--polish, reflow.provenance.model_run "polish"): the same numbers, and the
  *  edits it applied and the ones its checks rejected. */
 export type PolishRun = DirectRun & { applied: number; rejected: number };
 
@@ -75,8 +77,6 @@ const PROVIDERS: Record<string, string> = {
 
 export const engineLabel = (engine: string) => ENGINES[engine] ?? engine;
 export const providerLabel = (provider: string) => PROVIDERS[provider] ?? provider;
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "1, 3-5, 9" */
 export function pageRanges(pages: number[]): string {
@@ -118,19 +118,12 @@ export const dollarsLabel = (n: number) => (n === 0 ? "$0" : n < 1 ? `$${n.toFix
  *  request cost), scaled to 1,000. 0 for a run that read no page. */
 export const perThousandPages = (d: DirectRun) => (d.pages ? (d.dollars / d.pages) * 1000 : 0);
 
-/** "about $1.30 per 1,000 pages": the headline cost of a model run (#280). Under 10 cents keeps two
+/** "about $1.30 per 1,000 pages": the headline cost of a model run. Under 10 cents keeps two
  *  significant digits, so a cheap run never reads as $0.00. */
 export function perThousandLabel(d: DirectRun): string {
   const n = perThousandPages(d);
   if (n === 0) return "$0 per 1,000 pages";
   return `about $${n >= 0.1 ? n.toFixed(2) : n.toPrecision(2)} per 1,000 pages`;
-}
-
-/** "16 s", "2 min 5 s" */
-export function secondsLabel(s: number): string {
-  if (s < 60) return `${Math.round(s * 10) / 10} s`;
-  const m = Math.floor(s / 60);
-  return `${m} min ${Math.round(s - m * 60)} s`;
 }
 
 /** "6 pages transcribed, 2 from the cache; 1 page left unread (4) at the spending cap" */

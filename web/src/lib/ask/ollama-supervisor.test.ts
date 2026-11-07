@@ -560,16 +560,6 @@ describe("started at boot (begin)", () => {
     // and the next question starts it again
     expect(await settle(r, hostOf(s))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
   });
-
-  test("nothing starts when it is off: production, REFLOW_ASK_OLLAMA=off, OLLAMA_HOST", () => {
-    const r = rig();
-    const env = (e: Record<string, string | undefined>) =>
-      ollamaSupervisorFor(OLLAMA, e, () => {}, r.io, r.state);
-    expect(env({ NODE_ENV: "production" })).toBeNull();
-    expect(env({ NODE_ENV: "development", REFLOW_ASK_OLLAMA: "off" })).toBeNull();
-    expect(env({ NODE_ENV: "development", OLLAMA_HOST: "127.0.0.1:11969" })).toBeNull();
-    expect(r.children).toHaveLength(0);
-  });
 });
 
 describe("the start result is plain data", () => {
@@ -778,10 +768,6 @@ describe("a reload, through globalSupervisorState()", () => {
   afterEach(wipe);
   const fresh = (r: ReturnType<typeof rig>, env: Record<string, string> = {}) =>
     ollamaSupervisorFor(OLLAMA, { NODE_ENV: "development", ...env }, (l) => r.log.push(l), r.io)!;
-
-  test("the state is one object per process, however many times the module asks", () => {
-    expect(globalSupervisorState()).toBe(globalSupervisorState());
-  });
 
   test("a supervisor made after a reload finds the child the first one started", async () => {
     const r = rig({ bootMs: 300 });

@@ -127,13 +127,12 @@ echo "documents: ${seeded:-0} seeded from main, ${kept:-0} already here"
 # 3b. How fresh the documents here are. A seeded document is main's output: it is current here only
 # when its provenance record matches this worktree's converter source, PDF, options and dependency
 # versions. One without a record (built before records were kept) is unverifiable, never current.
-# Only the samples web/src/docs.ts lists: a leftover folder of a removed sample is not checked.
-mapfile -t present < <(comm -12 <(fd -I -td -d1 '^[a-z0-9][a-z0-9-]*(~[a-z0-9][a-z0-9._-]*)?$' "$hw/.reflow" -x basename | sort -u) \
-  <(rg -o 'slug: "([a-z0-9-]+)"' -r '$1' "$hw/src/docs.ts" | sort -u))
-if [[ ${#present[@]} -gt 0 ]]; then
+# Only the corpus's documents are checked: a leftover folder of a removed sample, or a variant, is not.
+fresh=$(cd "$hw" && bun scripts/build-docs.ts --check --summary --present) || [[ $? == 1 ]] \
+  || fresh="  (the freshness check could not run)"
+if [[ -n "$fresh" ]]; then
   echo "document freshness against this worktree:"
-  (cd "$hw" && bun scripts/build-docs.ts --check --summary "${present[@]}") \
-    || [[ $? == 1 ]] || echo "  (the freshness check could not run)"
+  echo "$fresh"
   echo "Before you measure or compare against a document, check it and rebuild only what you use:"
   echo "  cd web && bun run docs:check <slug>...            # why each is current, stale, missing or unverifiable"
   echo "  cd web && bun run docs:build --stale <slug>...    # rebuild here only the ones that are not current"

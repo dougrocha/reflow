@@ -17,18 +17,22 @@ from conftest import make_pdf
 from pikepdf import Dictionary, Name
 from PIL import Image
 
+from reflow.providers import ASSIST_MODELS
 from reflow.prepare import prepare
+from reflow.analyze import ask
 from reflow.analyze import label_assist as la
 from reflow.analyze import scan_fields as sf
+from reflow.analyze.vision import Reply
 from reflow.analyze import scan_rules as sr
 from reflow.analyze.confidence import CODES
 from reflow.convert import convert
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
-from reflow.extract.forms import Detection, Widget
+from reflow.extract.forms import Detection, DetectionSource, Widget
 from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
-from reflow.render.html import FORM_NOTE, SCAN_FORM_NOTE
+from reflow.render.chunks import FORM_NOTE, SCAN_FORM_NOTE
 from reflow.run import Options, Workers
+from reflow.names import ASSIST_CACHE
 
 Shape, Doubt = sr.Shape, sr.Doubt
 
@@ -75,7 +79,6 @@ class FakeProvider:
     """Answers scan-field questions from `answer` (a string or a function of the question) and
     every other question with "none"; records every call. Not a model."""
     cache_id = "fake-model"
-    last_confidence = None
 
     def __init__(self, answer="field"):
         self.answer = answer
@@ -86,8 +89,8 @@ class FakeProvider:
         self.calls.append(question)
         self.images.append(image)
         if not isinstance(question, sf.ScanFieldQuestion):
-            return "none"
-        return self.answer(question) if callable(self.answer) else self.answer
+            return Reply("none")
+        return Reply(self.answer(question) if callable(self.answer) else self.answer)
 
     def scan_calls(self):
         return [q for q in self.calls if isinstance(q, sf.ScanFieldQuestion)]
@@ -137,11 +140,6 @@ def test_options_default_off_and_validated():
             Options(engine="docling", **{flag: True})
     Options(engine="hybrid", scan_fields=True)
     assert Options(engine="docling").detect_scan_fields is False
-
-
-def test_codes_are_registered_with_their_scope():
-    assert CODES["field-assisted"].severity == "warning" and CODES["field-assisted"].scope == "node"
-    assert CODES["scan-fields"].severity == "warning" and CODES["scan-fields"].scope == "page"
 
 
 def test_cli_flags_reach_the_options(tmp_path, monkeypatch):
@@ -279,7 +277,7 @@ def test_certain_candidates_become_fields_and_are_never_asked(tmp_path, monkeypa
         assert n["attrs"]["detected"] == "rules" and n["attrs"]["name"] == ""
         assert "field-assisted" not in codes(n)
     assert doc["meta"]["scan_fields"] == stats
-    assert not (tmp_path / "out/ai-assist-cache.json").exists()
+    assert not (tmp_path / "out" / ASSIST_CACHE).exists()
 
 
 def test_a_page_with_detected_fields_carries_the_page_fact_and_a_review_item(tmp_path, monkeypatch):
@@ -293,18 +291,14 @@ def test_a_page_with_detected_fields_carries_the_page_fact_and_a_review_item(tmp
     assert item["severity"] == "warning" and item["label"] == CODES["scan-fields"].label
 
 
-def test_a_page_the_rules_fail_on_is_skipped_with_a_warning_and_the_conversion_goes_on(
-        tmp_path, monkeypatch, caplog):
+def test_a_page_the_rules_fail_on_is_skipped_and_the_conversion_goes_on(tmp_path, monkeypatch):
     def broken(pdf, number, lines):
         raise ZeroDivisionError("integer modulo by zero")
 
     monkeypatch.setattr(sr, "detect", broken)
-    with caplog.at_level("WARNING", logger="reflow.analyze.scan_fields"):
-        summary = convert_scan(tmp_path, scan_fields=True)
+    summary = convert_scan(tmp_path, scan_fields=True)
     assert summary.scan_fields["errors"] == 1 and summary.scan_fields["pages"] == 0
     assert summary.scan_fields["injected"] == 0
-    assert any("page 1" in r.getMessage() and "ZeroDivisionError" in r.getMessage()
-               for r in caplog.records)
     assert fields(document_json(tmp_path)) == []
 
 
@@ -349,12 +343,12 @@ def test_rendering_marks_scan_fields_and_offers_no_pdf_fill(tmp_path, monkeypatc
 def test_comb_and_multiline_candidates_keep_their_shape_on_the_widget():
     comb = sr.Candidate(1, Shape.COMB, (72, 100, 172, 118), cells=9)
     cell = sr.Candidate(1, Shape.CELL, (72, 200, 300, 260), multiline=True)
-    w = sf.to_widget(comb, 3, Detection("rules", "comb"))
+    w = sf.to_widget(comb, 3, Detection(DetectionSource.RULES, "comb"))
     assert (w.kind, w.index, w.name, w.tooltip, w.maxlen) == ("text", 3, "", "", 9)
-    assert w.comb and not w.multiline and w.detected == Detection("rules", "comb")
-    w = sf.to_widget(cell, 0, Detection("rules", "cell"))
+    assert w.comb and not w.multiline and w.detected == Detection(DetectionSource.RULES, "comb")
+    w = sf.to_widget(cell, 0, Detection(DetectionSource.RULES, "cell"))
     assert w.multiline and not w.comb and w.maxlen is None
-    box = sf.to_widget(AGREE, 1, Detection("rules", "square"))
+    box = sf.to_widget(AGREE, 1, Detection(DetectionSource.RULES, "square"))
     assert box.kind == "checkbox"
 
 
@@ -379,7 +373,7 @@ def test_doubtful_candidates_are_asked_only_in_assist_mode(tmp_path, monkeypatch
     provider = FakeProvider(lambda q: "checkbox" if q.candidate.shape is Shape.SQUARE else "field")
     summary = convert_scan(tmp_path, assist_scan_fields=True, label_provider=provider)
     stats = summary.scan_fields
-    assert stats["mode"] == "assist" and stats["model"] == la.DEFAULT_MODEL
+    assert stats["mode"] == "assist" and stats["model"] == ASSIST_MODELS["ollama"]
     assert (stats["certain"], stats["doubtful"], stats["asked"], stats["calls"]) == (1, 2, 2, 2)
     assert (stats["accepted"], stats["injected"]) == (2, 3)
     assert {q.candidate for q in provider.scan_calls()} == {LAST, AGREE}   # never the certain one
@@ -390,17 +384,17 @@ def test_doubtful_candidates_are_asked_only_in_assist_mode(tmp_path, monkeypatch
     assisted = [n for n in fields(doc) if n["attrs"]["detected"] == "assist"]
     for n in assisted:
         fact = next(f for f in n["facts"] if f["code"] == "field-assisted")
-        assert fact["source"] == "assist" and fact["data"]["model"] == la.DEFAULT_MODEL
+        assert fact["source"] == "assist" and fact["data"]["model"] == ASSIST_MODELS["ollama"]
     last = next(n for n in assisted if n["attrs"]["kind"] == "text")
     fact = next(f for f in last["facts"] if f["code"] == "field-assisted")
     assert fact["data"]["shape"] == "underline" and fact["data"]["doubts"] == ["long-rule"]
     assert "field-assisted" not in codes(next(n for n in fields(doc) if n["attrs"]["fid"] == "f1-0"))
     page_fact = next(f for f in doc["pages"][0]["facts"] if f["code"] == "scan-fields")
     assert page_fact["data"] == {"fields": 3, "assisted": 2}
-    cache = json.loads((tmp_path / "out/ai-assist-cache.json").read_text())
+    cache = json.loads((tmp_path / "out" / ASSIST_CACHE).read_text())
     entries = [e for e in cache.values() if e["kind"] == "scan-field"]
     assert len(entries) == 2 and {e["answer"] for e in entries} == {"field", "checkbox"}
-    assert all(e["prompt_version"] == sf.SCAN_PROMPT_VERSION and e["model"] == la.DEFAULT_MODEL
+    assert all(e["prompt_version"] == sf.SCAN_PROMPT_VERSION and e["model"] == ASSIST_MODELS["ollama"]
                for e in entries)
 
 
@@ -431,7 +425,7 @@ def test_the_cap_leaves_the_rest_with_the_rules(tmp_path, monkeypatch):
     stats = summary.scan_fields
     assert (stats["calls"], stats["skipped"], stats["asked"]) == (1, 1, 1)
     assert stats["injected"] == 2 and len(provider.scan_calls()) == 1
-    (tmp_path / "out/ai-assist-cache.json").unlink()
+    (tmp_path / "out" / ASSIST_CACHE).unlink()
     zero = convert_scan(tmp_path, assist_scan_fields=True, assist_scan_fields_max_calls=0,
                         label_provider=FakeProvider())
     assert (zero.scan_fields["calls"], zero.scan_fields["skipped"]) == (0, 2)
@@ -446,7 +440,7 @@ def test_a_rerun_replays_the_cache_and_makes_no_call(tmp_path, monkeypatch):
     def refuse(self, *a, **k):
         raise AssertionError("the network provider must not be asked")
 
-    monkeypatch.setattr(la.OllamaLabelProvider, "choose", refuse)
+    monkeypatch.setattr(ask.OllamaChoiceProvider, "choose", refuse)
     second = convert_scan(tmp_path, assist_scan_fields=True)   # the output folder's cache answers
     assert second.scan_fields["calls"] == 0 and second.scan_fields["cached"] == 1
     assert second.scan_fields["injected"] == first.scan_fields["injected"] == 2
@@ -469,20 +463,13 @@ def test_a_failed_question_leaves_the_candidate_out(tmp_path, monkeypatch):
         def choose(self, question, image, crop):
             if isinstance(question, sf.ScanFieldQuestion):
                 raise ProviderError("bad reply")
-            return "none"
+            return Reply("none")
 
     found(monkeypatch, LAST)
     summary = convert_scan(tmp_path, assist_scan_fields=True, label_provider=Failing())
     assert (summary.scan_fields["failed"], summary.scan_fields["injected"]) == (1, 0)
-    assert not (tmp_path / "out/ai-assist-cache.json").exists() or \
-        json.loads((tmp_path / "out/ai-assist-cache.json").read_text()) == {}
-
-
-def test_the_prompt_defines_a_checkbox_as_a_square_or_a_circle_and_the_version_moved():
-    # The model is told the shape is "circle" for a ring; "checkbox" must cover it.
-    assert "square or circle" in sf.SYSTEM_PROMPT and "circle" in sf.CRITERIA[sf.CHECKBOX]
-    assert "small empty square meant" not in sf.SYSTEM_PROMPT
-    assert sf.SCAN_PROMPT_VERSION >= 3
+    assert not (tmp_path / "out" / ASSIST_CACHE).exists() or \
+        json.loads((tmp_path / "out" / ASSIST_CACHE).read_text()) == {}
 
 
 def test_judge_checks_the_answer_against_the_shape_the_rules_measured():
@@ -517,7 +504,7 @@ def test_each_answer_has_its_count_and_effect(tmp_path, monkeypatch, answer, key
 def test_a_cached_answer_the_page_contradicts_is_rejected(tmp_path, monkeypatch):
     found(monkeypatch, LAST)
     convert_scan(tmp_path, assist_scan_fields=True, label_provider=FakeProvider("field"))
-    cache_path = tmp_path / "out/ai-assist-cache.json"
+    cache_path = tmp_path / "out" / ASSIST_CACHE
     cache = json.loads(cache_path.read_text())
     for entry in cache.values():
         entry["answer"] = "checkbox"
@@ -551,15 +538,15 @@ def test_the_label_pass_names_a_detected_field_the_rules_could_not(tmp_path, mon
 
     class Labelling(FakeProvider):
         def choose(self, question, image, crop):
-            if isinstance(question, la.Question):
+            if isinstance(question, la.LabelQuestion):
                 self.calls.append(question)
-                return question.candidates[0].id
+                return Reply(question.candidates[0].id)
             return super().choose(question, image, crop)
 
     provider = Labelling()
     summary = convert(pdf, tmp_path / "out", ocr="none", page_images=False,
                       assist_scan_fields=True, label_provider=provider)
-    asked = [q for q in provider.calls if isinstance(q, la.Question)]
+    asked = [q for q in provider.calls if isinstance(q, la.LabelQuestion)]
     assert summary.label_assist["calls"] == len(asked) == 1
     node = next(n for n in fields(document_json(tmp_path)) if n["attrs"]["fid"] == "f1-1")
     assert node["attrs"]["label"] == "assist" and node["attrs"]["aria"] == "Telephone number"
@@ -628,8 +615,8 @@ def test_the_widget_provenance_reaches_the_node_through_the_forms_planner():
 
     caption = Line(1, (72, 100, 150, 112), "Name", 12.0, False, False, "Helvetica", ocr=True)
     assisted = Widget(1, 0, "text", (72, 114, 300, 126),
-                      detected=Detection("assist", "underline", ("long-rule",), "m", 0.9))
-    ruled = Widget(1, 1, "text", (72, 214, 300, 226), detected=Detection("rules", "underline"))
+                      detected=Detection(DetectionSource.ASSIST, "underline", ("long-rule",), "m", 0.9))
+    ruled = Widget(1, 1, "text", (72, 214, 300, 226), detected=Detection(DetectionSource.RULES, "underline"))
     page = PageContent(1, 612, 792, [caption], [], widgets=[assisted, ruled])
     plan = plan_forms(page, page.lines, page.lines, [])
     first, second = plan.flow

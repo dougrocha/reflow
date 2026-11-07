@@ -1,4 +1,4 @@
-"""Sentence case for display only (#281, docs/display-case.md).
+"""Sentence case for display only (docs/display-case.md).
 
 A heading, a form label or a short run printed in capitals reads more easily in sentence case.
 The words stay as printed: the renderer keeps them in the DOM, so the download, a copy and a

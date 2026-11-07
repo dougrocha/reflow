@@ -1,16 +1,27 @@
 import struct
+from functools import partial
 
 import pikepdf
 from pikepdf import Dictionary, Name
 
 from conftest import make_scan_pdf, make_text_pdf
-from reflow.extract.chars import _Char
+from reflow.extract.chars import Char
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.pages import extract_pages
-from reflow.extract.rtl import _logical_rtl_runs
-from reflow.extract.text import (_make_line, _run_break_is_space, _settle_gap_spaces, _starts_new_line)
+from reflow.extract.rtl import logical_order
+from reflow.extract.text import lines_from_chars
 from reflow.extract.parallel import extract_document
-from reflow.stagecache import load_extract, save_extract
+from reflow import stagecache
+
+
+def starts_new_line(cur, c):
+    """Whether `c`, coming after the characters `cur` of one line, begins a line of its own."""
+    return len(lines_from_chars([*cur, c], 1)) > 1
+
+
+def one_line(chars):
+    [line] = lines_from_chars(chars, 1)
+    return line
 
 
 def lines_of(tmp_path, items):
@@ -46,82 +57,77 @@ def test_columns_side_by_side_are_separate_lines(tmp_path):
 
 
 def test_overlapping_run_that_restarts_left_at_display_size_starts_a_new_line():
-    logo = _Char("T", 570, 111, 581, 125, 14, True, False, "Univers-Bold",
+    logo = Char("T", 570, 111, 581, 125, 14, True, False, "Univers-Bold",
                  False, False, False, 1)
-    title = _Char("H", 35, 104, 63, 151, 39, True, False, "Univers-Bold",
+    title = Char("H", 35, 104, 63, 151, 39, True, False, "Univers-Bold",
                   False, False, False, 2)
 
-    assert _starts_new_line([logo], title)
+    assert starts_new_line([logo], title)
 
 
 def test_a_colon_or_mark_drawn_against_an_rtl_letter_has_no_space_before_it():
     # az-hca-nondiscrim-multilang p3: pdfium reports "تنبيه :" and "مجان ًا". The colon and the
     # fathatan are runs of their own, drawn against the letter before them.
     def char(ch, x0, x1, run, space=False):
-        return _Char(ch, x0, 100, x1, 110, 10, False, False, "Arial", space, False, False, run)
+        return Char(ch, x0, 100, x1, 110, 10, False, False, "Arial", space, False, False, run)
 
     chars = [char("ب", 105, 110, 1), char("ه", 100, 105, 1), char(":", 97, 100.1, 2, True),
              char("ن", 80, 85, 3, True), char("\u064b", 81, 84, 4, True)]
-    _logical_rtl_runs(chars)
+    logical_order(chars)
     assert "".join(c.ch for c in chars) == "به:ن\u064b"
     assert [c.space_before for c in chars] == [False, False, False, True, False]
 
 
 def _ocr_chars(text, x, top=100.0, step=5.0, invisible=True):
     """Characters of `text`, one `step` wide each, from `x`; invisible ones are OCR."""
-    return [_Char(ch, x + i * step, top, x + (i + 1) * step, top + 10, 10, False, False, "OCR",
+    return [Char(ch, x + i * step, top, x + (i + 1) * step, top + 10, 10, False, False, "OCR",
                   False, False, False, 1, invisible=invisible) for i, ch in enumerate(text)]
 
 
 def test_ocr_text_that_jumps_back_across_the_row_starts_a_new_line():
     cell = _ocr_chars("Length", 400)
-    assert _starts_new_line(cell, _ocr_chars("T", 134)[0])
-    assert not _starts_new_line(cell, _ocr_chars("s", 430)[0])  # the next letter
+    assert starts_new_line(cell, _ocr_chars("T", 134)[0])
+    assert not starts_new_line(cell, _ocr_chars("s", 430)[0])  # the next letter
 
 
 def test_ocr_stray_mark_before_text_is_not_a_cell():
-    assert not _starts_new_line(_ocr_chars("-", 317), _ocr_chars("C", 148)[0])
+    assert not starts_new_line(_ocr_chars("-", 317), _ocr_chars("C", 148)[0])
 
 
 def test_ocr_rule_of_underscores_ends_the_cell():
     cell = _ocr_chars("foot ____", 400)
-    assert _starts_new_line(cell, _ocr_chars("f", 460)[0])
-    assert not _starts_new_line(cell, _ocr_chars("_", 445)[0])
-
-
-def test_ocr_form_blank_in_a_sentence_stays_one_line():
-    cell = _ocr_chars("Name: ____", 400)
-    assert not _starts_new_line(cell, _ocr_chars("o", 452)[0])  # an ordinary word space
+    assert starts_new_line(cell, _ocr_chars("f", 460)[0])
+    assert not starts_new_line(cell, _ocr_chars("_", 445)[0])
 
 
 def test_ocr_jitter_on_the_same_baseline_stays_one_line():
     line = _ocr_chars("Length of the", 400)  # ends at x=465
-    assert not _starts_new_line(line, _ocr_chars("w", 430)[0])  # lands inside the line
+    assert not starts_new_line(line, _ocr_chars("w", 430)[0])  # lands inside the line
 
 
 def test_ocr_hanging_indent_on_the_next_row_starts_a_new_line():
     line = _ocr_chars("Length of the bar", 400)
-    assert _starts_new_line(line, _ocr_chars("x", 420, top=112)[0])
+    assert starts_new_line(line, _ocr_chars("x", 420, top=112)[0])
 
 
 def test_visible_text_is_not_split_by_underscores_or_backsteps():
     cell = _ocr_chars("Name: ____", 400, invisible=False)
-    assert not _starts_new_line(cell, _ocr_chars("D", 460, invisible=False)[0])
-    assert not _starts_new_line(_ocr_chars("Length", 400, invisible=False),
+    assert not starts_new_line(cell, _ocr_chars("D", 460, invisible=False)[0])
+    assert not starts_new_line(_ocr_chars("Length", 400, invisible=False),
                                 _ocr_chars("T", 134, invisible=False)[0])
 
 
 def test_visible_text_that_restarts_left_of_the_line_and_off_its_baseline_starts_a_new_line():
     # a ruled form's boxes: "Fee(s)" at the right edge of one box, then "1 2 3" at the left of another
     cell = _ocr_chars("Fee(s)", 500, invisible=False)
-    assert _starts_new_line(cell, _ocr_chars("1", 30, top=104.4, invisible=False)[0])
+    assert starts_new_line(cell, _ocr_chars("1", 30, top=104.4, invisible=False)[0])
     # on the same baseline it stays one line (text drawn twice, or out of order)
-    assert not _starts_new_line(cell, _ocr_chars("1", 30, invisible=False)[0])
+    assert not starts_new_line(cell, _ocr_chars("1", 30, invisible=False)[0])
     # a little left of the line's start is not a restart
-    assert not _starts_new_line(cell, _ocr_chars("1", 495, top=104.4, invisible=False)[0])
+    assert not starts_new_line(cell, _ocr_chars("1", 495, top=104.4, invisible=False)[0])
     # right-to-left text runs backwards, and its marks sit above and below the letters
     arabic = _ocr_chars("\u0645\u0631\u062d\u0628\u0627", 500, invisible=False)
-    assert not _starts_new_line(arabic, _ocr_chars("\u0628", 30, top=104.4, invisible=False)[0])
+    assert not starts_new_line(arabic, _ocr_chars("\u0628", 30, top=104.4, invisible=False)[0])
 
 
 def test_lines_at_different_heights_split(tmp_path):
@@ -350,20 +356,15 @@ def test_runs_set_tight_against_each_other_stay_one_word(tmp_path):
 
 
 def _runs(pieces, size=6.8, x=72.0, step=4.5):
-    """A line of runs, each (text, gap before it in points), its letters `step` wide; the
-    spaces _run_break_is_space would infer are inferred, then settled as page_lines does."""
+    """The text of a line of runs, each (text, gap before it in points), its letters `step` wide."""
     chars = []
     for run, (text, gap) in enumerate(pieces):
         x += gap
-        for k, ch in enumerate(text):
-            c = _Char(ch, x, 100, x + step, 100 + size, size, False, False, "Arial", False,
-                      False, False, run)
-            if k == 0 and chars and _run_break_is_space(chars[-1], c):
-                c.space_before = c.gap_space = True
-            chars.append(c)
+        for ch in text:
+            chars.append(Char(ch, x, 100, x + step, 100 + size, size, False, False, "Arial", False,
+                              False, False, run))
             x += step
-    _settle_gap_spaces(chars)
-    return "".join((" " if c.space_before else "") + c.ch for c in chars)
+    return one_line(chars).text
 
 
 def test_a_word_set_glyph_by_glyph_keeps_its_letters_together():
@@ -383,18 +384,12 @@ def test_one_gap_between_runs_is_a_space_when_no_run_breaks_a_word():
 
 
 def test_a_spread_run_makes_its_line_judged_glyph_by_glyph():
-    chars_line = _runs([("Infor", 0), ("mation", 1.2)])
-    assert chars_line == "Infor mation"  # no spread run, no in-word break: a space
-    chars = []
-    for run, (text, x0, step) in enumerate([("nfor", 72.0, 4.73), ("mation", 92.1, 1.0)]):
-        for k, ch in enumerate(text):
-            c = _Char(ch, x0 + k * step, 100, x0 + (k + 1) * step, 106.8, 6.8, False, False,
-                      "Arial", False, False, False, run, spread=k > 0)
-            if k == 0 and chars and _run_break_is_space(chars[-1], c):
-                c.space_before = c.gap_space = True
-            chars.append(c)
-    _settle_gap_spaces(chars)
-    assert "".join((" " if c.space_before else "") + c.ch for c in chars) == "nformation"
+    assert _runs([("Infor", 0), ("mation", 1.2)]) == "Infor mation"  # no spread run: a space
+    chars = [Char(ch, x0 + k * step, 100, x0 + (k + 1) * step, 106.8, 6.8, False, False,
+                  "Arial", False, False, False, run, spread=k > 0)
+             for run, (text, x0, step) in enumerate([("nfor", 72.0, 4.73), ("mation", 92.1, 1.0)])
+             for k, ch in enumerate(text)]
+    assert one_line(chars).text == "nformation"
 
 
 def test_ocr_run_boxes_do_not_add_spaces_inside_words(tmp_path):
@@ -504,8 +499,6 @@ def test_a_surrogate_pair_joins_into_one_character():
     assert join_surrogates(0x0041, 0xDC3A) is None
 
 
-
-
 def test_page_lines_of_p17_match_the_recorded_baseline():
     """The first 20 pages of Publication 17, as `page_lines` read them before the per-run
     caching of font, angle, size and ink: every field of every line is the same."""
@@ -516,7 +509,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
     import pypdfium2 as pdfium
     import pytest
 
-    from reflow.extract.fonts import _GlyphNames
+    from reflow.extract.fonts import GlyphNames
     from reflow.extract.text import page_lines
 
     root = Path(__file__).parent
@@ -524,7 +517,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
     if not pdf.exists():
         pytest.skip("samples/p17.pdf is not present")
     expected = json.loads((root / "fixtures" / "p17-lines-20.json").read_text())
-    doc, glyphs, got = pdfium.PdfDocument(pdf), _GlyphNames(pdf), []
+    doc, glyphs, got = pdfium.PdfDocument(pdf), GlyphNames(pdf), []
     try:
         for i in range(20):
             page = doc[i]
@@ -553,10 +546,10 @@ def _raised_line(text, raised):
     chars = []
     for i, ch in enumerate(text):
         small = i in raised
-        chars.append(_Char(ch, i * 5.0, 100 - (4 if small else 0), i * 5.0 + 5,
+        chars.append(Char(ch, i * 5.0, 100 - (4 if small else 0), i * 5.0 + 5,
                            110 - (4 if small else 0), 6 if small else 10, False, False, "F",
                            False, False, False, 1))
-    return _make_line(1, chars)
+    return one_line(chars)
 
 
 def _marked(line):
@@ -579,18 +572,19 @@ def test_an_ordinal_suffix_is_not_a_marker():
 
 def test_a_lowered_subscript_is_not_raised():
     # The 2 of H2O is set small and lowered: its bottom sits below the baseline, not above it.
-    chars = [_Char(ch, i * 5.0, 100 + (3 if ch == "2" else 0), i * 5.0 + 5,
+    chars = [Char(ch, i * 5.0, 100 + (3 if ch == "2" else 0), i * 5.0 + 5,
                    110 + (3 if ch == "2" else 0), 6 if ch == "2" else 10, False, False, "F",
                    False, False, False, 1) for i, ch in enumerate("Pure H2O here")]
-    assert _marked(_make_line(1, chars)) == []
+    assert _marked(one_line(chars)) == []
 
 
-def test_ocr_form_blank_followed_by_a_gap_under_a_font_size_stays_one_line():
+def test_ocr_form_blank_in_a_sentence_stays_one_line_until_a_gap_of_a_font_size():
     # "Name: ____    on file": 0.7 and 0.9 font sizes after the blank are still prose.
     cell = _ocr_chars("Name: ____", 400)  # ends at x=450, 10 pt type
-    assert not _starts_new_line(cell, _ocr_chars("o", 457)[0])
-    assert not _starts_new_line(cell, _ocr_chars("o", 459)[0])
-    assert _starts_new_line(cell, _ocr_chars("o", 461)[0])  # a full font size: another cell
+    assert not starts_new_line(cell, _ocr_chars("o", 452)[0])  # an ordinary word space
+    assert not starts_new_line(cell, _ocr_chars("o", 457)[0])
+    assert not starts_new_line(cell, _ocr_chars("o", 459)[0])
+    assert starts_new_line(cell, _ocr_chars("o", 461)[0])  # a full font size: another cell
 
 
 def _styled_line(text, bold_from=None):
@@ -600,10 +594,10 @@ def _styled_line(text, bold_from=None):
     for i, ch in enumerate(text):
         if ch == " ":
             continue
-        chars.append(_Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10,
+        chars.append(Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10,
                            bold_from is not None and i >= bold_from, False, "F",
                            text[i - 1] == " " if i else False, False, False, 1))
-    return _make_line(1, chars)
+    return one_line(chars)
 
 
 def test_a_line_of_one_style_has_no_runs():
@@ -660,21 +654,15 @@ def test_a_caption_cut_keeps_the_bold_word_and_its_run():
     assert parts[2].runs == (StyleRun(0, 3, True, False),)
 
 
-def test_a_worksheet_label_cut_from_a_block_keeps_the_bold_run(monkeypatch):
+def test_a_worksheet_label_cut_from_a_block_keeps_the_bold_run():
     from reflow.analyze import blocks
-    seen = []
-    monkeypatch.setattr(blocks, "_logical_rows",
-                        lambda lines: seen.extend(lines) or [l.text for l in lines])
     line = _row("a. Do not attach evidence", 72.0,
                 runs=[StyleRun(0, 6, False, False), StyleRun(6, 25, True, False)])
 
-    text = blocks.Block([line], label="a.").text
-
-    assert text == "Do not attach evidence"
-    [cut] = seen
+    assert blocks.Block([line], label="a.").text == "Do not attach evidence"
+    cut = line.cut(3, 25)
     assert cut.text == "Do not attach evidence"
     assert [(r.start, r.end, r.bold) for r in cut.runs] == [(0, 3, False), (3, 22, True)]
-    assert cut.text[3:] == "not attach evidence"
 
 
 def test_sup_offsets_survive_a_cut_a_join_and_a_retext():
@@ -698,16 +686,16 @@ def test_a_symbol_font_run_is_flagged():
     chars = []
     for i, (ch, font) in enumerate([("\u2610", "ABCDEF+Wingdings-Regular"), ("Y", "Arial"),
                                     ("e", "Arial"), ("s", "Arial")]):
-        chars.append(_Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
+        chars.append(Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
                            False, False, False, 1))
-    line = _make_line(1, chars)
+    line = one_line(chars)
     assert [(r.start, r.end, r.symbol) for r in line.runs] == [(0, 1, True), (1, 4, False)]
 
 
 def _errors_of(text, font="Arial", flagged=()):
-    chars = [_Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
+    chars = [Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
                    False, i in flagged, False, 1) for i, ch in enumerate(text)]
-    return _make_line(1, chars).unicode_errors
+    return one_line(chars).unicode_errors
 
 
 def test_a_bare_replacement_character_counts_as_a_unicode_error():
@@ -808,8 +796,9 @@ def test_stroke_weights_are_the_same_serial_pooled_and_from_the_stage_cache(tmp_
     strokes = [[line.stroke for line in p.lines] for p in serial]
     assert all(s is not None for page in strokes for s in page)
     assert [[line.stroke for line in p.lines] for p in pooled] == strokes
-    save_extract(tmp_path / "cache", pdf, pdf, (serial, tables))
-    cached, _ = load_extract(tmp_path / "cache", pdf, pdf)
+    build = partial(extract_document, pdf, 2, jobs=1)
+    assert stagecache.cached_extract(tmp_path / "cache", pdf, pdf, build)[1] is False
+    cached, _ = stagecache.cached_extract(tmp_path / "cache", pdf, pdf, build)[0]
     assert [[line.stroke for line in p.lines] for p in cached] == strokes
 
 
@@ -864,7 +853,7 @@ def test_a_currency_sign_drawn_after_its_figure_is_read_before_it(tmp_path):
 
 def test_a_currency_sign_ahead_of_the_next_figure_is_not_the_figure_before_it(tmp_path):
     # "124,544" is followed by the "$" of the next cell: the sign is a segment of its own, to be
-    # joined to the figure on its right (see _join_signs), not glued to the figure it follows.
+    # joined to the figure on its right (see join_signs), not glued to the figure it follows.
     lines = lines_of(tmp_path, [(100, 100, 10, "124,544"), (150, 100, 10, "$"),
                                 (200, 100, 10, "106,865")])
     assert [l.text for l in lines] == ["124,544", "$", "106,865"]

@@ -14,12 +14,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.sections import heading_of
-from reflow.model import BBox, Document, Node, Role
+from reflow.model import BBox, Document, HEADING_ROLES, Node, Role, is_model_text
 from reflow.names import PASSAGES_JSONL
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import annotated_text
+from reflow.render.tables import header_rows
+from reflow.text_quality import squash
 
 PASSAGES_SCHEMA = 1
 TABLE_GROUP_CHARS = 900
@@ -43,7 +44,7 @@ class Passage:
     lead: str
     """Lead-in sentence or table caption, at most LEAD_CHARS, "" if none."""
     doubt: tuple[tuple[int, int], ...] = ()
-    """[start, end) ranges of `text` that OCR is unsure of (doubt marks, #83)."""
+    """[start, end) ranges of `text` that OCR is unsure of (doubt marks)."""
     fixed: tuple[tuple[int, int, str], ...] = ()
     """[start, end, was) of each word in `text` a reviewer corrected, with what OCR read."""
 
@@ -82,7 +83,7 @@ def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage
             # The first child is the section's heading: a passage under the headings above it,
             # then it joins the trail of everything the section holds.
             heading, rest = heading_of(node), node.children[1:]
-            title = " ".join((heading.text or "").split()) if heading is not None else ""
+            title = squash(heading.text or "") if heading is not None else ""
             if heading is not None and heading.role in HEADING_ROLES:
                 yield from _text_passage(heading, "h", trail, "")
             yield from _walk(rest, [*headings, title] if title else headings, "")
@@ -105,7 +106,7 @@ def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage
 
 def _text_passage(node: Node, kind: PassageKind, trail: str, lead: str) -> Iterator[Passage]:
     """A model's transcription (assist.py) is not the document's own words, so it is not quoted."""
-    if node.attrs.get("provenance") == "ai-drafted" or node.attrs.get("reviewed") is False:
+    if is_model_text(node):
         return
     full = annotated_text(node)
     text = full.strip()
@@ -129,7 +130,7 @@ def _figure_passage(node: Node, trail: str) -> Iterator[Passage]:
     if resolved.source != "author" or not _has_content(resolved.text):
         return
     caption = next((c for c in node.children if c.role == Role.CAPTION), None)
-    caption_text = " ".join((caption.text or "").split()) if caption is not None else ""
+    caption_text = squash(caption.text or "") if caption is not None else ""
     yield Passage(node.id, node.page, node.bbox, "fig", resolved.text, trail,
                   _clip_end(caption_text, LEAD_CHARS))
 
@@ -144,16 +145,11 @@ def _table_passages(table: Node, trail: str, lead: str) -> Iterator[Passage]:
 
 
 def table_groups(table: Node) -> Iterator[tuple[int, str]]:
-    """(k, text) per row group of a TABLE node. Leading TH-only rows (render.html._table's rule)
+    """(k, text) per row group of a TABLE node. Leading TH-only rows (render.tables.header_rows)
     repeat at the top of every group. Cells joined by " | ", rows by "\\n", up to
     TABLE_GROUP_CHARS per group; a single longer row is its own group, never cut."""
     rows = [c for c in table.children if c.role == Role.TR]
-    n_header = 0
-    for tr in rows:
-        if not tr.children or not all(c.role == Role.TH and "scope" not in c.attrs
-                                      for c in tr.children):
-            break
-        n_header += 1
+    n_header = len(header_rows(rows))
     lines = [_row_text(tr) for tr in rows]
     header = [line for line in lines[:n_header] if line]
     body = [line for line in lines[n_header:] if line]
@@ -175,7 +171,7 @@ def table_groups(table: Node) -> Iterator[tuple[int, str]]:
 def _row_text(tr: Node) -> str:
     """A row's cells joined by " | ", each with its annotations (render.annotations): a
     calendar day reads "02 — Closed / Holiday — Labor Day"."""
-    cells = [" ".join(annotated_text(c).split()) for c in tr.children]
+    cells = [squash(annotated_text(c)) for c in tr.children]
     return " | ".join(cells) if any(cells) else ""
 
 
@@ -183,7 +179,7 @@ def _lead_in(siblings: list[Node], i: int) -> str:
     """The paragraph just before a list or table, when it ends in a colon."""
     before = siblings[i - 1] if i else None
     if before is not None and before.role == Role.P:
-        text = " ".join((before.text or "").split())
+        text = squash(before.text or "")
         if text.endswith(":"):
             return _clip_start(text, LEAD_CHARS)
     return ""
@@ -195,7 +191,7 @@ def _table_lead(table: Node, siblings: list[Node], i: int) -> str:
     before = siblings[i - 1] if i else None
     if caption is None and before is not None and before.role == Role.CAPTION:
         caption = before
-    text = " ".join((caption.text or "").split()) if caption is not None else ""
+    text = squash(caption.text or "") if caption is not None else ""
     return _clip_end(text, LEAD_CHARS) if text else _lead_in(siblings, i)
 
 

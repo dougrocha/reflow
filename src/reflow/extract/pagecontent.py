@@ -23,16 +23,16 @@ import pdfplumber
 from pdfminer.layout import LTContainer
 from pdfplumber.utils import extract_words, resolve_all
 
-from reflow import geometry
+from reflow import geometry, identity
 from reflow.extract.weights import weighted_chunks
 from reflow.model import BBox
+from reflow.pool import submit_runs
 
 # The saved pages depend on the working copy's bytes, this module and what it imports.
-CACHE_ENTRIES = ("reflow.extract.pagecontent",)
 PAGES_PER_WORKER = 12        # a pool made here costs a process start per worker
 PAGES_PER_POOL_WORKER = 4    # the conversion's pool is running already
 MAX_WORKERS = 8
-RUNS_PER_POOL_WORKER = 1     # weighted runs per worker; 2 to 4 waited longer (issue #47: 0.8 to 1.2 s against 0.2 s)
+RUNS_PER_POOL_WORKER = 1     # weighted runs per worker; 2 to 4 waited longer (0.8 to 1.2 s against 0.2 s)
 
 type Word = tuple[str, float, float, float, float]   # text, x0, x1, top, bottom
 # Which pages to read the words of: every page asked for, none, or these pages.
@@ -55,7 +55,7 @@ def _leaves(items):
             yield item
 
 
-class PageContent:
+class PlumberPage:
     """The chars and graphics of one page, grouped by marked-content id, as plain tuples
     (so a worker process can return them): chars are (text, x0, top, x1, bottom, size).
     `words` is the page's words when they were asked for, else None."""
@@ -70,16 +70,13 @@ class PageContent:
         self._pieces: dict[int, _Piece] | None = None
 
     @classmethod
-    def from_page(cls, page, *, words: bool = False) -> PageContent:
+    def from_page(cls, page, *, words: bool = False) -> PlumberPage:
         """What this module keeps of a pdfplumber page, read from pdfminer's layout objects.
 
         `page.chars` and `page.objects` build a dict of some 25 attributes for every object, and
         that is more than half of the cost of a page; this takes the five numbers it uses from the
         pdfminer objects, with pdfplumber's own arithmetic (Page.process_object), so the values
-        are the same bit for bit. The words are pdfplumber's, grouped from the same chars.
-        Falls back to the dicts when pdfplumber lays the page out in text boxes (laparams)."""
-        if page.pdf.laparams is not None:
-            return cls._from_objects(page, words)
+        are the same bit for bit. The words are pdfplumber's, grouped from the same chars."""
         height, (mb_x0, mb_top) = page.height, page.mediabox[:2]
         shifted = mb_x0 != 0
         chars: dict[int, list[tuple]] = defaultdict(list)
@@ -115,31 +112,14 @@ class PageContent:
                  if plain is not None else None)
         return cls(total, dict(chars), dict(graphics), found)
 
-    @classmethod
-    def _from_objects(cls, page, words: bool) -> PageContent:
-        chars: dict[int, list[tuple]] = defaultdict(list)
-        graphics: dict[int, list[BBox]] = defaultdict(list)
-        for char in page.chars:
-            if char.get("mcid") is not None:
-                chars[char["mcid"]].append((char["text"], char["x0"], char["top"],
-                                            char["x1"], char["bottom"], char["size"] or 0.0))
-        for kind in GRAPHIC_KINDS:
-            for obj in page.objects.get(kind, ()):
-                if obj.get("mcid") is not None:
-                    graphics[obj["mcid"]].append(
-                        (obj["x0"], obj["top"], obj["x1"], obj["bottom"]))
-        found = ([(w["text"], w["x0"], w["x1"], w["top"], w["bottom"])
-                  for w in page.extract_words(keep_blank_chars=False)] if words else None)
-        return cls(len(page.chars), dict(chars), dict(graphics), found)
-
     def summary(self, mcids: list[int]) -> tuple[BBox | None, str]:
         """The box and text of the content under these MCIDs (chars first, graphics when
         there are no chars). Chains of single-child wrappers share their MCIDs: memoized.
 
         An element's chars are those of its descendants, so a char would be read once for every
         level of the tree above it. The page's chars are read once into `_pieces` (one per MCID)
-        and an element joins the pieces of its MCIDs. The result is the same as `_join` of the
-        chars in order and the union of their boxes."""
+        and an element joins the pieces of its MCIDs. The result is the text of the chars in
+        order and the union of their boxes."""
         key = tuple(mcids)
         found = self._memo.get(key)
         if found is None:
@@ -201,15 +181,10 @@ def _piece(chars: list[tuple]) -> _Piece:
     return _Piece("".join(out), first, prev, (x0, top, x1, bottom))
 
 
-def _join(chars: list[tuple]) -> str:
-    """The chars in content order as text, spaced by _spaced, whitespace collapsed."""
-    return " ".join(_piece(chars).raw.split()) if chars else ""
-
-
-def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[int, PageContent]:
+def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[int, PlumberPage]:
     """Parse these 1-based pages of `pdf` (pages beyond its end are left out)."""
     with pdfplumber.open(pdf) as plumber:
-        return {n: PageContent.from_page(
+        return {n: PlumberPage.from_page(
                     plumber.pages[n - 1],
                     words=words if isinstance(words, bool) else n in words)
                 for n in numbers if 1 <= n <= len(plumber.pages)}
@@ -240,16 +215,9 @@ def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
         cuts = weighted_chunks([weights[n - 1] for n in numbers], workers * RUNS_PER_POOL_WORKER)
         runs = [numbers[a - 1:b] for a, b in cuts]
         order = sorted(range(len(runs)), key=lambda k: -sum(weights[n - 1] for n in runs[k]))
-        futures = [None] * len(runs)
-        try:
-            for k in order:
-                futures[k] = executor.submit(read_pages, pdf, runs[k], words)
-            for future in futures:
-                yield from future.result().items()
-        finally:
-            for future in futures:
-                if future is not None:
-                    future.cancel()
+        for part in submit_runs(executor, read_pages, [(pdf, run, words) for run in runs],
+                                order=order):
+            yield from part.items()
         return
     size = -(-len(numbers) // workers)
     runs = [numbers[i:i + size] for i in range(0, len(numbers), size)]
@@ -275,10 +243,10 @@ class PageReader:
                  weights: list[int] | None = None):
         self.pdf, self.jobs, self.executor, self.stage = pdf, jobs, executor, stage
         self.weights = weights
-        self._pages: dict[int, PageContent] = {}
+        self._pages: dict[int, PlumberPage] = {}
         self._tried: set[tuple[int, bool]] = set()
 
-    def get(self, numbers: Iterable[int], words: WordsOf = False) -> dict[int, PageContent]:
+    def get(self, numbers: Iterable[int], words: WordsOf = False) -> dict[int, PlumberPage]:
         """The contents of these pages. `words` is True for the words of every page, or the
         pages among `numbers` whose words are wanted: one request can ask for the links' pages
         with their words and the tag tree's without, in one parse."""
@@ -295,34 +263,34 @@ class PageReader:
             self._tried.update((n, n in wordy) for n in missing)
         return {n: self._pages[n] for n in wanted if n in self._pages}
 
-    def seed(self, contents: dict[int, PageContent]) -> None:
+    def seed(self, contents: dict[int, PlumberPage]) -> None:
         """Keep pages parsed elsewhere (the table finder's parse of a page), so `get` does not
         parse them again. A page seeded without words is read again if words are asked for."""
         for n, content in contents.items():
             self._pages.setdefault(n, content)
 
-    def _load_or_read(self, numbers: list[int], words: WordsOf) -> dict[int, PageContent]:
+    def _load_or_read(self, numbers: list[int], words: WordsOf) -> dict[int, PlumberPage]:
         if self.stage is None:
             return dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
                                       self.weights))
         from reflow import stagecache
         root, source = self.stage
         kind = "pages-words" if words else "pages"
-        parts = (stagecache.working_hash(self.pdf), tuple(numbers), words)
+        parts = (identity.file_sha256(self.pdf), tuple(numbers), words)
         found, _ = stagecache.cached(
-            root, kind, CACHE_ENTRIES, source,
+            root, kind, stagecache.STAGES["pages"], source,
             lambda: dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
                                        self.weights)), *parts)
         return found
 
 
 def reader_for(run) -> PageReader:
-    """The conversion's one PageReader (kept in `run.cache`), so the tag tree and the links
+    """The conversion's one PageReader (kept in `run.state`), so the tag tree and the links
     share the pages they both need."""
-    if "pages" not in run.cache:
+    state = run.state
+    if state.reader is None:
         options = run.options
         stage = (options.stage_cache, run.pdf) if options.stage_cache is not None else None
-        run.cache["pages"] = PageReader(run.working, jobs=run.workers.jobs,
-                                        executor=run.workers.pool, stage=stage,
-                                        weights=run.cache.get("page_weights"))
-    return run.cache["pages"]
+        state.reader = PageReader(run.working, jobs=run.workers.jobs, executor=run.workers.pool,
+                                  stage=stage, weights=state.page_weights)
+    return state.reader

@@ -10,18 +10,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from reflow.patterns import CAPTION_KEPT, CAPTION_LABEL
 from reflow import geometry
-from reflow.analyze.constants import CAPTION_KEPT
+from reflow.analyze.constants import CONF_FIGURE_NO_ALT, CONF_PARAGRAPH
 from reflow.extract.images import Icon
-from reflow.extract.lines import Line
+from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.extract.ocrwords import GradedWord
-from reflow.extract.scan import TILE, InkRegion, holds
-from reflow.ingest.ocr_trust import Grade
-from reflow.model import BBox
-
-
-CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\b", re.I)
+from reflow.extract.scan import TILE, InkRegion
+from reflow.extract.tables.cells import TableData
+from reflow.ingest.ocr_trust import PEN_UNREAD, Grade
+from reflow.model import BBox, Node, Role, Source
+from reflow.text_quality import squash
 
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
@@ -67,13 +67,9 @@ def _pieces(a: BBox, b: BBox) -> bool:
     return joined(0, 2, 1, 3) or joined(1, 3, 0, 2)
 
 
-def _join_pieces(boxes: list[BBox]) -> list[BBox]:
-    """Merge the images that are pieces of one rectangular picture (see _pieces) into one box."""
-    return [box for box, _ in _piece_groups(boxes)]
-
-
 def _piece_groups(boxes: list[BBox]) -> list[tuple[BBox, list[BBox]]]:
-    """The joined boxes of _join_pieces, each with the boxes it was joined from."""
+    """Merge the images that are pieces of one rectangular picture (see _pieces) into one box each,
+    with the boxes it was joined from."""
     groups = [(b, [b]) for b in boxes]
     merged = True
     while merged:
@@ -135,7 +131,7 @@ def figure_groups(figures: Sequence[BBox], captions: Sequence[BBox], body: float
 
 @dataclass(frozen=True)
 class UnreadEvidence:
-    """What reflow knows of ink on a scanned page that no trusted text explains (#84)."""
+    """What reflow knows of ink on a scanned page that no trusted text explains."""
     # The words OCR left out of the text layer (PageWords.omitted) centred in the figure, in
     # OCR's order: its guess, for the inspector only.
     words: tuple[GradedWord, ...] = ()
@@ -172,7 +168,7 @@ class FigureCandidate:
 # table's rules (the permit ledgers) span the table, or come as a cluster of rules. A signature
 # sits on its line: a region whose ink stops more than SIGNATURE_REACH (one scan tile) above the
 # signature line under it is writing above an empty line (legislation p1's "Dyson", written
-# under its own line, above Johnson's), never that line's signature (#152).
+# under its own line, above Johnson's), never that line's signature.
 SIGNATURE_MAX = (260.0, 90.0)
 SIGNATURE_GAP = 30.0
 SIGNATURE_TIE = 4.0
@@ -298,7 +294,7 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
         # The text inside the box moves with it, a chart's axis text as much as the words on a
         # drawn panel ("On average, ~60% of Hospitals…"): no text is left only in the picture.
         # A plain drawing with no text left takes none (labels None): an empty tuple would keep
-        # it as a figure over the ruled table it draws (see layout._find_figures).
+        # it as a figure over the ruled table it draws (see find_figures).
         labels = (line_indexes(page, kept) if d.marks
                   else line_indexes(page, in_columns(kept)) if kept else None)
         found.append(FigureCandidate(
@@ -370,13 +366,14 @@ def _raster_figures(page: PageContent, lines: Sequence[Line], area: float) -> li
     page image, never the whole scan page. A picture found in the pixels takes the OCR lines
     centred in it as labels, so Tesseract's reading of a photo leaves the flow; live text over it
     stays. An image object that is a figure itself takes no labels: a plain one holds no line
-    (None: a ruled table it overlaps vetoes it, as before), and a text one with ink beyond its
+    (None: a ruled table it overlaps vetoes it), and a text one with ink beyond its
     text keeps its words in the flow beside it and survives that veto (())."""
     scan = page.scan
     if scan.status == "skipped":
         return [FigureCandidate(b, "object", f"raster image, {size_text(b)}")
-                for b in _join_pieces([b for b in page.images
-                                       if MIN_FIGURE_AREA * area <= geometry.area(b) < 0.9 * area])]
+                for b, _ in _piece_groups(
+                    [b for b in page.images
+                     if MIN_FIGURE_AREA * area <= geometry.area(b) < 0.9 * area])]
     objects = {o.bbox: o.kind for o in scan.objects}
     found = []
     for box, members in _piece_groups(scan.pictures_for(area)):
@@ -388,7 +385,7 @@ def _raster_figures(page: PageContent, lines: Sequence[Line], area: float) -> li
         # The scan knows a picture's edges to a tile: a line centred within a tile of the edge
         # (the second line of a title over a map) is not read as inside it.
         inner = (box[0] + TILE, box[1] + TILE, box[2] - TILE, box[3] - TILE)
-        held = [l for l in lines if l.ocr and holds(inner, l)]
+        held = [l for l in lines if l.ocr and geometry.centre_in(l.bbox, inner)]
         found.append(FigureCandidate(box, "picture", f"picture in the page image, {size_text(box)}"
                                      + (f", {len(held)} OCR lines in it" if held else ""),
                                      line_indexes(page, held)))
@@ -466,7 +463,7 @@ def _with_labels(box: BBox, lines: list[Line], body: float | None = None) -> BBo
     x0, top, x1, bottom = box
     for line in lines:
         text = line.text.strip()
-        if len(text) > LABEL_MAX_CHARS or CAPTION.match(text):
+        if len(text) > LABEL_MAX_CHARS or CAPTION_LABEL.match(text):
             continue
         if body is not None and line.size > body:
             continue
@@ -516,14 +513,14 @@ def _is_axis_label(line: Line, body: float | None) -> bool:
     a note, or a body-length line."""
     text = line.text.strip()
     return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
-            and not NOTE_KEPT.match(text) and not CAPTION.match(text)
+            and not NOTE_KEPT.match(text) and not CAPTION_LABEL.match(text)
             and (body is None or line.size <= body))
 
 
 def rotated_labels(box: BBox, rotated: Sequence[Line], body: float | None = None) -> list[Line]:
     """The rotated lines inside a figure that are its labels: a chart's y-axis title ('error (%)'),
     which reads up or down beside the axis. They are laid out apart from the page's text (see
-    _rotated_nodes), so without this they would be running text next to the figure."""
+    rotated.rotated_nodes), so without this they would be running text next to the figure."""
     return [l for l in rotated if geometry.inside(l.bbox, box, slack=6) and _is_axis_label(l, body)]
 
 
@@ -544,7 +541,6 @@ def _same_row(icon: BBox, line: Line) -> bool:
 
 
 def _label_after(icon: Icon, lines: list[Line]) -> Line | None:
-    """The short line starting just right of the icon on its row, if any."""
     reach = LEGEND_GAP * icon.width
     best = min((l for l in lines if -1 <= l.x0 - icon.bbox[2] <= reach
                 and _same_row(icon.bbox, l)), key=lambda l: l.x0, default=None)
@@ -570,7 +566,7 @@ def find_legend(pages: list[PageContent]) -> dict[str, str]:
             label = _label_after(icon, page.lines)
             if label is not None:
                 labelled[icon.key] += 1
-                text = " ".join(label.text.split())
+                text = squash(label.text)
                 pairs.setdefault(icon.key, {}).setdefault(text, set()).add(page.number)
     legend = {}
     for key, labels in pairs.items():
@@ -594,7 +590,7 @@ def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str
         if meaning is None:
             continue
         label = _label_after(icon, page.lines)
-        if label is not None and " ".join(label.text.split()) == meaning:
+        if label is not None and squash(label.text) == meaning:
             legend_lines.add(id(label))  # the legend entry itself
             continue
         reach = ICON_REACH * icon.width
@@ -608,3 +604,113 @@ def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str
     for line_id in legend_lines:
         marks.pop(line_id, None)
     return marks, legend_lines
+
+
+def mostly_overlap(a: BBox, b: BBox) -> bool:
+    return geometry.overlap(a, b) > 0.5 * min(geometry.area(a), geometry.area(b))
+
+
+def covered(figure: BBox, tables: Sequence[TableData]) -> bool:
+    return any(mostly_overlap(figure, t.bbox) for t in tables)
+
+
+def find_figures(page: PageContent, lines: list[Line], body: float, artifacts: set[int],
+                 ruled: Sequence[TableData], grids: Sequence[BBox],
+                 held_boxes: Sequence[BBox] = ()) -> tuple[list[FigureCandidate], set[int]]:
+    """The page's figures, each with why it is one and the lines it keeps as labels, and the
+    ids of the rotated lines that became labels."""
+    # A table's rules are drawings too; they mustn't become a picture of the table.
+    found = [f for f in figure_boxes(page, lines, body)
+             if f.labels == () or not covered(f.bbox, ruled)]
+    # The fills of a month grid's days are its cells' backgrounds, not a picture.
+    found = [f for f in found if not any(geometry.inside(f.bbox, box) for box in held_boxes)]
+    # Pieces of one figure that share a caption beneath them are one figure (see figure_groups).
+    captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
+    unread = [f for f in found if f.unread is not None]   # each is its own crop
+    found = [f for f in found if f.unread is None]
+    figures: list[FigureCandidate] = []
+    for group in figure_groups([f.bbox for f in found], captions, body):
+        pieces = [next(f for f in found if f.bbox is g) for g in group]
+        found = [f for f in found if not any(f is p for p in pieces)]
+        if len(pieces) == 1:
+            figures.append(pieces[0])
+            continue
+        box = (min(g[0] for g in group), min(g[1] for g in group),
+               max(g[2] for g in group), max(g[3] for g in group))
+        # Once one piece of a drawn figure keeps its text as labels, the text of the whole figure
+        # does: no text is left in the flow beside a picture that holds it (a line across two
+        # pieces too). Raster pieces keep only their own labels (the OCR read inside a picture):
+        # live text over a photo, and text in the gutter between them, stay in the flow.
+        if all(p.labels is None for p in pieces):
+            labels = None
+        elif all(p.source in ("object", "picture") for p in pieces):
+            labels = tuple(dict.fromkeys(i for p in pieces for i in p.labels or ()))
+        else:
+            labels = line_indexes(page, chart_labels(box, lines))
+        sources = {p.source for p in pieces}
+        figures.append(FigureCandidate(
+            box, sources.pop() if len(sources) == 1 else "drawing",
+            f"{len(group)} pieces under one caption, {size_text(box)}", labels))
+    figures += unread
+    # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
+    # move into the figure (as a rescued chart's do), so no text is left only in a picture.
+    figures = [replace(f, labels=line_indexes(page, chart_labels(f.bbox, lines)))
+               if f.labels is None and any(mostly_overlap(f.bbox, g) for g in grids)
+               else f for f in figures]
+    # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
+    # reading order, and are kept out of the rotated text laid out beside the page.
+    turned_lines = [l for l in page.lines if l.rotated and id(l) not in artifacts]
+    turned: set[int] = set()
+    for k, f in enumerate(figures):
+        extra = rotated_labels(f.bbox, turned_lines, body)
+        if extra:
+            turned.update(id(l) for l in extra)
+            merged = sorted([page.lines[i] for i in f.labels or ()] + extra,
+                            key=lambda l: (l.bbox[1], l.bbox[0]))
+            figures[k] = replace(f, labels=line_indexes(page, merged))
+    return figures, turned
+
+
+# An unread figure says only what reflow knows: writing in pen colour is handwriting; on a
+# grey scan it may be print too badly scanned to read.
+UNREAD_KINDS = {True: ("handwriting", "Handwriting, not transcribed.", "unread-handwriting"),
+                False: ("unread-text", "Writing that OCR could not read, not transcribed.",
+                        "unread-text")}
+
+
+def figure_node(fig: FigureCandidate, page: int) -> Node:
+    """A figure's node: one that needs alt text, or an unread figure (fig.unread) whose alt is
+    reflow's note and whose review error is its code (UNREAD_KINDS)."""
+    why = [f"figure: {fig.why}"]
+    node = Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT)
+    if fig.unread is None:
+        node.attrs = {"needs": "alt", "why": why}
+        return node
+    pen = fig.unread.pen_share is not None and fig.unread.pen_share >= PEN_UNREAD
+    kind, alt, code = UNREAD_KINDS[pen]
+    if fig.unread.kind == "signature":
+        # Only a role every word of which OCR read is quoted; a doubtful one is in the flow after it.
+        role = fig.unread.role
+        kind, pen, code = "signature", True, "unread-signature"
+        alt = f"Signature above “{role}”, not transcribed." if role else "Signature, not transcribed."
+    make_unread(node, kind, alt, code, pen, fig.unread.ocr_guess, why)
+    return node
+
+
+def make_unread(node: Node, kind: str, alt: str, code: str, pen: bool, ocr_guess: str,
+                why: list[str]) -> None:
+    """Make `node` an unread figure: its attrs, review code and fact. The box makes the crop a
+    review target, so a page's grouped item draws every crop. The node keeps its id, page and
+    box; any facts it had were about text no longer shown."""
+    node.attrs = {"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
+                  "ocr_guess": ocr_guess, "why": why}
+    node.confidence, node.source = CONF_FIGURE_NO_ALT, Source.HEURISTIC
+    node.facts = []
+    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.", box=list(node.bbox or ()))
+
+
+def label_node(line: Line, page: int) -> Node:
+    """A figure's label: the line's text and box, read from the page like any paragraph."""
+    return Node(Role.P, page=page, bbox=line.bbox, text=line.text.replace(SOFT_HYPHEN, ""),
+                attrs={"figure_label": True}, confidence=CONF_PARAGRAPH,
+                source=Source.OCR if line.ocr else Source.HEURISTIC)

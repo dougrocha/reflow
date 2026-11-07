@@ -7,15 +7,13 @@ processes. Each worker opens its own PdfDocument: pdfium isn't thread-safe.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from concurrent.futures import Executor, Future, as_completed, wait
 from pathlib import Path
 
 import pypdfium2 as pdfium
 
-from reflow.extract.parallel import make_pool
-from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTH
+from reflow.pageimages import PAGE_WIDTH
 
 QUALITY = 60
 BATCH = 16  # pages per task
@@ -24,13 +22,6 @@ BATCH = 16  # pages per task
 def page_filename(number: int, width: int | None = None) -> str:
     """NNNN.webp for the base width (None), NNNN-<width>.webp for a larger one."""
     return f"{number:04d}.webp" if width is None else f"{number:04d}-{width}.webp"
-
-
-def widths_for(widths: tuple[int, ...], page_count: int,
-               max_pages: int | None = LARGE_WIDTH_MAX_PAGES) -> tuple[int, ...]:
-    """The widths to write for a document of `page_count` pages: all of them, or only the first
-    (the base) when the document has more than `max_pages` pages. None or 0 means no limit."""
-    return widths[:1] if max_pages and page_count > max_pages else tuple(widths)
 
 
 def _render_batch(pdf: str, numbers: list[int], out_dir: str, width: int,
@@ -100,26 +91,15 @@ def render_pages(pdf: Path, out_dir: Path, page_count: int, *, width: int = PAGE
                  workers: int | None = None, on_done: Callable[[int], None] | None = None,
                  executor: Executor | None = None) -> None:
     """Write out_dir/0001.webp... for every page, plus 0001-<w>.webp for each of `extra_widths`
-    (the srcset candidates). `on_done(n)` reports pages finished.
-    With `executor` (a shared process pool) the batches go there instead of to a pool made here.
-    Each page is rendered and encoded on its own, so the files don't depend on the batching."""
+    (the srcset candidates). `on_done(n)` reports pages finished. The batches go to `executor`
+    (the run's process pool), or are rendered in this process without one. Each page is rendered
+    and encoded on its own, so the files don't depend on the batching."""
     out_dir.mkdir(parents=True, exist_ok=True)
     if executor is not None:
         start_page_images(pdf, out_dir, page_count, executor, width=width, quality=quality,
                           extra_widths=extra_widths, workers=workers).finish(on_done)
         return
-    batches = _batches(page_count, None)
-    workers = workers or min(os.cpu_count() or 1, len(batches)) or 1
-    if workers == 1:
-        for b in batches:
-            _render_batch(str(pdf), b, str(out_dir), width, quality, extra_widths)
-            if on_done:
-                on_done(len(b))
-        return
-    with make_pool(workers) as pool:
-        futures = [pool.submit(_render_batch, str(pdf), b, str(out_dir), width, quality, extra_widths)
-                   for b in batches]
-        for f in as_completed(futures):
-            done = f.result()
-            if on_done:
-                on_done(len(done))
+    for b in _batches(page_count, None):
+        _render_batch(str(pdf), b, str(out_dir), width, quality, extra_widths)
+        if on_done:
+            on_done(len(b))

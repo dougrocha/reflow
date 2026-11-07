@@ -7,9 +7,10 @@ from dataclasses import replace
 import pytest
 from PIL import Image, ImageDraw
 
+from reflow import geometry
 from reflow.extract.lines import Line
 from reflow.extract.ocrwords import GradedWord, PageWords
-from reflow.extract.scan import (EMPTY_INK, InkRegion, PageScan, ScannedObject, holds, pen_share,
+from reflow.extract.scan import (EMPTY_INK, InkRegion, PageScan, ScannedObject, pen_share,
                                  scan_image, scan_page, stroke_ratios)
 from reflow.ingest.ocr_trust import Grade
 
@@ -180,12 +181,6 @@ def test_a_page_of_text_is_a_text_image():
     assert result.objects[0].text_image and result.text_images == (PAGE,)
 
 
-def test_holds_reads_the_line_centre():
-    box = (100, 100, 300, 300)
-    assert holds(box, line((220, 150, 360, 160)))       # crosses the right edge, centre inside
-    assert not holds(box, line((280, 150, 500, 160)))   # centre outside
-
-
 def smooth_photo():
     image = page()
     draw = ImageDraw.Draw(image)
@@ -254,7 +249,7 @@ def test_a_title_bar_under_a_photo_is_not_part_of_the_picture():
     result = scan_image(image, [title], None, [PAGE], [])
     [picture] = [r for r in result.regions if r.kind == "picture"]
     assert all(abs(a - b) <= 4 for a, b in zip(picture.bbox, (100, 200, 500, 400)))
-    assert not holds(picture.bbox, title)
+    assert not geometry.centre_in(title.bbox, picture.bbox)
 
 
 @pytest.mark.parametrize("photo", [False, True])
@@ -278,7 +273,7 @@ def test_tinted_paper_is_neither_ink_nor_a_photo(photo):
         assert result.objects[0].residual_share < EMPTY_INK
 
 
-# -- the mask by word (#84) -------------------------------------------------------------------
+# -- the mask by word -------------------------------------------------------------------
 
 def graded(box, text, grade=Grade.READ, line=0):
     kept = grade is not Grade.UNREAD
@@ -343,7 +338,7 @@ def test_omitted_word_clusters_apart_are_two_regions_and_close_ones_one(gap, reg
 
 def test_a_kept_layer_word_nothing_confirms_masks_its_ink_only_when_its_text_is_reliable():
     # docaccess-permit p2: the file's own OCR layer reads handwriting as "s,1.._,..,,1,1", and
-    # Tesseract does not confirm it (#147). Like an ungraded line, it explains its ink only when
+    # Tesseract does not confirm it. Like an ungraded line, it explains its ink only when
     # its text is mostly letters and digits; junk leaves the script pen.
     junk = replace(graded((300, 196, 420, 240), "s,1.._,..,,1", Grade.DOUBT), unconfirmed=True)
     row = ocr_line((300, 196, 420, 240), junk.text, (junk,))
@@ -441,7 +436,7 @@ def test_scan_image_keeps_the_strokes_and_a_born_digital_page_has_none():
 
 def test_signatures_joined_across_their_lines_are_cut_along_them():
     """Two signatures on lines one under the other, a stroke of the upper one crossing its line
-    into the lower one: one pen region above each line, and each line a rule (#152)."""
+    into the lower one: one pen region above each line, and each line a rule."""
     image = page()
     draw = ImageDraw.Draw(image)
     for rule in (300, 360):
@@ -461,7 +456,7 @@ def test_signatures_joined_across_their_lines_are_cut_along_them():
 
 def test_writing_across_a_printed_forms_cells_is_not_cut_along_their_borders():
     """Claim-form booklet p3: a cell's border meets a vertical rule at both ends. A cluster
-    holding one is a grid, not signature lines: it stays one region (#152)."""
+    holding one is a grid, not signature lines: it stays one region."""
     image = page()
     draw = ImageDraw.Draw(image)
     for rule in (300, 340):

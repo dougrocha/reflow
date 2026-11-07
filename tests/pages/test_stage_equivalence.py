@@ -1,4 +1,4 @@
-"""Cached stages publish what an uncached conversion publishes (#185).
+"""Cached stages publish what an uncached conversion publishes.
 
 A warm page-check run is served whole from the conversion cache and never reads the stage cache,
 so this converts on its own (tests/stage_equivalence.py): uncached, then cold and warm through a

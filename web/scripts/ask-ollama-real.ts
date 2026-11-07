@@ -16,13 +16,14 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { createServer as netServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 // eslint-disable-next-line no-restricted-imports -- drives the supervisor with real io; the public surface only starts it
 import { ollamaSupervisorFor, realSupervisorIo, globalSupervisorState, STOP_GRACE_MS } from "../src/lib/ask/ollama-supervisor";
 // eslint-disable-next-line no-restricted-imports -- exercises the real provider against a colliding service
 import { createProvider, ProviderUnavailable } from "../src/lib/ask/providers";
+import { dataRoot } from "../src/lib/paths";
+import { FILE_NAMES } from "../src/lib/published";
 
 const web = resolve(import.meta.dir, "..");
 const argv = process.argv.slice(2);
@@ -229,18 +230,6 @@ function group(log: string) {
 
 const gone = (...pids: (number | undefined)[]) => pids.every((pid) => pid !== undefined && !alive(pid));
 
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const s = netServer();
-    s.listen(0, "127.0.0.1", () => {
-      const address = s.address();
-      if (!address || typeof address === "string") throw new Error("no TCP port");
-      s.close(() => resolve(address.port));
-    });
-    s.on("error", reject);
-  });
-}
-
 function record(name: string, ok: boolean, detail: string) {
   results.push({ name, ok, detail });
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `\n        ${detail.replace(/\n/g, "\n        ")}` : ""}`);
@@ -263,7 +252,7 @@ async function worker(scenario: string, log: string, extra: Record<string, strin
   fakeLogs.add(log);
   const proc = spawn("node", [
     ...(o.preload ? ["--require", o.preload] : []),
-    workerBundle, "--worker", scenario, "--unused", String(await freePort()),
+    workerBundle, "--worker", scenario, "--unused", String(await realSupervisorIo.freePort()),
   ], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -552,14 +541,14 @@ async function scenarios() {
 
   // Through a real `next dev`: the boot start's failure reaches a question as 503 model-offline,
   //       and a child that ignores SIGTERM does not outlive the server.
-  const manifest = join(web, ".reflow", "resnet", "manifest.json");
+  const manifest = join(dataRoot(process.env, web), "resnet", FILE_NAMES.manifest);
   if (!existsSync(manifest)) {
     record("next dev scenarios", false, "run `bun run docs:build resnet` first");
     return;
   }
   const version: unknown = JSON.parse(readFileSync(manifest, "utf8")).v;
   if (typeof version !== "string") throw new Error("manifest has no version");
-  const port = Number(flag("--port") ?? await freePort());
+  const port = Number(flag("--port") ?? await realSupervisorIo.freePort());
   if (port === 3000) throw new Error("never port 3000");
 
   function nextEnv(log: string, extra: Record<string, string>, preloads: string[] = []): NodeJS.ProcessEnv {

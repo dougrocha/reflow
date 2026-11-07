@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { groupByType, itemFor, itemUrl, orderedItems, reviewNodeIds, suggestionText, type ReviewItem } from "./review";
+import { groupByType, itemFor, reviewNodeIds, suggestionText, type ReviewItem } from "./review";
+import { itemUrl } from "./urls";
 
 describe("suggestionText", () => {
   test.each([
@@ -68,12 +69,6 @@ const walk: ReviewItem[] = [
   { ...walkBase, id: "n-1", page: 1, confidence: 0.9, warn: "link-unresolved", label: LINK, text: "link" },
   { ...walkBase, id: "n-3", page: 3, confidence: 0.3, warn: "low-confidence", label: LOW, text: "shaky" },
 ];
-
-describe("orderedItems", () => {
-  test("is review.json's order, not regrouped by type", () => {
-    expect(orderedItems(walk).map((i) => i.id)).toEqual(["n-2", "n-1", "n-3"]);
-  });
-});
 
 describe("groupByType", () => {
   test("puts the largest group first, each group in walk order", () => {

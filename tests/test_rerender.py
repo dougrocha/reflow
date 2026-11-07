@@ -1,4 +1,4 @@
-"""Applying a decisions store to a saved model without converting again (#105): a conversion with
+"""Applying a decisions store to a saved model without converting again: a conversion with
 `--decisions` and the stage cache reuses the model it saved, replays the store on it (revert, then
 the same pass a full build runs) and publishes what a full build with that store publishes."""
 
@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 import decisions_kit as kit
-from reflow import pipeline, saved
+from reflow import identity, pipeline, saved
 from reflow.analyze import anchors
-from reflow.analyze import decisions as dec
+from reflow.analyze import decisions as dec, decisions_apply as da
 from reflow.convert import convert
 from reflow.model import Document, Role, Source
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, PAGES_DIR
@@ -179,7 +179,7 @@ def test_a_scanned_page_replays_a_store_and_an_undo_brings_ocrs_reading_back(
         body = record(sha, kind, target={"anchor": anchors.anchor_of(node).to_dict(), "range": {
             "was": mark.text, "before": node.text[max(0, mark.start - 20):mark.start],
             "after": node.text[mark.end:mark.end + 20], "rule": "ocr-doubt"}}, **extra)
-        return body if isinstance(dec.match(doc, dec.parse_record(body)), dec.Target) else None
+        return body if isinstance(da.match(doc, dec.parse_record(body)), da.Target) else None
 
     picks, used = [], set()
     for node in doc.root.walk():
@@ -371,7 +371,7 @@ def test_a_conversion_the_current_build_would_not_make_is_refused_and_left_as_it
     elif change == "code":
         monkeypatch.setattr(stagecache, "code_hash", lambda *_, **__: "0" * 64)
     elif change == "tools":
-        monkeypatch.setattr(stagecache, "tool_versions", lambda: "python=0.0.0")
+        monkeypatch.setattr(identity, "tool_key", lambda: "python=0.0.0")
     elif change == "options":
         record = json.loads((out / BUILD_JSON).read_text())
         record["options"]["chunk_pages"] = 3
@@ -452,7 +452,7 @@ def test_a_failure_during_the_replay_leaves_the_output_and_no_stage(
 
     def boom(*_):
         raise RuntimeError("the replay broke")
-    monkeypatch.setattr(dec, "apply", boom)
+    monkeypatch.setattr(da, "apply", boom)
     with pytest.raises(RuntimeError, match="replay broke"):
         rerender(out, built[3])
     assert tree(out) == before and not leftovers(out)

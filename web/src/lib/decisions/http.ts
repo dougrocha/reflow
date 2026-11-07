@@ -5,6 +5,8 @@
 // server is started on 127.0.0.1 (web/package.json, docs/builds.md), and the docs never say that
 // writes are limited to local processes.
 
+import { originIsHost } from "../http";
+
 /** Bytes a decision request body may hold. */
 export const BODY_CAP = 8 * 1024;
 
@@ -33,11 +35,5 @@ export function sameOriginWrite(req: Request): string | null {
   const origin = req.headers.get("origin");
   const host = req.headers.get("host");
   if (origin === null || host === null) return "Cross-origin requests are refused.";
-  let originHost: string;
-  try {
-    originHost = new URL(origin).host;
-  } catch {
-    return "Cross-origin requests are refused.";
-  }
-  return originHost === host.toLowerCase() ? null : "Cross-origin requests are refused.";
+  return originIsHost(origin, host) ? null : "Cross-origin requests are refused.";
 }

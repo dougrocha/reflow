@@ -30,22 +30,22 @@
 // load over its soft target only warns); 1 otherwise
 // (or when a page could not be scanned); 2 the base is not a reflow server; 64 bad arguments.
 //
-// Requires the dev or production server to be running at --base (default http://localhost:3000)
+// Requires the dev or production server to be running at --base (default http://localhost:, else :3000)
 // and a Chromium binary: $CHROME_PATH, else /usr/bin/chromium, else Playwright's own.
 
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import http from "node:http";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
-import { SAMPLE_DOCS, docBase, type SampleDoc } from "../src/docs";
+import { SAMPLE_DOCS, type SampleDoc } from "../src/docs";
+import { docBase } from "../src/lib/urls";
+import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
 const TRANSFER_BUDGET_BYTES = 200 * 1024; // SPEC §6: initial transfer < 200 KB
 const FIRST_LOAD_BUDGET_BYTES = 200 * 1024; // soft target: over it only warns
 const FIRST_LOAD_WARN_BYTES = 180 * 1024; // early warning before the soft target
-// A page card (data-page) holds its transcript (data-transcript); the card exists before its text.
-const READY_SELECTOR = "[data-page] [data-transcript]";
 const READY_TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
 const NAV_TIMEOUT_MS = 120_000;
 
@@ -112,7 +112,7 @@ type DocResult = {
 type Args = { base: string; json?: string; slugs: string[] };
 
 function parseArgs(argv: string[]): Args {
-  let base = "http://localhost:3000";
+  let base = `http://localhost:${process.env.REFLOW_PORT ?? 3000}`;
   let json: string | undefined;
   const slugs: string[] = [];
   const known = new Set(SAMPLE_DOCS.map((d) => d.slug));
@@ -162,7 +162,7 @@ async function preflight(base: string): Promise<string | null> {
 }
 
 async function manifestOf(base: string, doc: SampleDoc): Promise<{ title: string } | null> {
-  const res = await fetch(`${base}${docBase(doc)}manifest.json`);
+  const res = await fetch(`${base}${docBase(doc.slug)}manifest.json`);
   if (!res.ok) return null;
   const m = (await res.json()) as { title?: string };
   return { title: m.title ?? doc.title };
@@ -264,7 +264,7 @@ function wireBytes(url: string): Promise<number> {
 }
 
 async function budgetOf(base: string, doc: SampleDoc) {
-  const root = `${base}${docBase(doc)}`;
+  const root = `${base}${docBase(doc.slug)}`;
   const shellBytes = await wireBytes(`${root}index.html`);
   const manifest = (await (await fetch(`${root}manifest.json`)).json()) as {
     chunks: { href: string }[];
@@ -288,9 +288,7 @@ async function main() {
     process.exit(2);
   }
 
-  const chromePath =
-    process.env.CHROME_PATH ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
-  const browser = await chromium.launch({ executablePath: chromePath });
+  const browser = await launchChromium();
 
   const docs = args.slugs.length
     ? SAMPLE_DOCS.filter((d) => args.slugs.includes(d.slug))
@@ -314,7 +312,7 @@ async function main() {
       }
       const pages: PageResult[] = [];
       const transcript = await scanPage(
-        browser, args.base, `/view/${doc.slug}`, READY_SELECTOR, countsTowardsFirstLoad(`${args.base}${docBase(doc)}`),
+        browser, args.base, `/view/${doc.slug}`, TRANSCRIPT_READY, countsTowardsFirstLoad(`${args.base}${docBase(doc.slug)}`),
       );
       pages.push(transcript.result);
       const docPage = await scanPage(browser, args.base, `/docs/${doc.slug}`);

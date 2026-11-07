@@ -12,13 +12,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from reflow.analyze.constants import CONF_FIGURE_NO_ALT, DOCLING_TITLE_SIZE
+from reflow.analyze.local_model import free_cuda
 from reflow import budget
-from reflow.model import BBox, Node, Role, Source
+from reflow.model import BBox, HEADING_BY_LEVEL, Node, Role, Source
 
 # Docling doesn't expose per-item confidence in its document; use one value per engine.
 CONF_DOCLING = 0.85
-CONF_FIGURE_NO_ALT = 0.2
-HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
 
 
 def make_converter(device: str = "auto", ocr: bool = False, threads: int = 8):
@@ -39,7 +39,6 @@ def make_converter(device: str = "auto", ocr: bool = False, threads: int = 8):
 
 def analyze_docling(pdf: Path, *, device: str = "auto", ocr: bool = False,
                     converter=None) -> list[Node]:
-    """Convert `pdf` with Docling and map the result to content nodes in reading order."""
     with on_gpu(device):
         result = (converter or make_converter(device=device, ocr=ocr)).convert(pdf)
     return to_nodes(result.document)
@@ -49,7 +48,7 @@ def analyze_docling(pdf: Path, *, device: str = "auto", ocr: bool = False,
 def on_gpu(device: str) -> Iterator[None]:
     """The GPU lease (reflow.budget.gpu) for a Docling stage on cuda, and the models' memory
     handed back to the card when it ends, so the next holder finds it free."""
-    from reflow.run import resolve_device
+    from reflow.device import resolve_device
     device = resolve_device(device)
     with budget.gpu(device):
         try:
@@ -57,15 +56,6 @@ def on_gpu(device: str) -> Iterator[None]:
         finally:
             if device == "cuda":
                 free_cuda()
-
-
-def free_cuda() -> None:
-    """Return the memory of the models no longer referenced to the card (torch keeps it cached)."""
-    import gc
-
-    import torch
-    gc.collect()
-    torch.cuda.empty_cache()
 
 
 def to_nodes(doc: Any) -> list[Node]:
@@ -83,10 +73,10 @@ def to_nodes(doc: Any) -> list[Node]:
             nodes.append(_node(Role.ARTIFACT, page, bbox, text))
         elif label == L.TITLE:
             # Ranked above every section heading; choose_title promotes it to h1.
-            nodes.append(_node(Role.H2, page, bbox, text, font_size=1000.0))
+            nodes.append(_node(Role.H2, page, bbox, text, font_size=DOCLING_TITLE_SIZE))
         elif label == L.SECTION_HEADER:
             level = min(int(getattr(item, "level", 1) or 1) + 1, 6)
-            nodes.append(_node(HEADING_ROLES[level - 1], page, bbox, text))
+            nodes.append(_node(HEADING_BY_LEVEL[level - 1], page, bbox, text))
         elif label == L.LIST_ITEM:
             _add_list_item(nodes, item, page, bbox, text)
         elif label in (L.PICTURE, L.CHART):

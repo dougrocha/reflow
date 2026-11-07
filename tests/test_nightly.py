@@ -154,7 +154,33 @@ def test_a_job_that_outlives_its_killed_runner_keeps_the_lock(repo, tmp_path):
     while fields(report / "slow" / "status")["state"] == "running":
         assert time.monotonic() < deadline
         time.sleep(0.1)
-    third = nightly(repo, env)
-    assert third.wait(30) == 0, third.stdout.read()
-    assert fields(report / "status")["state"] == "complete"
+    # long-run writes the job's result a moment before it exits and frees the lock, so a trigger
+    # in that moment still finds the run in progress.
+    deadline = time.monotonic() + 30
+    while True:
+        third = nightly(repo, env)
+        assert third.wait(30) == 0, third.stdout.read()
+        if fields(report / "status")["state"] == "complete":
+            break
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
     assert (report / ".attempts" / "slow").read_text() == "1\n"   # its result was kept
+
+
+def test_the_jobs_run_the_commands_scripts_affected_names(monkeypatch):
+    """nightly is one detached file and cannot import CHECKS; its table must not drift from it."""
+    import importlib.machinery
+    import importlib.util
+
+    def load(name):
+        loader = importlib.machinery.SourceFileLoader(name, str(SCRIPTS / name))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+        monkeypatch.setitem(sys.modules, name, module)   # dataclasses looks its module up here
+        loader.exec_module(module)
+        return module
+
+    jobs, checks = load("nightly").JOBS, load("affected").CHECKS
+    for job, check in (("unit", "unit"), ("pages", "pages"), ("eval-label", "eval-label"),
+                       ("eval-structure", "eval-structure"), ("eval-scan", "eval-scan")):
+        wanted = checks[check].command.replace(" --quick", "").split()   # the full suite, not quick
+        assert jobs[job][1] == wanted, job

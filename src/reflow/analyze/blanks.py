@@ -1,5 +1,4 @@
-"""Paper blanks on pages that have a text layer: a printed fill-in line becomes a text field
-(issue #281, F7).
+"""Paper blanks on pages that have a text layer: a printed fill-in line becomes a text field.
 
 A form printed with no AcroForm draws its blanks as runs of underscores ("Mother's Name:______
 DOB:______"). The text layer holds the caption and the underscores, and the PDF names no field.
@@ -40,7 +39,8 @@ import re
 from collections.abc import Sequence
 from dataclasses import replace
 
-from reflow.extract.forms import FF_MULTILINE, Detection, Widget
+from reflow import geometry
+from reflow.extract.forms import FF_MULTILINE, Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
@@ -58,7 +58,7 @@ MAX_HEIGHT = 2.5            # × the font size: a taller line is a scrap of garb
 MIN_LONE = 60.0             # a line of nothing but blank is a place to write at least this wide (points)
 CONTINUES = 3.0             # × line height: a blank-only line this near under a blank continues it
 RIGHT_EDGE = 12.0           # points: the lines of one answer area end this near each other
-DETECTION = Detection("text", "underscores")
+DETECTION = Detection(DetectionSource.TEXT, "underscores")
 
 
 def _x(line: Line, at: int) -> float:
@@ -137,9 +137,7 @@ def _owner(box: BBox, line: Line, widgets: Sequence[Widget]) -> Widget | None | 
 
 
 def _inside(line: Line, tables: Sequence[TableData]) -> bool:
-    cx, cy = (line.x0 + line.x1) / 2, (line.top + line.bottom) / 2
-    return any(t.bbox and t.bbox[0] <= cx <= t.bbox[2] and t.bbox[1] <= cy <= t.bbox[3]
-               for t in tables)
+    return any(t.bbox and geometry.centre_in(line.bbox, t.bbox) for t in tables)
 
 
 def _eligible(line: Line, tables: Sequence[TableData]) -> bool:

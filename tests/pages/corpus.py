@@ -21,44 +21,32 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 from collections.abc import Iterable
 from contextlib import closing
-from dataclasses import dataclass
 from pathlib import Path
 
 import pikepdf
 import pypdfium2 as pdfium
 
-from reflow import budget, cachedir
+from reflow import budget, cachedir, checkout
 from reflow.ingest.ocr import make_runner
 from reflow.provenance import source_identity
-from reflow.stagecache import tool_versions
+from reflow.identity import tool_key
+from reflow.names import DOCUMENT_JSON, INDEX_HTML, MANIFEST_JSON, REVIEW_JSON
 
-from checks import Assertion, Node, parse_html
+from checks import Node, parse_html
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC_DIR = Path(__file__).resolve().parent / "specs"
 
 
-def _main_checkout() -> Path:
-    """The main checkout, which every git worktree of the repository shares."""
-    try:
-        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
-        return Path(common).parent
-    except (OSError, subprocess.CalledProcessError):
-        return REPO
-
-
-MAIN = _main_checkout()
+MAIN = checkout.main_checkout(REPO)
 
 
 def _shared_root() -> Path:
     """The main checkout's .pytest_cache, so one warm cache serves every worktree.
     REFLOW_PAGE_CHECKS_CACHE overrides the directory."""
-    if override := (os.environ.get("REFLOW_PAGE_CHECKS_CACHE") or os.environ.get("REFLOW_GOLDEN_CACHE")):
+    if override := os.environ.get("REFLOW_PAGE_CHECKS_CACHE"):
         return Path(override)
     return MAIN / ".pytest_cache"
 
@@ -66,8 +54,7 @@ def _shared_root() -> Path:
 def source(slug: str) -> Path:
     """The document's PDF. Some samples are gitignored and live only in the main checkout, so a
     fresh worktree reads them from there."""
-    here = REPO / DOCUMENTS[slug]
-    return here if here.exists() else MAIN / DOCUMENTS[slug]
+    return checkout.sample(REPO, DOCUMENTS[slug])
 
 
 # Entries are keyed by the code's hash, so branches with different code can share the cache.
@@ -89,7 +76,7 @@ QUICK_SPREAD = 40
 
 
 def quick_mode() -> bool:
-    return (os.environ.get("REFLOW_PAGE_CHECKS_QUICK") or os.environ.get("REFLOW_GOLDEN_QUICK") or "") not in ("", "0")
+    return os.environ.get("REFLOW_PAGE_CHECKS_QUICK", "") not in ("", "0")
 
 
 def converted_whole(slug: str) -> bool:
@@ -97,7 +84,8 @@ def converted_whole(slug: str) -> bool:
     with pikepdf.open(source(slug)) as pdf:
         return len(pdf.pages) <= QUICK_FULL_PAGES
 
-# Slugs match web/src/docs.ts, so a page check can be looked up on the test page.
+# The documents the page checks convert. The site lists most of them too, mostly under the same
+# slug: tests/test_sample_docs.py states where the two lists differ.
 DOCUMENTS = {
     "resnet": "samples/resnet.pdf",
     "fw9": "samples/fw9.pdf",
@@ -156,7 +144,7 @@ DOCUMENTS = {
     "az-checkup-checklist": "samples/azblue/site/checkup-checklist.pdf",
     "az-medsup-rate-sheet": "samples/azblue/site/medsup-rate-sheet.pdf",
     "az-accident-insurance-flyer": "samples/azblue/site/accident-insurance-flyer.pdf",
-    # The covers whose title #160 published as a fragment or the wrong block.
+    # The covers whose title was once published as a fragment or the wrong block.
     "az-bluecard-provider-guide": "samples/azblue/site/bluecard-provider-guide.pdf",
     "az-appt-representative-bilingual": "samples/azblue/site/appt-representative-bilingual.pdf",
     "az-ma-vision-flyer-bilingual": "samples/azblue/site/ma-vision-flyer-bilingual.pdf",
@@ -178,59 +166,15 @@ DOCUMENTS = {
     "az-sbc-p7950": "samples/azblue/site/sbc-2026-p7950.pdf",
     "az-stigma-media-kit": "samples/azblue/site/stigma-free-az-media-kit.pdf",
     "az-ms-dental-claim-form": "samples/azblue/site/ms-dental-claim-form.pdf",
-    # Forms whose blanks are printed as underscores (#281, F7).
+    # Forms whose blanks are printed as underscores.
     "az-newborn-reporting-form": "samples/azblue/site/newborn-reporting-form.pdf",
     "az-pediatric-nicu-case-management-referral-form":
         "samples/azblue/site/pediatric-nicu-case-management-referral-form.pdf",
     "az-standardappealpacket": "samples/azblue/site/standardappealpacket.pdf",
     "az-cobra-application": "samples/azblue/site/cobra-application.pdf",
-    # Reading order of columns and cards (#281).
+    # Reading order of columns and cards.
     "az-tier-1a-rx-list": "samples/azblue/site/tier-1a-rx-list.pdf",
 }
-
-
-@dataclass
-class PageSpec:
-    id: str  # e.g. "fw9-1"; the file is tests/pages/specs/<id>.json
-    doc: str
-    page: int
-    description: str
-    assertions: list[Assertion]
-
-
-def load_specs(only: str | None = None) -> list[PageSpec]:
-    """All page specs, sorted; `only` keeps the ids that contain the substring."""
-    specs = []
-    has_ocr = make_runner("auto") is not None
-    for path in sorted(SPEC_DIR.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        spec_id = path.stem
-        if only and only not in spec_id:
-            continue
-        doc, page = data["doc"], int(data["page"])
-        if doc not in DOCUMENTS:
-            raise ValueError(f"{path.name}: unknown doc {doc!r}")
-        asserts = []
-        for i, raw in enumerate(data["assertions"]):
-            check = next(k for k in raw if k not in ("xfail", "xfail_without_ocr", "why"))
-            if check == "min_recall" and isinstance(raw[check], dict):
-                value = raw[check]
-                if type(value["floor"]) not in (int, float):
-                    raise ValueError(f"{path.name}: min_recall floor must be a number")
-                ref = value["reference"]
-                if ref["doc"] not in DOCUMENTS:
-                    raise ValueError(f"{path.name}: unknown reference doc {ref['doc']!r}")
-                if type(ref["page"]) is not int or ref["page"] < 1:
-                    raise ValueError(f"{path.name}: reference page must be a positive integer")
-            xfail = raw.get("xfail") or (raw.get("xfail_without_ocr") if not has_ocr else None)
-            asserts.append(Assertion(check=check, value=raw[check], xfail=xfail,
-                                     why=raw.get("why"), index=i, spec_id=spec_id))
-        checks = {a.check for a in asserts}
-        if "alt_not" in checks and not checks & {"figures", "min_figures"}:
-            # A page that lost every picture has no alt to match: it would pass alt_not.
-            raise ValueError(f"{path.name}: alt_not needs a figures or min_figures check")
-        specs.append(PageSpec(spec_id, doc, page, data.get("description", ""), asserts))
-    return specs
 
 
 def source_text(slug: str, page: int) -> str:
@@ -267,7 +211,7 @@ def publish(tmp: Path, out: Path, *, replace: bool = False) -> None:
     """Move a finished conversion into the shared cache without a window in which `out` holds
     partial content. An existing complete entry is kept (another worktree published first)
     unless `replace`; then it is renamed aside, ours renamed in, and the old one removed."""
-    if (out / "manifest.json").exists() and not replace:
+    if (out / MANIFEST_JSON).exists() and not replace:
         shutil.rmtree(tmp, ignore_errors=True)
         return
     aside = None
@@ -300,7 +244,7 @@ class DocOutput:
         self.slug = slug
         self.out_dir = out_dir
         self.page_map = page_map  # source page → excerpt page, for a quick-mode excerpt
-        self.manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.manifest = json.loads((out_dir / MANIFEST_JSON).read_text(encoding="utf-8"))
         self._chunks: dict[str, dict[int, Node]] = {}
         self._shell: Node | None = None
         self._document: dict | None = None
@@ -310,7 +254,7 @@ class DocOutput:
     def review(self) -> list[dict]:
         """The parsed review.json: one item per node or page in the review queue."""
         if self._review is None:
-            self._review = json.loads((self.out_dir / "review.json").read_text(encoding="utf-8"))
+            self._review = json.loads((self.out_dir / REVIEW_JSON).read_text(encoding="utf-8"))
         return self._review
 
     def _chunk_pages(self, href: str) -> dict[int, Node]:
@@ -327,7 +271,7 @@ class DocOutput:
     def shell(self) -> Node:
         """The document shell (index.html): the header, and the first chunk's pages."""
         if self._shell is None:
-            self._shell = parse_html((self.out_dir / "index.html").read_text(encoding="utf-8"))
+            self._shell = parse_html((self.out_dir / INDEX_HTML).read_text(encoding="utf-8"))
         return self._shell
 
     def excerpt_page(self, number: int) -> int:
@@ -342,7 +286,7 @@ class DocOutput:
     def document(self) -> dict:
         """The parsed document.json: the node tree with every node's facts (the ledger)."""
         if self._document is None:
-            self._document = json.loads((self.out_dir / "document.json").read_text(encoding="utf-8"))
+            self._document = json.loads((self.out_dir / DOCUMENT_JSON).read_text(encoding="utf-8"))
         return self._document
 
     def page(self, number: int) -> Node:
@@ -400,7 +344,7 @@ class Corpus:
 
     def _key(self, slug: str) -> str:
         h = hashlib.sha256(code_hash().encode())
-        h.update(tool_versions().encode())
+        h.update(tool_key().encode())
         h.update(source(slug).read_bytes())
         h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
         if pages := self._pages.get(slug):
@@ -416,7 +360,7 @@ class Corpus:
         return self._unpublished.get(slug) or self._path(slug)
 
     def _cached(self, slug: str) -> bool:
-        return (self._out(slug) / "manifest.json").exists()
+        return (self._out(slug) / MANIFEST_JSON).exists()
 
     def _pin(self, slug: str) -> bool:
         """Hold the document's cached conversion shared for the rest of the run; False if there
@@ -525,7 +469,7 @@ class Corpus:
     def _convert(self, todo: list[str], *, jobs: int | None, max_docs: int | None,
                  fresh: bool) -> None:
         """Convert `todo`, whose cache keys this run holds, and publish each result."""
-        from reflow.convert import convert_many, default_jobs
+        from reflow.convert import convert_many
 
         # Biggest first, so the long documents don't start last and run alone at the end.
         todo.sort(key=lambda s: len(self._pages.get(s, ())) or source(s).stat().st_size,
@@ -544,7 +488,7 @@ class Corpus:
         # Within the machine's worker budget, shared with every other agent converting now.
         with budget.lease() as lease:
             results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
-                                   jobs=jobs or min(4, default_jobs()),
+                                   jobs=jobs or min(4, budget.cpu_slots()),
                                    max_docs=max_docs or max(2, (os.cpu_count() or 1) // 2),
                                    lease=lease, page_images=False, stage_cache=STAGE_ROOT,
                                    reuse_model=not fresh)   # fresh: real timings

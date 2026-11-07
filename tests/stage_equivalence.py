@@ -1,4 +1,4 @@
-"""Do cached stages publish what an uncached conversion publishes? (#185)
+"""Do cached stages publish what an uncached conversion publishes?
 
 The page-check harness serves a document whole from its conversion cache when it can, so a warm
 run never reads the stage cache (reflow.stagecache) and nothing there checks it. This module
@@ -15,7 +15,7 @@ must make that stage miss, the stages it reads from hit, and the output still ma
 run of the same code.
 
 Hits and misses are read off the root's layout (<stage kind>/<source>/<entry>, as
-stagecache.evict walks it), never off a key. Before a run every entry is marked and backdated
+cachedir.evict(root, 3) walks it), never off a key. Before a run every entry is marked and backdated
 (`arm`). A read touches its entry (stagecache._try_read), so a marked entry whose mtime moved was
 a hit. An entry without the mark was written by the run, new or in an old one's place: a miss.
 The private root is the only one written; the shared caches in .pytest_cache are never read or
@@ -43,6 +43,7 @@ from typing import Callable
 import pikepdf
 
 from reflow import stagecache
+from reflow.names import BUILD_JSON, OCR_WORDS, WORKING_PDF
 
 SRC = Path(__file__).resolve().parents[1] / "src"   # the tree holding reflow/
 BACKDATE_SECONDS = 3600
@@ -132,10 +133,10 @@ def _without_pdf_digest(data: bytes) -> bytes:
 # cached bytes, so the cold and warm runs are compared without it. A document that is not OCR'd
 # compares working.pdf byte for byte, since qpdf's copy is the same bytes each time.
 OCR_NOISE = (
-    Exclusion("working.pdf",
+    Exclusion(WORKING_PDF,
               "ocrmypdf stamps each run's copy with a new second /ID, ModDate and XMP dates, and "
               "names each page's text layer XObject /OCR-<random>", _without_ocr_stamps),
-    Exclusion("ocr-words.json",
+    Exclusion(OCR_WORDS,
               "pdf_sha256 is the digest of working.pdf, which differs as above",
               _without_pdf_digest),
 )
@@ -151,14 +152,14 @@ class Presence:
 
 # A conversion records its identities only with the stage cache on (reflow.saved): an uncached
 # run computes no key, so it writes no build.json.
-CACHED_ONLY = (Presence("build.json", "the identities a conversion records only with the stage "
+CACHED_ONLY = (Presence(BUILD_JSON, "the identities a conversion records only with the stage "
                                       "cache on (reflow.saved)"),)
 
 
 def noise_of(out: Path) -> tuple[Exclusion, ...]:
     """The exclusions between independent conversions to `out`'s document: OCR_NOISE if it was
     OCR'd, else none."""
-    return OCR_NOISE if (out / "ocr-words.json").exists() else ()
+    return OCR_NOISE if (out / OCR_WORDS).exists() else ()
 
 
 @dataclass(frozen=True)

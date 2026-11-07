@@ -14,7 +14,7 @@ export const removeRoot = (dir: string) => rm(dir, { recursive: true, force: tru
 
 export const textAnchor = (over: Partial<Anchor> = {}): Anchor =>
   ({ page: 1, bbox: [72, 100, 300, 112], text_sha: "0123456789abcdef", crop_sha: "", hint: "n-1", ...over });
-export const figureAnchor = (over: Partial<Anchor> = {}): Anchor =>
+const figureAnchor = (over: Partial<Anchor> = {}): Anchor =>
   ({ page: 2, bbox: [10, 20, 110, 220], text_sha: "", crop_sha: "fedcba9876543210", hint: "f-1", ...over });
 
 export const rid = (): string => `m2k9x4q1-${randomBytes(4).toString("hex")}`;
@@ -73,7 +73,7 @@ export const emptyLedger = (over: Partial<Ledger> = {}): Ledger => ({
   applied: [], satisfied: [], dismissed: [], refused: [], orphaned: [], stale: [], proposals: [], ...over,
 });
 
-export type PublishedFiles = { rev?: string; items?: unknown[]; ledger?: Ledger | null; manifest?: unknown };
+type PublishedFiles = { rev?: string; items?: unknown[]; ledger?: Ledger | null; manifest?: unknown };
 
 export async function writePublished(docsRoot: string, slug: string, files: PublishedFiles = {}): Promise<void> {
   const dir = `${docsRoot}/${slug}`;

@@ -1,4 +1,4 @@
-"""Structure proposals and their review (#218): a model may propose a change; only a reviewer's
+"""Structure proposals and their review: a model may propose a change; only a reviewer's
 accept lets it change the output, and only while the document's text is what the reviewer saw.
 
 The life of a proposal:
@@ -17,10 +17,10 @@ takes exactly its own paragraph's text out of the transcript, into the crop's `o
 `apply` checks that nothing else changed; the PDF's text layer is never touched.
 
 A proposal names one closed change to one block by its node id: demote a heading to a paragraph,
-promote a paragraph to a heading, or hide an OCR paragraph in an unread crop (#221). Node ids are made from the page, box and text
+promote a paragraph to a heading, or hide an OCR paragraph in an unread crop. Node ids are made from the page, box and text
 (model.make_id), so a decision outlives a rebuild that lays the page out the same way.
 
-Decisions live in DECISIONS_JSON in the output directory, written by `reflow review` and carried
+Decisions live in PROPOSAL_DECISIONS_JSON in the output directory, written by `reflow review` and carried
 from one conversion to the next (names.CARRIED). The file is parsed at its boundary: anything
 but {proposal id: {"verdict": "accept" | "reject", "text": <digest>}} is refused.
 """
@@ -35,11 +35,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import NewType
 
-from reflow.analyze.constants import HEADING_ROLES
+from reflow.analyze.decisions import Verdict
+from reflow.analyze.figures import UNREAD_KINDS, make_unread
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
-from reflow.model import Document, Node, Role, Source
-from reflow.names import DECISIONS_JSON
+from reflow.model import Document, Node, Role, SUBHEADING_ROLES, Source
 
 ProposalId = NewType("ProposalId", str)
 TextDigest = NewType("TextDigest", str)
@@ -48,20 +48,15 @@ TextDigest = NewType("TextDigest", str)
 class Change(StrEnum):
     DEMOTE_HEADING = "demote-heading"     # an h2..h6 becomes a paragraph
     PROMOTE_HEADING = "promote-heading"   # a paragraph becomes a heading
-    UNREAD_CROP = "unread-crop"           # an OCR paragraph becomes an unread crop (#84, #221)
+    UNREAD_CROP = "unread-crop"           # an OCR paragraph becomes an unread crop
 
 
 # The role a block must have now for each change to apply to it.
 APPLIES_TO: dict[Change, frozenset[Role]] = {
-    Change.DEMOTE_HEADING: frozenset(HEADING_ROLES) - {Role.H1},
+    Change.DEMOTE_HEADING: SUBHEADING_ROLES,
     Change.PROMOTE_HEADING: frozenset({Role.P}),
     Change.UNREAD_CROP: frozenset({Role.P}),
 }
-
-
-class Verdict(StrEnum):
-    ACCEPT = "accept"
-    REJECT = "reject"
 
 
 class Status(StrEnum):
@@ -87,7 +82,7 @@ class Proposal:
     """One change a model proposes to one block. `word` is the model's answer (a fixed word),
     `text` the block's own text (for the reviewer; the model never writes it) and
     `document_text` the document's text when the proposal was made. `doubt` is the rule that
-    already doubts an unread crop's paragraph (the second witness, #221), else empty."""
+    already doubts an unread crop's paragraph (the second witness), else empty."""
     id: ProposalId
     change: Change
     node: str
@@ -157,7 +152,6 @@ class Reviewed:
 
 
 def review(proposals: Iterable[Proposal], decisions: Decisions) -> Reviewed:
-    """Sort the proposals by their decisions. Accepted ones come back as Accepted, to apply."""
     status: dict[ProposalId, Status] = {}
     accepted: list[Accepted] = []
     for p in proposals:
@@ -171,34 +165,21 @@ def review(proposals: Iterable[Proposal], decisions: Decisions) -> Reviewed:
     return Reviewed(status, accepted)
 
 
-def flatten(nodes: list[Node]) -> list[Node]:
-    """The reading order without its SECTION wrappers (each section's heading is its first child)."""
-    out: list[Node] = []
-    for node in nodes:
-        if node.role == Role.SECTION:
-            out.extend(flatten(node.children))
-        else:
-            out.append(node)
-    return out
-
-
 def _promoted_role(flat: list[Node], node: Node) -> Role:
     """A promoted paragraph is a sibling of the heading before it (h2 with none)."""
     before = None
     for n in flat:
         if n is node:
             break
-        if n.role in HEADING_ROLES and n.role != Role.H1:
+        if n.role in SUBHEADING_ROLES:
             before = n.role
     return before or Role.H2
 
 
 def _unread_crop(node: Node, p: Proposal) -> None:
-    """Turn the paragraph into an unread crop as #84 makes them (layout._figure_node): a figure
+    """Turn the paragraph into an unread crop as figures.make_unread makes them: a figure
     of its box, reflow's note as its alt and its review code, OCR's reading kept only as
     `ocr_guess`. The node keeps its id, page and box."""
-    from reflow.analyze.layout import CONF_FIGURE_NO_ALT, UNREAD_KINDS
-
     pen = p.word == "handwriting"
     kind, alt, code = UNREAD_KINDS[pen]
     guess = node.text or ""
@@ -207,13 +188,7 @@ def _unread_crop(node: Node, p: Proposal) -> None:
     node.role = Role.FIGURE
     node.spans, node.marks, node.children = [], [], []
     node.set_text(None)
-    node.attrs = {"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
-                  "ocr_guess": guess, "why": why}
-    node.confidence, node.source = CONF_FIGURE_NO_ALT, Source.HEURISTIC
-    # The old facts were about the text, which is no longer shown; the crop is a review target.
-    node.facts = []
-    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.",
-              box=list(node.bbox or ()))
+    make_unread(node, kind, alt, code, pen, guess, why)
 
 
 def apply(doc: Document, accepted: Accepted, seen: TextDigest | None = None) -> Status:
@@ -229,7 +204,7 @@ def apply(doc: Document, accepted: Accepted, seen: TextDigest | None = None) -> 
     before = text_digest(doc)
     if (seen or before) != accepted.reviewed_text:
         return Status.STALE
-    flat = flatten(doc.root.children)
+    flat = list(doc.flow())
     node = next((n for n in flat if n.id == p.node), None)
     if node is None or node.role not in APPLIES_TO[p.change]:
         return Status.STALE
@@ -307,6 +282,6 @@ def save_decisions(path: Path, decisions: Decisions) -> None:
     path.write_text(json.dumps(body, indent=1) + "\n", encoding="utf-8")
 
 
-__all__ = ["DECISIONS_JSON", "Accepted", "Change", "Decided", "Decisions", "Proposal",
-           "ProposalId", "Reviewed", "Status", "TextDigest", "Verdict", "apply", "load_decisions",
+__all__ = ["Accepted", "Change", "Decided", "Decisions", "Proposal",
+           "ProposalId", "Reviewed", "Status", "TextDigest", "apply", "load_decisions",
            "review", "save_decisions", "text_digest"]

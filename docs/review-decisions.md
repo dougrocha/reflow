@@ -235,8 +235,7 @@ enrich.describe → flag_empty → confidence.apply → decisions.apply → revi
    "proposals": [{"id", "proposal", "verdict"}]}
   ```
 
-- `reflow convert` prints `decisions: 2 applied, 1 dismissed, 1 orphaned`, and `manifest.json`
-  gains `reviewed: {corrections, alts, dismissed, orphaned}` when there is a ledger.
+- `reflow convert` prints `decisions: 2 applied, 1 dismissed, 1 orphaned`.
 - The ledger also lives in the model, as `document.json`'s `meta["decisions"]`, so a saved model
   publishes the same `decisions.json`. With a missing or empty store, `document.json` differs from
   a conversion without the option only by that key.

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  answersLine, altTextLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, engineLabel, ocrLine, pageRanges,
-  parseBuildInfo, perThousandLabel, perThousandPages, polishCostLine, polishLine, secondsLabel, usedAi, type BuildInfo,
+  answersLine, altTextLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, ocrLine, pageRanges,
+  parseBuildInfo, perThousandLabel, perThousandPages, polishCostLine, polishLine, usedAi, type BuildInfo,
   type DirectRun, type PolishRun,
 } from "./build-info";
 
@@ -38,14 +38,13 @@ describe("build info", () => {
     expect(answersLine({ step: "Page vision", provider: "ollama", model: "qwen3-vl:8b", cap: 100 })).toBe("Up to 100 pages");
   });
 
-  test("a direct build gives its model's pages, tokens, dollars and seconds (#276)", () => {
+  test("a direct build gives its model's pages, tokens, dollars and seconds", () => {
     const run: DirectRun = {
       model: "claude-haiku-5-5", provider: "anthropic", pages: 6, cached: 2, unread: [], tokensIn: 33021, tokensOut: 15289,
       dollars: 0.0109, seconds: 15.66, spent: 0.007, stopped: false,
       perPage: [{ page: 1, tokensIn: 5500, tokensOut: 2500, dollars: 0.0018, seconds: 2.6, cached: true }],
     };
     expect(usedAi({ ...none, engine: "direct", direct: run })).toBe(true);
-    expect(engineLabel("direct")).toContain("a model transcribes each page");
     expect(directPagesLine(run)).toBe("6 pages transcribed, 2 from the cache");
     expect(directPagesLine({ ...run, unread: [4, 5, 6], stopped: true })).toBe(
       "6 pages transcribed, 2 from the cache; 3 pages left unread (4-6) at the spending cap");
@@ -54,10 +53,10 @@ describe("build info", () => {
     expect(directCostLine({ ...run, cached: 0, spent: 0.0109 })).toBe("33,021 tokens in, 15,289 out; $0.0109 to transcribe; 15.7 s of model time");
     expect(directCostLine({ ...run, cached: 0, dollars: 0, spent: 0.002 })).toBe(
       "33,021 tokens in, 15,289 out; $0 to transcribe, $0.0020 spent by this build; 15.7 s of model time");
-    expect([dollarsLabel(0), dollarsLabel(1.234), secondsLabel(125)]).toEqual(["$0", "$1.23", "2 min 5 s"]);
+    expect([dollarsLabel(0), dollarsLabel(1.234)]).toEqual(["$0", "$1.23"]);
   });
 
-  test("a model run's headline is its cost per 1,000 pages, the document's exact cost small (#280)", () => {
+  test("a model run's headline is its cost per 1,000 pages, the document's exact cost small", () => {
     const run: DirectRun = {
       model: "claude-haiku-5-5", provider: "anthropic", pages: 64, cached: 64, unread: [], tokensIn: 400000, tokensOut: 80000,
       dollars: 0.08, seconds: 340, spent: 0, stopped: false, perPage: [],

@@ -1,4 +1,4 @@
-"""The document title, chosen from evidence rather than font size alone (phase-next U7; #49, #97).
+"""The document title, chosen from evidence rather than font size alone.
 
 The one title chooser: it takes the largest-font heading on the first page with headings only as
 one candidate among several, so naca-ocr.pdf does not publish "6'17 #i 5". This module scores
@@ -14,7 +14,7 @@ is joined into one candidate, so the title is not just its larger half. Each is 
 share, OCR quality, unicode errors, word count, position and agreement with the others, and every
 line a joined title is made of must pass the OCR gate. A smaller line under a cover title joins it
 only when the text shows the title goes on (a line that runs on, a bare "Section 19"), so a
-subtitle stays out (#160). The page's spelling beats a metadata title it corrects, a first bookmark
+subtitle stays out. The page's spelling beats a metadata title it corrects, a first bookmark
 whose words it prints and more, and a metadata title naming a year the cover does not print; a
 section heading is penalised. The name of a part ("Cover", "Table of Contents") and a web address
 are never the title, and the display lines of a cover set out of reading order (a tall "2026"
@@ -33,12 +33,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from reflow.analyze.constants import CALLOUT_LABEL
+from reflow.analyze.constants import CALLOUT_LABEL, DOCLING_TITLE_SIZE
 from reflow.analyze.headings import demote, is_numbered_heading, is_section_heading
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
-from reflow.model import BBox, Fact, Node, Role, Source
-from reflow.text_quality import node_gate, ocr_gate, ocr_noise_reason
+from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_ROLES, Node, Role, SUBHEADING_ROLES, Source
+from reflow.text_quality import node_gate, ocr_gate, ocr_noise_reason, squash
 
 MIN_LETTER_SHARE = 0.6
 # Punctuation ordinary titles use ("Form W-9 (Rev. March 2024)"); left out of the letter share
@@ -99,8 +99,6 @@ SUBTITLE_GAP = 1.0         # a smaller line this near under the title is recorde
 CENTRE = 0.05              # a centred head: line centre within this share of the page width
 SAME_LINE = 0.5            # a line is the same printed line as a node when this much is inside
 AGREEMENT = 0.3
-DOCLING_FONT = 1000.0  # Docling's marker for a title (docling_layout.py)
-HEADING_ROLES = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
 
 
 @dataclass(frozen=True)
@@ -165,7 +163,7 @@ class TitleChoice:
 
 
 def _is_docling_title(node: Node) -> bool:
-    return node.role == Role.H2 and node.attrs.get("font_size") == DOCLING_FONT
+    return node.role == Role.H2 and node.attrs.get("font_size") == DOCLING_TITLE_SIZE
 
 
 def _errors(node: Node) -> int:
@@ -204,7 +202,7 @@ def lead_node(nodes: list[Node], top: Node) -> Node | None:
     if idx is None:
         return None
     prev = next((n for n in reversed(nodes[:idx]) if n.role not in LEAD_SKIP), None)
-    if prev is None or prev.page != top.page or prev.role not in (Role.P, *HEADING_ROLES):
+    if prev is None or prev.page != top.page or prev.role not in (Role.P, *HEADING_BY_LEVEL):
         return None
     lead, text = (prev.text or "").strip(), (top.text or "").strip()
     words = lead.split()
@@ -219,7 +217,7 @@ def clean_meta(text: str) -> str | None:
     around it ("Microsoft Word - Kitsap 911 - Request for Proposal.docx"); None when what is left
     is a fragment (unbalanced brackets, a dash or closing bracket first); "" when it is one word
     that had a file extension, the file name itself ("Microsoft Word - memo.docx")."""
-    text = TOOL_PREFIX.sub("", " ".join(text.split()), count=1)
+    text = TOOL_PREFIX.sub("", squash(text), count=1)
     bare = FILE_EXTENSION.sub("", text).strip()
     if bare != text and " " not in bare:
         return ""
@@ -255,19 +253,17 @@ def _body_size(pages: Sequence[PageContent]) -> float:
     return max(weight.items(), key=lambda kv: (kv[1], kv[0]))[0] if weight else 0.0
 
 
-def _gap(upper: Line, lower: Line) -> float:
+def _gap_below(upper: Line, lower: Line) -> float:
     return lower.bbox[1] - upper.bbox[3]
 
 
 def _aligned(upper: Line, lower: Line) -> bool:
-    """The lower line shares the upper's left or right edge or centre, within ALIGN × its size."""
     tol = ALIGN * lower.size
     return (abs(upper.bbox[0] - lower.bbox[0]) <= tol or abs(upper.bbox[2] - lower.bbox[2]) <= tol
             or abs(upper.bbox[0] + upper.bbox[2] - lower.bbox[0] - lower.bbox[2]) <= 2 * tol)
 
 
 def _runs_on(text: str) -> bool:
-    """The line does not end the title: it ends in a colon or a word that runs on ("for", "of")."""
     words = text.split()
     return bool(words) and (text.endswith(":") or words[-1].casefold() in RUN_ON_WORDS)
 
@@ -279,7 +275,7 @@ def _continues(upper: Line, lower: Line, main: Line, display: float) -> bool:
     on itself ("Appointment of" under "MEDICARE ADVANTAGE"), or the line above is only a section
     label ("Section 19" over "Claim Submission"). A smaller line that does none of these is a
     subtitle ("For the Fiscal Year Ended June 30th, 2023")."""
-    if not -OVERLAP * main.size <= _gap(upper, lower) <= TOUCH * main.size:
+    if not -OVERLAP * main.size <= _gap_below(upper, lower) <= TOUCH * main.size:
         return False
     if abs(lower.size - main.size) <= WRAP_SIZE * main.size:
         return True
@@ -323,14 +319,14 @@ def _display_title(page: PageContent, body: float) -> tuple[list[Line], Line | N
     reach = TOUCH * main.size
     joined = [main]
     while above := [l for l in lines if l not in joined and l.size >= display
-                    and -OVERLAP * main.size <= _gap(l, joined[0]) <= reach
+                    and -OVERLAP * main.size <= _gap_below(l, joined[0]) <= reach
                     and _aligned(l, joined[0])]:
         joined.insert(0, max(above, key=lambda l: l.bbox[3]))
     while below := [l for l in lines
                     if l not in joined and _continues(joined[-1], l, main, display)]:
         joined.append(min(below, key=lambda l: l.bbox[1]))
     after = [l for l in lines if l not in joined and l.size < main.size
-             and 0 <= _gap(joined[-1], l) <= SUBTITLE_GAP * main.size]
+             and 0 <= _gap_below(joined[-1], l) <= SUBTITLE_GAP * main.size]
     return joined, min(after, key=lambda l: l.bbox[1]) if after else None
 
 
@@ -412,7 +408,7 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
     out: list[Candidate] = []
     if meta_title and meta_title.strip():
         cleaned = clean_meta(meta_title)
-        raw = " ".join(meta_title.split())
+        raw = squash(meta_title)
         if cleaned is None:
             out.append(Candidate(raw, "meta", doubtful="the metadata title is a fragment "
                                  "(unbalanced brackets, or a leading dash or bracket)"))
@@ -484,9 +480,8 @@ def _text_reason(text: str, unicode_errors: int, ocr: bool) -> str | None:
 
 
 def score(c: Candidate, others: list[Candidate]) -> tuple[float, str | None]:
-    """(score 0..1, rejection reason or None). Letters < MIN_LETTER_SHARE, any unicode error or
-    a line that fails the OCR gate rejects outright; agreement with another candidate (same
-    words) adds, and a section heading is worth half."""
+    """(score 0..1, rejection reason or None). A rejection scores 0; agreement with another
+    candidate (same words) adds, and a section heading is worth half."""
     text = c.text.strip()
     if not text:
         return 0.0, "no text"
@@ -559,10 +554,6 @@ def _same_line(a: TitleLine, b: TitleLine) -> bool:
     return w > 0 and h > 0 and smaller > 0 and w * h >= SAME_LINE * smaller
 
 
-def _norm(text: str) -> str:
-    return " ".join(text.split())
-
-
 TITLE_PAGE_WORDS = 12   # the longest text block a title page prints: names and dates, no prose
 
 
@@ -583,7 +574,7 @@ def demote_title_page(nodes: list[Node], choice: TitleChoice) -> bool:
         if number <= min(pages) or number in pages:
             continue
         on_page = [n for n in nodes if n.page == number and n.text and n.role != Role.ARTIFACT]
-        heads = [n for n in on_page if n.role in HEADING_ROLES and n.role != Role.H1]
+        heads = [n for n in on_page if n.role in SUBHEADING_ROLES]
         if (any(_plain_words(n.text) == words for n in heads)
                 and all(len(n.text.split()) <= TITLE_PAGE_WORDS for n in on_page)):
             for n in heads:
@@ -688,7 +679,7 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
     holder = winner
     if winner.origin == "cover":
         twins = [c for c in cands if c.origin in ("heading", "docling") and c.nodes
-                 and _norm(c.text) == _norm(winner.text)]
+                 and squash(c.text) == squash(winner.text)]
         # The title's own words are printed again further in (a running head, a contents page):
         # the heading on the cover's page is the one.
         pages = {line.page for line in winner.lines}

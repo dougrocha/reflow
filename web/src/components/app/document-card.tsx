@@ -4,7 +4,7 @@ import type { DocumentSummary } from "@/lib/documents";
 import { IssueCounts } from "./issue-counts";
 import { StatusBadge } from "./status-badge";
 import { pageCountText } from "@/lib/pages";
-import { overviewUrl } from "@/lib/review";
+import { overviewUrl } from "@/lib/urls";
 
 /**
  * One document as a card, for phone lists. `plainTitleAnchor` renders the title as a plain <a>

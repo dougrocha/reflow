@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo, samplePdf, specFile } from "../../../scripts/freshness";
 import { append } from "../decisions/store";
 import type { Keep } from "../decisions/types";
-import { buildsDir } from "./paths";
+import { buildsDir } from "../paths";
 import { listJobs } from "./record";
 import { BuildStore } from "./store";
 import { removeDir, tempDir } from "./testkit";

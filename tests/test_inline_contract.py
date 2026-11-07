@@ -5,10 +5,22 @@ import pytest
 
 from reflow.analyze import evidence, notes
 from reflow.analyze.hybrid import join_across_pages
+from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.leaders import normalize_document
 from reflow.model import Document, Mark, Node, PageInfo, Role, Span
+
+
+class FakeTags:
+    def __init__(self, pages):
+        self._pages = pages
+
+    def pages(self):
+        return set(self._pages)
+
+    def claims(self, page):
+        return self._pages[page]
 
 
 def _mark(text: str, word: str, kind: str, **kw) -> Mark:
@@ -45,12 +57,24 @@ def test_a_footnote_marker_cut_keeps_a_mark_on_the_same_word():
 
 def test_joining_blocks_keeps_a_mark_on_its_word():
     a_text, b_text = "Rates  rise", "in  March"
-    a = Node(Role.P, page=1, text=a_text, marks=[_mark(a_text, "rise", "doubt")])
-    b = Node(Role.P, page=1, text=b_text, marks=[_mark(b_text, "March", "strong")])
-    evidence._join([a, b])
+    a = Node(Role.P, page=1, text=a_text, marks=[_mark(a_text, "rise", "ins")])
+    b = Node(Role.P, page=1, text=b_text, marks=[_mark(b_text, "March", "del")])
+    for node, top in ((a, 100), (b, 120)):
+        node.bbox = (50, top, 400, top + 14)
+        node.attrs["font_size"] = 10.0
+    intro = Node(Role.H2, page=1, text="Intro", bbox=(50, 10, 400, 24), attrs={"font_size": 10.0})
+    body = [Node(Role.P, page=1, text=f"Body {i}", bbox=(50, 150 + 30 * i, 400, 164 + 30 * i),
+                 attrs={"font_size": 10.0}) for i in range(5)]
+    nodes = [intro, a, b, *body]
+    tags = FakeTags({1: PageClaims(1, [Claim(intro.bbox, Role.H2, None, {"level": 2}),
+                                       Claim((50, 100, 400, 134), Role.H2, None, {"level": 2}),
+                                       *[Claim(n.bbox, Role.P) for n in body]], True)})
+    doc = Document(root=Node(Role.DOC, children=nodes), pages=[PageInfo(number=1, width=600, height=800)])
+    assert evidence.tag_headings(doc, tags).merged == 1
+    assert b not in doc.root.children
     assert a.text == "Rates rise in March"
     assert [a.text[m.start:m.end] for m in a.marks] == ["rise", "March"]
-    assert a.facts == []
+    assert [f.code for f in a.facts] == ["tag-heading"]
 
 
 def test_a_paragraph_joined_across_pages_keeps_its_marks():

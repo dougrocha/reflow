@@ -1,4 +1,4 @@
-"""Link retention (#43): the converted p17 keeps its link annotations as links.
+"""Link retention: the converted p17 keeps its link annotations as links.
 
 Publication 17 has 273 /URI and 2,685 /GoTo annotations. The test counts, per target, the
 annotations `read_links` resolves and the `<a href>` the output carries for that target, and

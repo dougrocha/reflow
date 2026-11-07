@@ -4,14 +4,14 @@ export type AskConfig =
   | { provider: "ollama"; model: string; host: string }
   | { provider: "anthropic"; model: string; apiKey: string };
 
-export type ConfigResult =
+type ConfigResult =
   | { ok: true; config: AskConfig }
   | { ok: false; why: "no-credentials"; operatorMessage: string };
 
 const OLLAMA_MODEL = "gemma4:e4b";
 const ANTHROPIC_MODEL = "claude-haiku-5-5";
 
-/** The Python assist's normalisation (label_assist.py OllamaLabelProvider.url), minus the path. */
+/** The Python assist's normalisation (analyze/vision.py OllamaVision.url), minus the path. */
 export function ollamaHost(raw: string | undefined): string {
   let host = (raw ?? "").trim() || "localhost:11434";
   if (!host.includes("://")) host = "http://" + host;

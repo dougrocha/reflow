@@ -1,15 +1,14 @@
-"""OCR as a stage of ingest (phase-next U6; #41).
-
-Today an image-only PDF converts to blank pages and an empty review queue. After U6:
+"""OCR as a stage of ingest: an image-only PDF would otherwise convert to blank pages and
+an empty review queue.
 
   1. `needs_ocr(doc, working)` lists the SCANNED pages (and MIXED ones whose text layer is
      poor: an alphabetic share under MIN_LETTER_SHARE, measured from the working copy).
   2. `ocr_pages(working, pages, runner)` adds a text layer to those pages of the working
      copy, in place, through a Runner (OCRmyPDF by default; a FakeRunner in tests). Every
      later stage reads the working copy, so extraction sees the new text with no change.
-  3. Each page OCR'd gets PageInfo.facts += Fact("ocr-page", Source.OCR); nodes on such a
+  3. Each page OCR'd gets PageInfo.facts += Fact(FACT_OCR_PAGE, Source.OCR); nodes on such a
      page get source=Source.OCR in confidence.apply (page facts apply to the page's nodes).
-  4. A SCANNED page that was not OCR'd (no runner, runner failed, --no-ocr) gets
+  4. A SCANNED page that was not OCR'd (no runner, runner failed, --ocr none) gets
      Fact("ocr-missing", ...) with severity error, and the document Fact("ocr-doc").
 
 The binary is optional: `reflow doctor` (reflow.checks.doctor) reports whether it is there.
@@ -28,16 +27,17 @@ import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.pdfobjects import iter_objects, layer_words, to_top_left
+from reflow.identity import file_sha256, program_output
+from reflow.pdfobjects import INVISIBLE, iter_objects, layer_words, to_top_left
 import reflow.ingest.ocr_trust as ocr_trust
-from reflow.model import BBox, Document, Fact, PageKind, Source
+from reflow.model import (FACT_OCR_MISSING, FACT_OCR_PAGE, BBox, Document, Fact, PageKind,
+                          Source)
 
 OCR_MODES = ("auto", "none", "ocrmypdf")  # the --ocr values; reflow.run.Options validates against it
 MIN_LETTER_SHARE = 0.6  # a MIXED page's text layer with fewer letters than this is redone
@@ -55,7 +55,6 @@ MODE_ORDER: tuple[OcrMode, ...] = ("force", "redo")  # the runner's passes, in t
 # unreadable-text: visible junk text of at least this many non-space characters is rasterized
 # and read again (force); fewer (a lone folio, an invisible layer) keep the page's objects (redo).
 FORCE_MIN_VISIBLE = 20
-INVISIBLE = 3          # PDF text render mode 3: neither filled nor stroked (an OCR layer)
 OUTLINE_SEGMENTS = 100  # a sparse page with this many path segments may hold its words as paths
 # textless-band: a horizontal band of the page image, at least BAND_MIN_HEIGHT of the page tall,
 # that holds no text character but has a dark (< BAND_DARK grey) share of at least BAND_MIN_INK
@@ -80,7 +79,7 @@ class OcrPage:
 class OcrPlan:
     pages: dict[int, OcrPage] = field(default_factory=dict)   # 1-based page number
     # The pages whose own OCR layer is kept (a readable invisible layer, see needs_ocr): read
-    # again only to grade that layer's words (ocr_trust.grade_layer, #147), never printed.
+    # again only to grade that layer's words (ocr_trust.grade_layer), never printed.
     keep: tuple[int, ...] = ()
 
     def by_mode(self) -> dict[str, list[int]]:
@@ -101,9 +100,10 @@ class Runner(Protocol):
     `evidence` is an empty directory of this conversion that the engine writes word evidence
     into: a runner whose `grades` is True writes one `<page>.json` per plan page
     (ocr_trust.PageGrade), and a redo one per `plan.keep` page from a reading it does not write
-    to `dst`; `ocr_pages` holds it to that. A runner without the attribute grades nothing and
+    to `dst`; `ocr_pages` holds it to that. A runner whose `grades` is False grades nothing and
     reads no `plan.keep` page. Raises OcrUnavailable when it can't run at all."""
     name: str
+    grades: bool
 
     def run(self, src: Path, dst: Path, plan: OcrPlan, langs: tuple[str, ...],
             evidence: Path) -> None: ...
@@ -133,7 +133,7 @@ class OcrResult:
         return sorted(self.plan.pages)
 
 
-def _letter_share(text: str) -> float:
+def letter_share(text: str) -> float:
     """Letters ÷ non-space characters; 0.0 when the text has no non-space character."""
     chars = [c for c in text if not c.isspace()]
     return sum(c.isalpha() for c in chars) / len(chars) if chars else 0.0
@@ -157,7 +157,7 @@ def needs_ocr(doc: Document, working: Path) -> OcrPlan:
     invisible layer (render mode 3, someone else's OCR) is kept, as it was before the plan:
     Tesseract reads the NACA report's small capitals, the chemistry worksheet's "Ionic" and the
     permit's title worse than the layers those files carry. Its page is in `keep`: read again
-    only to grade the layer's words (#147)."""
+    only to grade the layer's words."""
     pages: dict[int, OcrPage] = {p.number: OcrPage("no-text", "redo")
                                  for p in doc.pages if p.kind is PageKind.SCANNED}
     keep: list[int] = []
@@ -211,7 +211,7 @@ def _mixed(page: pdfium.PdfPage, *, bands: bool) -> OcrPage | str | None:
             boxes.append(textpage.get_charbox(i))
     finally:
         textpage.close()
-    if _letter_share(text) < MIN_LETTER_SHARE:
+    if letter_share(text) < MIN_LETTER_SHARE:
         return OcrPage("unreadable-text", "force" if visible >= FORCE_MIN_VISIBLE else "redo")
     if invisible:
         return KEPT
@@ -274,21 +274,21 @@ def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
     the sidecar records that PDF's hash, so a crash between the two leaves a stale sidecar, never
     a wrong one. The temp directory is removed either way.
 
-    The plan's `keep` pages keep their own OCR layer and are not replaced (#147): the runner reads
+    The plan's `keep` pages keep their own OCR layer and are not replaced: the runner reads
     them only for their evidence, and their grades become the layer's (`_kept`, mode "keep"), so
     extraction can leave the layer's unreadable words out as it does reflow's own."""
     result = OcrResult(plan=plan)
     if runner is None:
         return result
     result.runner = runner.name
-    if not plan.pages and not (plan.keep and getattr(runner, "grades", False)):
+    if not plan.pages and not (plan.keep and runner.grades):
         return result
     tmp = working.with_suffix(".ocr.tmp")
     evidence = Path(tempfile.mkdtemp(prefix="reflow-ocr-"))
     start = time.monotonic()
     try:
         runner.run(working, tmp, plan, langs, evidence)
-        grades = _evidence(evidence, plan) if getattr(runner, "grades", False) else None
+        grades = _evidence(evidence, plan) if runner.grades else None
         if grades is not None and plan.keep:
             grades = [_kept(working, g) if g.page in plan.keep else g for g in grades]
         if plan.pages:
@@ -375,10 +375,10 @@ def record(doc: Document, result: OcrResult) -> None:
             data: dict = {"reason": planned.reason, "mode": planned.mode}
             if planned.region_boxes:   # redo read only the bands: the rest is the file's text
                 data["region_boxes"] = [v for box in planned.region_boxes for v in box]
-            page.facts.append(Fact("ocr-page", Source.OCR, f"text recognized by {result.runner}",
+            page.facts.append(Fact(FACT_OCR_PAGE, Source.OCR, f"text recognized by {result.runner}",
                                    data))
         elif planned.reason in TEXTLESS:
-            page.facts.append(Fact("ocr-missing", Source.HEURISTIC,
+            page.facts.append(Fact(FACT_OCR_MISSING, Source.HEURISTIC,
                                    "image-only page, no text layer"))
             missing += 1
         elif planned.reason == "textless-band":
@@ -483,29 +483,13 @@ class OcrmypdfRunner:
                 from error
 
 
-@lru_cache(maxsize=None)
-def _data_hash(path: str, size: int, mtime: int) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-@lru_cache(maxsize=None)
-def _program_output(*command: str) -> str | None:
-    if shutil.which(command[0]) is None:
-        return None
-    try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return (done.stdout or "") + (done.stderr or "")
-
-
 def _tessdata(prefix: str | None) -> Path | None:
     """The directory tesseract reads its models and configs from: TESSDATA_PREFIX when set
     (tesseract 4 and later read the models straight from it), else the one `tesseract
     --list-langs` names."""
     if prefix:
         return Path(prefix) if Path(prefix).is_dir() else None
-    listed = _program_output("tesseract", "--list-langs") or ""
+    listed = program_output("tesseract", "--list-langs") or ""
     found = re.search(r'languages in "([^"]+)"', listed)
     return Path(found.group(1)) if found and Path(found.group(1)).is_dir() else None
 
@@ -522,9 +506,8 @@ def ocr_environment(langs: tuple[str, ...]) -> str | None:
     h = hashlib.sha256(f"prefix={prefix};dir={data.resolve()}".encode())
 
     def add(path: Path) -> None:
-        st = path.stat()
         h.update(f";{path.relative_to(data)}=".encode())
-        h.update(_data_hash(str(path.resolve()), st.st_size, st.st_mtime_ns).encode())
+        h.update(file_sha256(path).encode())
     for lang in langs:
         model = data / f"{lang}.traineddata"
         if not model.is_file():
@@ -534,7 +517,7 @@ def ocr_environment(langs: tuple[str, ...]) -> str | None:
         if (data / sub).is_dir():
             for path in sorted(p for p in (data / sub).iterdir() if p.is_file()):
                 add(path)
-    gs = (_program_output("gs", "--version") or "absent").strip()
+    gs = (program_output("gs", "--version") or "absent").strip()
     h.update(f";gs={gs}".encode())
     return h.hexdigest()
 

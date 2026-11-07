@@ -1,4 +1,4 @@
-"""The grading plugin inside the real OCRmyPDF, in both OCR modes (#83 step 5).
+"""The grading plugin inside the real OCRmyPDF, in both OCR modes.
 
 A three-page image PDF whose page 3 holds a typed line, a purple scribble, a lone digit and a
 comma is OCR'd with `--pages 3`, the plugin and `--reflow-drop on`, once with --redo-ocr and

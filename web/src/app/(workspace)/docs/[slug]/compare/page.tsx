@@ -3,15 +3,16 @@ import { notFound } from "next/navigation";
 import { CompareScreen, type CompareColumn } from "@/components/compare/compare-screen";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { SAMPLE_DOCS } from "@/docs";
-import { DEFAULT_PIPELINE, variantBase, variantKey } from "@/pipelines";
+import { SAMPLE_DOCS, sampleDoc } from "@/docs";
+import { DEFAULT_PIPELINE, variantKey } from "@/pipelines";
 import { SIDECAR_TEXT_LIMIT, blocksOf, parseCols } from "@/lib/compare";
 import { readDocument, readFullTexts, readPage, shownTitle } from "@/lib/docs-data";
-import { parsePage } from "@/lib/pages";
-import { builtVariants } from "@/lib/variants";
+import { clampPage, pageImagePath, parsePage } from "@/lib/pages";
+import { builtVariants } from "@/lib/variants/built";
 import { pageImageSet } from "@/reflow/core";
+import { docBase } from "@/lib/urls";
 
-// The compare screen (#262): one page of a document, its original image, then a column per built
+// The compare screen: one page of a document, its original image, then a column per built
 // variant. ?cols= names the columns (pipelines) in order, ?page= the page.
 
 export function generateStaticParams() {
@@ -20,7 +21,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata(props: PageProps<"/docs/[slug]/compare">) {
   const { slug } = await props.params;
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = sampleDoc(slug);
   if (!doc) return { title: "Document not found" };
   return { title: `${shownTitle(await readDocument(slug), doc)}: compare` };
 }
@@ -33,7 +34,6 @@ export default function ComparePage(props: PageProps<"/docs/[slug]/compare">) {
   );
 }
 
-const pad = (page: number) => String(page).padStart(4, "0");
 
 async function Compare({ params, searchParams }: {
   params: PageProps<"/docs/[slug]/compare">["params"];
@@ -41,7 +41,7 @@ async function Compare({ params, searchParams }: {
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = sampleDoc(slug);
   if (!doc) notFound();
 
   const built = await builtVariants(slug);
@@ -52,7 +52,7 @@ async function Compare({ params, searchParams }: {
   const originalKey = built.some((b) => b.name === DEFAULT_PIPELINE) ? slug : variantKey(slug, names[0]);
   const original = await readDocument(originalKey);
   const pageCount = original.pages ?? 1;
-  const page = Math.min(pageCount, Math.max(1, parsePage(query.page) ?? 1));
+  const page = clampPage(parsePage(query.page) ?? 1, pageCount);
 
   const [originalPage, ...reads] = await Promise.all([
     readPage(originalKey, page),
@@ -72,7 +72,7 @@ async function Compare({ params, searchParams }: {
     build: data.build,
     blocks: pageData.sidecar ? blocksOf(pageData.sidecar.nodes.map((n) => (full[n.id] ? { ...n, text: full[n.id] } : n))) : null,
   }));
-  const base = variantBase(originalKey);
+  const base = docBase(originalKey);
 
   return (
     <>
@@ -83,12 +83,12 @@ async function Compare({ params, searchParams }: {
         page={page}
         pageCount={pageCount}
         labels={original.labels}
-        image={pageImageSet(base, `pages/${pad(page)}.webp`, original.images.widths, original.images.version)}
+        image={pageImageSet(base, pageImagePath(page), original.images.widths, original.images.version)}
         pageSize={originalPage.sidecar ? [originalPage.sidecar.width, originalPage.sidecar.height] : null}
         pdfLines={(originalPage.trace?.lines ?? []).filter((l) => !l.artifact).map((l) => l.text)}
         // The plain page image is the smallest width.
         thumbs={Array.from({ length: pageCount }, (_, i) =>
-          pageImageSet(base, `pages/${pad(i + 1)}.webp`, undefined, original.images.version).src)}
+          pageImageSet(base, pageImagePath(i + 1), undefined, original.images.version).src)}
         columns={columns}
         built={built.map(({ name, label }) => ({ name, label }))}
       />

@@ -1,4 +1,4 @@
-"""Reading-order evidence: where another witness reads a page in a different order (#58).
+"""Reading-order evidence: where another witness reads a page in a different order.
 
 The heuristic engine decides the reading order. Two sources read the same page
 independently: the PDF's tag tree, whose order is the author's (reflow.extract.tags), and
@@ -34,7 +34,7 @@ How a page is compared:
      the matched pairs, ties on the witness side counted. 1.0 is the same order, 0 unrelated,
      -1 reversed. A page with fewer than MIN_MATCHED distinct anchors has no verdict.
 
-Calibration of TAU_MIN (#58), tau against the tag tree over every tagged document of the
+Calibration of TAU_MIN: tau against the tag tree over every tagged document of the
 page-check corpus that is within MAX_TAG_PAGES (208 pages with at least MIN_MATCHED anchors, in
 11 documents; the untagged and over-cap documents have no tag verdict):
 
@@ -55,9 +55,9 @@ spare above the closer one (0.891), flags 41 pages, and keeps the review queue u
 
 This module is self-contained on purpose. The Docling comparison (compare_docling) covers the
 hard pages the hybrid engine sent to Docling (Routing.docling), and only for a document with
-no tag read: where the tags exist they are the author's order and win. Full witness fusion (phase-next U20, evidence.fuse)
-will fold these comparisons into the same pass as role and attribute evidence; until then
-`apply` is the one entry point and `compare_page` the testable core.
+no tag read: where the tags exist they are the author's order and win. Role and attribute
+evidence is the separate pass in evidence.fuse; `apply` is this module's one entry point and
+`compare_page` the testable core.
 """
 
 from __future__ import annotations
@@ -104,7 +104,6 @@ def words(text: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Block:
-    """A text-bearing region of a page, in some reading order."""
     bbox: BBox
     words: tuple[str, ...]
     aside: bool = False   # tag side only: tagged out of the main flow (see tag_blocks)
@@ -112,7 +111,6 @@ class Block:
 
 @dataclass(frozen=True)
 class OrderAgreement:
-    """One witness' verdict on one page's reading order."""
     page: int
     source: Source
     tau: float            # Kendall tau-b over the matched blocks

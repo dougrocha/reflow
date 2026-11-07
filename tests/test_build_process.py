@@ -3,6 +3,8 @@ import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 spec = importlib.util.spec_from_file_location(
     "build_process", Path(__file__).parents[1] / "web/scripts/build-process.py"
 )
@@ -88,12 +90,8 @@ def test_stop_resumes_every_pinned_process_when_it_fails_midway():
     ), patch.object(helper, "send", side_effect=lambda fd, sig: sent.append((fd, sig))), patch.object(
         helper.os, "close"
     ):
-        try:
+        with pytest.raises(RuntimeError, match="scan failed"):
             helper.stop_tree({"pid": 77, "start": 100}, 1)
-        except RuntimeError:
-            pass
-        else:
-            raise AssertionError("the scan error was swallowed")
     assert (40, helper.signal.SIGSTOP) in sent and (41, helper.signal.SIGSTOP) in sent
     assert sent[-2:] == [(40, helper.signal.SIGCONT), (41, helper.signal.SIGCONT)]
     assert {fd for fd, _ in sent} == {40, 41}

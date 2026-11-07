@@ -1,4 +1,4 @@
-"""Issue 77: field names in non-English documents, and text boxes printed in one row."""
+"""Field names in non-English documents, and text boxes printed in one row."""
 
 from reflow.model import Node, Role
 from reflow.render import html as render
@@ -35,9 +35,9 @@ def _box(i, x):
 
 
 def test_text_boxes_side_by_side_share_a_row():
-    row = render.NodeRenderer({}, {})._cell_fields([_box(0, 0), _box(1, 44), _box(2, 90)])
+    row = render.NodeRenderer({}, {}).cell_fields([_box(0, 0), _box(1, 44), _box(2, 90)])
     assert row.count('class="field-row"') == 1 and row.count("<input") == 3
 
 
 def test_distant_text_boxes_stay_stacked():
-    assert "field-row" not in render.NodeRenderer({}, {})._cell_fields([_box(0, 0), _box(1, 300)])
+    assert "field-row" not in render.NodeRenderer({}, {}).cell_fields([_box(0, 0), _box(1, 300)])

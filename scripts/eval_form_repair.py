@@ -1,4 +1,4 @@
-"""How well the form repair pass (#253) reads what OCR left unread, against two controls on the
+"""How well the form repair pass reads what OCR left unread, against two controls on the
 same local model: the current whole-page transcription prompt, and the targeted prompt on the
 whole page.
 
@@ -50,6 +50,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 import pypdfium2 as pdfium  # noqa: E402
 
+from reflow import checkout, geometry, providers  # noqa: E402
 from reflow.analyze import assist  # noqa: E402
 from reflow.analyze import form_regions as fr  # noqa: E402
 from reflow.analyze import form_repair as rp  # noqa: E402
@@ -57,6 +58,8 @@ from reflow.analyze.form_regions import Task  # noqa: E402
 from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document  # noqa: E402
+from reflow.names import DOCUMENT_JSON, WORKING_PDF  # noqa: E402
+from reflow.text_quality import squash  # noqa: E402
 
 SITE = "samples/azblue/site"
 # (slug, page, scanned): the development page first, then the held-out ones.
@@ -78,13 +81,6 @@ WORD = re.compile(r"[\w$%#/&'’-]+", re.U)
 FIELD = re.compile(r"(?<![\w.])(\d{1,3}[a-z]?)\.\s+(.*?)(?=(?<![\w.])\d{1,3}[a-z]?\.\s|$)")
 
 
-def main_checkout() -> Path:
-    import subprocess
-    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                            cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
-    return Path(common).parent
-
-
 def words(text: str) -> list[str]:
     return [w.strip("'’-").casefold() for w in WORD.findall(text) if w.strip("'’-")]
 
@@ -92,7 +88,7 @@ def words(text: str) -> list[str]:
 def fields_of(text: str) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for line in text.splitlines():
-        for m in FIELD.finditer(" ".join(line.split())):
+        for m in FIELD.finditer(squash(line)):
             out.setdefault(m.group(1), words(m.group(2)))
     return out
 
@@ -111,8 +107,8 @@ def native_lines(pdf: Path, number: int, boxes: list) -> tuple[str, str]:
         texts = fr.page_texts(doc[number - 1])
     finally:
         doc.close()
-    inside = [t for t in texts if any(fr._inside(t.bbox, b) for b in boxes)]
-    return "\n".join(fr._lines(inside)), "\n".join(fr._lines(texts))
+    inside = [t for t in texts if any(geometry.centre_in(t.bbox, b) for b in boxes)]
+    return "\n".join(fr.text_lines(inside)), "\n".join(fr.text_lines(texts))
 
 
 def scan(src: Path, number: int, dest: Path) -> Path:
@@ -146,28 +142,31 @@ class Timed:
         self.calls, self.seconds, self.tokens = 0, 0.0, 0
 
     def ask(self, system: str, prompt: str, image: bytes, schema: dict, tokens: int) -> str:
-        payload = self.vision.chat_payload(system, prompt, VisionImage(image, "image/png"),
-                                           schema, tokens)
-        payload["options"]["num_ctx"] = NUM_CTX
         start = time.monotonic()
         self.calls += 1
         try:
-            data = self.vision.post(payload)
+            reply = self.vision.ask(system, prompt, VisionImage(image, "image/png"), schema,
+                                    tokens, NUM_CTX)
         finally:
             self.seconds += time.monotonic() - start
-        if not isinstance(data, dict):
-            raise ProviderError("not an object")
-        self.tokens += int(data.get("eval_count") or 0)
-        if data.get("done_reason") == "length":
+        self.tokens += reply.usage.tokens_out
+        if reply.truncated:
             raise ProviderError("token limit")
-        message = data.get("message") or {}
-        return str(message.get("content", ""))
+        return reply.text
 
 
 class CountingReader(rp.OllamaRegionReader):
     def __init__(self, model: str) -> None:
         super().__init__(model)
         self.calls, self.seconds, self.tokens = 0, 0.0, 0
+        ask = self.vision.ask
+
+        def counted(*args, **kwargs):
+            reply = ask(*args, **kwargs)
+            self.tokens += reply.usage.tokens_out
+            return reply
+
+        self.vision.ask = counted
 
     def read(self, task, prompt, image):
         self.calls += 1
@@ -176,7 +175,6 @@ class CountingReader(rp.OllamaRegionReader):
             raw = super().read(task, prompt, image)
         finally:
             self.seconds += time.monotonic() - start
-            self.tokens += int(self.vision.last_stats.get("eval_count") or 0)
         return raw
 
 
@@ -207,12 +205,12 @@ def score(out: str, truth: str, page_text: str) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--model", default=rp.DEFAULT_MODEL)
+    ap.add_argument("--model", default=providers.FORM_REPAIR_MODEL)
     ap.add_argument("--out", type=Path, default=REPO / ".worktree/eval-form-repair")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "cache.json").unlink(missing_ok=True)   # every run asks: the cost is measured
-    site = main_checkout() / SITE
+    site = checkout.main_checkout(REPO) / SITE
     totals: dict[str, Counter] = {c: Counter() for c in ("ocr", "page/current", "page/targeted",
                                                          "region/raw", "region/checked")}
     page_ctl, page_tgt = Timed(args.model), Timed(args.model)
@@ -223,10 +221,10 @@ def main() -> None:
         name = f"{slug}-p{number}" + ("-scan" if scanned else "")
         pdf = scan(original, number, args.out / f"{name}.pdf") if scanned else original
         out = args.out / name
-        if not (out / "document.json").exists():
+        if not (out / DOCUMENT_JSON).exists():
             convert(pdf, out, page_images=False)
-        doc = Document.from_dict(json.loads((out / "document.json").read_text()))
-        working = out / "working.pdf"
+        doc = Document.from_dict(json.loads((out / DOCUMENT_JSON).read_text()))
+        working = out / WORKING_PDF
         page_no = 1 if scanned else number
         routing = fr.route(doc, lambda n, w=working: fr.read_page(w, n))
         regions = [r for r in routing.regions if r.page == page_no]

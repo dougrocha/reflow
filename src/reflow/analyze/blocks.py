@@ -9,6 +9,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 
 from reflow.analyze.constants import (
     ALIGN_TOL,
@@ -119,6 +120,13 @@ def follows(prev: Marker, cur: Marker) -> bool:
     return cur.value == prev.value + 1
 
 
+class Break(StrEnum):
+    """Why a block starts, for the reasons other stages test. Any other reason is free text."""
+    BOLD_CHANGES = "bold changes"
+    FIRST_LINE_INDENT = "first-line indent"
+    LIST_MARKER = "starts with a list marker"
+
+
 @dataclass
 class Block:
     lines: list[Line] = field(default_factory=list)
@@ -185,7 +193,6 @@ class Block:
 
 
 def reads_rtl(text: str) -> bool:
-    """Whether most strong directional characters read right to left."""
     counts = Counter(unicodedata.bidirectional(ch) for ch in text) if not text.isascii() else {}
     return counts.get("R", 0) + counts.get("AL", 0) > counts.get("L", 0)
 
@@ -238,7 +245,6 @@ def join_wrapped(prev: str, nxt: str) -> str:
     if nxt and nxt[0].isupper():
         return f"{prev} {nxt}"
 
-    # Split tokens
     prev_tokens = prev.split()
     nxt_tokens = nxt.split()
     if not prev_tokens or not nxt_tokens:
@@ -247,7 +253,6 @@ def join_wrapped(prev: str, nxt: str) -> str:
     prev_last = prev_tokens[-1]
     nxt_first = nxt_tokens[0]
 
-    # Check if prev_last looks URL-like
     is_url_like = (
         re.match(r'(https?://|www\.)\S*', prev_last) is not None or
         '@' in prev_last
@@ -256,22 +261,18 @@ def join_wrapped(prev: str, nxt: str) -> str:
     if not is_url_like:
         return f"{prev} {nxt}"
 
-    # Check if prev_last ends with URL-relevant characters
     ends_with_relevant = prev_last and prev_last[-1] in './-_'
     if not ends_with_relevant:
         return f"{prev} {nxt}"
 
-    # Check if nxt_first looks like a domain continuation
-    # Match: lowercase/digits/hyphen, optionally followed by / or .
     if re.match(r'^[a-z0-9-]+(\.com|\.org|\.gov|\.net|\.edu|/|$)', nxt_first, re.IGNORECASE):
         # More strict: must be mostly lowercase letters/digits/hyphens
         if re.match(r'^[a-z0-9][a-z0-9.-]*[a-z0-9]$|^[a-z0-9]$', nxt_first, re.IGNORECASE):
             return f"{prev}{nxt}"
-        # Or a path-like start (e.g., "path/to/resource")
+        # a path-like start: "path/to/resource"
         if nxt_first[0].isalpha() and '/' in nxt:
             return f"{prev}{nxt}"
 
-    # Check for common TLDs or domain-like patterns
     tld_pattern = r'^([a-z0-9-]+\.[a-z]{2,}|[a-z0-9-]+(?:/|$)|com|org|gov|net|edu|info|biz)'
     if re.match(tld_pattern, nxt_first, re.IGNORECASE):
         return f"{prev}{nxt}"
@@ -305,7 +306,6 @@ def join_lines(texts: list[str]) -> str:
             else:
                 out = f"{stem}- {t}"
         else:
-            # Normal case: use join_wrapped for intelligent spacing
             out = join_wrapped(out, t) if out else t
     return out.replace(SOFT_HYPHEN, "")
 

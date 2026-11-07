@@ -2,7 +2,7 @@
 
 One harness for every model. It asks every question of the label eval (fw9, I-9, DocAccess
 appeal form) and of the structure eval (appeal form, I-9, five AZ Blue forms) straight through
-`OllamaLabelProvider.choose`, with the crops and candidates the converter produces, so the
+`OllamaChoiceProvider.choose`, with the crops and candidates the converter produces, so the
 timing is the model's and not the conversion's. It never touches the replay cache.
 
     scripts/bench_assist_models.py extract [--work DIR]    # convert once, keep the questions
@@ -26,12 +26,9 @@ import math
 import pickle
 import random
 import statistics
-import subprocess
 import sys
 import tempfile
-import threading
 import time
-import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
@@ -39,18 +36,21 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import benchlib  # noqa: E402
 import eval_label_assist as ela  # noqa: E402
 import eval_structure_assist as esa  # noqa: E402
 
+from reflow import checkout, providers  # noqa: E402
+from reflow.analyze import ask  # noqa: E402
 from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import structure_assist as sa  # noqa: E402
-from reflow.analyze.vision import ProviderError, ProviderUnavailable  # noqa: E402
+from reflow.analyze.vision import ProviderError, ProviderUnavailable, Reply  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document  # noqa: E402
+from reflow.names import DOCUMENT_JSON  # noqa: E402
 
 MODELS = ["qwen3-vl:8b", "gemma4:12b", "gemma4:e4b", "ornith-1.5:9b", "bonsai-2:9b",
           "clef-flash:9b", "d1:3b"]
-HOST = "http://localhost:11434"
 KWH_PRICE = 0.15            # dollars per kWh, the assumed electricity price
 TIMEOUT = 180.0
 SAMPLE_SEED = 20261021   # the fixed sample of questions asked again for determinism
@@ -63,14 +63,12 @@ SERVE_LOG = Path("/tmp/bench/serve.log")
 
 class Capture:
     """A provider that records what the converter would send and answers "changes nothing"."""
-    last_confidence = None
-
     def __init__(self, cache_id: str, neutral: str) -> None:
         self.cache_id, self.neutral, self.items = cache_id, neutral, []
 
     def choose(self, question, image, crop):
         self.items.append((question, image, crop))
-        return self.neutral
+        return Reply(self.neutral)
 
 
 def extract(work: Path) -> None:
@@ -81,10 +79,10 @@ def extract(work: Path) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         for kind, forms in (("label", label_forms), ("structure", structure_forms)):
             for form, entry in forms.items():
-                pdf = ela.source_pdf(entry["pdf"])
+                pdf = checkout.sample(REPO, entry["pdf"])
                 rules = Path(tmp) / f"{kind}-{form}-rules"
                 convert(pdf, rules, page_images=False, jobs=1)
-                text = (rules / "document.json").read_text()
+                text = (rules / DOCUMENT_JSON).read_text()
                 rules_doc = Document.from_json(text)
                 sha = str(rules_doc.meta.get("sha256", ""))
                 docs[(kind, form)] = {"sha": sha, "json": text}
@@ -118,58 +116,12 @@ def load_questions(work: Path) -> dict:
 # -- measuring -------------------------------------------------------------------------------
 
 
-class Sampler:
-    """One nvidia-smi process started (and stopped) by this harness, sampling power and VRAM."""
-
-    def __init__(self, interval_ms: int = 200) -> None:
-        self.samples: list[tuple[float, float, float, float]] = []   # t, watts, MiB, util %
-        self.proc = subprocess.Popen(
-            ["nvidia-smi", "-lms", str(interval_ms), "--query-gpu=power.draw,memory.used,"
-             "utilization.gpu", "--format=csv,noheader,nounits"],
-            stdout=subprocess.PIPE, text=True)
-        self.thread = threading.Thread(target=self._read, daemon=True)
-        self.thread.start()
-
-    def _read(self) -> None:
-        for line in self.proc.stdout:
-            try:
-                watts, mib, util = (float(x) for x in line.split(","))
-            except ValueError:
-                continue
-            self.samples.append((time.time(), watts, mib, util))
-
-    def window(self, t0: float, t1: float) -> list[tuple[float, float, float, float]]:
-        return [s for s in list(self.samples) if t0 <= s[0] <= t1]
-
-    def close(self) -> None:
-        self.proc.terminate()
-        self.proc.wait(timeout=10)
-
-
-def ollama(*args: str) -> str:
-    return subprocess.run(["ollama", *args], capture_output=True, text=True, timeout=120).stdout
-
-
 def api(path: str, body: dict | None = None) -> dict:
-    request = urllib.request.Request(
-        HOST + path, json.dumps(body).encode() if body is not None else None,
-        {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.loads(response.read())
-
-
-def loaded_models() -> list[str]:
-    return [m["name"] for m in api("/api/ps").get("models", [])]
+    return benchlib.ollama_api(benchlib.ollama_host(), path, body)
 
 
 def unload_all() -> None:
-    for name in loaded_models():
-        ollama("stop", name)
-    for _ in range(60):
-        if not loaded_models():
-            return
-        time.sleep(0.5)
-    raise RuntimeError("models are still loaded after ollama stop")
+    benchlib.ollama_stop(benchlib.ollama_host())
 
 
 def served_requests() -> int:
@@ -192,18 +144,18 @@ def classify(error: Exception) -> str:
     return "malformed"
 
 
-def ask(provider: la.OllamaLabelProvider, item: dict) -> dict:
+def put_question(provider: ask.OllamaChoiceProvider, item: dict) -> dict:
     started = time.perf_counter()
-    out = {"id": item["id"], "answer": None, "confidence": None, "status": "ok", "error": ""}
+    out = {"id": item["id"], "answer": None, "confidence": None, "status": "ok", "error": "",
+           "stats": {}}
     try:
-        out["answer"] = provider.choose(item["question"], item["image"], item["crop"])
-        out["confidence"] = provider.last_confidence
+        reply = provider.choose(item["question"], item["image"], item["crop"])
+        out.update(answer=reply.text, confidence=reply.confidence, stats=dict(reply.usage.stats))
     except ProviderUnavailable as e:
         out.update(status="unavailable", error=str(e)[:200])
     except ProviderError as e:
         out.update(status=classify(e), error=str(e)[:200])
     out["wall"] = time.perf_counter() - started
-    out["stats"] = dict(provider.last_stats)
     return out
 
 
@@ -211,13 +163,13 @@ def mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else float("nan")
 
 
-def run_one(sampler: Sampler, model: str, run: int, position: int, items: list[dict]) -> dict:
+def run_one(sampler: benchlib.GpuSampler, model: str, run: int, position: int, items: list[dict]) -> dict:
     unload_all()
     time.sleep(1.0)
     t_idle0 = time.time()
     time.sleep(4.0)
     idle = sampler.window(t_idle0, time.time())
-    provider = la.OllamaLabelProvider(model, timeout=TIMEOUT, keep_alive="30m")
+    provider = ask.OllamaChoiceProvider(model, timeout=TIMEOUT, keep_alive="30m")
     requests_before = served_requests()
     t_cold0 = time.time()
     # The load: one question that is not in the set (the first one with its field name changed,
@@ -225,16 +177,16 @@ def run_one(sampler: Sampler, model: str, run: int, position: int, items: list[d
     first = items[0]
     warm_item = {**first, "id": "warmup", "question": dataclasses.replace(
         first["question"], name="warm-up", tooltip="")}
-    warm = ask(provider, warm_item)
+    warm = put_question(provider, warm_item)
     t_cold1 = time.time()
     ps = {m["name"]: m for m in api("/api/ps").get("models", [])}.get(model, {})
     t0 = time.time()
-    results = [ask(provider, item) for item in items]
+    results = [put_question(provider, item) for item in items]
     t1 = time.time()
     # Determinism: ask a fixed seeded sample again, right after the pass. Not timed (an identical
     # prompt may be answered from Ollama's prompt cache); only the answers are compared.
     sample = sorted(random.Random(SAMPLE_SEED).sample(range(len(items)), REPEATS))
-    repeats = [ask(provider, items[i]) for i in sample]
+    repeats = [put_question(provider, items[i]) for i in sample]
     time.sleep(0.5)
     requests_after = served_requests()
     window = sampler.window(t0, t1)
@@ -261,7 +213,7 @@ def run_all(work: Path, models: list[str], runs: int, first: int = 1, rotate: bo
             row = json.loads(line)
             done.add((row["model"], row["run"]))
     print(f"{len(items)} questions, {len(models)} models, {runs} runs; {len(done)} already done")
-    sampler = Sampler()
+    sampler = benchlib.GpuSampler("power.draw,memory.used,utilization.gpu", 200)
     try:
         for r in range(first - 1, first - 1 + runs):
             shift = r % len(models) if rotate else 0
@@ -288,15 +240,6 @@ def run_all(work: Path, models: list[str], runs: int, first: int = 1, rotate: bo
 
 
 # -- report ----------------------------------------------------------------------------------
-
-
-def percentile(values: list[float], q: float) -> float:
-    ordered = sorted(values)
-    if not ordered:
-        return float("nan")
-    k = (len(ordered) - 1) * q
-    lo, hi = math.floor(k), math.ceil(k)
-    return ordered[lo] + (ordered[hi] - ordered[lo]) * (k - lo)
 
 
 def build_cache(items_by_id: dict, row_results: list[dict], model: str) -> dict:
@@ -425,7 +368,7 @@ def report(work: Path, csv_prefix: Path, record_caches: bool) -> None:
         record(summary, rows, items_by_id)
 
 
-HAIKU_IN, HAIKU_OUT = 0.10, 0.50   # $ per million tokens, claude-haiku-5-5, prompts up to 100K tokens
+HAIKU_IN, HAIKU_OUT = providers.PRICES[providers.CLAUDE_HAIKU]   # $ per million tokens
 
 
 def anthropic_cost(data: dict) -> None:
@@ -483,7 +426,7 @@ def print_summary(summary: dict, rows: list[dict], items_by_id: dict) -> None:
         print(f"{model} | {s['runs']} | {span([c['label_correct'] for c in s['scores']])} | "
               f"{span([c['structure_correct'] for c in s['scores']])} | "
               f"{statistics.median(meds):.2f} ({min(meds):.2f}-{max(meds):.2f}) | "
-              f"{percentile(s['all_lat'], 0.95):.2f} | {statistics.median(cold):.1f} "
+              f"{benchlib.percentile(s['all_lat'], 0.95):.2f} | {statistics.median(cold):.1f} "
               f"({min(cold):.1f}-{max(cold):.1f}) | "
               f"{statistics.median(p['peak_vram_above_idle_mib'] for p in pr)} | "
               f"{sum(p['timeout'] + p['http_error'] + p['malformed'] + p['unavailable'] for p in pr)}"
@@ -577,18 +520,18 @@ def ground_truth(data: dict, items_by_id: dict) -> dict:
                 continue
             wants = [ela.norm(w) for w in [hit["caption"], *hit.get("accept", [])]]
             ok = [c.id for c in q.candidates if any(w in ela.norm(c.text) for w in wants)]
-            truth[qid] = ok[0] if ok else la.NONE
+            truth[qid] = ok[0] if ok else ask.NONE
     return truth
 
 
 def record(summary: dict, rows: list[dict], items_by_id: dict) -> None:
     """Merge each model's answers (its first run with no failed question) into the replay caches."""
-    for model, s in summary.items():
+    for model in summary:
         mrows = sorted((r for r in rows if r["model"] == model), key=lambda r: r["run"])
         pick = next((r for r in mrows if all(x["status"] == "ok" for x in r["results"])), mrows[0])
         cache = build_cache(items_by_id, pick["results"], model)
         for path, kind in ((ela.CACHE, "label"), (esa.CACHE, "structure")):
-            current = la.load_cache(path)
+            current = ask.load_cache(path)
             mine = {k: v for k, v in cache.items() if v["kind"] == kind}
             current.update(mine)
             path.write_text(json.dumps(current, ensure_ascii=False, indent=1), encoding="utf-8")

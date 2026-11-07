@@ -1,4 +1,4 @@
-"""Text-level checks that a block's words were extracted whole (#42).
+"""Text-level checks that a block's words were extracted whole.
 
 Signals the layout engine cannot see from geometry, each recorded as a Fact on the node
 so confidence and the review queue treat it like any other doubt:
@@ -25,11 +25,14 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from reflow.extract.lines import SOFT_HYPHEN
 from reflow import geometry
 from reflow.analyze.blocks import follows, marker_of
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
-from reflow.model import BBox, Document, Fact, Mark, Node, Role, Source, mark_order
+from reflow.model import (FACT_OCR_PAGE, BBox, Document, Fact, HEADING_ROLES, Mark, Node, Role,
+                          Source, mark_order)
+from reflow.text_quality import squash
 
 BLOCKS = (Role.P, Role.LI)
 # Words that cannot end a sentence: articles, prepositions, conjunctions, auxiliaries.
@@ -50,7 +53,6 @@ BULLET_ROLES = (Role.P, Role.LI, Role.TD, Role.TH)
 
 
 def literal_bullets(text: str) -> int:
-    """How many bullet glyphs in `text` open an item (a glyph followed by text)."""
     return len(BULLET.findall(text))
 
 
@@ -67,7 +69,6 @@ def empty_header_row(table: Node) -> bool:
 
 
 def _marker(item: Node):
-    """The list marker printed on `item`, or None."""
     printed = item.attrs.get("marker")
     return marker_of(printed + " ") if printed else None
 
@@ -86,10 +87,6 @@ def split_list_item(above: Node, below: Node) -> Node | None:
     return None
 
 
-def _squash(text: str) -> str:
-    return " ".join(text.split())
-
-
 def table_like(text: str) -> bool:
     """Whether `text` reads as a ledger row or a leader line rather than prose."""
     chars = [c for c in text if c.isalnum()]
@@ -102,7 +99,7 @@ def table_like(text: str) -> bool:
 
 def unfinished_reason(text: str, following: str = "") -> str | None:
     """Why `text` reads as cut off where `following` (the next block) carries on, or None."""
-    text, following = _squash(text), _squash(following)
+    text, following = squash(text), squash(following)
     words = text.split()
     if len(words) < MIN_WORDS or not following or table_like(text) or table_like(following):
         return None
@@ -221,7 +218,7 @@ def _follows_below(node: Node, nxt: Node) -> bool:
     return nxt.bbox[1] >= node.bbox[1] and overlap >= 0.5 * narrower
 
 
-# -- OCR word grades on the tree (#83) -----------------------------------------------------------
+# -- OCR word grades on the tree -----------------------------------------------------------
 
 @dataclass(frozen=True)
 class OcrEvidence:
@@ -266,7 +263,7 @@ def ocr_evidence(run, pages: Sequence | None) -> OcrEvidence:
                 pdf.close()
     missing = (missing_grades(read, done) if read is not None and run.ocr.graded else {})
     ocr_pages = frozenset(p.number for p in run.doc.pages
-                          if any(f.code == "ocr-page" for f in p.facts))
+                          if any(f.code == FACT_OCR_PAGE for f in p.facts))
     return OcrEvidence(words, invisible, ocr_pages, missing)
 
 
@@ -286,11 +283,6 @@ def ocr_origin(node: Node, evidence: OcrEvidence) -> bool:
         return False
     # The words of a layer do not overlap one another, so their overlaps add up.
     return sum(geometry.overlap(node.bbox, b) for b in boxes) >= 0.5 * geometry.area(node.bbox)
-
-
-def _inside(word: GradedWord, box: BBox) -> bool:
-    cx, cy = (word.bbox[0] + word.bbox[2]) / 2, (word.bbox[1] + word.bbox[3]) / 2
-    return box[0] <= cx <= box[2] and box[1] <= cy <= box[3]
 
 
 LINE_REACH = 2.5   # how far below a struck line, in word heights, the passage's next line starts
@@ -329,7 +321,7 @@ def _continues(before: GradedWord | None, word: GradedWord, spans: Spans) -> boo
         return True
     if before.closes or before.layer_text.endswith("]"):
         return False
-    (a0, a1, a2, a3), (b0, b1, b2, b3) = before.bbox, word.bbox
+    (_, a1, a2, a3), (b0, b1, _, b3) = before.bbox, word.bbox
     if word.ocr_line == before.ocr_line:
         return b1 < a3 and b3 > a1 and b0 >= a2 - 1
     above, below = spans.get(before.ocr_line), spans.get(word.ocr_line)
@@ -345,21 +337,12 @@ def _follow(before: GradedWord | None, word: GradedWord) -> GradedWord:
     return before if before is not None and _within(before, word) else word
 
 
-def _centred(word: BBox, box: BBox) -> bool:
-    x, y = (word[0] + word[2]) / 2, (word[1] + word[3]) / 2
-    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
-
-
-def _overlaps(a: BBox, b: BBox) -> bool:
-    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
-
-
 def _find(text: str, word: str, start: int, taken: set[int] = frozenset()) -> int:
     """The offset of `word` as a whole token in `text` from `start`, not at a `taken` offset, or
     -1. A word that ends in a hyphen may run on into the next: it ended its line, and the lines
     are joined ("C.14L-" and "61" read back as "C.14L-61")."""
     at = text.find(word, start)
-    run_on = word.endswith(("-", "\u00ad"))
+    run_on = word.endswith(("-", SOFT_HYPHEN))
     while at >= 0:
         end = at + len(word)
         if (at not in taken and (at == 0 or not text[at - 1].isalnum())
@@ -385,7 +368,7 @@ def _doubt_marks(node: Node, words: list[GradedWord]) -> tuple[list[Mark], list[
     """Doubt marks for the node's graded words, aligned to its text in reading order: every
     word kept in the layer advances through the text, so a repeated word is marked where it
     stands. A word of the node's printed marker is not in its text and gets no mark, nor does a
-    kept layer's word that is doubtful only as `unconfirmed` (#147): OCR was not unsure of it,
+    kept layer's word that is doubtful only as `unconfirmed`: OCR was not unsure of it,
     and the lexical gate judges its line (text_quality.ocr_gate). A doubtful
     word the node does not print (an edit took it) is returned as lost, unless it has no letter
     or digit: extraction folds and drops stray quotes and bars, and nothing of it is shown."""
@@ -419,7 +402,7 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
     On a tracked-change page a struck word in no node's box (a struck line no word of which is
     printed, or its closing "]") belongs to the passage the struck words before it open, which
     runs on, along its line and down to the next (`_continues`), to the next printed word or
-    its "]": their node (#150)."""
+    its "]": their node."""
     owned: dict[int, list[GradedWord]] = {}
     spans = _spans(page)
     passage: Node | None = None   # the node of the struck words just before, in page order
@@ -429,7 +412,7 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
             passage = None
         if not (i in page.matched or (page.tracked and w.struck)):
             continue
-        around = sorted((n for n in nodes if _inside(w, n.bbox)), key=lambda n: geometry.area(n.bbox))
+        around = sorted((n for n in nodes if geometry.centre_in(w.bbox, n.bbox)), key=lambda n: geometry.area(n.bbox))
         owner = next((n for n in around if _holds(n, w)), around[0] if around else None)
         if owner is None and page.tracked and w.struck:
             if passage is not None and _continues(before, w, spans):
@@ -467,7 +450,7 @@ def _omitted_boxes(words: PageWords, omitted: Sequence[GradedWord]) -> list[BBox
     return [tuple(round(v, 2) for v in b) for b in boxes]
 
 
-# -- tracked changes (#86) ----------------------------------------------------------------------
+# -- tracked changes ----------------------------------------------------------------------
 #
 # On a tracked-change page (PageWords.tracked) an underlined word is an insertion and a struck
 # word a deletion. Words reach nodes by geometry, then one monotone alignment of the node's
@@ -549,7 +532,7 @@ def _tracked_marks(node: Node, words: list[GradedWord], spans: Spans
     a point at its right-hand neighbour in its row (else after its left-hand one). A struck word
     with neither (a line of a struck passage no word of which is printed, or its lone "]") is
     the point of the struck word before it, when it goes on that word's passage (`_continues`):
-    a passage of struck lines is one deletion (#150)."""
+    a passage of struck lines is one deletion."""
     text = node.text or ""
     order = _reading(words)
     at = _align(text, order)
@@ -608,14 +591,9 @@ def _tracked_marks(node: Node, words: list[GradedWord], spans: Spans
 
 
 def _kind(word: GradedWord) -> str:
-    """The mark a struck or underlined word stands for."""
     if word.struck:
         return "del" if word.layer_text and word.grade is not Grade.UNREAD else "del-unread"
     return "ins"
-
-
-def _box(box: BBox) -> list[float]:
-    return [round(v, 2) for v in box]
 
 
 MARKS_CODES = ("ocr-doubtful", "ocr-mark-lost", "struck-word-unread")
@@ -631,11 +609,11 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
         bound and none failed to match inside its box, else "ungraded"; and `attrs["ocr_remnant"]`
         when it holds a word left alone on a mostly unreadable OCR line (GradedWord.remnant), and
         `attrs["ocr_unconfirmed"]` when it holds a kept layer's doubtful word that no reading
-        confirms (GradedWord.unconfirmed, #147), which takes no mark: node_gate reads its text;
+        confirms (GradedWord.unconfirmed), which takes no mark: node_gate reads its text;
       * a `doubt` mark on each word graded doubtful inside the node's box, with one
         "ocr-doubtful" fact per node; a doubtful word the text does not hold is named in an
         "ocr-mark-lost" fact instead of being dropped;
-      * on a tracked-change page (PageWords.tracked, #86), an `ins` mark on each underlined run,
+      * on a tracked-change page (PageWords.tracked), an `ins` mark on each underlined run,
         a `del` mark on each struck word it prints, and a `del-unread` point for each struck
         word it does not, with a "struck-word-unread" fact holding the word's box; and
         `attrs["ocr_struck"]` on any node whose kept words are at least half struck;
@@ -651,7 +629,6 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
         placed.
 
     Idempotent. Returns the count of each fact code added."""
-    from reflow.analyze.constants import HEADING_ROLES
     from reflow.analyze.headings import demote
     from reflow.text_quality import node_gate
 
@@ -664,7 +641,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
                       if (m.kind != "doubt" or m.alt) and m.kind not in TRACKED]
         page = evidence.words.get(node.page)
         ok = (page is not None and page.status != "misaligned" and node.bbox is not None
-              and not any(_overlaps(node.bbox, b) for b in page.unmatched))
+              and not any(geometry.intersects(node.bbox, b) for b in page.unmatched))
         node.attrs["ocr"] = "graded" if ok else "ungraded"
         if ok:
             graded.setdefault(node.page, []).append(node)
@@ -692,7 +669,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
                 for w in unread:
                     node.fact("struck-word-unread", Source.OCR,
                               "A struck word OCR could not read is not transcribed; see the "
-                              "original page", box=_box(w.bbox))
+                              "original page", box=geometry.rounded(w.bbox))
                     counts["struck-word-unread"] += 1
             marks, lost = _doubt_marks(node, kept)
             if marks:
@@ -718,7 +695,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
         info.facts = [f for f in info.facts if f.code not in PAGE_CODES]
         page = evidence.words.get(info.number)
         omitted = [w for w in _omitted(page)
-                   if not any(_centred(w.bbox, box) for box in crops.get(info.number, ()))
+                   if not any(geometry.centre_in(w.bbox, box) for box in crops.get(info.number, ()))
                    ] if page is not None else []
         if page is not None and (boxes := _omitted_boxes(page, omitted)):
             count = len(omitted)
@@ -734,7 +711,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
                 "tracked-change-unplaced", Source.OCR,
                 f"{len(unplaced)} struck or underlined word(s) could not be marked in the text; "
                 "see the original page",
-                {"region_boxes": [v for w in unplaced for v in _box(w.bbox)],
+                {"region_boxes": [v for w in unplaced for v in geometry.rounded(w.bbox)],
                  "kinds": [_kind(w) for w in unplaced]}))
             counts["tracked-change-unplaced"] += 1
         if page is not None and page.status != "graded":

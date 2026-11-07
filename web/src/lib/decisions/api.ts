@@ -1,8 +1,7 @@
-import { connection } from "next/server";
-import { crossSite, fail, json, notFound, readJsonObject } from "../builds/http";
-import { SLUG_RE } from "../builds/record";
+import { buildsEnabled } from "../builds/gate";
+import { crossSite, fail, json, notFound, perRequest, readJsonObject } from "../http";
+import { SLUG_RE } from "../../pipelines";
 import { getBuilds, type Builds } from "../builds/system";
-import { decisionsEnabled } from "./gate";
 import { BODY_CAP, loopbackHost, sameOriginWrite } from "./http";
 import { fold, pending } from "./fold";
 import { append, isRefused, readStore } from "./store";
@@ -17,19 +16,11 @@ import { buildRecords, mintId, needsPublished, parseRequest, stamp } from "./val
 
 type Handler = (req: Request, b: Builds, slug: string) => Promise<Response>;
 
-/** Make this a per-request handler, so the gate is read at request time and `next build` cannot
- *  bake a 404 into the route. Outside a Next request (the unit tests) there is nothing to wait for. */
-async function perRequest(): Promise<void> {
-  try {
-    await connection();
-  } catch (e) {
-    if (!(e instanceof Error && e.message.includes("outside a request scope"))) throw e;
-  }
-}
-
 async function guarded(req: Request, slug: string, handler: Handler): Promise<Response> {
   await perRequest();
-  if (!decisionsEnabled()) return notFound();
+  // Decisions are on exactly when builds are: a decision only takes effect through a build, so a
+  // server that cannot build has no use for a recorder.
+  if (!buildsEnabled()) return notFound();
   if (!loopbackHost(req)) return fail(403, "Decisions are recorded only from this machine.");
   const refused = req.method === "GET" || req.method === "HEAD" ? crossSite(req) : sameOriginWrite(req);
   if (refused) return fail(403, refused);

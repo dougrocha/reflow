@@ -1,8 +1,44 @@
-import type { JobRecord } from "./record";
-
 // What the pages show for the build record, and when they refresh: plain code over the API's data,
 // so the wording and the rules are tested and the components only lay them out. No Node or React
-// imports: the browser uses this file.
+// imports: the browser uses this file. The job record's types are here for the same reason; the
+// code that reads and writes the record is in record.ts.
+
+export const JOB_STATES = ["queued", "running", "done", "failed", "cancelled", "interrupted"] as const;
+export type JobState = (typeof JOB_STATES)[number];
+export type Who = "ui" | "cli";
+/** What a job does: a full build, or applying the recorded decisions to the saved model (`reflow rerender`). */
+export const JOB_KINDS = ["build", "rerender"] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+
+export type JobRecord = {
+  id: string;
+  slug: string;
+  who: Who;
+  /** A record written before kinds existed has none and is a build. */
+  kind: JobKind;
+  state: JobState;
+  /** The stage reflow is in ("Rendering page images"), or null. */
+  stage: string | null;
+  /** Units done in this stage (pages, chunks), or null. */
+  done: number | null;
+  /** Units in this stage; null when not known. */
+  total: number | null;
+  enqueuedAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  error: string | null;
+  /** The build process (scripts/build-docs.ts) and its start time from /proc, or null. */
+  pid: number | null;
+  pidStart: number | null;
+  /** The server process that dispatched a page job (set when the job is taken off the queue, before
+   *  the build process exists), so a job whose dispatcher died is not mistaken for a live one. */
+  runnerPid: number | null;
+  runnerStart: number | null;
+  /** The converter the build script started (`reflow convert-many`): when the script is killed alone
+   *  it can outlive it, and the slug stays taken while it runs. */
+  childPid: number | null;
+  childStart: number | null;
+};
 
 /** slug -> a publication generation (publications.json). 0, or no entry, is "none yet". */
 export type Generations = Record<string, number>;
@@ -139,9 +175,9 @@ export class Freshness {
   }
 }
 
-export type ProgressView = { value: number | null; max: number | null; text: string };
+type ProgressView = { value: number | null; max: number | null; text: string };
 
-export type StatusView = {
+type StatusView = {
   tone: "unbuilt" | "built" | "queued" | "running" | "failed" | "stopped";
   /** The one-line status, e.g. "Building: Rendering page images". */
   text: string;
@@ -182,11 +218,6 @@ export function formatAgo(then: number, now: number): string {
   return `${d} ${d === 1 ? "day" : "days"} ago`;
 }
 
-export function formatDuration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
-}
-
 /** What the job does, for the status line: "Building", or "Applying decisions" for a rerender. */
 export const doing = (job: Pick<JobRecord, "kind">) => job.kind === "rerender" ? "Applying decisions" : "Building";
 const noun = (job: Pick<JobRecord, "kind">) => job.kind === "rerender" ? "Applying decisions" : "Build";
@@ -201,7 +232,6 @@ export function applyDecisionsView(data: BuildsData, slug: string, asking: boole
 
 const STOPPED: Record<string, string> = { cancelled: "cancelled", interrupted: "interrupted" };
 
-/** The status line of one document. */
 export function statusView(data: BuildsData, slug: string, now: number): StatusView {
   const builtAt = data.built[slug] ?? null;
   const job = latestJob(data, slug);

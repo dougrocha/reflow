@@ -5,7 +5,7 @@
 //   bun run capture reference
 //
 // capture: opens /view/<slug> of every document in DOCS on a running server (default
-// http://localhost:3417) and saves the transcript view at 1440x900 and at 390x844 (DPR 2), then
+// http://localhost:$REFLOW_PORT, else :3417; --port picks another) and saves the transcript view at 1440x900 and at 390x844 (DPR 2), then
 // clicks "Download transcript (HTML)", keeps the file and saves it rendered at the same two sizes.
 // The folder is .captures/<label>/ in the web/ folder of the main checkout, shared by every
 // worktree. The label defaults to the short commit, with "-dirty" when the checkout has changes.
@@ -30,9 +30,13 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import { join, resolve } from "node:path";
+import type { Page } from "playwright";
+import { dataRoot, docsRoot, pdfsRoot } from "../src/lib/paths";
 import { checkFreshness, formatVerdicts, type Verdict } from "./freshness";
+import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
+import { mainCheckout } from "./lib/checkout";
+import { waitFor } from "./lib/net";
 
 type Doc = {
   slug: string;
@@ -65,8 +69,7 @@ const SIZES: { width: Width; height: number; scale: number }[] = [
 ];
 const VIEWS = ["view", "download"] as const;
 
-const DEFAULT_PORT = 3417;
-const READY_SELECTOR = "[data-page] [data-transcript]";
+const DEFAULT_PORT = 3417; // a server this script starts for `compare`
 const TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
 // Next's dev indicator would sit on top of the transcript in every screenshot.
 const HIDE_DEV_OVERLAY = "nextjs-portal { display: none !important; }";
@@ -83,17 +86,12 @@ function git(args: string[], cwd = process.cwd()): string {
 }
 
 /** The main checkout: every worktree shares its captures and the local research folders. */
-const MAIN = dirname(git(["rev-parse", "--path-format=absolute", "--git-common-dir"]));
+const MAIN = mainCheckout(resolve(import.meta.dir, "../.."));
 const ROOT = process.env.REFLOW_CAPTURES ?? join(MAIN, "web", ".captures");
 const WEB = resolve(import.meta.dir, "..");
 
 function shotName(slug: string, view: (typeof VIEWS)[number], width: Width): string {
   return `${slug}--${view}-${width}.png`;
-}
-
-async function launch(): Promise<Browser> {
-  const executablePath = process.env.CHROME_PATH ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
-  return chromium.launch({ executablePath });
 }
 
 /** Wait until the page's fonts and the images in view have loaded, so a shot is not half drawn.
@@ -110,7 +108,7 @@ async function settle(page: Page) {
 
 async function checkServer(base: string) {
   const res = await fetch(`${base}/`).catch(() => null);
-  if (!res) fail(`nothing answers at ${base}. Start one with \`bun run dev -p ${DEFAULT_PORT}\`, or pass --base.`, 2);
+  if (!res) fail(`nothing answers at ${base}. Start one with \`scripts/dev start\`, or pass --base.`, 2);
   const title = /<title>([^<]*)/.exec(await res.text())?.[1] ?? "";
   if (!res.ok || !/reflow/i.test(title)) fail(`${base} is not a reflow server (status ${res.status}, title "${title}")`, 2);
 }
@@ -122,7 +120,7 @@ async function capture(base: string, label: string, docs: Doc[], freshness?: Ver
   const out = join(ROOT, label);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const browser = await launch();
+  const browser = await launchChromium();
   const errors: string[] = [];
   try {
     for (const doc of docs) {
@@ -135,7 +133,7 @@ async function capture(base: string, label: string, docs: Doc[], freshness?: Ver
         try {
           await page.goto(`${base}/view/${doc.slug}`, { timeout: TIMEOUT_MS });
           await page.addStyleTag({ content: HIDE_DEV_OVERLAY });
-          await page.locator(READY_SELECTOR).first().waitFor();
+          await page.locator(TRANSCRIPT_READY).first().waitFor();
           await settle(page);
           await page.screenshot({ path: join(out, shotName(doc.slug, "view", size.width)) });
           console.log(`  ${doc.slug} view ${size.width}`);
@@ -209,16 +207,6 @@ function reference(): string {
   return out;
 }
 
-async function waitForServer(base: string, server: ChildProcess) {
-  const deadline = Date.now() + TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (server.exitCode !== null) throw new Error(`the dev server exited with ${server.exitCode}`);
-    if (await fetch(`${base}/`).then((r) => r.ok, () => false)) return;
-    await Bun.sleep(1000);
-  }
-  throw new Error(`the dev server did not answer at ${base} in ${TIMEOUT_MS / 1000} s`);
-}
-
 /**
  * Capture a commit from a temporary worktree: its own dependencies, the converted output of the
  * main checkout, and its own dev server, which is stopped and removed afterwards.
@@ -239,7 +227,7 @@ async function captureCommit(sha: string, port: number): Promise<string> {
     if (install.status !== 0) throw new Error(`bun install failed in ${web}`);
     console.log(`${sha}: starting a dev server on :${port}`);
     server = spawn("bun", ["run", "dev", "-p", String(port)], { cwd: web, detached: true, stdio: "ignore" });
-    await waitForServer(base, server);
+    await waitFor(`${base}/`, { timeoutMs: TIMEOUT_MS, intervalMs: 1000, ok: (r) => r.ok, failed: () => (server?.exitCode != null ? `the dev server exited with ${server.exitCode}` : undefined) });
     return await capture(base, sha, DOCS);
   } finally {
     if (server?.pid) await stopGroup(server.pid);
@@ -285,7 +273,7 @@ async function compare(before: { label: string; dir: string }, after: { label: s
   const out = join(ROOT, "compare", `${before.label}-vs-${after.label}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const browser = await launch();
+  const browser = await launchChromium();
   const made: string[] = [];
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
@@ -330,7 +318,7 @@ function checkDocuments(docs: Doc[], allowStale: boolean): Verdict[] {
   let verdicts: Verdict[];
   try {
     verdicts = checkFreshness(docs.map((d) => d.slug),
-      { data: join(WEB, ".reflow"), site: join(WEB, "public", "docs"), pdfs: join(WEB, "public", "pdfs") });
+      { data: dataRoot(process.env, WEB), site: docsRoot(WEB), pdfs: pdfsRoot(WEB) });
   } catch (e) {
     const why = `the freshness check could not run: ${e instanceof Error ? e.message : String(e)}`;
     verdicts = docs.map((d) => ({ slug: d.slug, status: "unverifiable", reasons: [why] }));
@@ -379,7 +367,8 @@ async function main() {
     const unknown = rest.filter((s) => !known.has(s));
     if (unknown.length) fail(`not in the capture set: ${unknown.join(", ")} (the set is ${[...known.keys()].join(", ")})`, 64);
     const docs = rest.length ? rest.map((s) => known.get(s)!) : DOCS;
-    const base = (flags.base ?? `http://localhost:${port}`).replace(/\/$/, "");
+    // The worktree's own dev server (scripts/dev, REFLOW_PORT) unless told otherwise.
+    const base = (flags.base ?? `http://localhost:${flags.port ?? process.env.REFLOW_PORT ?? DEFAULT_PORT}`).replace(/\/$/, "");
     const freshness = checkDocuments(docs, flags["allow-stale"] === "1");
     await capture(base, flags.label ?? checkoutLabel(), docs, freshness);
   }

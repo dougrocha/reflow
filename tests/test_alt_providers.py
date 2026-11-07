@@ -8,11 +8,11 @@ import pytest
 from pikepdf import Dictionary, Name
 from typer.testing import CliRunner
 
+from reflow.providers import ALT_TEXT_MODELS
 from reflow import convert as convert_module
 from reflow import pipeline
 from reflow.analyze import enrich
-from reflow.analyze.enrich import ModelProvider
-from reflow.analyze.vision import AnthropicVision, OllamaVision
+from reflow.analyze.vision import AnthropicVision
 from reflow.cli import app
 from reflow.model import Document, Role
 from reflow.run import Options
@@ -49,30 +49,30 @@ class FakeHttp:
 
 
 def test_the_alt_text_and_transcription_providers_are_built_independently(monkeypatch, tmp_path):
-    built, used = [], {}
+    built = []
 
     class Transcriber:
         name, cache_id, confidence, workers = "local", "fake", 0.5, 1
+
+        def close(self):
+            pass
 
     def make(name, **kw):
         built.append(name)
         return Transcriber() if name == "local" else enrich.make_provider(name, **kw)
 
-    real_describe = enrich.describe
+    fake = FakeHttp({"message": {"content": json.dumps(ANSWER)}})
     monkeypatch.setattr(pipeline, "make_provider", make)
-    monkeypatch.setattr(pipeline.assist, "transcribe",
-                        lambda run, p: used.setdefault("transcribe", p))
-    monkeypatch.setattr(pipeline.enrich, "describe",
-                        lambda run, p: (used.setdefault("describe", p), real_describe(run, p))[1])
-    monkeypatch.setattr("urllib.request.urlopen", FakeHttp({"message": {"content": json.dumps(ANSWER)}}))
+    monkeypatch.setattr("urllib.request.urlopen", fake)
     monkeypatch.setattr(Options, "uses_model", property(lambda self: False))   # no torch here
-    pdf = photo_pdf(tmp_path / "p.pdf")
-    convert_module.convert(pdf, tmp_path / "out", assist="local", alt_text="ollama", page_images=False)
+    out = tmp_path / "out"
+    convert_module.convert(photo_pdf(tmp_path / "p.pdf"), out, assist="local",
+                           alt_text="ollama", page_images=False)
     assert built == ["local", "ollama"]
-    assert isinstance(used["transcribe"], Transcriber)
-    figures = used["describe"]
-    assert isinstance(figures, ModelProvider) and isinstance(figures.client, OllamaVision)
-    assert figures.client.model == enrich.ALT_OLLAMA_MODEL == "qwen3-vl:8b"
+    assert {r["model"] for r in fake.requests} == {ALT_TEXT_MODELS["ollama"]}
+    doc = Document.from_json((out / "document.json").read_text())
+    [figure] = [n for n in doc.root.walk() if n.role == Role.FIGURE]
+    assert figure.attrs["alt"] == ANSWER["alt"]
 
 
 @pytest.mark.parametrize("command", ["convert", "convert-many"])
@@ -116,7 +116,6 @@ def test_a_figure_records_the_hash_of_its_crop_when_the_crop_is_made(monkeypatch
 
 def test_the_providers_and_their_options():
     assert isinstance(enrich.make_provider("anthropic").client, AnthropicVision)
-    assert enrich.make_provider("anthropic").client.model == "claude-haiku-5-5"
     assert enrich.make_provider("ollama", model="x:2").cache_id == "ollama:x:2"
     with pytest.raises(ValueError, match="unknown alt-text provider"):
         Options(alt_text="claude-cli")

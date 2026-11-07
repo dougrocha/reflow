@@ -4,7 +4,7 @@
 // to public/pdfs/<slug>.pdf (what the test page links to).
 //
 //   bun scripts/build-docs.ts [--parallel N] [--out DIR] [--data DIR] [--pdfs DIR] [slug ...]
-//   bun scripts/build-docs.ts --check [--summary] [slug ...]   (bun run docs:check)
+//   bun scripts/build-docs.ts --check [--summary | --json] [--present | slug ...]   (bun run docs:check)
 //   bun scripts/build-docs.ts --stale [slug ...]
 //   bun scripts/build-docs.ts --stage-cache [--stale] [slug ...]
 //   bun scripts/build-docs.ts --rerender <slug>
@@ -15,7 +15,7 @@
 // stored under that key (.reflow/<slug>~<pipeline>/, public/docs/<slug>~<pipeline>/); they share
 // the document's PDF copy. Without slugs, every document's default build is meant.
 //
-// All documents go through ONE `reflow convert-many` process: up to N (default 2) are converted
+// All documents go through ONE `reflow convert-many` process: up to N (default 4) are converted
 // at once on a single shared worker pool, so the machine is used without oversubscribing it.
 //
 //   --parallel N   documents converted at the same time (default 4)
@@ -27,6 +27,10 @@
 //   --check        build nothing: say whether each document is current, stale, missing or
 //                  unverifiable against this checkout, and why. Exits 1 unless all are current.
 //                  It takes no claim and writes nothing. --summary prints counts, not every reason.
+//                  --json prints the verdicts as a JSON array of { slug, status, reasons }, which
+//                  the web app reads (src/lib/variants/stale.ts).
+//                  --present checks the documents of the corpus that have a conversion here, and
+//                  prints nothing when there are none.
 //   --stale        build only the documents that are not current (all of them, or the slugs).
 //                  It prints why, or the counts (--summary, or more than 12 documents).
 //   --stage-cache  reuse the reading of each PDF (working copy, OCR, extraction, page reads) from
@@ -64,11 +68,12 @@ import { copyFile, cp, mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 import { variantKey } from "../src/pipelines";
+import { CANNOT_RERENDER, parseLine } from "../src/lib/builds/lines";
 import { processHelper } from "../src/lib/builds/lock";
-import { buildsDir } from "../src/lib/builds/paths";
-import { decisionsDir } from "../src/lib/decisions/paths";
+import { buildsDir, dataRoot, decisionsDir, docsRoot, pdfsRoot } from "../src/lib/paths";
 import { realProcs } from "../src/lib/builds/proc";
-import { writeAtomic, type JobKind, type JobRecord } from "../src/lib/builds/record";
+import { writeAtomic } from "../src/lib/builds/record";
+import type { JobKind, JobRecord } from "../src/lib/builds/view";
 import { BuildStore } from "../src/lib/builds/store";
 import {
   anthropicKey, buildDocOf, buildOptions, checkFreshness, convertArgs, docOptions, formatVerdicts, usesAnthropic, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
@@ -76,13 +81,15 @@ import {
 } from "./freshness";
 
 let parallel = 4; // measured: 4 builds about 6% faster than 2, for about 0.5 GB more memory
-let outRoot = process.env.REFLOW_DOCS_OUT ?? join(web, "public/docs");
-let dataRoot: string | undefined = process.env.REFLOW_DATA_ROOT;
-let pdfsRoot: string | undefined = process.env.REFLOW_PDFS_OUT;
+let outRoot = process.env.REFLOW_DOCS_OUT ?? docsRoot(web);
+let dataFlag: string | undefined;
+let pdfsFlag: string | undefined = process.env.REFLOW_PDFS_OUT;
 const slugs: string[] = [];
 let checkOnly = false;
 let staleOnly = false;
 let summary = false;
+let json = false;
+let present = false;
 let stageCache = false;
 let rerendering = false;
 let variant: string | undefined;
@@ -93,12 +100,14 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--check") checkOnly = true;
   else if (a === "--stale") staleOnly = true;
   else if (a === "--summary") summary = true;
+  else if (a === "--json") json = true;
+  else if (a === "--present") present = true;
   else if (a === "--stage-cache") stageCache = true;
   else if (a === "--rerender") rerendering = true;
   else if (a === "--variant") variant = argv[++i];
   else if (a === "--out") outRoot = argv[++i];
-  else if (a === "--data") dataRoot = argv[++i];
-  else if (a === "--pdfs") pdfsRoot = argv[++i];
+  else if (a === "--data") dataFlag = argv[++i];
+  else if (a === "--pdfs") pdfsFlag = argv[++i];
   else if (a.startsWith("--")) {
     console.error(`unknown option ${a}`);
     process.exit(2);
@@ -108,6 +117,14 @@ if (!Number.isInteger(parallel) || parallel < 1) {
   console.error("--parallel needs a whole number of at least 1");
   process.exit(2);
 }
+if (json && (!checkOnly || summary)) {
+  console.error("--json goes with --check, not --summary");
+  process.exit(2);
+}
+if (present && (!checkOnly || slugs.length)) {
+  console.error("--present goes with --check and takes no slugs");
+  process.exit(2);
+}
 if (rerendering && (slugs.length !== 1 || checkOnly || staleOnly)) {
   console.error("--rerender takes one document, and not --check or --stale");
   process.exit(2);
@@ -115,10 +132,11 @@ if (rerendering && (slugs.length !== 1 || checkOnly || staleOnly)) {
 const kind: JobKind = rerendering ? "rerender" : "build";
 outRoot = resolve(outRoot);
 // With a custom output root the PDF copies go next to it, never into the real public/pdfs.
-const customOut = outRoot !== resolve(join(web, "public/docs"));
-const pdfsDir = resolve(pdfsRoot ?? (customOut ? join(dirname(outRoot), "pdfs") : join(web, "public/pdfs")));
+const customOut = outRoot !== resolve(docsRoot(web));
+const pdfsDir = resolve(pdfsFlag ?? (customOut ? join(dirname(outRoot), "pdfs") : pdfsRoot(web)));
 // DATA_ROOT holds what is not served; a custom --out gets its own, never the real web/.reflow.
-const data = resolve(dataRoot ?? (customOut ? join(dirname(outRoot), ".reflow") : join(web, ".reflow")));
+const siblingData = customOut && !process.env.REFLOW_DATA_ROOT ? join(dirname(outRoot), ".reflow") : undefined;
+const data = resolve(dataFlag ?? siblingData ?? dataRoot(process.env, web));
 
 const roots: Roots = { data, site: outRoot, pdfs: pdfsDir };
 const options = buildOptions();
@@ -180,6 +198,10 @@ if (unknown.length) {
   process.exit(2);
 }
 let wanted = (only.size ? [...only] : SAMPLE_DOCS.map((d) => d.slug)).map((k) => buildDocOf(k)!);
+if (present) {
+  wanted = wanted.filter((d) => existsSync(join(data, d.slug)));
+  if (wanted.length === 0) process.exit(0);
+}
 
 // --check and --stale: compare each document with what a rebuild here would use. Read only.
 const MANY = 12;
@@ -197,7 +219,7 @@ if (checkOnly || staleOnly) {
   }
   const behind = verdicts.filter((v) => v.status !== "current");
   if (checkOnly) {
-    console.log(summary ? summarizeVerdicts(verdicts) : formatVerdicts(verdicts));
+    console.log(json ? JSON.stringify(verdicts) : summary ? summarizeVerdicts(verdicts) : formatVerdicts(verdicts));
     process.exit(behind.length ? 1 : 0);
   }
   // Every reason for a few documents; the counts for many, such as the whole corpus.
@@ -504,41 +526,37 @@ async function runConverter(args: string[], rerender: boolean, set = jobs, extra
   const decoder = new TextDecoder();
   let buffer = "";
   const lastProgress = new Map<string, { stage: string; at: number }>();
-  function progress(line: string) {
-    let event: { event?: string; out?: string; stage?: string; done?: number; total?: number | null };
-    try {
-      event = JSON.parse(line);
-    } catch {
-      console.log(line);
+  function handle(text: string) {
+    if (stopping) return;
+    const line = parseLine(text);
+    if (line.kind === "other") {
+      console.log(text);
       return;
     }
-    const j = event.out ? byOut.get(event.out) : undefined;
-    if (!j || event.event !== "progress" || typeof event.stage !== "string" || settled.has(j.out)) return;
-    const now = Date.now();
-    const last = lastProgress.get(j.out);
-    const finishedStage = typeof event.total === "number" && event.done === event.total;
-    if (last && last.stage === event.stage && !finishedStage && now - last.at < 250) return;
-    lastProgress.set(j.out, { stage: event.stage, at: now });
-    void record(j.doc.slug, { state: "running", stage: event.stage, done: event.done ?? null, total: event.total ?? null });
-  }
-  function handle(line: string) {
-    if (stopping) return;
-    if (line.startsWith("{")) return progress(line);
-    console.log(line);
-    const [status, dir, details] = line.split("\t");
-    const j = byOut.get(dir);
+    if (line.kind === "progress") {
+      const j = byOut.get(line.out);
+      if (!j || settled.has(j.out)) return;
+      const now = Date.now();
+      const last = lastProgress.get(j.out);
+      const finishedStage = line.total !== null && line.done === line.total;
+      if (last && last.stage === line.stage && !finishedStage && now - last.at < 250) return;
+      lastProgress.set(j.out, { stage: line.stage, at: now });
+      void record(j.doc.slug, { state: "running", stage: line.stage, done: line.done, total: line.total });
+      return;
+    }
+    console.log(text);
+    const j = byOut.get(line.dir);
     if (!j || settled.has(j.out)) return;
-    if (status === "start") {
+    if (line.status === "start") {
       void record(j.doc.slug, { state: "running", startedAt: Date.now(), stage: "Starting", done: null, total: null });
       return;
     }
-    if (status !== "ok" && status !== "FAILED") return;
-    if (status === "FAILED" && rerender && details?.startsWith("CannotRerender:")) {
-      refusal = details.slice("CannotRerender:".length).trim() || "the saved model cannot be proved";
+    if (line.status === "FAILED" && rerender && line.details.startsWith(`${CANNOT_RERENDER}:`)) {
+      refusal = line.details.slice(CANNOT_RERENDER.length + 1).trim() || "the saved model cannot be proved";
       return;
     }
     settled.add(j.out);
-    if (status === "FAILED") fail(j, details || "The conversion failed.");
+    if (line.status === "FAILED") fail(j, line.details || "The conversion failed.");
     else {
       void record(j.doc.slug, { stage: "Publishing", done: null, total: null });
       publishing.push(

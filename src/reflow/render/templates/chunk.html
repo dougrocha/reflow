@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <base href="../">
 <title>{{ title }}: pages {{ chunk.page_range }}</title>
-<link rel="stylesheet" href="assets/viewer.css{% if version %}?v={{ version }}{% endif %}">
-<script src="assets/viewer.js{% if version %}?v={{ version }}{% endif %}" defer></script>
+<link rel="stylesheet" href="{{ viewer_css }}{% if version %}?v={{ version }}{% endif %}">
+<script src="{{ viewer_js }}{% if version %}?v={{ version }}{% endif %}" defer></script>
 </head>
 <body>
-<a class="skip" href="chunks/{{ '%04d' % chunk.number }}.html#content">Skip to content</a>
+<a class="skip" href="{{ chunk.href }}#content">Skip to content</a>
 <header class="doc-header">
-  <p class="doc-meta"><a href="index.html">{{ title }}</a> · {{ page_count|pages }}</p>
+  <p class="doc-meta"><a href="{{ index_html }}">{{ title }}</a> · {{ page_count|pages }}</p>
   <h1>{{ title }}: pages {{ chunk.page_range }}</h1>
 </header>
 <nav class="pager" aria-label="Sections">
   <ul>
     {% if prev %}<li><a href="{{ prev.href }}" rel="prev">Previous: pages {{ prev.page_range }}</a></li>{% endif %}
-    <li><a href="index.html">Contents</a></li>
+    <li><a href="{{ index_html }}">Contents</a></li>
     {% if next %}<li><a href="{{ next.href }}" rel="next">Next: pages {{ next.page_range }}</a></li>{% endif %}
   </ul>
 </nav>
