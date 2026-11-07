@@ -224,9 +224,13 @@ def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict) -> D
         return DocResult(pdf, out_dir, error=e)
 
 
-def _uses_model(options: dict) -> bool:
-    """Whether the documents run a model in this process (Options.uses_model). An option that
-    does not validate is left for `convert` to report, document by document."""
+def _one_at_a_time(options: dict) -> bool:
+    """Whether the documents run one at a time in this process: a model loads here
+    (Options.uses_model), or every page asks a model server (a non-heuristic engine, alt text),
+    whose requests two documents at once would double. An option that does not validate is left
+    for `convert` to report, document by document."""
+    if options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none":
+        return True
     names = {f.name for f in fields(Options)}
     try:
         return Options(**{k: v for k, v in options.items() if k in names}).uses_model
@@ -333,14 +337,14 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
 
     `decisions_dir` gives each document the decisions file <decisions_dir>/<output folder
     name>.jsonl (reflow.analyze.decisions); a document with no file there reads an empty store."""
-    in_parent = _uses_model(options)
+    in_parent = _one_at_a_time(options)
     if isolate and not in_parent:
         return _convert_many_isolated(docs, jobs=jobs, max_docs=max_docs, big_pages=big_pages,
                                       lease=lease, on_start=on_start, on_done=on_done, options=options,
                                       decisions_dir=decisions_dir)
     results: list[DocResult | None] = [None] * len(docs)
     if in_parent:
-        max_docs = 1  # models in the parent (GPU memory, pdfium) are not made for two at once
+        max_docs = 1  # models (GPU memory, pdfium, a server's request limit) take one document
     holder = _PoolHolder(jobs) if jobs > 1 else None
 
     def run(i: int) -> None:

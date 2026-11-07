@@ -190,13 +190,15 @@ def test_convert_many_on_one_pool_matches_serial_output(tmp_path):
     ({"assist": "local", "device": "cpu"}, True),
     ({"alt_text": "local", "device": "cpu"}, True),
     ({"engine": "hybrid", "device": "cpu"}, True),
-    ({"engine": "bogus"}, False),
+    ({"engine": "direct"}, True),
+    ({"alt_text": "ollama"}, True),
+    ({"assist": "bogus"}, False),
     ({}, False),
 ])
-def test_convert_many_runs_one_document_at_a_time_when_a_model_loads_here(
+def test_convert_many_runs_one_document_at_a_time_when_it_uses_a_model(
         tmp_path, monkeypatch, options, serial):
-    """A model in this process (Options.uses_model) is not made for two documents at once; an
-    option that does not validate is `convert`'s to report, document by document."""
+    """A model in this process, or a model server every page asks, is not made for two
+    documents at once; an option that does not validate is `convert`'s to report."""
     active, most, lock = 0, 0, threading.Lock()
 
     def fake(pdf, out_dir, **_):
