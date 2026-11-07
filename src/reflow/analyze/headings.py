@@ -32,6 +32,8 @@ from reflow.model import BBox, HEADING_BY_LEVEL, HEADING_LEVEL, HEADING_ROLES, N
 
 
 TWIN_GAP = 3.0  # see _has_row_twin
+# Why a block _has_row_twin refused is not a heading; table_evidence.demoted_headings reads it.
+ROW_TWIN = "same style beside it on the row (a grid of names or labels)"
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
 
@@ -717,7 +719,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     if is_label_value(text):
         return None, "an address, a fee or a label with its value: form data, not a heading"
     if _has_row_twin(block, blocks):
-        return None, "same style beside it on the row (a grid of names or labels)"
+        return None, ROW_TWIN
     if _is_form_label(block, body, ruled, blocks):
         return None, "a short label inside a ruled form area"
     if _is_column_label(block, blocks):
