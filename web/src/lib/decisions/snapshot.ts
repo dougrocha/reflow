@@ -2,7 +2,7 @@ import { isRecord } from "../guards";
 import { assertSlug } from "../../pipelines";
 import type { Publications } from "../builds/record";
 import { readDecisions, readManifest, readReview } from "../published";
-import { readAnchor } from "./parse";
+import { HEX16, HEX64, readAnchor } from "./parse";
 import type { Anchor, Ledger, LedgerApplied, LedgerOrphan } from "./types";
 
 // One coherent read of what a document published (public/docs/<slug>/), the only thing a decision
@@ -53,8 +53,6 @@ type PublishedEnv = {
 
 type Obj = Record<string, unknown>;
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" ? v : fallback);
-const HEX16 = /^[0-9a-f]{16}$/;
-const HEX64 = /^[0-9a-f]{64}$/;
 
 function finding(raw: unknown): PublishedFinding | null {
   if (!isRecord(raw) || typeof raw.code !== "string" || typeof raw.id !== "string" || !HEX16.test(raw.id)) return null;
