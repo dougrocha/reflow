@@ -435,7 +435,7 @@ def stroke_weight(grey: Image.Image, box: Sequence[float]) -> float | None:
     of its horizontal runs of ink pixels, a run weighing its summed ink, so a sub-pixel stroke
     width. It separates bold from regular type where the share of dark pixels does not. None
     when the box holds no ink."""
-    x0, top, x1, bottom = _crop(box, grey.size)
+    x0, top, x1, bottom = pixel_box(box, grey.size)
     width = x1 - x0
     if width <= 0 or bottom <= top:
         return None
@@ -455,9 +455,14 @@ LAYER_SHARE = 0.5     # a layer word and an OCR word are one when they share thi
 ALIKE_CHARS = 4       # see _alike: shorter words must agree exactly
 
 
+def compact_nfkc(text: str) -> str:
+    """Text compared without whitespace and in NFKC: Tesseract writes a ligature ("ﬂ") that the
+    text layer reads back as its letters."""
+    return "".join(unicodedata.normalize("NFKC", text).split())
+
+
 def _same_text(a: str, b: str) -> bool:
-    return "".join(unicodedata.normalize("NFKC", a).split()) == \
-        "".join(unicodedata.normalize("NFKC", b).split())
+    return compact_nfkc(a) == compact_nfkc(b)
 
 
 def _shared(a: Sequence[float], b: Sequence[float]) -> float:
@@ -568,7 +573,7 @@ def _masks(image: Image.Image) -> tuple[Image.Image, Image.Image] | None:
     return dark, chroma
 
 
-def _crop(box: Sequence[float], size: tuple[int, int]) -> tuple[int, int, int, int]:
+def pixel_box(box: Sequence[float], size: tuple[int, int]) -> tuple[int, int, int, int]:
     """The box in whole pixels, clipped to an image of `size`."""
     import math
     return (max(0, min(size[0], math.floor(box[0]))), max(0, min(size[1], math.floor(box[1]))),
@@ -583,7 +588,7 @@ def pen_shares(image: Image.Image, boxes: Sequence[Sequence[float]]) -> list[flo
     dark, chroma = masks
     out: list[float | None] = []
     for box in boxes:
-        crop = _crop(box, dark.size)
+        crop = pixel_box(box, dark.size)
         d = dark.crop(crop)
         total = d.histogram()[255]
         if not total:

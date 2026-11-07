@@ -65,7 +65,7 @@ async function enqueueSlug(b: Builds, slug: string, kind: JobKind = "build"): Pr
 export function enqueueBuild(req: Request): Promise<Response> {
   return guarded(req, async (r, b) => {
     const read = await readJsonObject(r);
-    if ("error" in read) return fail(400, read.error);
+    if ("error" in read) return fail(read.status, read.error);
     if (typeof read.body.slug !== "string") return fail(400, "Give the document as {\"slug\": \"...\"}.");
     // A full build is the default; the one other job is applying the recorded decisions.
     if (read.body.kind !== undefined && read.body.kind !== "rerender") return fail(400, "The kind can only be \"rerender\".");

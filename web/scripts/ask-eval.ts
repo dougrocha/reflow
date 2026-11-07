@@ -46,6 +46,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ask } from "@/lib/ask";
 import { dataRoot } from "@/lib/paths";
+import { plural } from "@/lib/format";
 import { passagesPath } from "@/lib/published";
 // eslint-disable-next-line no-restricted-imports -- the eval needs corpus.retrieve and parseCorpus, which the public surface lacks
 import { loadCorpus, parseCorpus } from "@/lib/ask/corpus";
@@ -54,13 +55,11 @@ import { cacheBytes, cachePaths, embedCorpus, ollamaEmbedder, queryText, readRet
 import type { AskResult } from "@/lib/ask-contract";
 import { GOLDEN, type GoldenSet, type TaggedGolden } from "./ask-golden";
 import { checkFreshness, formatVerdicts, type Verdict as Freshness } from "./freshness";
+import { norm } from "./lib/text";
 
 /** The floors for retrieval mode: a few points under the measured run (recall@1 69/107 = 64.5%, recall@8 103/107 = 96.3%, 2026-11-01, docs/ask.md). */
 const FLOOR_AT_1 = 0.58;
 const FLOOR_AT_8 = 0.9;
-
-const norm = (s: string): string =>
-  s.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 
 // ---- arguments ------------------------------------------------------------------------------
 
@@ -232,12 +231,13 @@ async function modelMode(): Promise<number> {
 
 // ---- bench mode -----------------------------------------------------------------------------
 
+const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
+
 /** Build the corpus of one document three times and report size, passages, build time, heap and
  *  the time of a question. Bun's heap, not Node's: the server's own memory is in docs/ask.md. */
 async function benchMode(slug: string): Promise<number> {
   const path = passagesPath(data, slug);
   const text = readFileSync(path, "utf8");
-  const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
   console.log(`${slug}: ${mb(Buffer.byteLength(text))} on disk, ${text.split("\n").length - 2} passages`);
   for (let run = 1; run <= 3; run++) {
     Bun.gc(true);
@@ -265,7 +265,6 @@ async function benchMode(slug: string): Promise<number> {
 /** The embedding side of --bench: embed every passage once (timed, cache rewritten), the cache
  *  size, then the question latency (embedding the question plus the search) warm. */
 async function benchEmbeddings(slug: string, text: string): Promise<void> {
-  const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
   const { model, host } = retrieverConfig;
   const corpus = parseCorpus(slug, text);
   const embed = ollamaEmbedder(host, model);
@@ -323,7 +322,7 @@ function freshEnough(): boolean {
   }
   const behind = freshness.filter((v) => v.status !== "current");
   if (behind.length === 0) return true;
-  console.error(`${allowStale ? "warning: measuring" : "refusing to measure"} ${behind.length} document${behind.length === 1 ? "" : "s"} that ${behind.length === 1 ? "is" : "are"} not current here:`);
+  console.error(`${allowStale ? "warning: measuring" : "refusing to measure"} ${plural(behind.length, "document")} that ${behind.length === 1 ? "is" : "are"} not current here:`);
   console.error(formatVerdicts(behind));
   console.error(`Rebuild them here: bun run docs:build --stale ${behind.map((v) => v.slug).join(" ")}${allowStale ? "" : "   (or pass --allow-stale)"}\n`);
   return allowStale;

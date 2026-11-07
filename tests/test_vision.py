@@ -14,20 +14,10 @@ from reflow.analyze.vision import (
     ProviderUnavailable,
     VisionImage,
 )
+from testkit import FakeHttp
 
 WEBP = VisionImage(b"RIFF....WEBP", "image/webp")
 SCHEMA = {"type": "object"}
-
-
-class FakeHttp:
-    def __init__(self, reply=None, error=None):
-        self.reply, self.error, self.requests = reply, error, []
-
-    def __call__(self, request, timeout=None):
-        self.requests.append(request)
-        if self.error:
-            raise self.error
-        return io.BytesIO(json.dumps(self.reply).encode())
 
 
 def test_the_ollama_chat_request_has_the_image_the_schema_and_thinking_off(monkeypatch):

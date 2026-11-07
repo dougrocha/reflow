@@ -1,5 +1,6 @@
 import { ASK_MAX_QUESTION_CHARS, type AskRequest, type AskResult } from "@/lib/ask-contract";
-import { ask, statusOf } from "@/lib/ask";
+import { ask, cleanQuestion, statusOf } from "@/lib/ask";
+import { isRecord } from "@/lib/guards";
 import { NO_STORE, readCapped } from "@/lib/http";
 
 // "Ask this document": one question in, the answer and where to highlight it out. A thin shell
@@ -53,10 +54,10 @@ async function parseAskRequest(req: Request): Promise<AskRequest | null> {
   } catch {
     return null;
   }
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  if (!isRecord(body)) return null;
   const { question, version } = body as Record<string, unknown>;
   if (typeof question !== "string" || typeof version !== "string") return null;
-  const cleaned = question.replace(/\s+/g, " ").trim();
+  const cleaned = cleanQuestion(question);
   if (cleaned === "" || cleaned.length > ASK_MAX_QUESTION_CHARS) return null;
   return { question: cleaned, version };
 }

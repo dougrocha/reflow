@@ -12,6 +12,7 @@ mock.module("@/lib/ask", () => ({
     return slug === "nope" ? ({ kind: "error", why: "unknown-document" } as AskResult) : next;
   },
   statusOf: real.statusOf,
+  cleanQuestion: real.cleanQuestion,
 }));
 const { POST } = await import("./route");
 

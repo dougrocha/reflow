@@ -28,7 +28,7 @@ from reflow import geometry
 from reflow.analyze import title
 from reflow.analyze.marks import drop_emphasis
 from reflow.analyze.headings import fix_heading_levels, is_section_heading, is_sentence
-from reflow.text_quality import node_gate, squash
+from reflow.text_quality import fold, node_gate, squash
 from reflow.extract.claims import Claim, PageClaims, Witness
 from reflow.extract.links import attach_links, read_links
 from reflow.extract.pagecontent import reader_for
@@ -507,10 +507,6 @@ def _level(role: Role) -> int | None:
     return HEADING_LEVEL.get(role)
 
 
-def _fold(text: str) -> str:
-    return squash(text).casefold()
-
-
 def _outline_key(text: str) -> str:
     """A bookmark title or a heading with no spaces and one kind of dash, casefolded: a
     bookmark may run two words together ("deplanificación familiar") or set "-" for the
@@ -695,7 +691,7 @@ def _header_claim(cell: Node, scoped: list[Claim]) -> Claim | None:
     """The tagged header that is this cell: the one over its box (the most overlap), when the
     text agrees (or one side has none). Without a box on the cell, the one tagged header with
     its text. None when two tagged headers could be it."""
-    text = _fold(cell.text or "")
+    text = fold(cell.text or "")
     if cell.bbox is not None:
         near = [(geometry.iou(cell.bbox, c.bbox), c) for c in scoped
                 if max(geometry.share(cell.bbox, c.bbox), geometry.share(c.bbox, cell.bbox))
@@ -707,11 +703,11 @@ def _header_claim(cell: Node, scoped: list[Claim]) -> Claim | None:
                 and near[0][1].attrs.get("scope") != near[1][1].attrs.get("scope"):
             return None
         claim = near[0][1]
-        said = _fold(claim.text or "")
+        said = fold(claim.text or "")
         if text and said and text != said and text not in said and said not in text:
             return None
         return claim
-    same = [c for c in scoped if _fold(c.text or "") == text]
+    same = [c for c in scoped if fold(c.text or "") == text]
     return same[0] if text and len(same) == 1 else None
 
 

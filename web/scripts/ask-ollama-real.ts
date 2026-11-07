@@ -24,6 +24,7 @@ import { ollamaSupervisorFor, realSupervisorIo, globalSupervisorState, STOP_GRAC
 import { createProvider, ProviderUnavailable } from "../src/lib/ask/providers";
 import { dataRoot } from "../src/lib/paths";
 import { FILE_NAMES } from "../src/lib/published";
+import { sleep } from "./lib/net";
 
 const web = resolve(import.meta.dir, "..");
 const argv = process.argv.slice(2);
@@ -147,8 +148,6 @@ const watchdogPids = new Set<number>();
 const otherPids = new Set<number>();
 const fakeLogs = new Set<string>();
 let workerBundle: string;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Stat = { state: string; ppid: number; pgid: number; sid: number; comm: string };
 

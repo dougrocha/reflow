@@ -7,18 +7,10 @@ import threading
 import time
 from pathlib import Path
 
-import pikepdf
-
 from reflow import cachedir, stagecache
+from testkit import blank_pdf
 
 ENTRIES = ("reflow.extract.pagecontent",)
-
-
-def _pdf(path: Path) -> Path:
-    with pikepdf.new() as pdf:
-        pdf.add_blank_page()
-        pdf.save(path)
-    return path
 
 
 def _build_in_process(root: str, pdf: str, log: str, start: str) -> None:
@@ -50,7 +42,7 @@ def _entry_file(root):
 
 
 def test_two_processes_writing_one_key_build_it_once(tmp_path):
-    root, pdf = tmp_path / "cache", _pdf(tmp_path / "a.pdf")
+    root, pdf = tmp_path / "cache", blank_pdf(tmp_path / "a.pdf")
     log, start = tmp_path / "builds", tmp_path / "go"
     ctx = multiprocessing.get_context("spawn")
     writers = [ctx.Process(target=_build_in_process, args=(str(root), str(pdf), str(log),
@@ -71,7 +63,7 @@ def test_two_processes_writing_one_key_build_it_once(tmp_path):
 
 
 def test_two_threads_writing_one_key_build_it_once(tmp_path):
-    root, pdf = tmp_path / "cache", _pdf(tmp_path / "a.pdf")
+    root, pdf = tmp_path / "cache", blank_pdf(tmp_path / "a.pdf")
     builds, results = [], []
     barrier = threading.Barrier(2)
 
@@ -214,7 +206,7 @@ def test_a_killed_writers_temp_files_are_swept(tmp_path):
 
 
 def test_a_corrupt_stage_entry_is_rebuilt_under_the_lock(tmp_path):
-    root, pdf = tmp_path / "cache", _pdf(tmp_path / "a.pdf")
+    root, pdf = tmp_path / "cache", blank_pdf(tmp_path / "a.pdf")
     stagecache.cached(root, "pages", ENTRIES, pdf, lambda: "old", "part")
     entry = _entry_file(root)
     entry.write_bytes(b"not a pickle")
@@ -223,7 +215,7 @@ def test_a_corrupt_stage_entry_is_rebuilt_under_the_lock(tmp_path):
 
 
 def test_stage_eviction_walks_stage_pdf_key(tmp_path):
-    root, pdf = tmp_path / "cache", _pdf(tmp_path / "a.pdf")
+    root, pdf = tmp_path / "cache", blank_pdf(tmp_path / "a.pdf")
     stagecache.cached(root, "pages", ENTRIES, pdf, lambda: "v", "part")
     entry = _entry_file(root)
     report = cachedir.evict(root, 3, budget=0, max_age=86400, dry_run=False)

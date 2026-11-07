@@ -12,7 +12,6 @@ rendered: their scan is `skipped` and the figure finder keeps its object rule.
 
 from __future__ import annotations
 
-import math
 import statistics
 from array import array
 from collections.abc import Sequence
@@ -22,7 +21,7 @@ from typing import TYPE_CHECKING, Literal
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
 from reflow import geometry
-from reflow.ingest.ocr_trust import Grade, pen_share, stroke_weight
+from reflow.ingest.ocr_trust import Grade, pen_share, pixel_box, stroke_weight
 from reflow.model import BBox
 from reflow.text_quality import ocr_noise_reason
 
@@ -234,7 +233,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
     pictures = _pictures(grid, grey, mask, ink, lines)
     loose = ink.copy()
     for region in pictures:
-        loose.paste(0, _pixels(region.bbox, loose.size))
+        loose.paste(0, pixel_box(region.bbox, loose.size))
     clusters = _ink_clusters(loose)
     rules = [box for box in clusters if _is_rule(loose, box)]
     # Thin linework with printed labels (a map) is a picture, not pen, and so is a solid mark (a
@@ -313,12 +312,6 @@ def _scanned(images: Sequence[BBox], width: float, height: float) -> bool:
     return boxes_coverage(images, width, height) >= SCANNED_MIN_COVERAGE
 
 
-def _pixels(box: BBox, size: tuple[int, int]) -> tuple[int, int, int, int]:
-    """The box in whole pixels of an image of `size` at 1 px/pt, clipped to it."""
-    return (max(0, min(size[0], math.floor(box[0]))), max(0, min(size[1], math.floor(box[1]))),
-            max(0, min(size[0], math.ceil(box[2]))), max(0, min(size[1], math.ceil(box[3]))))
-
-
 LEADERS = frozenset("_-.…")
 
 
@@ -374,7 +367,7 @@ def _classify_objects(ink: Image.Image, mask: Image.Image, lines: Sequence[Line]
     and almost no ink left after the masks) or plain (a photo, a logo)."""
     objects = []
     for box in images:
-        crop = _pixels(box, ink.size)
+        crop = pixel_box(box, ink.size)
         pixels = (crop[2] - crop[0]) * (crop[3] - crop[1])
         residual = _unruled(ink.crop(crop)) / pixels if pixels else 0.0
         cover = mask.crop(crop).histogram()[255] / pixels if pixels else 0.0
@@ -548,7 +541,7 @@ def _pictures(grid: list[list[bool]], grey: Image.Image, mask: Image.Image, ink:
 def _midtone_share(grey: Image.Image, unmasked: Image.Image, box: BBox) -> float:
     """The share of the box's unmasked pixels that are continuous tone: neither paper nor ink.
     Linework and handwriting leave most of their box paper; a photo fills it."""
-    crop = _pixels(box, grey.size)
+    crop = pixel_box(box, grey.size)
     histogram = grey.crop(crop).histogram(mask=unmasked.crop(crop))
     total = sum(histogram)
     return sum(histogram[MIDTONE[0]:MIDTONE[1] + 1]) / total if total else 0.0
@@ -557,7 +550,7 @@ def _midtone_share(grey: Image.Image, unmasked: Image.Image, box: BBox) -> float
 def _dense_tiles(ink: Image.Image, box: BBox) -> float:
     """The share of the box's 24 pt tiles that are dense ink (DENSE_INK of their pixels): all of
     a logo or a stamp, a few tiles of handwriting."""
-    x0, top, x1, bottom = _pixels(box, ink.size)
+    x0, top, x1, bottom = pixel_box(box, ink.size)
     dense = count = 0
     for y in range(top, bottom, 24):
         for x in range(x0, x1, 24):
@@ -603,7 +596,7 @@ def _omitted_ink(ink: Image.Image, words: PageWords | None) -> Image.Image:
 
 def _share(part: Image.Image, whole: Image.Image, box: BBox) -> float:
     """The share of the box's lit pixels in `whole` that are lit in `part`."""
-    crop = _pixels(box, whole.size)
+    crop = pixel_box(box, whole.size)
     total = whole.crop(crop).histogram()[255]
     return part.crop(crop).histogram()[255] / total if total else 0.0
 
@@ -667,7 +660,7 @@ def _rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], Image.Image]:
     """The rulings inside a cluster (page boxes, top to bottom), and their ink (a crop of the
     box): pixel rows of ink straight for RULING_RUN pt, a row's pieces less than 4 pt apart one
     ruling, and touching rows one ruling."""
-    crop = ink.crop(_pixels(box, ink.size))
+    crop = ink.crop(pixel_box(box, ink.size))
     long = _runs(crop, 1, 0, RULING_RUN)
     found: list[list[int]] = []
     for y in range(long.height):
@@ -685,7 +678,7 @@ def _rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], Image.Image]:
                 found.append([x0, y, x1, y + 1])
             else:
                 prev[:] = [min(prev[0], x0), prev[1], max(prev[2], x1), y + 1]
-    left, top = _pixels(box, ink.size)[:2]
+    left, top = pixel_box(box, ink.size)[:2]
     return ([(float(left + x0), float(top + y0), float(left + x1), float(top + y1))
              for x0, y0, x1, y1 in sorted(found, key=lambda r: (r[1], r[0]))], long)
 
@@ -708,7 +701,7 @@ def _cut_at_rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], list[BBox]
     rulings are the underlines and strikes of a line of print (legislation p34's "[remaining]")."""
     rulings, long = _rulings(ink, box)
     if (len(rulings) < SIGNED_RULINGS
-            or _runs(ink.crop(_pixels(box, ink.size)), 0, 1, RULING_RUN).getbbox() is not None
+            or _runs(ink.crop(pixel_box(box, ink.size)), 0, 1, RULING_RUN).getbbox() is not None
             or any(_closed(ink, r) for r in rulings)):
         return [], [box]
     columns: list[list[BBox]] = []
@@ -718,7 +711,7 @@ def _cut_at_rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], list[BBox]
         else:
             columns.append([r])
     rest = Image.new("L", ink.size, 0)
-    crop = _pixels(box, ink.size)
+    crop = pixel_box(box, ink.size)
     rest.paste(ImageChops.subtract(ink.crop(crop), long), crop[:2])
     parts: dict[tuple[int, BBox | None], list[tuple[int, int]]] = {}
     for tx, ty in _tiles(rest):
@@ -741,7 +734,7 @@ def _is_rule(ink: Image.Image, box: BBox) -> bool:
     width, height = box[2] - box[0], box[3] - box[1]
     if max(width / height, height / width) >= RULE_ASPECT:
         return True
-    crop = ink.crop(_pixels(box, ink.size)).convert("F")
+    crop = ink.crop(pixel_box(box, ink.size)).convert("F")
     rows = array("f", crop.resize((1, crop.height), Image.Resampling.BOX).tobytes())
     ordered = sorted(rows, reverse=True)
     total = sum(ordered)
@@ -750,7 +743,7 @@ def _is_rule(ink: Image.Image, box: BBox) -> bool:
 
 def _straight(ink: Image.Image, box: BBox) -> float:
     """The share of the box's ink in horizontal or vertical runs of at least RULE_RUN pixels."""
-    crop = ink.crop(_pixels(box, ink.size))
+    crop = ink.crop(pixel_box(box, ink.size))
     total = crop.histogram()[255]
     if not total:
         return 0.0

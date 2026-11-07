@@ -39,6 +39,7 @@ from reflow import cachedir, identity, pipeline, stagecache
 from reflow.ingest.ocr import LANGS_DEFAULT, make_runner
 from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, PAGES_DIR, WORKING_PDF
 from reflow.pipeline import Model
+from reflow.provenance import read_json
 from reflow.render.pages import page_filename
 from reflow.run import RENDER, Options, Progress, Run, RunState, Workers
 
@@ -144,10 +145,7 @@ def _record(identity: Identity, model_digest: str, opts: Options) -> str:
 
 def read_record(folder: Path) -> dict | None:
     """folder/BUILD_JSON as a dict, or None when it is absent, unreadable or not this schema."""
-    try:
-        value = json.loads((folder / BUILD_JSON).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    value = read_json(folder / BUILD_JSON)
     return value if isinstance(value, dict) and value.get("schema") == SCHEMA else None
 
 

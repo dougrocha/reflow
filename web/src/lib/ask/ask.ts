@@ -87,7 +87,8 @@ const abandoned = new WeakSet<AskResult>();
 
 const fail = (why: ErrorReason): AskResult => ({ kind: "error", why });
 
-const cleanQuestion = (q: unknown): string =>
+/** The question as asked, with each run of whitespace as one space and trimmed; "" for a non-string. */
+export const cleanQuestion = (q: unknown): string =>
   typeof q === "string" ? q.replace(/\s+/g, " ").trim() : "";
 
 const foldQuestion = (q: string): string => q.normalize("NFKC").toLowerCase();

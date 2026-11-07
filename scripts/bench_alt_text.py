@@ -27,7 +27,6 @@ import csv
 import hashlib
 import json
 import random
-import shutil
 import statistics
 import sys
 import time
@@ -39,6 +38,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 from benchlib import (  # noqa: E402
     GpuSampler,
+    fresh_route,
     gpu_processes,
     idle_mib,
     ollama_host,
@@ -46,7 +46,6 @@ from benchlib import (  # noqa: E402
     ollama_loaded,
     ollama_stop,
     percentile,
-    route_dir,
     track_usage,
 )
 
@@ -80,13 +79,7 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
     kind, _, tag = route.partition(":")
     if kind not in ("local", "ollama") or (kind == "ollama") != bool(tag):
         raise SystemExit("ROUTE is local or ollama:TAG")
-    base = route_dir(work, route)
-    if base.exists():
-        shutil.rmtree(base)
-    base.mkdir(parents=True)
-    record: dict = {"route": route, "gpu_processes_before": gpu_processes(),
-                    "started": time.strftime("%Y-%m-%d %H:%M:%S")}
-    print(f"{route}: GPU processes before: {record['gpu_processes_before']}", flush=True)
+    base, record = fresh_route(work, route)
 
     calls: list[dict] = []
     current = {"doc": ""}

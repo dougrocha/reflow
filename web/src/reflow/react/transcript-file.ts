@@ -2,13 +2,9 @@
 // on demand (import() from DocumentViewer): most readers never download or print.
 
 import { resolve, type Manifest } from "../core";
+import { escapeHtml } from "@/lib/format";
 import { pageText } from "@/lib/pages";
 import { fillMarkup, type TypedValues } from "./form-values";
-
-/** Text made safe to put between HTML tags or in a double-quoted attribute. */
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
-}
 
 /**
  * Every page's HTML in a single document with the stylesheet inlined. (The printable

@@ -306,6 +306,12 @@ def is_model_text(node: Node) -> bool:
     return is_ai_draft(node) or node.attrs.get("reviewed") is False
 
 
+def is_ocr(node: Node) -> bool:
+    """Whether OCR read the node's text: text_evidence.flag_ocr_marks writes `attrs["ocr"]` on
+    every OCR-origin node, whatever its engine, and a heuristic OCR node is Source.OCR as well."""
+    return "ocr" in node.attrs or node.source == Source.OCR
+
+
 NodeAttrs = TypedDict("NodeAttrs", {
     "alt": str,
     "alt-source": str,

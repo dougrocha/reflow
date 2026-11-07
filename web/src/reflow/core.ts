@@ -4,6 +4,7 @@
 
 import { MANIFEST_SCHEMA, type ManifestChunk, type PublishedManifest, type TocItem } from "./manifest.gen";
 import { validate } from "./schema";
+import { pageImagePath } from "@/lib/pages";
 
 // manifest.json's own types are generated from schema/manifest.schema.json (manifest.gen.ts).
 // The types below are the document as the viewer reads it: normalizeManifest expands the
@@ -103,7 +104,7 @@ export function normalizeManifest(raw: unknown): Manifest {
       label: override.label ?? String(n + m.labelOffset),
       width: override.w ?? m.pageSize[0],
       height: override.h ?? m.pageSize[1],
-      image: m.imageWidths ? `pages/${String(n).padStart(4, "0")}.webp` : null,
+      image: m.imageWidths ? pageImagePath(n) : null,
       chunk: chunkFor.get(n) ?? "",
       text: { chars: count(chars), blocks: count(blocks), lines: count(lines) },
     });

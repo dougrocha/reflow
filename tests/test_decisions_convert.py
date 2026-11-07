@@ -20,8 +20,8 @@ from reflow.cli import app
 from reflow.convert import convert, convert_many
 from reflow.names import DECISIONS_LEDGER, PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON
 from reflow.run import Options
+from testkit import ocr_available, walk_json
 
-NOW = "2026-10-28T09:14:03Z"
 ENGLISH = ("the and of to is are with for that this from which have has were was be it a in "
            "on as by an at or not but all can their there would about more other into than "
            ).split() * 3
@@ -37,10 +37,6 @@ def spanish_pdf(path: Path, title: str = "Annual report") -> Path:
         pdf.docinfo["/Title"] = title
         pdf.save(path)
     return path
-
-
-def record(sha: str, kind: str, **fields) -> dict:
-    return {"v": 1, "id": kit.mint_id(), "at": NOW, "pdf": sha, "kind": kind, **fields}
 
 
 def sha_of(out: Path) -> str:
@@ -120,7 +116,7 @@ def test_a_dismissed_warning_is_gone_from_review_json_and_listed_in_the_ledger(t
     convert(pdf, first, page_images=False)
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "a")
-    kit.append(path, record(sha_of(first), "dismiss", findings=[language_finding(first)]))
+    kit.append(path, kit.record(sha_of(first), "dismiss", findings=[language_finding(first)]))
 
     out = tmp_path / "out"
     summary = convert(pdf, out, page_images=False, decisions=path)
@@ -139,20 +135,14 @@ def test_the_pass_runs_after_the_queue_is_scored_and_before_it_is_built(tmp_path
     pdf = spanish_pdf(tmp_path / "a.pdf")
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "a")
-    kit.append(path, record("f" * 64, "dismiss", findings=["e" * 16]))
+    kit.append(path, kit.record("f" * 64, "dismiss", findings=["e" * 16]))
     out = tmp_path / "out"
     convert(pdf, out, page_images=False, decisions=path)
     review = json.loads((out / "review.json").read_text())
     assert "decisions-other-pdf" in [i["warn"] for i in review]
     doc = json.loads((out / "document.json").read_text())
     assert all(any(f["code"] == "prior" for f in n.get("facts", []))
-               for n in _walk(doc["root"]) if n["role"] != "doc")
-
-
-def _walk(node):
-    yield node
-    for child in node.get("children", []):
-        yield from _walk(child)
+               for n in walk_json(doc["root"]) if n["role"] != "doc")
 
 
 def test_the_cli_prints_the_decisions_line_beside_the_review_line(tmp_path):
@@ -161,8 +151,8 @@ def test_the_cli_prints_the_decisions_line_beside_the_review_line(tmp_path):
     convert(pdf, first, page_images=False)
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "a")
-    kit.append(path, record(sha_of(first), "dismiss", findings=[language_finding(first)]))
-    kit.append(path, record("f" * 64, "dismiss", findings=["e" * 16]))
+    kit.append(path, kit.record(sha_of(first), "dismiss", findings=[language_finding(first)]))
+    kit.append(path, kit.record("f" * 64, "dismiss", findings=["e" * 16]))
     result = CliRunner().invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "out"),
                                       "--no-page-images", "--decisions", str(path)])
     assert result.exit_code == 0, result.output
@@ -188,7 +178,7 @@ def test_convert_many_reads_one_store_per_output_folder(tmp_path, isolate):
     stores.mkdir()
     # only the document in out-a has a store, and it dismisses its language warning
     kit.new_store(stores / "out-a.jsonl", "a")
-    kit.append(stores / "out-a.jsonl", record(sha_of(firsts[0]), "dismiss",
+    kit.append(stores / "out-a.jsonl", kit.record(sha_of(firsts[0]), "dismiss",
                                               findings=[language_finding(firsts[0])]))
     outs = [tmp_path / "out-a", tmp_path / "out-b"]
     results = convert_many(list(zip(pdfs, outs)), jobs=1, isolate=isolate, page_images=False,
@@ -223,7 +213,7 @@ def test_the_stores_proposal_decision_applies_and_wins_over_the_carried_one(tmp_
             demote["document_text"]))}))
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "report")
-    kit.append(path, record(sha, "proposal", proposal=demote["id"], verdict="accept",
+    kit.append(path, kit.record(sha, "proposal", proposal=demote["id"], verdict="accept",
                             text=demote["document_text"]))
     convert(pdf, out, page_images=False, assist_page_vision=True, decisions=path)
     status = {p["id"]: p["status"]
@@ -243,7 +233,7 @@ def test_a_proposal_decision_made_on_another_pdf_does_not_apply(tmp_path):
                   if p["change"] == "demote-heading" and p["text"] == "Findings")
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "report")
-    kit.append(path, record("f" * 64, "proposal", proposal=demote["id"], verdict="accept",
+    kit.append(path, kit.record("f" * 64, "proposal", proposal=demote["id"], verdict="accept",
                             text=demote["document_text"]))
     convert(pdf, out, page_images=False, assist_page_vision=True, decisions=path)
     status = {p["id"]: p["status"]
@@ -262,10 +252,10 @@ def test_a_reviewers_name_in_the_store_reaches_no_published_file(tmp_path):
     convert(pdf, first, page_images=False)
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "a")
-    kit.append(path, record(sha_of(first), "dismiss", findings=[language_finding(first)],
+    kit.append(path, kit.record(sha_of(first), "dismiss", findings=[language_finding(first)],
                             by="doug@example.com", email="doug@example.com"))
-    kit.append(path, record("f" * 64, "dismiss", findings=["e" * 16], by="doug@example.com"))
-    future = record(sha_of(first), "future", by="doug@example.com")
+    kit.append(path, kit.record("f" * 64, "dismiss", findings=["e" * 16], by="doug@example.com"))
+    future = kit.record(sha_of(first), "future", by="doug@example.com")
     future["v"] = 2
     kit.append(path, future)
     out = tmp_path / "out"
@@ -283,13 +273,8 @@ def test_a_reviewers_name_in_the_store_reaches_no_published_file(tmp_path):
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
 
-def _ocr_available() -> bool:
-    from reflow.ingest.ocr import make_runner
-    return make_runner("auto") is not None
-
-
 @pytest.mark.pages
-@pytest.mark.skipif(not _ocr_available(), reason="No OCR runner (xfail_without_ocr in the page specs)")
+@pytest.mark.skipif(not ocr_available(), reason="No OCR runner (xfail_without_ocr in the page specs)")
 def test_a_scanned_page_takes_a_correction_a_kept_reading_and_a_dismissal(tmp_path):
     """samples/scan.pdf has no OCR suggestion, so the decisions answer words its OCR graded as
     doubtful (a doubt mark is a span reflow itself flagged): one corrected, one kept."""
@@ -307,7 +292,7 @@ def test_a_scanned_page_takes_a_correction_a_kept_reading_and_a_dismissal(tmp_pa
     def target(node, mark, kind, **extra):
         text = node.text
         before, after = text[max(0, mark.start - 20):mark.start], text[mark.end:mark.end + 20]
-        body = record(sha, kind, target={"anchor": anchors.anchor_of(node).to_dict(), "range": {
+        body = kit.record(sha, kind, target={"anchor": anchors.anchor_of(node).to_dict(), "range": {
             "was": mark.text, "before": before, "after": after, "rule": "ocr-doubt"}}, **extra)
         parsed = dec.parse_record(body)
         return body if isinstance(da.match(doc, parsed), da.Target) else None
@@ -336,7 +321,7 @@ def test_a_scanned_page_takes_a_correction_a_kept_reading_and_a_dismissal(tmp_pa
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "scan")
     for body in (correction, keep_body,
-                 record(sha, "dismiss", findings=[language["findings"][0]["id"]])):
+                 kit.record(sha, "dismiss", findings=[language["findings"][0]["id"]])):
         kit.append(path, body)
 
     out = tmp_path / "out"
@@ -375,8 +360,8 @@ def test_jobs_2_with_a_decisions_file_publishes_what_jobs_1_publishes(tmp_path):
     node = next(i for i in items if i.get("anchor"))
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "fw9")
-    kit.append(path, record(sha_of(first), "dismiss", findings=[warning]))
-    kit.append(path, record(sha_of(first), "keep", target={
+    kit.append(path, kit.record(sha_of(first), "dismiss", findings=[warning]))
+    kit.append(path, kit.record(sha_of(first), "keep", target={
         "anchor": node["anchor"], "range": {"was": "zz", "before": "", "after": "", "rule": "x"}}))
 
     convert(pdf, tmp_path / "one", page_images=False, jobs=1, decisions=path)

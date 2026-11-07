@@ -2,6 +2,7 @@
 
 import { stat as fsStat, readFile } from "node:fs/promises";
 import { ASK_QUOTE_CHARS, type Evidence } from "@/lib/ask-contract";
+import { isFiniteNumber } from "@/lib/guards";
 import { DATA_ROOT, docSlug } from "@/lib/docs-data";
 import { passagesPath } from "@/lib/published";
 
@@ -130,9 +131,6 @@ function fail(line: number, why: string): never {
 
 const KINDS: ReadonlySet<string> = new Set(["p", "li", "cap", "tbl", "fig", "h"]);
 
-function isNum(x: unknown): x is number {
-  return typeof x === "number" && Number.isFinite(x);
-}
 
 function parseHeader(line: string): { version: string; pages: Size[] } {
   let h: unknown;
@@ -146,7 +144,7 @@ function parseHeader(line: string): { version: string; pages: Size[] } {
   if (typeof o.v !== "string") return fail(1, "missing v");
   if (!Array.isArray(o.pages)) return fail(1, "missing pages");
   const pages = o.pages.map((p): Size => {
-    if (!Array.isArray(p) || p.length < 2 || !isNum(p[0]) || !isNum(p[1])) return fail(1, "bad page size");
+    if (!Array.isArray(p) || p.length < 2 || !isFiniteNumber(p[0]) || !isFiniteNumber(p[1])) return fail(1, "bad page size");
     return [p[0], p[1]];
   });
   return { version: o.v, pages };
@@ -163,7 +161,7 @@ function parsePassage(line: string, no: number, order: number, pageCount: number
   const { id, n, b, k, t, h, c, u } = r;
   if (typeof id !== "string" || !id) return fail(no, "bad id");
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > pageCount) return fail(no, "bad page");
-  if (!Array.isArray(b) || b.length !== 4 || !b.every(isNum)) return fail(no, "bad bbox");
+  if (!Array.isArray(b) || b.length !== 4 || !b.every(isFiniteNumber)) return fail(no, "bad bbox");
   if (typeof k !== "string" || !KINDS.has(k)) return fail(no, "bad kind");
   if (typeof t !== "string") return fail(no, "bad text");
   const doubt = u === undefined ? undefined : doubtRanges(u, t);

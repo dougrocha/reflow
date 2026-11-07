@@ -1,4 +1,5 @@
 import { fetchJson, type Answer } from "../fetch-json";
+import { plural } from "../format";
 import type { ReviewFinding, ReviewItem, OcrSuggestion } from "../review";
 import type { DecisionView } from "./status";
 import type { Anchor } from "./types";
@@ -32,7 +33,7 @@ export function changesNextBuild(decisions: DecisionView[]): number {
 /** "3 decisions will apply at the next build", or null for none. */
 export function pendingLine(n: number): string | null {
   if (n <= 0) return null;
-  return `${n} ${n === 1 ? "decision" : "decisions"} will apply at the next build`;
+  return `${plural(n, "decision")} will apply at the next build`;
 }
 
 const REASONS: Record<string, string> = {

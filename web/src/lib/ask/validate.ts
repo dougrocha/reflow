@@ -1,6 +1,7 @@
 // The citation check: accept a reply only if what it cites is really in the offered passages.
 
 import { ASK_ANSWER_CHARS, ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
+import { isRecord } from "@/lib/guards";
 import type { Passage } from "./corpus";
 import type { Label } from "./prompt";
 import { asciiDigits, locateQuote, numbersIn } from "./quote";
@@ -32,7 +33,7 @@ function firstJsonObject(raw: string): Record<string, unknown> | null {
       else if (c === "}" && --depth === 0) {
         try {
           const v: unknown = JSON.parse(raw.slice(start, i + 1));
-          if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+          if (isRecord(v)) return v;
         } catch {
           // not JSON; try the next opening brace
         }

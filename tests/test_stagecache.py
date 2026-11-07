@@ -10,14 +10,7 @@ from conftest import extract_cached
 from reflow import identity, stagecache
 from reflow.ingest.ocr import OcrPage, OcrPlan
 from reflow.stagecache import CachedRunner
-
-
-def _pdf(path: Path, pages: int = 1) -> Path:
-    with pikepdf.new() as pdf:
-        for _ in range(pages):
-            pdf.add_blank_page()
-        pdf.save(path)
-    return path
+from testkit import blank_pdf
 
 
 class FakeRunner:
@@ -32,14 +25,14 @@ class FakeRunner:
 
     def run(self, src, dst, plan, langs, evidence) -> None:
         self.calls += 1
-        _pdf(Path(dst), 2)
+        blank_pdf(Path(dst), 2)
         for n in plan.pages:   # word evidence, as the grading plugin leaves it
             (Path(evidence) / f"{n}.json").write_text(f'{{"page": {n}, "run": {self.calls}}}')
 
 
 def test_extract_is_keyed_by_the_working_copy_it_parsed(tmp_path):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    working = _pdf(tmp_path / "working.pdf")
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    working = blank_pdf(tmp_path / "working.pdf")
     assert extract_cached(root, pdf, working)[1] is False
     assert extract_cached(root, pdf, working)[1] is True
     restored = tmp_path / "restored.pdf"   # from the ingest or OCR entry: the same bytes
@@ -48,12 +41,12 @@ def test_extract_is_keyed_by_the_working_copy_it_parsed(tmp_path):
     redone = tmp_path / "redone.pdf"       # OCR or qpdf run again: other bytes
     redone.write_bytes(working.read_bytes() + b"\n% another run\n")
     assert extract_cached(root, pdf, redone)[1] is False
-    other = _pdf(tmp_path / "b.pdf", 2)
+    other = blank_pdf(tmp_path / "b.pdf", 2)
     assert extract_cached(root, other, working)[1] is False   # other source PDF
 
 
 def test_extract_invalidated_by_extract_code(tmp_path, monkeypatch):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
     monkeypatch.setattr(stagecache, "code_hash", lambda entries, root=None: "changed")
     assert extract_cached(root, pdf, pdf)[1] is False
@@ -66,7 +59,7 @@ def _extract_entry(root: Path) -> Path:
 
 
 def test_corrupt_extract_entry_is_ignored(tmp_path):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
     entry = _extract_entry(root)
     entry.write_bytes(entry.read_bytes()[:5])   # truncated
@@ -77,7 +70,7 @@ def test_corrupt_extract_entry_is_ignored(tmp_path):
 
 
 def test_partial_temp_files_are_not_entries(tmp_path):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
     entry = _extract_entry(root)
     assert not [p for p in entry.parent.iterdir() if p.name.startswith(".") and p.suffix != ".lock"]
@@ -93,7 +86,7 @@ def _evidence(tmp_path, name):
 
 
 def test_ocr_runner_hit_and_corrupt_entry(tmp_path):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     inner = FakeRunner()
     runner = CachedRunner(inner, root, pdf)
     runner.run(pdf, tmp_path / "o1.pdf", PLAN, ("eng",), _evidence(tmp_path, "e1"))
@@ -112,7 +105,7 @@ def test_ocr_runner_hit_and_corrupt_entry(tmp_path):
 
 
 def test_an_ocr_hit_restores_the_pdf_and_its_word_evidence(tmp_path):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     inner = FakeRunner()
     runner = CachedRunner(inner, root, pdf)
     cold, warm = tmp_path / "cold", tmp_path / "warm"
@@ -133,7 +126,7 @@ def test_an_ocr_hit_restores_the_pdf_and_its_word_evidence(tmp_path):
 
 
 def test_the_ocr_key_changes_with_a_page_s_mode_or_reason(tmp_path):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     inner = FakeRunner()
     runner = CachedRunner(inner, root, pdf)
     band = OcrPlan({1: OcrPage("textless-band", "redo", ((0, 10, 612, 200),))})
@@ -252,7 +245,7 @@ def test_page_reader_shares_pages_between_tags_and_links_and_caches(tmp_path, mo
 
 
 def test_extract_invalidated_by_a_package_upgrade(tmp_path, monkeypatch):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
     monkeypatch.setattr(identity, "tool_key", lambda: "pdfminer.six=newer")
     assert extract_cached(root, pdf, pdf)[1] is False

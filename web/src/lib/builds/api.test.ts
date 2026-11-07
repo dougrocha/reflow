@@ -125,8 +125,14 @@ describe("request checks", () => {
     expect((await post([])).status).toBe(400);
     expect((await post({})).status).toBe(400);
     expect((await post({ slug: 5 })).status).toBe(400);
-    expect((await post({ slug: "fw9", pad: "x".repeat(2_000) })).status).toBe(400);
-    expect((await post({ slug: "fw9" }, { "content-length": "999999" })).status).toBe(400);
+    expect(await store.snapshot()).toEqual({ active: [], recent: [] });
+  });
+
+  test("a body over the 1,000-byte cap is 413, by its length or by its Content-Length", async () => {
+    const big = await post({ slug: "fw9", pad: "x".repeat(2_000) });
+    expect(big.status).toBe(413);
+    expect(await big.text()).toContain("too big");
+    expect((await post({ slug: "fw9" }, { "content-length": "999999" })).status).toBe(413);
     expect(await store.snapshot()).toEqual({ active: [], recent: [] });
   });
 

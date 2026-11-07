@@ -15,6 +15,7 @@ from PIL import Image
 from conftest import make_pdf
 from reflow.analyze import ask, vision
 from reflow.analyze.vision import ProviderError, ProviderUnavailable, Reply
+from testkit import FakeHttp
 
 BOX = (0, 0, 1, 1)
 
@@ -47,19 +48,6 @@ class Pick(ask.Question):
 
 
 QUESTION = Pick(1, "n1")
-
-
-class FakeHttp:
-    """Stands in for urllib.request.urlopen: records the request, returns or raises."""
-
-    def __init__(self, reply=None, error=None):
-        self.reply, self.error, self.requests = reply, error, []
-
-    def __call__(self, request, timeout=None):
-        self.requests.append(request)
-        if self.error:
-            raise self.error
-        return io.BytesIO(json.dumps(self.reply).encode())
 
 
 def chat(content, **more):
