@@ -17,14 +17,13 @@ words, and an ungraded line falls back to the lexical OCR gate (text_quality).
 from __future__ import annotations
 
 import statistics
-import unicodedata
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from reflow import geometry
 from reflow.pdfobjects import layer_word_chars, layer_words, to_top_left
-from reflow.ingest.ocr_trust import Grade, PageGrade, SidecarRead
+from reflow.ingest.ocr_trust import Grade, PageGrade, SidecarRead, compact_nfkc
 from reflow.model import BBox
 
 if TYPE_CHECKING:
@@ -75,12 +74,6 @@ class PageWords:
         return tuple(w for w in self.words if w.grade is Grade.UNREAD)
 
 
-def _fold(text: str) -> str:
-    """Text compared without whitespace and in NFKC: Tesseract writes a ligature ("ﬂ") that the
-    text layer reads back as its letters."""
-    return "".join(unicodedata.normalize("NFKC", text).split())
-
-
 def same_place(word: BBox, layer: BBox) -> bool:
     """Whether a graded word and a text-layer word are one word on the page: their horizontal
     extents overlap by MATCH_IOU (intersection over union), and their vertical extents by half
@@ -108,7 +101,7 @@ def _centre_line(box: BBox, text: str, lines: Sequence[Line]) -> int | None:
         if not line.ocr:
             continue
         if geometry.centre_in(box, line.bbox):
-            if text in _fold(line.text):
+            if text in compact_nfkc(line.text):
                 return i
             around = i if around is None else around
             continue
@@ -132,7 +125,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
                    round(w.box[2] * sx, 2), round(w.box[3] * sy, 2))) for w in grade.words]
     layer: dict[str, list[BBox]] = {}
     for text, box in layer_words(page):
-        layer.setdefault(_fold(text), []).append(box)
+        layer.setdefault(compact_nfkc(text), []).append(box)
     matched: set[int] = set()
     unmatched: list[BBox] = []
     kept = 0
@@ -140,7 +133,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
         if not w.layer_text:
             continue
         kept += 1
-        if any(same_place(box, other) for other in layer.get(_fold(w.layer_text or w.text), ())):
+        if any(same_place(box, other) for other in layer.get(compact_nfkc(w.layer_text or w.text), ())):
             matched.add(i)
         else:
             unmatched.append(box)
@@ -156,7 +149,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
     remnant = {line for line, dropped in alnum.items() if sum(dropped) >= REMNANT * len(dropped)}
     words = []
     for i, (w, box) in enumerate(placed):
-        at = (_centre_line(box, _fold(w.layer_text or w.text), lines)
+        at = (_centre_line(box, compact_nfkc(w.layer_text or w.text), lines)
               if lines is not None and i in matched else None)
         words.append(GradedWord(
             bbox=box, text=w.text, layer_text=w.layer_text, conf=w.conf, grade=w.grade, pen=w.pen,

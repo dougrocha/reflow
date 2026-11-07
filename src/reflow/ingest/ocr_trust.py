@@ -455,9 +455,14 @@ LAYER_SHARE = 0.5     # a layer word and an OCR word are one when they share thi
 ALIKE_CHARS = 4       # see _alike: shorter words must agree exactly
 
 
+def compact_nfkc(text: str) -> str:
+    """Text compared without whitespace and in NFKC: Tesseract writes a ligature ("ﬂ") that the
+    text layer reads back as its letters."""
+    return "".join(unicodedata.normalize("NFKC", text).split())
+
+
 def _same_text(a: str, b: str) -> bool:
-    return "".join(unicodedata.normalize("NFKC", a).split()) == \
-        "".join(unicodedata.normalize("NFKC", b).split())
+    return compact_nfkc(a) == compact_nfkc(b)
 
 
 def _shared(a: Sequence[float], b: Sequence[float]) -> float:
