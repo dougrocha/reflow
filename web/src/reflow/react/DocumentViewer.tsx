@@ -17,7 +17,7 @@ import { highlightedInTranscript, notInTranscript, shownOnPage } from "./ask-cop
 import type { AskFocusRequest } from "./AskSection";
 import { useSidebarSections } from "./sidebar-sections";
 import { findSpot, focusWhenPossible, spotOf, type FocusSpot } from "./sidebar-focus";
-import { shortcutFor } from "./shortcuts";
+import { shortcutFor, typingIn } from "./shortcuts";
 import { trackReadingPage } from "./page-at-line";
 import { record, type TypedValues } from "./form-values";
 import { Sidebar, sidebarLabel } from "./ViewerSidebar";
@@ -766,9 +766,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       const shortcut = shortcutFor(e);
       if (!shortcut || !manifest || helpOpen) return;
       if (contentsOpen && shortcut.id !== "ask" && shortcut.id !== "answer" && shortcut.id !== "outline") return;
-      const t = e.target as HTMLElement | null;
-      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-      if (typing && !shortcut.inFields) return;
+      if (typingIn(e.target) && !shortcut.inFields) return;
       e.preventDefault();
       switch (shortcut.id) {
         case "view":
