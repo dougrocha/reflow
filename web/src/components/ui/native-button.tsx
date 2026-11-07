@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import type { VariantProps } from "class-variance-authority";
+import type { VariantProps } from "@/lib/variants";
 import { buttonVariants } from "./button-variants";
 
 export function Button({ className, variant, size, type = "button", ...props }:

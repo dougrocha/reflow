@@ -6,7 +6,7 @@ record with the inputs a rebuild in this checkout would use, and says whether th
 current, stale, missing or unverifiable, and why. docs/provenance.md describes the workflow.
 
 A record holds:
-  * source: the digest of every file in the reflow package that ran (code, templates and viewer
+  * source: the digest of every file in the reflow package that ran (code and viewer
     assets; bytecode caches skipped). This is the page-check cache's code hash, so an uncommitted
     edit counts as much as a commit. The record also keeps each file's hash, to name the files
     that changed, and the git commit and uncommitted files, which describe the build but decide
