@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 from markupsafe import escape
 
 from reflow.analyze.sections import heading_of
-from reflow.model import HEADING_LEVEL, Document, Node, PageInfo, Role
+from reflow.model import HEADING_LEVEL, Document, Node, PageInfo, Role, is_ocr
 from reflow.names import CHUNKS_DIR, PAGES_DIR
-from reflow.render.html import NodeRenderer, field_source, is_ocr
+from reflow.render.html import NodeRenderer, field_source
 from reflow.render.links import PAGE_LINK, attribute
 from reflow.render.pagenames import page_text
 from reflow.render.pages import page_filename

@@ -37,7 +37,7 @@ from reflow.analyze.constants import CALLOUT_LABEL, DOCLING_TITLE_SIZE
 from reflow.analyze.headings import demote, is_numbered_heading, is_section_heading
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
-from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_ROLES, Node, Role, SUBHEADING_ROLES, Source
+from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_ROLES, Node, Role, SUBHEADING_ROLES, Source, is_ocr
 from reflow.text_quality import node_gate, ocr_gate, ocr_noise_reason, squash
 
 MIN_LETTER_SHARE = 0.6
@@ -170,15 +170,9 @@ def _errors(node: Node) -> int:
     return int(node.attrs.get("unicode_errors", 0) or 0)
 
 
-def _ocr(node: Node) -> bool:
-    """Whether OCR read the node: text_evidence.flag_ocr_marks wrote `attrs["ocr"]` on every
-    OCR-origin node, whatever its engine; a heuristic OCR node is Source.OCR as well."""
-    return "ocr" in node.attrs or node.source == Source.OCR
-
-
 def _node_line(node: Node) -> TitleLine:
     gate = node_gate(node) or ("low-confidence heading" if node.confidence < 0.5 else None)
-    return TitleLine(node.page, node.bbox, (node.text or "").strip(), _ocr(node), gate)
+    return TitleLine(node.page, node.bbox, (node.text or "").strip(), is_ocr(node), gate)
 
 
 def _heading_candidate(node: Node, origin: str, lead: Node | None = None) -> Candidate:
@@ -189,7 +183,7 @@ def _heading_candidate(node: Node, origin: str, lead: Node | None = None) -> Can
     lines = tuple(_node_line(n) for n in parts)
     text = " ".join(line.text for line in lines)
     return Candidate(text, origin, node.page, node.attrs.get("font_size"),
-                     sum(_errors(n) for n in parts), any(_ocr(n) for n in parts),
+                     sum(_errors(n) for n in parts), any(is_ocr(n) for n in parts),
                      min(n.confidence for n in parts), lines[0].text if lead is not None else None,
                      lines, None, parts, next((l.gate for l in lines if l.gate), None))
 
