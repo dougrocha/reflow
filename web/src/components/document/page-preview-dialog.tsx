@@ -8,6 +8,7 @@ import { issueType, reviewBoxes, type ReviewItem } from "@/lib/review";
 import { pageImagePath, pageText } from "@/lib/pages";
 import { pageImageSet } from "@/reflow/core";
 import type { PageImages } from "@/lib/docs-data";
+import { boxPercent } from "@/lib/source-region";
 import { cn } from "@/lib/utils";
 import { docBase, itemUrl, viewerUrl } from "@/lib/urls";
 
@@ -58,7 +59,6 @@ export function PagePreviewDialog({
         <img {...image} sizes={DIALOG_IMAGE_SIZES} alt={`Page ${page} of ${title}`} className="block h-auto w-full" />
         {width && height
           ? samePage.flatMap((flag) => reviewBoxes(flag).map((box, n) => {
-              const [x0, top, x1, bottom] = box;
               const selected = flag.id === item.id;
               return (
                 <div
@@ -71,12 +71,7 @@ export function PagePreviewDialog({
                         : "absolute border-[3px] border-severity-warning bg-severity-warning/15"
                       : "absolute border-2 border-dashed border-[#525252]"
                   }
-                  style={{
-                    left: `${(x0 / width) * 100}%`,
-                    top: `${(top / height) * 100}%`,
-                    width: `${((x1 - x0) / width) * 100}%`,
-                    height: `${((bottom - top) / height) * 100}%`,
-                  }}
+                  style={boxPercent(box, width, height)}
                 />
               );
             }))
