@@ -9,7 +9,7 @@ import {
   perThousandLabel, polishCostLine, polishLine, providerLabel, usedAi, type BuildInfo, type DirectRun,
   type PolishRun,
 } from "@/lib/build-info";
-import { secondsLabel } from "@/lib/format";
+import { plural, secondsLabel } from "@/lib/format";
 import { variantOf } from "@/pipelines";
 
 /** "2026-11-04 20:14 UTC": the same on the server and in the browser. */
@@ -129,7 +129,7 @@ export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slu
         ) : "None drafted: figures without alt text go to review"}
       </Row>
       <Row term="Review">
-        {build.decisionsApplied ? `${build.decisionsApplied} reviewer decision${build.decisionsApplied === 1 ? "" : "s"} applied` : "No reviewer decisions applied"}
+        {build.decisionsApplied ? `${plural(build.decisionsApplied, "reviewer decision")} applied` : "No reviewer decisions applied"}
       </Row>
       <Row term="Converter">
         {build.converter ? <code className="type-mono">{commitLabel(build.converter)}</code> : "Unknown commit"}

@@ -46,6 +46,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ask } from "@/lib/ask";
 import { dataRoot } from "@/lib/paths";
+import { plural } from "@/lib/format";
 import { passagesPath } from "@/lib/published";
 // eslint-disable-next-line no-restricted-imports -- the eval needs corpus.retrieve and parseCorpus, which the public surface lacks
 import { loadCorpus, parseCorpus } from "@/lib/ask/corpus";
@@ -321,7 +322,7 @@ function freshEnough(): boolean {
   }
   const behind = freshness.filter((v) => v.status !== "current");
   if (behind.length === 0) return true;
-  console.error(`${allowStale ? "warning: measuring" : "refusing to measure"} ${behind.length} document${behind.length === 1 ? "" : "s"} that ${behind.length === 1 ? "is" : "are"} not current here:`);
+  console.error(`${allowStale ? "warning: measuring" : "refusing to measure"} ${plural(behind.length, "document")} that ${behind.length === 1 ? "is" : "are"} not current here:`);
   console.error(formatVerdicts(behind));
   console.error(`Rebuild them here: bun run docs:build --stale ${behind.map((v) => v.slug).join(" ")}${allowStale ? "" : "   (or pass --allow-stale)"}\n`);
   return allowStale;
