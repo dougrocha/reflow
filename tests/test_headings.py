@@ -1030,3 +1030,15 @@ def test_body_text_beside_a_numbered_heading_is_not_flagged():
     blocks = [sec1, sentence, sec4]
     nodes = [_node(sec1, Role.H3), _node(sentence, Role.P), _node(sec4, Role.H3)]
     assert demoted_by_twin(blocks, nodes, 11.0) == []
+
+
+def test_a_continued_label_beside_a_heading_is_not_flagged():
+    """A directory: bold "Cardiology (continued)" level with a heading in the next column, and
+    "Dermatology" below at its left edge. A "(continued)" heading is kept as a context
+    paragraph without its twin too."""
+    cardiology = _entry(36, 100, "Cardiology (continued)")
+    medicine = _entry(215, 100, "Internal Medicine and Pediatrics", lines=2)
+    dermatology = _entry(36, 400, "Dermatology")
+    blocks = [cardiology, medicine, dermatology]
+    nodes = [_node(cardiology, Role.P), _node(medicine, Role.H4), _node(dermatology, Role.H4)]
+    assert demoted_by_twin(blocks, nodes, 11.0) == []
