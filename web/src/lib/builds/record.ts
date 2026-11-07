@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isRecord } from "../guards";
+import { isFiniteNumber, isRecord } from "../guards";
 import { SLUG_RE } from "../../pipelines";
 import { jobsDir, publicationsFile } from "../paths";
 import { JOB_KINDS, JOB_STATES, type JobRecord, type JobState, type Who } from "./view";
@@ -34,7 +34,7 @@ const jobFile = (dir: string, id: string) => join(jobsDir(dir), `${id}.json`);
 const cancelFile = (dir: string, id: string) => join(jobsDir(dir), `${id}.cancel`);
 export const logFile = (dir: string, id: string) => join(jobsDir(dir), `${id}.log`);
 
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const num = (v: unknown): number | null => (isFiniteNumber(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
 /** A record from parsed JSON, or null when it is not one. Unknown fields are dropped. */

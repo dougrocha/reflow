@@ -1,4 +1,4 @@
-import { isRecord } from "../guards";
+import { isFiniteNumber, isRecord } from "../guards";
 import {
   KINDS, MAX_LINE, NO_HEADER, VERSION,
   type Anchor, type Box, type Entry, type Header, type Parsed, type Range, type Snapshot, type StoreRecord,
@@ -32,7 +32,7 @@ function obj(d: Obj, key: string): Obj {
   return v;
 }
 function num(v: unknown): number {
-  if (typeof v !== "number" || !Number.isFinite(v)) throw new Bad("not a finite number");
+  if (!isFiniteNumber(v)) throw new Bad("not a finite number");
   return v;
 }
 
