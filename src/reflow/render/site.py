@@ -17,9 +17,6 @@ import shutil
 from importlib import resources
 from pathlib import Path
 
-from jinja2 import Environment, PackageLoader, select_autoescape
-from markupsafe import Markup
-
 from reflow.analyze.language import (
     document_language,
     ltr_block_language,
@@ -27,17 +24,14 @@ from reflow.analyze.language import (
     second_block_language,
 )
 from reflow.model import Document
-from reflow.names import ASSETS_DIR, CHUNKS_DIR, INDEX_HTML, MANIFEST_JSON, ORIGINAL_PDF, TOC_JSON
+from reflow.names import ASSETS_DIR, CHUNKS_DIR, INDEX_HTML, MANIFEST_JSON, TOC_JSON
 from reflow.render.alt import figure_headings
 from reflow.render.casing import Casing
 from reflow.render.chunks import inline_count, make_chunks, resolve_links
 from reflow.render.html import NodeRenderer
 from reflow.render.manifest import make_manifest
-from reflow.render.pagenames import page_count_text
+from reflow.render.shell import VIEWER_CSS, VIEWER_JS, chunk_page, index_page
 from reflow.render.toc import drop_repeats, nest_toc, toc_entries
-
-VIEWER_CSS = f"{ASSETS_DIR}/viewer.css"
-VIEWER_JS = f"{ASSETS_DIR}/viewer.js"
 
 # Headings up to this level appear in the inline contents; toc.json has all of them.
 TOC_DEPTH = 3
@@ -76,26 +70,19 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     shown = len(inline) == len(toc)
     inline = drop_repeats(inline)  # entries only the depth cut made adjacent
 
-    env = Environment(loader=PackageLoader("reflow.render", "templates"),
-                      autoescape=select_autoescape(["html"]), trim_blocks=True,
-                      lstrip_blocks=True)
-    env.filters["pages"] = page_count_text
-    env.globals.update(viewer_css=VIEWER_CSS, viewer_js=VIEWER_JS, index_html=INDEX_HTML,
-                       toc_json=TOC_JSON)
-    common = dict(title=title, lang=lang, rtl=rtl, page_count=len(doc.pages),
-                  original_pdf=ORIGINAL_PDF, version=version)
+    common = dict(title=title, lang=lang, rtl=rtl, page_count=len(doc.pages), version=version)
 
     (out_dir / CHUNKS_DIR).mkdir(parents=True, exist_ok=True)
     for i, chunk in enumerate(chunks):
-        page = env.get_template("chunk.html").render(
-            **common, chunk=chunk, content=Markup(resolve_links(chunk.html, chunk_of_page)),
+        page = chunk_page(
+            **common, chunk=chunk, content=resolve_links(chunk.html, chunk_of_page),
             prev=chunks[i - 1] if i else None,
             next=chunks[i + 1] if i + 1 < len(chunks) else None)
         (out_dir / chunk.href).write_text(page, encoding="utf-8")
 
-    index = env.get_template("index.html").render(
+    index = index_page(
         **common, chunks=chunks,
-        inlined=[Markup(resolve_links(c.html, chunk_of_page)) for c in chunks[:inlined]],
+        inlined=[resolve_links(c.html, chunk_of_page) for c in chunks[:inlined]],
         toc=nest_toc(inline),
         toc_complete=shown)
     (out_dir / INDEX_HTML).write_text(index, encoding="utf-8")

@@ -331,7 +331,7 @@ def test_an_analysis_or_rendering_edit_keeps_every_stage_s_key(tmp_path):
                     ignore=shutil.ignore_patterns("__pycache__"))
     before = {k: code_hash(stagecache.STAGES[k], copy) for k in READING}
     for name in ("reflow/analyze/headings.py", "reflow/render/html.py", "reflow/convert.py",
-                 "reflow/analyze/engine.py", "reflow/render/templates/index.html"):
+                 "reflow/analyze/engine.py", "reflow/render/shell.py"):
         with (copy / name).open("a") as f:
             f.write("\n# edited\n")
     assert {k: code_hash(stagecache.STAGES[k], copy) for k in READING} == before
@@ -369,7 +369,7 @@ def _copy(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize("name", ["reflow/viewer/viewer.css", "reflow/viewer/transcript.css",
-                                  "reflow/viewer/viewer.js", "reflow/render/templates/chunk.html",
+                                  "reflow/viewer/viewer.js", "reflow/render/shell.py",
                                   "reflow/render/html.py", "reflow/output.py", "reflow/convert.py",
                                   "reflow/render/pages.py"])
 def test_a_render_edit_keeps_the_model_key_and_changes_the_render_key(tmp_path, name):

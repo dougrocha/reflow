@@ -8,7 +8,7 @@ Two identities describe a conversion:
     tool versions, and what the model reads: the source's name and bytes, the options that are
     not render settings, and the OCR runner with its data.
   * the render key: the model key, the code a whole conversion runs (reflow.convert's closure:
-    output, render/, render/templates, viewer/), the render settings (Options fields marked
+    output, render/, viewer/), the render settings (Options fields marked
     RENDER) and the renderer's packages.
 
 With the stage cache on (Options.stage_cache), a conversion records both in BUILD_JSON, beside
