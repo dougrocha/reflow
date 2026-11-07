@@ -231,12 +231,13 @@ async function modelMode(): Promise<number> {
 
 // ---- bench mode -----------------------------------------------------------------------------
 
+const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
+
 /** Build the corpus of one document three times and report size, passages, build time, heap and
  *  the time of a question. Bun's heap, not Node's: the server's own memory is in docs/ask.md. */
 async function benchMode(slug: string): Promise<number> {
   const path = passagesPath(data, slug);
   const text = readFileSync(path, "utf8");
-  const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
   console.log(`${slug}: ${mb(Buffer.byteLength(text))} on disk, ${text.split("\n").length - 2} passages`);
   for (let run = 1; run <= 3; run++) {
     Bun.gc(true);
@@ -264,7 +265,6 @@ async function benchMode(slug: string): Promise<number> {
 /** The embedding side of --bench: embed every passage once (timed, cache rewritten), the cache
  *  size, then the question latency (embedding the question plus the search) warm. */
 async function benchEmbeddings(slug: string, text: string): Promise<void> {
-  const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
   const { model, host } = retrieverConfig;
   const corpus = parseCorpus(slug, text);
   const embed = ollamaEmbedder(host, model);

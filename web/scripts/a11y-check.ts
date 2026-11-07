@@ -40,6 +40,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { SAMPLE_DOCS, type SampleDoc } from "../src/docs";
 import { docBase } from "../src/lib/urls";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
+import { kb } from "./lib/text";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
@@ -274,10 +275,6 @@ async function budgetOf(base: string, doc: SampleDoc) {
   const chunkBytes = await wireBytes(new URL(chunkHref, root).toString());
   const transferBytes = shellBytes + chunkBytes;
   return { transferBytes, shellBytes, chunkBytes, chunkHref, withinBudget: transferBytes < TRANSFER_BUDGET_BYTES };
-}
-
-function kb(n: number) {
-  return `${(n / 1024).toFixed(1)} KB`;
 }
 
 async function main() {
