@@ -324,10 +324,6 @@ def run_model(name: str, specs: list[PageSpec], docs, root: Path, args,
     return score
 
 
-def money(d: float) -> str:
-    return f"${d:.4f}" if d < 1 else f"${d:.2f}"
-
-
 def per_thousand(s: Score) -> str:
     """The row's dollars per 1,000 pages, as the site's "How this transcript was made" gives it:
     two places, or two significant digits under 10 cents."""

@@ -40,7 +40,7 @@ export class FakeProcs implements Procs {
   }
 }
 
-export type FakeChild = Child & { job: JobRecord; exit: (code?: number | null, signal?: string | null) => void };
+type FakeChild = Child & { job: JobRecord; exit: (code?: number | null, signal?: string | null) => void };
 
 /** A Spawn whose children are controlled by the test. Pids count up from 1000. */
 export function fakeSpawn(procs: FakeProcs, opts: { failToStart?: boolean } = {}) {

@@ -39,7 +39,7 @@ const CACHE_SIZE = 200;
 const RETRIEVE_K = 8;
 /** A queued call gives up after this long. With the model's own 120 s limit that bounds a
  *  request at about 250 s, which the route's maxDuration (270) covers. */
-export const QUEUE_WAIT_MS = 130_000;
+const QUEUE_WAIT_MS = 130_000;
 
 let shared: AskDeps | undefined;
 

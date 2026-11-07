@@ -62,7 +62,7 @@ const hexId = (d: Obj, key: string): string => {
   return v;
 };
 
-export function parseHeader(o: Obj): Header | null {
+function parseHeader(o: Obj): Header | null {
   if (o.v !== VERSION || o.kind !== "store") return null;
   try {
     return { id: hex(o, "id", HEX16, 16), slug: str(o, "slug"), created: str(o, "created") };
