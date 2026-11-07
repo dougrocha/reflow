@@ -1,3 +1,6 @@
+/** Resolves after `ms` milliseconds. */
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 /** Polls `url` until it answers with a status `ok` accepts (any below 500 by default) and
  *  resolves. Rejects with `failed()`'s message as soon as that returns one (the server's process
  *  has exited), or when `timeoutMs` passes. */
