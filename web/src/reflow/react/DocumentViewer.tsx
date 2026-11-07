@@ -10,6 +10,7 @@ import { clampPage, pageText } from "@/lib/pages";
 import type { AnswerResult, Evidence } from "@/lib/ask-contract";
 import { sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { matchesMedia, useMediaQuery } from "@/lib/media";
+import { plural } from "@/lib/format";
 import { ViewModeToggle } from "./ViewModeToggle";
 import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
@@ -601,7 +602,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     try {
       const failed = await loadAll();
       say(failed
-        ? `${failed} ${failed === 1 ? "section" : "sections"} could not be loaded. Try again from the page.`
+        ? `${plural(failed, "section")} could not be loaded. Try again from the page.`
         : "The entire document is loaded. Find in page now searches all of it.");
     } finally {
       setLoadingAll(false);
@@ -671,8 +672,8 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
         const report = await fillPdf(await res.arrayBuffer(), fills);
         const blob = new Blob([report.bytes], { type: "application/pdf" });
         const note = [
-          report.skipped.length ? ` ${report.skipped.length} ${report.skipped.length === 1 ? "field was" : "fields were"} left out because the PDF would not take ${report.skipped.length === 1 ? "it" : "them"}.` : "",
-          report.noAppearance.length ? ` ${report.noAppearance.length} ${report.noAppearance.length === 1 ? "value uses" : "values use"} characters the PDF's standard font cannot draw; ${report.noAppearance.length === 1 ? "it is" : "they are"} saved in the form and show in readers that redraw fields, such as Acrobat.` : "",
+          report.skipped.length ? ` ${plural(report.skipped.length, "field was", "fields were")} left out because the PDF would not take ${report.skipped.length === 1 ? "it" : "them"}.` : "",
+          report.noAppearance.length ? ` ${plural(report.noAppearance.length, "value uses", "values use")} characters the PDF's standard font cannot draw; ${report.noAppearance.length === 1 ? "it is" : "they are"} saved in the form and show in readers that redraw fields, such as Acrobat.` : "",
           report.droppedXfa ? " This form's XFA layer was dropped so the filled values show in any PDF reader." : "",
         ].join("");
         if (how === "print") {

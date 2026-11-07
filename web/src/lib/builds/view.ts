@@ -3,6 +3,8 @@
 // imports: the browser uses this file. The job record's types are here for the same reason; the
 // code that reads and writes the record is in record.ts.
 
+import { plural } from "../format";
+
 export const JOB_STATES = ["queued", "running", "done", "failed", "cancelled", "interrupted"] as const;
 export type JobState = (typeof JOB_STATES)[number];
 export type Who = "ui" | "cli";
@@ -215,7 +217,7 @@ export function formatAgo(then: number, now: number): string {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   const d = Math.round(h / 24);
-  return `${d} ${d === 1 ? "day" : "days"} ago`;
+  return `${plural(d, "day")} ago`;
 }
 
 /** What the job does, for the status line: "Building", or "Applying decisions" for a rerender. */
