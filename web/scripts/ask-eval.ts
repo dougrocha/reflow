@@ -54,13 +54,11 @@ import { cacheBytes, cachePaths, embedCorpus, ollamaEmbedder, queryText, readRet
 import type { AskResult } from "@/lib/ask-contract";
 import { GOLDEN, type GoldenSet, type TaggedGolden } from "./ask-golden";
 import { checkFreshness, formatVerdicts, type Verdict as Freshness } from "./freshness";
+import { norm } from "./lib/text";
 
 /** The floors for retrieval mode: a few points under the measured run (recall@1 69/107 = 64.5%, recall@8 103/107 = 96.3%, 2026-11-01, docs/ask.md). */
 const FLOOR_AT_1 = 0.58;
 const FLOOR_AT_8 = 0.9;
-
-const norm = (s: string): string =>
-  s.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 
 // ---- arguments ------------------------------------------------------------------------------
 
