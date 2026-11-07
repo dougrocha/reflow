@@ -45,9 +45,6 @@ LANGS_DEFAULT = ("eng",)
 
 
 OcrReason = Literal["no-text", "outlined-text", "unreadable-text", "textless-band"]
-# A page gets the first reason in this order whose rule matches it.
-REASON_ORDER: tuple[OcrReason, ...] = ("no-text", "outlined-text", "unreadable-text",
-                                       "textless-band")
 TEXTLESS = frozenset({"no-text", "outlined-text", "unreadable-text"})  # no usable text without OCR
 OcrMode = Literal["force", "redo"]
 MODE_ORDER: tuple[OcrMode, ...] = ("force", "redo")  # the runner's passes, in this order
@@ -140,8 +137,8 @@ def letter_share(text: str) -> float:
 
 
 def needs_ocr(doc: Document, working: Path) -> OcrPlan:
-    """Why and how each page is OCR'd (see REASON_ORDER), read from `working`, the copy the text
-    is read from:
+    """Why and how each page is OCR'd, read from `working`, the copy the text is read from. A
+    page gets the first reason below whose rule matches it:
       no-text          a SCANNED page                                                 redo
       outlined-text    a sparse page (< 20 characters) with >= OUTLINE_SEGMENTS path
                        segments: its words may be outlines, leaving only a page number force
