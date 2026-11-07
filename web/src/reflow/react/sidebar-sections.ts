@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { isRecord } from "@/lib/guards";
 import { readStored, usePersisted, writeStored } from "@/lib/storage";
 
 // Which items of the viewer's sidebar accordion are open: "Table of contents" and "Ask a question". Kept for
@@ -17,7 +18,7 @@ const KEY = "reflow:sidebar-sections";
 
 /** The stored JSON as sections: a missing or malformed field takes its default. Null if not an object. */
 export function parseSections(raw: unknown): Sections | null {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  if (!isRecord(raw)) return null;
   const o = raw as Record<string, unknown>;
   return {
     toc: typeof o.toc === "boolean" ? o.toc : DEFAULT_SECTIONS.toc,

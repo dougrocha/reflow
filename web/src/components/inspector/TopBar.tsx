@@ -27,6 +27,7 @@ import type { ReviewBar } from "@/lib/inspect";
 import type { PanelId } from "./panels";
 import { PANEL_LABELS } from "./panels";
 import { inspectUrl } from "@/lib/urls";
+import { plural } from "@/lib/format";
 
 type Pages = { page: number; count: number; label: string | null }[];
 
@@ -214,7 +215,7 @@ function PagePicker({
             {!onList ? <option value="">Pages with issues</option> : null}
             {pagesWithIssues.map((p) => (
               <option key={p.page} value={String(p.page)}>
-                {`Page ${formatPage(p.page, p.label)}: ${p.count} ${p.count === 1 ? "issue" : "issues"}`}
+                {`Page ${formatPage(p.page, p.label)}: ${plural(p.count, "issue")}`}
               </option>
             ))}
           </select>

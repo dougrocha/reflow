@@ -40,3 +40,10 @@ export function shortcutFor(e: KeyboardEvent): ViewerShortcut | undefined {
   if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.repeat) return undefined;
   return VIEWER_SHORTCUTS.find((s) => s.code === e.code);
 }
+
+/** The key press is in a text field, a select or other editable element, where a single-key
+ *  shortcut would steal the typing. */
+export function typingIn(target: EventTarget | null): boolean {
+  const t = target as HTMLElement | null;
+  return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+}

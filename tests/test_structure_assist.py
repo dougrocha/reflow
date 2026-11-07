@@ -12,6 +12,7 @@ from reflow.analyze.review import queue
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.run import Options
+from testkit import para
 
 
 def head(text, box, role=Role.H2, page=1, *facts):
@@ -19,10 +20,6 @@ def head(text, box, role=Role.H2, page=1, *facts):
     for code in facts:
         node.fact(code, Source.TAGS)
     return node
-
-
-def para(text, box, page=1):
-    return Node(Role.P, page=page, bbox=box, text=text)
 
 
 def control(box, page=1):

@@ -4,7 +4,7 @@ import { ViewerWithInspect } from "@/components/ViewerWithInspect";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedWorkspace } from "@/components/app/not-converted";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { SAMPLE_DOCS } from "@/docs";
+import { slugParams } from "@/docs";
 import { variantOf } from "@/pipelines";
 import { askReady } from "@/lib/ask";
 import { readDocument, shownTitle } from "@/lib/docs-data";
@@ -12,9 +12,7 @@ import { builtVariants } from "@/lib/variants/built";
 import { parsePage } from "@/lib/pages";
 import { docBase } from "@/lib/urls";
 
-export function generateStaticParams() {
-  return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
-}
+export const generateStaticParams = slugParams;
 
 export async function generateMetadata(props: PageProps<"/view/[slug]">) {
   const { slug } = await props.params;

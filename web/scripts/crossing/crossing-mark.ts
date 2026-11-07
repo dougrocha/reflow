@@ -39,7 +39,8 @@ import type { Browser } from "playwright";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { launchChromium } from "../lib/browser";
-import { at, check, domContent, generation, load, poll, release, settle, sleep, stall, truth, until, watch } from "./lib";
+import { at, check, domContent, generation, load, poll, release, settle, stall, truth, until, watch } from "./lib";
+import { sleep } from "../lib/net";
 import { claimServer, childEnv, makeScratch, mainPython, Owned, parsePort, PORTS, removeScratch, saveLogs, type Scratch } from "./scratch";
 import { classify, controlVerdict, HarnessError, nextVersions, pinProblem, recordIfPassed, type Result } from "./verdict";
 

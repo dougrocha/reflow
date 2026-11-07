@@ -14,6 +14,7 @@ from reflow.convert import convert
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, MODEL_JSON
 from reflow.pipeline import Model
 from reflow.run import Options
+from testkit import no_build
 
 RESNET = Path(__file__).resolve().parent.parent / "samples" / "resnet.pdf"   # 12 pages, 7 figures
 
@@ -33,12 +34,6 @@ def full(tmp_path_factory):
     return work
 
 
-def _no_build(monkeypatch):
-    def refuse(*_):
-        raise AssertionError("the model was built again")
-    monkeypatch.setattr(pipeline, "read_pages", refuse)
-
-
 def _same_as_full(out: Path, full: Path) -> None:
     """Every file of a full conversion; build.json is written only with the stage cache."""
     got, want = _files(out), _files(full / "uncached")
@@ -50,7 +45,7 @@ def test_the_previous_output_is_rendered_again_and_publishes_what_a_full_convers
         full, tmp_path, monkeypatch):
     out = tmp_path / "out"
     shutil.copytree(full / "kept", out)
-    _no_build(monkeypatch)
+    no_build(monkeypatch)
     summary = convert(RESNET, out, page_images=False, stage_cache=tmp_path / "empty-root")
     assert summary.model == "previous output" and set(summary.seconds) == {"restore", "publish"}
     assert summary.figures == 7 and summary.ocr.attempted == [] and not summary.ocr.failed
@@ -61,7 +56,7 @@ def test_the_previous_output_is_rendered_again_and_publishes_what_a_full_convers
 def test_the_stage_root_serves_a_fresh_folder(full, tmp_path, monkeypatch):
     root = tmp_path / "root"
     shutil.copytree(full / "root", root)
-    _no_build(monkeypatch)
+    no_build(monkeypatch)
     summary = convert(RESNET, tmp_path / "out", jobs=2, page_images=False, stage_cache=root)
     assert summary.model == "stage cache"
     _same_as_full(tmp_path / "out", full)
@@ -73,7 +68,7 @@ def test_a_render_setting_reuses_the_model_and_publishes_what_a_full_conversion_
     out = tmp_path / "out"
     shutil.copytree(full / "kept", out)
     real = pipeline.read_pages
-    _no_build(monkeypatch)
+    no_build(monkeypatch)
     summary = convert(RESNET, out, page_widths=(600,), srcset_max_pages=4,
                       stage_cache=tmp_path / "root")
     monkeypatch.setattr(pipeline, "read_pages", real)

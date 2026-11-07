@@ -14,7 +14,7 @@ from typing import Literal
 
 from reflow.model import (AI_DRAFTED, Document, FigureRole, HEADING_ROLES, Node, Role, figure_role,
                           is_ai_draft)
-from reflow.text_quality import squash
+from reflow.text_quality import fold, squash
 
 type AltSource = Literal["reviewer", "reflow", "ai-draft", "decorative", "caption-kind", "author",
                          "fallback"]
@@ -30,7 +30,7 @@ class Alt:
 
 def same_words(a: str, b: str) -> bool:
     """Whether two texts are the same words, whatever their spacing and case."""
-    return squash(a).casefold() == squash(b).casefold()
+    return fold(a) == fold(b)
 
 
 def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:

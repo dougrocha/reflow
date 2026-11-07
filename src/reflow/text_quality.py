@@ -19,6 +19,12 @@ def squash(text: str) -> str:
     return " ".join(text.split())
 
 
+def fold(text: str) -> str:
+    """The text squashed and case-folded: the form two texts are compared in when only their
+    words count, not their spacing or case."""
+    return squash(text).casefold()
+
+
 def ocr_noise_reason(text: str, unicode_errors: int = 0) -> str | None:
     """Explain visible OCR corruption without guessing corrections or requiring a dictionary.
 

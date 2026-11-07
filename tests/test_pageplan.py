@@ -1,7 +1,6 @@
 """Per-page work on the worker pool gives the output the serial run gives (analyze.pageplan,
 the pooled ingest, figure crops and early page images)."""
 
-import hashlib
 import pickle
 from pathlib import Path
 
@@ -12,13 +11,9 @@ from reflow.analyze.blocks import Block
 from reflow.convert import convert
 from reflow.extract.lines import Line
 from reflow.ingest import pages as ingest_pages
+from testkit import digests
 
 SAMPLES = Path(__file__).parent.parent / "samples"
-
-
-def _digests(root: Path) -> dict[str, str]:
-    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(root.rglob("*")) if p.is_file() and p.name != "working.pdf"}
 
 
 @pytest.mark.parametrize("name", ["fw9", "resnet"])
@@ -29,7 +24,7 @@ def test_pooled_page_work_matches_serial(tmp_path, monkeypatch, name):
     pdf = SAMPLES / f"{name}.pdf"
     convert(pdf, tmp_path / "one", jobs=1)
     convert(pdf, tmp_path / "two", jobs=2)
-    one, two = _digests(tmp_path / "one"), _digests(tmp_path / "two")
+    one, two = digests(tmp_path / "one"), digests(tmp_path / "two")
     assert one.keys() == two.keys()
     assert {k for k in one if one[k] != two[k]} == set()
 

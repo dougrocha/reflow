@@ -15,6 +15,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { PageImageSet } from "@/reflow/core";
 import { styleFor, type InspectNode, type InspectTrace } from "@/lib/inspect";
+import { boxPercent } from "@/lib/source-region";
+import { typingIn } from "@/reflow/react/shortcuts";
 
 export type Zoom = { fit: "width" | "page" | "custom"; percent: number };
 const ZOOM_MIN = 50;
@@ -151,8 +153,7 @@ export function PagePanel({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      if (typingIn(e.target)) return;
       if (e.key === "+" || e.key === "=") stepZoomKey(1);
       else if (e.key === "-" || e.key === "_") stepZoomKey(-1);
       else return;
@@ -291,18 +292,12 @@ const LinesLayer = memo(function LinesLayer({ trace, width, height }: { trace: I
              style={{ left: `${(lo / width) * 100}%`, width: `${((hi - lo) / width) * 100}%` }} />
       ))}
       {trace.lines.map((line, i) => {
-        const [x0, top, x1, bottom] = line.bbox;
         return (
           <div key={`line-${i}`} aria-hidden="true"
                className={line.artifact
                  ? "pointer-events-none absolute border border-dashed border-slate-400"
                  : "pointer-events-none absolute border border-slate-500/70"}
-               style={{
-                 left: `${(x0 / width) * 100}%`,
-                 top: `${(top / height) * 100}%`,
-                 width: `${((x1 - x0) / width) * 100}%`,
-                 height: `${((bottom - top) / height) * 100}%`,
-               }} />
+               style={boxPercent(line.bbox, width, height)} />
         );
       })}
     </>
@@ -316,17 +311,13 @@ function SuggestionLayer({ suggestions, width, height }: { suggestions: { text: 
     <>
       {suggestions.map((s, i) => {
         if (!s.bbox) return null;
-        const [x0, top, x1, bottom] = s.bbox;
         return (
           <div key={`suggestion-${i}`} data-suggestion={s.text} aria-hidden="true"
                className="pointer-events-none absolute z-[3] border-2 border-dashed"
                style={{
                  // Drawn on the white page image in both themes, like the boxes: 6.5:1 on white.
                  borderColor: "#b91c1c",
-                 left: `${(x0 / width) * 100}%`,
-                 top: `${(top / height) * 100}%`,
-                 width: `${((x1 - x0) / width) * 100}%`,
-                 height: `${((bottom - top) / height) * 100}%`,
+                 ...boxPercent(s.bbox, width, height),
                }} />
         );
       })}
@@ -371,7 +362,6 @@ const BoxButton = memo(function BoxButton({
   active: boolean;
   onSelect: (id: string) => void;
 }) {
-  const [x0, top, x1, bottom] = node.bbox;
   const style = styleFor(node.role);
   const preview = node.text.slice(0, 60) || node.id;
   const trigger: ReactNode = (
@@ -383,10 +373,7 @@ const BoxButton = memo(function BoxButton({
       onClick={() => onSelect(node.id)}
       className="absolute cursor-pointer focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ring"
       style={{
-        left: `${(x0 / width) * 100}%`,
-        top: `${(top / height) * 100}%`,
-        width: `${((x1 - x0) / width) * 100}%`,
-        height: `${((bottom - top) / height) * 100}%`,
+        ...boxPercent(node.bbox, width, height),
         // Selection is near-black, offset from the box, so it differs from the orange focus ring.
         border: `${active ? 3 : 1.5}px solid ${style.color}`,
         backgroundColor: active ? `${style.color}26` : undefined,

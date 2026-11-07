@@ -1,6 +1,7 @@
 // Every sentence "Ask this document" shows or speaks. The server sends kinds and reasons only.
 
 import type { AskResult } from "@/lib/ask-contract";
+import { plural } from "@/lib/format";
 
 /** Fixed announcements: on submit, once after 8 s of waiting, on Clear and on cancelling a question. */
 export const ASK_SAYS: { asking: string; stillWorking: string; cleared: string; cancelled: string } = {
@@ -63,7 +64,7 @@ export function messageFor(result: AskResult): string | null {
       break;
     case "busy": {
       const n = Math.max(1, Math.ceil(result.retryAfterSeconds));
-      return `Questions are coming in faster than they can be answered. Try again in ${n} ${n === 1 ? "second" : "seconds"}.`;
+      return `Questions are coming in faster than they can be answered. Try again in ${plural(n, "second")}.`;
     }
     case "error":
       switch (result.why) {

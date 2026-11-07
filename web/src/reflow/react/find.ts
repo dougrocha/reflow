@@ -86,15 +86,47 @@ export function unwrapMark(mark: Element): Node | null {
   return parent;
 }
 
-/** Take the highlight off every match under `root`, putting the text back as it was. Answer marks
- *  (mark[data-ask]) that overlap a match stay. */
-export function clearMarks(root: ParentNode) {
+/** The two kinds of <mark> the viewer adds: find's matches (data-find) and an answer's quote
+ *  (data-ask). Each kind is added and cleared on its own, so neither clears the other. */
+export type MarkKind = "find" | "ask";
+
+/** Unwrap every mark of `kind` under `root`, putting the text back as it was. */
+export function unwrapMarks(root: ParentNode, kind: MarkKind): void {
   const parents = new Set<Node>();
-  root.querySelectorAll("mark[data-find]").forEach((m) => {
+  root.querySelectorAll(`mark[data-${kind}]`).forEach((m) => {
     const parent = unwrapMark(m);
     if (parent) parents.add(parent);
   });
   parents.forEach((p) => p.normalize());
+}
+
+/** Take the highlight off every match under `root`, putting the text back as it was. Answer marks
+ *  (mark[data-ask]) that overlap a match stay. */
+export function clearMarks(root: ParentNode) {
+  unwrapMarks(root, "find");
+}
+
+/** Wrap [at, end) of a collectText string in <mark data-`kind`> elements, one per text node it
+ *  spans. Returns the first mark, or null when the span covers no text node. */
+export function markSpan(parts: PageTextMap["parts"], at: number, end: number, kind: MarkKind): HTMLElement | null {
+  const marks: HTMLElement[] = [];
+  // Last to first, so splitting one node never moves another's offsets.
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const { node, start } = parts[i];
+    const stop = start + node.length;
+    if (stop <= at || start >= end) continue;
+    const from = Math.max(at, start) - start;
+    const to = Math.min(end, stop) - start;
+    let target = node;
+    if (from > 0) target = node.splitText(from);
+    if (to - from < target.length) target.splitText(to - from);
+    const mark = document.createElement("mark");
+    mark.dataset[kind] = "";
+    target.replaceWith(mark);
+    mark.append(target);
+    marks.unshift(mark);
+  }
+  return marks[0] ?? null;
 }
 
 /**
@@ -111,23 +143,5 @@ export function markMatch(root: HTMLElement, q: string, nth: number): HTMLElemen
     if (i === nth) { at = found; break; }
   }
   if (at < 0) return null;
-  const end = at + q.length;
-  const marks: HTMLElement[] = [];
-  // Last to first, so splitting one node never moves another's offsets.
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const { node, start } = parts[i];
-    const stop = start + node.length;
-    if (stop <= at || start >= end) continue;
-    const from = Math.max(at, start) - start;
-    const to = Math.min(end, stop) - start;
-    let target = node;
-    if (from > 0) target = node.splitText(from);
-    if (to - from < target.length) target.splitText(to - from);
-    const mark = document.createElement("mark");
-    mark.dataset.find = "";
-    target.replaceWith(mark);
-    mark.append(target);
-    marks.unshift(mark);
-  }
-  return marks[0] ?? null;
+  return markSpan(parts, at, at + q.length, "find");
 }

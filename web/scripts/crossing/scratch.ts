@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { buildsDir, docsRoot, pdfsRoot } from "../../src/lib/paths";
 import { auditPath } from "../../src/lib/published";
 import { realProcs, type ProcRef } from "../../src/lib/builds/proc";
+import { sleep } from "../lib/net";
 import { gitCommonDir, mainCheckout } from "../lib/checkout";
 import { disableRemark, HarnessError } from "./verdict";
 
@@ -238,8 +239,6 @@ function looksFree(port: number): Promise<boolean> {
     probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
   });
 }
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Starts the server (`command(port)`) on the first candidate it can bind, and accepts it only when
  *  the owned child is alive and GET /crossing-run.txt answers this run's nonce. A child that exits

@@ -1,3 +1,4 @@
+import { isFiniteNumber, isRecord } from "@/lib/guards";
 // The client's boundary with POST /api/ask/<slug>.
 
 import {
@@ -28,13 +29,7 @@ const ERRORS: readonly string[] = [
 
 const NETWORK: AskResult = { kind: "error", why: "network" };
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
-function finite(v: unknown): v is number {
-  return typeof v === "number" && Number.isFinite(v);
-}
 
 function parseEvidence(v: unknown): Evidence | null {
   if (!isRecord(v)) return null;
@@ -43,8 +38,8 @@ function parseEvidence(v: unknown): Evidence | null {
   if (typeof node !== "string" || typeof quote !== "string" || typeof section !== "string") return null;
   if (!isRecord(region)) return null;
   const { bbox, width, height } = region;
-  if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(finite)) return null;
-  if (!finite(width) || !finite(height) || width <= 0 || height <= 0) return null;
+  if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(isFiniteNumber)) return null;
+  if (!isFiniteNumber(width) || !isFiniteNumber(height) || width <= 0 || height <= 0) return null;
   const [x0, top, x1, bottom] = bbox as number[];
   const ranges: [number, number][] = [];
   if (doubt !== undefined) {
@@ -88,7 +83,7 @@ export function parseAskResult(json: unknown): AskResult {
     }
     case "busy": {
       const { retryAfterSeconds } = json;
-      if (!finite(retryAfterSeconds) || retryAfterSeconds < 0) return NETWORK;
+      if (!isFiniteNumber(retryAfterSeconds) || retryAfterSeconds < 0) return NETWORK;
       return { kind: "busy", retryAfterSeconds };
     }
     case "error": {

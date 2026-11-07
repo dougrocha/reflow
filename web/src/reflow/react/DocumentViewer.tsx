@@ -7,8 +7,10 @@ import { chunkFor, resolve, type Manifest } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
 import { Button } from "@/components/ui/native-button";
 import { clampPage, pageText } from "@/lib/pages";
-import type { AnswerResult, Evidence } from "@/lib/ask-contract";
+import type { AnswerResult } from "@/lib/ask-contract";
 import { sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
+import { matchesMedia, useMediaQuery } from "@/lib/media";
+import { plural } from "@/lib/format";
 import { ViewModeToggle } from "./ViewModeToggle";
 import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
@@ -17,7 +19,7 @@ import { highlightedInTranscript, notInTranscript, shownOnPage } from "./ask-cop
 import type { AskFocusRequest } from "./AskSection";
 import { useSidebarSections } from "./sidebar-sections";
 import { findSpot, focusWhenPossible, spotOf, type FocusSpot } from "./sidebar-focus";
-import { shortcutFor } from "./shortcuts";
+import { shortcutFor, typingIn } from "./shortcuts";
 import { trackReadingPage } from "./page-at-line";
 import { record, type TypedValues } from "./form-values";
 import { Sidebar, sidebarLabel } from "./ViewerSidebar";
@@ -78,12 +80,21 @@ const noSubscription = () => () => {};
 
 // The sidebar is a column from Tailwind's lg breakpoint up and a sheet below it.
 const WIDE = "(min-width: 64rem)";
-const subscribeWide = (onChange: () => void) => {
-  const query = window.matchMedia(WIDE);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-};
-const isWide = () => window.matchMedia(WIDE).matches;
+const isWide = () => matchesMedia(WIDE);
+
+/** Move focus to `el` without scrolling, making it focusable first when it is not. */
+function focusQuietly(el: HTMLElement): void {
+  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+  el.focus({ preventScroll: true });
+}
+
+/** Open every <details> that holds `el`, so it is not hidden. */
+function openDetailsAround(el: Element): void {
+  for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+}
+
+/** The innermost section of an answer's "A > B > C" section path. */
+const innermostSection = (path: string): string => path.split(" > ").pop()?.trim() ?? "";
 
 const OUTLINE_DEPTH = 3;
 // How long a filled PDF opened for printing keeps its blob URL.
@@ -175,7 +186,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       query.removeEventListener("change", crossing);
     };
   }, []);
-  const wide = useSyncExternalStore(subscribeWide, isWide, () => true);
+  const wide = useMediaQuery(WIDE);
   const askHost = wide ? columnAskHost : sheetAskHost;
   // The sheet is for narrow windows: on a wide one it is not open, whatever it was a moment ago.
   if (wide && contentsOpen) setContentsOpen(false);
@@ -308,8 +319,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
         heading.scrollIntoView({ block: "start" });
         markJump(heading);
         if (intended?.focusHeading) {
-          if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
-          heading.focus({ preventScroll: true });
+          focusQuietly(heading);
         }
         say(`Back to ${back.text} in the accessible transcript, page ${page}.`);
         return;
@@ -388,7 +398,6 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
 
   // ---- Ask this document: the highlights. The controller (AskBar.tsx) owns the question and the panel.
 
-  const sectionOf = (e: Evidence) => e.section.split(" > ").pop()?.trim() ?? "";
   const labelOf = useCallback((page: number) => pageText(page, manifest?.pages[page - 1]?.label), [manifest]);
 
   // Scroll to the active outline and move focus to the bar's "Back to answer". When the original
@@ -410,7 +419,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const showEvidenceOnPage = useCallback((result: AnswerResult, i: number, said?: (shown: string) => string) => {
     const ev = result.evidence[i];
     const items: SourceItem[] = result.evidence.map((e) => ({ page: e.page, nodeId: e.node, text: e.quote, region: e.region }));
-    const shownText = shownOnPage(labelOf(ev.page), sectionOf(ev));
+    const shownText = shownOnPage(labelOf(ev.page), innermostSection(ev.section));
     const spoken = said ? said(shownText) : shownText;
     flushSync(() => { setShown({ origin: "ask", items, active: i }); setTranscriptMark(null); });
     pinned.current = ev.page;
@@ -447,7 +456,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       pick?.focus({ preventScroll: true });
     });
     const ev = answer?.evidence[next];
-    say(shownOnPage(labelOf(item.page), ev ? sectionOf(ev) : ""));
+    say(shownOnPage(labelOf(item.page), ev ? innermostSection(ev.section) : ""));
   }, [shown, answer, say, labelOf]);
 
   // "Show in transcript" could not mark the passage: say so, and show it on the page image instead
@@ -535,14 +544,13 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     clearAskMarks(root);
     const mark = markQuote(block, m.quote);
     if (!mark) block.setAttribute("data-ask-block", "");
-    for (let d = block.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+    openDetailsAround(block);
     pinned.current = m.page;
     currentRef.current = m.page;
     setCurrent(m.page);
     (mark ?? block).scrollIntoView({ block: "center" });
-    if (!block.hasAttribute("tabindex")) block.setAttribute("tabindex", "-1");
-    block.focus({ preventScroll: true });
-    say(highlightedInTranscript(labelOf(m.page), m.section.split(" > ").pop()?.trim() ?? ""));
+    focusQuietly(block);
+    say(highlightedInTranscript(labelOf(m.page), innermostSection(m.section)));
   }, [transcriptMark, markHtml, mode, ensurePage, say, labelOf, markFailed]);
 
   const askEnabled = !!askUrl && !!manifest?.version;
@@ -569,7 +577,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     const mark = card && markMatch(card, find.query, pos.nth);
     if (!mark) return;
     // A match inside a closed <details> would be hidden.
-    for (let d = mark.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+    openDetailsAround(mark);
     pinned.current = pos.page;
     currentRef.current = pos.page;
     setCurrent(pos.page);
@@ -605,7 +613,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     try {
       const failed = await loadAll();
       say(failed
-        ? `${failed} ${failed === 1 ? "section" : "sections"} could not be loaded. Try again from the page.`
+        ? `${plural(failed, "section")} could not be loaded. Try again from the page.`
         : "The entire document is loaded. Find in page now searches all of it.");
     } finally {
       setLoadingAll(false);
@@ -624,8 +632,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       requestAnimationFrame(() => {
         const label = scroller.current?.querySelector<HTMLElement>(`[data-page="${first}"] [data-page-label]`);
         if (!label) return;
-        if (!label.hasAttribute("tabindex")) label.setAttribute("tabindex", "-1");
-        label.focus({ preventScroll: true });
+        focusQuietly(label);
       });
     }
   }, [manifest, retryChunk, say]);
@@ -675,8 +682,8 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
         const report = await fillPdf(await res.arrayBuffer(), fills);
         const blob = new Blob([report.bytes], { type: "application/pdf" });
         const note = [
-          report.skipped.length ? ` ${report.skipped.length} ${report.skipped.length === 1 ? "field was" : "fields were"} left out because the PDF would not take ${report.skipped.length === 1 ? "it" : "them"}.` : "",
-          report.noAppearance.length ? ` ${report.noAppearance.length} ${report.noAppearance.length === 1 ? "value uses" : "values use"} characters the PDF's standard font cannot draw; ${report.noAppearance.length === 1 ? "it is" : "they are"} saved in the form and show in readers that redraw fields, such as Acrobat.` : "",
+          report.skipped.length ? ` ${plural(report.skipped.length, "field was", "fields were")} left out because the PDF would not take ${report.skipped.length === 1 ? "it" : "them"}.` : "",
+          report.noAppearance.length ? ` ${plural(report.noAppearance.length, "value uses", "values use")} characters the PDF's standard font cannot draw; ${report.noAppearance.length === 1 ? "it is" : "they are"} saved in the form and show in readers that redraw fields, such as Acrobat.` : "",
           report.droppedXfa ? " This form's XFA layer was dropped so the filled values show in any PDF reader." : "",
         ].join("");
         if (how === "print") {
@@ -766,9 +773,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       const shortcut = shortcutFor(e);
       if (!shortcut || !manifest || helpOpen) return;
       if (contentsOpen && shortcut.id !== "ask" && shortcut.id !== "answer" && shortcut.id !== "outline") return;
-      const t = e.target as HTMLElement | null;
-      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-      if (typing && !shortcut.inFields) return;
+      if (typingIn(e.target) && !shortcut.inFields) return;
       e.preventDefault();
       switch (shortcut.id) {
         case "view":

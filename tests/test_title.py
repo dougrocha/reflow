@@ -5,10 +5,7 @@ import pytest
 from reflow import checkout
 from reflow.analyze.title import Candidate, candidates, choose_title, score
 from reflow.model import Node, Role, Source
-
-
-def heading(text, font_size=14.0, page=1, role=Role.H2, **attrs):
-    return Node(role, page=page, text=text, attrs={"font_size": font_size, **attrs})
+from testkit import heading
 
 
 def test_naca_garbage_heading_loses_to_the_filename_and_is_suspect():

@@ -12,6 +12,7 @@ from reflow.extract.rtl import logical_order
 from reflow.extract.text import lines_from_chars
 from reflow.extract.parallel import extract_document
 from reflow import stagecache
+from testkit import line_texts
 
 
 def starts_new_line(cur, c):
@@ -343,14 +344,14 @@ def test_gap_between_separate_text_objects_still_splits(tmp_path):
 def test_a_word_space_between_runs_of_differing_style_is_kept(tmp_path):
     # "of" and "Loan" are separate text objects 1.1 pt apart: 0.17 em at 6.5 pt, a word space
     # that the run boundary swallowed. The words stay apart.
-    assert _texts(_raw_pdf(tmp_path, [
+    assert line_texts(_raw_pdf(tmp_path, [
         "BT /F1 6.5 Tf 72 700 Td (of) Tj ET",
         "BT /F1 6.5 Tf 78.52 700 Td (Loan) Tj ET"])) == ["of Loan"]
 
 
 def test_runs_set_tight_against_each_other_stay_one_word(tmp_path):
     # The same two runs with no gap between them: one word, as the font sets it.
-    assert _texts(_raw_pdf(tmp_path, [
+    assert line_texts(_raw_pdf(tmp_path, [
         "BT /F1 6.5 Tf 72 700 Td (of) Tj ET",
         "BT /F1 6.5 Tf 77.42 700 Td (Loan) Tj ET"])) == ["ofLoan"]
 
@@ -394,13 +395,13 @@ def test_a_spread_run_makes_its_line_judged_glyph_by_glyph():
 
 def test_ocr_run_boxes_do_not_add_spaces_inside_words(tmp_path):
     # OCR can position a word's letters in separate invisible runs with inaccurate gaps.
-    assert _texts(_raw_pdf(tmp_path, [
+    assert line_texts(_raw_pdf(tmp_path, [
         "BT 3 Tr /F1 6.5 Tf 72 700 Td (B) Tj ET",
         "BT 3 Tr /F1 6.5 Tf 77.3755 700 Td (ecause) Tj ET"])) == ["Because"]
 
 
 def test_a_raised_letter_stays_attached_to_its_abbreviation(tmp_path):
-    assert _texts(_raw_pdf(tmp_path, [
+    assert line_texts(_raw_pdf(tmp_path, [
         "BT /F1 9 Tf 72 700 Td (LPG) Tj ET",
         "BT /F1 6 Tf 91.375 703 Td (i) Tj ET"])) == ["LPGi"]
 
@@ -418,29 +419,24 @@ def _raw_pdf(tmp_path, ops):
     return path
 
 
-def _texts(path):
-    [page] = extract_pages(path)
-    return [l.text for l in page.lines]
-
-
 def test_tiny_hidden_text_is_dropped_next_to_visible_text(tmp_path):
     # p17 page 94 repeats publication numbers at 0.01 pt in white beside the real ones.
     path = _raw_pdf(tmp_path, [
         "BT /F1 10 Tf 72 700 Td (Publication 501) Tj ET",
         "BT /F1 0.01 Tf 1 1 1 rg 258 600 Td (501) Tj ET",
     ])
-    assert _texts(path) == ["Publication 501"]
+    assert line_texts(path) == ["Publication 501"]
 
 
 def test_a_page_of_only_tiny_text_keeps_it(tmp_path):
     path = _raw_pdf(tmp_path, ["BT /F1 0.01 Tf 258 600 Td (501) Tj ET"])
-    assert "".join(_texts(path)).replace(" ", "") == "501"
+    assert "".join(line_texts(path)).replace(" ", "") == "501"
 
 
 def test_ocr_text_layer_in_render_mode_3_is_kept(tmp_path):
     # A scan's OCR layer is invisible (render mode 3) and is the only text on the page.
     path = _raw_pdf(tmp_path, ["BT 3 Tr /F1 10 Tf 72 700 Td (Scanned page text) Tj ET"])
-    assert _texts(path) == ["Scanned page text"]
+    assert line_texts(path) == ["Scanned page text"]
 
 
 def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
@@ -449,7 +445,7 @@ def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
         "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
         "BT 3 Tr /F1 10 Tf 72 680 Td (Hidden OCR) Tj ET",
     ])
-    assert sorted(_texts(path)) == ["Hidden OCR", "Visible"]
+    assert sorted(line_texts(path)) == ["Hidden OCR", "Visible"]
     [page] = extract_pages(path)
     assert {line.text: line.ocr for line in page.lines} == {"Hidden OCR": True,
                                                          "Visible": False}

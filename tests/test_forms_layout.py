@@ -15,6 +15,7 @@ from reflow.extract.pages import PageContent
 from reflow.extract.forms import FF_COMB, Detection, DetectionSource, Widget
 from reflow.extract.tables.cells import TableData
 from reflow.model import Role, Source
+from testkit import walk_json
 
 
 @pytest.fixture
@@ -30,15 +31,9 @@ def _converted(pdf, tmp_path):
     return html, doc
 
 
-def _walk(node):
-    yield node
-    for child in node.get("children", []):
-        yield from _walk(child)
-
-
 def test_layout_binds_labels_and_groups_the_radios(form_pdf, tmp_path):
     _, doc = _converted(form_pdf, tmp_path)
-    nodes = list(_walk(doc["root"]))
+    nodes = list(walk_json(doc["root"]))
     fields = {n["attrs"]["name"]: n for n in nodes if n["role"] == "field"}
     assert fields["first"]["text"] == "First name"
     assert fields["first"]["attrs"]["tooltip"] == "Applicant first name"
@@ -54,7 +49,7 @@ def test_layout_binds_labels_and_groups_the_radios(form_pdf, tmp_path):
 def test_a_password_field_publishes_neither_its_value_nor_a_value_attribute(tmp_path):
     pdf = make_form_pdf(tmp_path / "pw.pdf", password=True)
     html, doc = _converted(pdf, tmp_path)
-    [pw] = [n for n in _walk(doc["root"]) if n["role"] == "field" and n["attrs"].get("name") == "pw"]
+    [pw] = [n for n in walk_json(doc["root"]) if n["role"] == "field" and n["attrs"].get("name") == "pw"]
     assert pw["attrs"]["password"] is True
     assert "value" not in pw["attrs"]
     assert pw["text"] == "Password"
@@ -64,7 +59,7 @@ def test_a_password_field_publishes_neither_its_value_nor_a_value_attribute(tmp_
 
 def test_layout_keeps_every_printed_word_once(form_pdf, tmp_path):
     _, doc = _converted(form_pdf, tmp_path)
-    texts = [n["text"] for n in _walk(doc["root"]) if n.get("text") and n["role"] != "doc"
+    texts = [n["text"] for n in walk_json(doc["root"]) if n.get("text") and n["role"] != "doc"
              and n.get("page")]
     words = " ".join(texts).split()
     for printed in ("Applicant", "details", "First", "name", "Notes", "State", "Preferred",
@@ -97,7 +92,7 @@ def test_controls_carry_their_pdf_field_name_and_export_value(form_pdf, tmp_path
     """The viewer fills the original PDF from these: field name on every control, the export
     value on checkboxes and radios, and the manifest says the document is fillable."""
     html, doc = _converted(form_pdf, tmp_path)
-    names = {n["attrs"]["name"] for n in _walk(doc["root"]) if n["role"] == "field"}
+    names = {n["attrs"]["name"] for n in walk_json(doc["root"]) if n["role"] == "field"}
     for name in names:
         assert f'data-pdf-field="{name}"' in html
     radios = re.findall(r'<input type="radio"[^>]*>', html)
@@ -284,7 +279,7 @@ def test_a_missing_control_name_reaches_review_json(tmp_path):
         first.Rect = [500, 50, 560, 68]
         form.save(pdf)
     html, doc = _converted(pdf, tmp_path)
-    [node] = [n for n in _walk(doc["root"]) if n.get("attrs", {}).get("name") == "first"]
+    [node] = [n for n in walk_json(doc["root"]) if n.get("attrs", {}).get("name") == "first"]
     assert node["attrs"]["label"] == "none"
     assert re.search(r'<input[^>]*id="f1-0"[^>]*aria-label="first"', html)  # falls back to the field name
     review = json.loads((tmp_path / "out" / "review.json").read_text())
@@ -325,7 +320,7 @@ def test_a_group_without_a_question_has_no_internal_name_fallback(kind):
 
 def test_fw9_classification_boxes_share_the_printed_question(tmp_path):
     html, doc = _converted(Path(__file__).parents[1] / "samples" / "fw9.pdf", tmp_path)
-    groups = [n for n in _walk(doc["root"]) if n["role"] == "group"]
+    groups = [n for n in walk_json(doc["root"]) if n["role"] == "group"]
     [group] = [n for n in groups if "federal tax classification" in (n.get("text") or "")]
     assert group["text"] == (
         "3a Check the appropriate box for federal tax classification of the entity/individual "
@@ -337,11 +332,11 @@ def test_fw9_classification_boxes_share_the_printed_question(tmp_path):
                    for label in re.findall(r'aria-label="([^"]*)"', html))
     review = json.loads((tmp_path / "out" / "review.json").read_text())
     reviewed = {i["id"] for i in review if i["needs"] == "label"}
-    missing = [n for n in _walk(doc["root"])
+    missing = [n for n in walk_json(doc["root"])
                if n["role"] == "field" and n["attrs"]["label"] == "none"]
     assert missing == []
     assert reviewed == set()
-    fields = {n["attrs"]["fid"]: n for n in _walk(doc["root"]) if n["role"] == "field"}
+    fields = {n["attrs"]["fid"]: n for n in walk_json(doc["root"]) if n["role"] == "field"}
     for fid, expected in {
         "f1-8": "LLC. Enter the tax classification (C = C corporation, S = S corporation, P = Partnership)",
         "f1-10": "Other (see instructions)",

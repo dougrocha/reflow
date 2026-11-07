@@ -21,10 +21,10 @@ from reflow.analyze.sections import heading_of
 from reflow.names import FIGURES_DIR
 from reflow.extract.forms import DetectionSource
 from reflow.model import (ACCENTS, HEADING_LEVEL, MARK_RANK, LabelSource, Mark, Node, Role, Source, Span,
-                          figure_role, is_ai_draft)
+                          figure_role, is_ai_draft, is_ocr)
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
-from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing
+from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing, in_capitals
 from reflow.render.links import (
     anchor,
     anchor_tags,
@@ -84,12 +84,6 @@ _JUNK_FIELD_NAME = re.compile(
     r"^(?:(?:text(?: ?field| ?box)?|check ?box|checkbox|radio(?: ?button)?|button|"
     r"combo(?: ?box)?|list(?: ?box)?|dropdown|drop down|undefined|fill|field|f)"
     r" ?\d*(?: \d+)?|\d+)$", re.I)
-
-
-def _in_capitals(text: str) -> bool:
-    """A heading printed in capitals: two capital letters or more and no lower-case one. The
-    stylesheet spaces its letters a little (.caps); the text keeps the case it was printed in."""
-    return sum(c.isupper() for c in text) >= 2 and not any(c.islower() for c in text)
 
 
 def _bold_lead_in(node: Node) -> bool:
@@ -339,7 +333,7 @@ class NodeRenderer:
             if shown and " / " not in (node.text or ""):   # a bilingual heading keeps its lang span
                 full = node.text or ""
                 text = _emit(full, node.spans, node.marks, 0, len(full), node.page, False, shown)
-            caps = _in_capitals(node.text or "")
+            caps = in_capitals(node.text or "")   # .caps spaces its letters; the text keeps its case
             if role == Role.H1:
                 self.title_pages.add(node.page)
                 return (f'<p {attribute("class", "title caps" if caps else "title")}'
@@ -758,12 +752,6 @@ def out_of_sight(node: Node) -> bool:
 
 
 UNREAD_NOTE = '<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
-
-
-def is_ocr(node: Node) -> bool:
-    """Whether OCR read the node's text (text_evidence.flag_ocr_marks writes `attrs["ocr"]` on
-    every OCR-origin node, whatever its engine)."""
-    return "ocr" in node.attrs or node.source == Source.OCR
 
 
 def node_attrs(node: Node) -> str:

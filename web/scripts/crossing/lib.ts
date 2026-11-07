@@ -12,11 +12,10 @@ import { buildsDir, publicationsFile } from "../../src/lib/paths";
 import type { Page } from "playwright";
 import type { Scratch } from "./scratch";
 import { HarnessError, type Result } from "./verdict";
+import { sleep } from "../lib/net";
 
 const t0 = Date.now();
 export const at = () => Date.now() - t0;
-export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 /** The number in the fixture's audit title, "crossing fixture audit n": which publication a page shows. */
 const AUDIT = /crossing fixture audit (\d+)/;
 
