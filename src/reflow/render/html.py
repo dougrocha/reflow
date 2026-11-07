@@ -21,7 +21,7 @@ from reflow.analyze.sections import heading_of
 from reflow.names import FIGURES_DIR
 from reflow.extract.forms import DetectionSource
 from reflow.model import (ACCENTS, HEADING_LEVEL, MARK_RANK, LabelSource, Mark, Node, Role, Source, Span,
-                          figure_role, is_ai_draft)
+                          figure_role, is_ai_draft, is_ocr)
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing, in_capitals
@@ -752,12 +752,6 @@ def out_of_sight(node: Node) -> bool:
 
 
 UNREAD_NOTE = '<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
-
-
-def is_ocr(node: Node) -> bool:
-    """Whether OCR read the node's text (text_evidence.flag_ocr_marks writes `attrs["ocr"]` on
-    every OCR-origin node, whatever its engine)."""
-    return "ocr" in node.attrs or node.source == Source.OCR
 
 
 def node_attrs(node: Node) -> str:
