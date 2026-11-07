@@ -4,7 +4,7 @@ import type { Anchor, Box, DecisionRecord, Range, Ledger, Snapshot } from "./typ
 // What GET /api/decisions/<slug> says about each decision: the folded store set against the
 // published decisions.json. A pure function of the two.
 
-export type Status = "pending" | "applied" | "satisfied" | "dismissed" | "orphaned" | "stale" | "refused" | "undone";
+type Status = "pending" | "applied" | "satisfied" | "dismissed" | "orphaned" | "stale" | "refused" | "undone";
 
 type Common = {
   id: string;

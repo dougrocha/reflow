@@ -112,7 +112,7 @@ export function samplePdf(source: string): string {
   return samplePath(repo, join("samples", source));
 }
 
-export type Status = "current" | "stale" | "missing" | "unverifiable";
+type Status = "current" | "stale" | "missing" | "unverifiable";
 export type Verdict = { slug: string; status: Status; reasons: string[] };
 /** Where the documents are: DATA_ROOT, and the public copies when they are to be checked too. */
 export type Roots = { data: string; site?: string; pdfs?: string };
