@@ -6,7 +6,7 @@ import { InspectorWorkspace } from "@/components/inspector/Workspace";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedWorkspace } from "@/components/app/not-converted";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { SAMPLE_DOCS } from "@/docs";
+import { slugParams } from "@/docs";
 import { variantOf } from "@/pipelines";
 import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
@@ -15,9 +15,7 @@ import { issueType, itemFor, reviewNodeIds, suggestionText } from "@/lib/review"
 import { clampPage, pageImagePath, pageText, parsePage } from "@/lib/pages";
 import { docBase, inspectUrl, itemUrl, viewerUrl } from "@/lib/urls";
 
-export function generateStaticParams() {
-  return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
-}
+export const generateStaticParams = slugParams;
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
