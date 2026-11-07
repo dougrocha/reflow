@@ -5,7 +5,6 @@ import pytest
 from reflow.analyze.table_evidence import (
     compare,
     flag_structure,
-    demoted_headings,
     heading_warnings,
     numbers,
     table_warning,
@@ -109,45 +108,6 @@ def test_repeated_cells_with_several_numbers_flag_collapsed_columns():
 
 def heading_warning(heading, siblings):
     return heading_warnings(siblings).get(id(heading))
-
-
-GRID_WHY = ["paragraph: not a heading (same style beside it on the row (a grid of names or labels))"]
-
-
-def _bold(role, text, x, y, width=60, size=None, why=(), page=1):
-    attrs = {"set_apart": "bold", "why": list(why)}
-    if size and role != Role.P:
-        attrs["font_size"] = size
-    return Node(role, text=text, page=page, bbox=(x, y, x + width, y + 12.3), attrs=attrs)
-
-
-def test_a_name_the_row_grid_rule_demoted_among_headings_in_its_style_is_flagged():
-    """A directory page: provider names are bold 11 pt h5 entries in columns. Reddymasu sits
-    level with Sachdev, a heading 29 pt away in the next column, and the row-grid rule made it
-    a paragraph; Reddy above it in its own column is a heading."""
-    def entry(text, x, y, role=Role.H5, why=()):
-        return _bold(role, text, x, y, width=151.4, size=11.0, why=why, page=1000)
-
-    sachdev = entry("Sachdev, Mankanwal S, MD (M)", 401.08, 145.4)
-    reddy = entry("Reddy, Sudhakar A, MD (M)", 220.84, 69.6)
-    demoted = entry("Reddymasu, Savio C, MD (M)", 220.84, 148.0, Role.P, GRID_WHY)
-    assert demoted_headings([sachdev, reddy, demoted]) == {id(demoted): "demoted-heading"}
-    # no heading on its row, or none at its left edge: no evidence against the grid rule
-    assert demoted_headings([reddy, demoted]) == {}
-    assert demoted_headings([sachdev, demoted]) == {}
-
-
-def test_a_grid_of_labels_is_not_flagged_beside_headings_in_its_style():
-    """A form: bold section headings at the left margin, one in a far column level with a bold
-    row of labels that starts at the margin too. The labels' twins are labels; the heading on
-    their row is beyond the reach of the grid rule."""
-    headings = [_bold(Role.H3, "Applicant details", 36, 60, width=100, size=11.0),
-                _bold(Role.H3, "Contact details", 36, 200, width=100, size=11.0)]
-    labels = [_bold(Role.P, t, x, 100, width=40, why=GRID_WHY)
-              for t, x in (("Name", 36), ("Date", 85), ("Phone", 130))]
-    office = _bold(Role.H3, "Office use", 330, 100, width=70, size=11.0)
-    assert demoted_headings([*headings, *labels]) == {}
-    assert demoted_headings([*headings, *labels, office]) == {}
 
 
 def test_heading_fragments_flag_bare_numbers_and_adjacent_label_parts():

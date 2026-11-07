@@ -1,11 +1,11 @@
 """Which blocks are headings: fragments, bullets, index entries, single characters, folios."""
 
 from reflow.analyze.blocks import Block
-from reflow.analyze.headings import heading_decision, join_wrapped_headings
+from reflow.analyze.headings import ROW_TWIN, demoted_by_twin, heading_decision, join_wrapped_headings
 from reflow.analyze.layout import analyze
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
-from reflow.model import Role
+from reflow.model import Node, Role
 import pytest
 from dataclasses import replace
 
@@ -978,3 +978,44 @@ def test_a_section_title_wrapped_onto_the_next_row_is_one_heading():
     blocks = join_wrapped_headings([top, tail, body], 11.0)
     assert [b.text for b in blocks][0] == "Sec. 25A.0041. RULES RELATED TO JURISDICTIONAL DETERMINATION."
     assert heading(blocks, body=11.0) == (10.0, False)
+
+
+# --- demoted_by_twin: a name the row-grid rule kept from a column of headings ---------------
+
+def _entry(x, top, text, *, size=11.0, lines=1):
+    return Block([Line(page=1, bbox=(x, top + 12.3 * i, x + 150, top + 12.3 * (i + 1)),
+                       text=text if i == 0 else "only", size=size, bold=True, italic=False,
+                       font="Helvetica-Bold") for i in range(lines)])
+
+
+def _node(block, role):
+    why = [f"paragraph: not a heading ({ROW_TWIN})"] if role == Role.P else []
+    return Node(role, page=1, bbox=block.bbox, text=block.text, attrs={"why": why})
+
+
+def test_a_name_level_with_a_heading_in_the_next_column_is_flagged():
+    """A directory: Reddymasu sits level with Sachdev, a heading 29 pt away in the next column,
+    and Reddy above it in its own column is a heading."""
+    reddy, reddymasu = _entry(220.8, 69.6, "Reddy, Sudhakar A, MD"), _entry(220.8, 148.0, "Reddymasu, Savio C, MD")
+    sachdev = _entry(400.0, 145.4, "Sachdev, Mankanwal S, MD", lines=2)
+    blocks = [reddy, reddymasu, sachdev]
+    nodes = [_node(reddy, Role.H5), _node(reddymasu, Role.P), _node(sachdev, Role.H5)]
+    assert demoted_by_twin(blocks, nodes) == [nodes[1]]
+    # its twin a paragraph too, or no heading at its left edge: the grid rule stands
+    assert demoted_by_twin(blocks, [nodes[0], nodes[1], _node(sachdev, Role.P)]) == []
+    assert demoted_by_twin(blocks, [_node(reddy, Role.P), nodes[1], nodes[2]]) == []
+
+
+def test_a_row_of_form_labels_is_not_flagged():
+    """Bold labels at the margin under a bold section heading that starts there too. Beside
+    them: another label (a twin, but no heading), a heading in another size, and a two-line
+    heading whose second line only is on their row; none of those is a heading twin."""
+    section = _entry(36, 60, "Applicant details")
+    name, date = _entry(36, 100, "Name"), _entry(200, 100, "Date")
+    office_bigger = _entry(380, 100, "Office use", size=12.0)
+    office_two_lines = _entry(380, 87.7, "Office use", lines=2)
+    for beside in (office_bigger, office_two_lines):
+        blocks = [section, name, date, beside]
+        nodes = [_node(section, Role.H3), _node(name, Role.P), _node(date, Role.P),
+                 _node(beside, Role.H3)]
+        assert demoted_by_twin(blocks, nodes) == []
