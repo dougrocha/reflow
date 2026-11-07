@@ -1,5 +1,5 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
-import { type VariantProps } from "class-variance-authority"
+import { type VariantProps } from "@/lib/variants"
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "./button-variants"
 
@@ -12,7 +12,8 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      // No caller passes Base UI's state function as className; one would be ignored here.
+      className={cn(buttonVariants({ variant, size, className: typeof className === "string" ? className : undefined }))}
       {...props}
     />
   )

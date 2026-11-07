@@ -1,6 +1,6 @@
-import { cva } from "class-variance-authority"
+import { variants } from "@/lib/variants"
 
-const buttonClasses = cva(
+const buttonClasses = variants(
   "group/button inline-flex shrink-0 items-center justify-center rounded-lg border bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
@@ -37,6 +37,6 @@ const buttonClasses = cva(
   }
 )
 
-// Each variant sets its own border colour, so no class here conflicts with another and cva's
-// plain concatenation is enough: the viewer's first load does not pay for a class merger.
+// Each variant sets its own border colour, so no class here conflicts with another and the
+// plain concatenation of variants() is enough: the viewer's first load does not pay for a class merger.
 export { buttonClasses as buttonVariants }
