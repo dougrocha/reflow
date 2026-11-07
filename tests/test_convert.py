@@ -193,6 +193,7 @@ def test_convert_many_on_one_pool_matches_serial_output(tmp_path):
     ({"engine": "direct"}, True),
     ({"alt_text": "ollama"}, True),
     ({"assist": "bogus"}, False),
+    ({"assist_labels_max_calls": None}, False),
     ({}, False),
 ])
 def test_convert_many_runs_one_document_at_a_time_when_it_uses_a_model(

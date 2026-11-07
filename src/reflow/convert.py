@@ -234,7 +234,7 @@ def _one_at_a_time(options: dict) -> bool:
     names = {f.name for f in fields(Options)}
     try:
         return Options(**{k: v for k, v in options.items() if k in names}).uses_model
-    except ValueError:
+    except (ValueError, TypeError):
         return False
 
 
