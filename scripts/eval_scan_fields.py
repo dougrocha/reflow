@@ -53,6 +53,7 @@ from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
 from reflow import checkout, providers  # noqa: E402
+from reflow.geometry import iou  # noqa: E402
 from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
 
 LABELS = REPO / "tests/scan_fields/fields.json"
@@ -137,16 +138,6 @@ def restrict(s: Score, pages: frozenset[int], keep: bool) -> Score:
 def merge(scores: list[Score]) -> Score:
     return Score([h for s in scores for h in s.hits], [m for s in scores for m in s.misses],
                  [f for s in scores for f in s.false_positives], [h for s in scores for h in s.absorbed])
-
-
-def iou(a: BBox, b: BBox) -> float:
-    w = min(a[2], b[2]) - max(a[0], b[0])
-    h = min(a[3], b[3]) - max(a[1], b[1])
-    if w <= 0 or h <= 0:
-        return 0.0
-    inter = w * h
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-    return inter / union if union > 0 else 0.0
 
 
 def contains_centre(found: BBox, label: BBox, pad: float = PAD) -> bool:
