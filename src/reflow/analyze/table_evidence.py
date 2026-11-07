@@ -17,6 +17,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from reflow.analyze.headings import ROW_TWIN
 from reflow.model import HEADING_ROLES, Node, Role
 from reflow.text_quality import squash
 
@@ -239,6 +240,28 @@ def _callout_label(heading: Node, siblings: Sequence[Node]) -> bool:
     return False
 
 
+def demoted_headings(siblings: Sequence[Node]) -> dict[int, str]:
+    """Flag a paragraph that the row-grid rule (headings.ROW_TWIN) kept from being a heading
+    while two or more headings of its style (the same set_apart) sit on its page, one of them
+    starting at its left edge: the style marks the entries of that column, so the grid rule
+    probably took a name in the next column for a twin on its row. A true grid of labels has
+    no headings in its style beside it."""
+    styled: dict[tuple, list[Node]] = {}
+    for node in siblings:
+        if node.role in HEADING_ROLES and node.bbox and node.attrs.get("set_apart"):
+            styled.setdefault((node.page, node.attrs["set_apart"]), []).append(node)
+    warnings: dict[int, str] = {}
+    for node in siblings:
+        if node.role != Role.P or not node.bbox or not node.attrs.get("set_apart"):
+            continue
+        if not any(ROW_TWIN in w for w in node.attrs.get("why", []) if isinstance(w, str)):
+            continue
+        peers = styled.get((node.page, node.attrs["set_apart"]), [])
+        if len(peers) >= 2 and any(abs(p.bbox[0] - node.bbox[0]) <= 1 for p in peers):
+            warnings[id(node)] = "demoted-heading"
+    return warnings
+
+
 def _nearby_headings(left: Node, right: Node) -> bool:
     """Whether short headings are close enough to plausibly be one split label."""
     if not left.bbox or not right.bbox:
@@ -255,12 +278,12 @@ def flag_structure(root: Node) -> Counter[str]:
     counts: Counter[str] = Counter()
 
     def visit(parent: Node) -> None:
-        warned = heading_warnings(parent.children)
+        warned = heading_warnings(parent.children) | demoted_headings(parent.children)
         for node in parent.children:
             warning = None
             if node.role == Role.TABLE:
                 warning = table_warning(node)
-            elif node.role in HEADING_ROLES:
+            elif node.role in HEADING_ROLES or node.role == Role.P:
                 warning = warned.get(id(node))
             if warning:
                 if not node.attrs.get("warn"):
