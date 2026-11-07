@@ -120,6 +120,8 @@ CODES: dict[str, CodeSpec] = {
     "table-collapsed": CodeSpec("Table columns probably collapsed", -0.3, "warning"),
     "heading-fragment": CodeSpec("Heading looks like a fragment or a label", -0.3,
                                  "warning"),
+    "demoted-heading": CodeSpec("Styled like the headings in its column, but not a heading",
+                                -0.2, "warning"),
     # text evidence (analyze.text_evidence)
     "unfinished-sentence": CodeSpec("Block stops mid-sentence", -0.3, "warning"),
     # An error: the words are demonstrably misspelled, and a person must fix them.
