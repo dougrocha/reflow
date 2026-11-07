@@ -116,7 +116,7 @@ def test_needs_alt_and_label():
 
 
 def test_warn_codes_and_unknown_warn_names_the_value():
-    for warn in ("table-collapsed", "heading-fragment", "suggested-alt",
+    for warn in ("table-collapsed", "heading-fragment", "demoted-heading", "suggested-alt",
                  "suggested-description", "suggested-alt-uncertain"):
         assert codes(bridged(warn=warn)) == [warn]
     with pytest.raises(KeyError, match="mystery"):

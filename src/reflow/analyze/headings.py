@@ -16,6 +16,7 @@ from reflow.analyze.constants import (
     BULLET_GLYPHS,
     CALLOUT_LABEL,
     CENTRE_TOL,
+    CONTINUED,
     DOT_LEADER,
     HANGING_MIN,
     HEADING_SCALE,
@@ -32,6 +33,8 @@ from reflow.model import BBox, HEADING_BY_LEVEL, HEADING_LEVEL, HEADING_ROLES, N
 
 
 TWIN_GAP = 3.0  # see _has_row_twin
+# Why a block _has_row_twin refused is not a heading (read back by demoted_by_twin).
+ROW_TWIN = "same style beside it on the row (a grid of names or labels)"
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
 
@@ -176,9 +179,15 @@ def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
     names or labels (e.g. a paper's author list), not a heading. Blocks further apart
     than TWIN_GAP font sizes are in separate columns (directory listings) and don't
     count."""
+    return bool(_row_twins(block, blocks))
+
+
+def _row_twins(block: Block, blocks: list[Block]) -> list[Block]:
+    """The blocks _has_row_twin counts beside `block`."""
     if block.bold and (NUMBERED_TITLE.match(block.text) or SECTION_LABEL.match(block.text)):
-        return False  # a numbered section title is not one of a grid of labels
+        return []  # a numbered section title is not one of a grid of labels
     top, bottom = block.bbox[1], block.bbox[3]
+    twins = []
     for other in blocks:
         if other is block or other.size != block.size or other.bold != block.bold:
             continue
@@ -192,8 +201,37 @@ def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
         # move the row of the names beside it.
         first = other.first
         if min(bottom, first.bottom) - max(top, first.top) > 0.5 * (bottom - top):
-            return True
-    return False
+            twins.append(other)
+    return twins
+
+
+def demoted_by_twin(blocks: Sequence[Block], nodes: Sequence[Node], body: float,
+                    ruled: Sequence[BBox] = (), fields: Sequence[BBox] = ()) -> list[Node]:
+    """The paragraphs (nodes[i] is blocks[i]'s) the row-grid rule kept from being headings
+    although a twin it counted is itself a heading, a heading in the same style starts at the
+    paragraph's left edge, and without its twins heading_decision makes it a heading: a column
+    of entries whose name sits level with a name in the next column. A grid of labels (its
+    twins labels too), body text (no heading without its twins) or a "(continued)" label is
+    never one."""
+    node_of = {id(b): n for b, n in zip(blocks, nodes)}
+
+    def heading(b: Block) -> bool:
+        return node_of[id(b)].role in HEADING_ROLES
+
+    found = []
+    for block, node in zip(blocks, nodes):
+        if node.role != Role.P or not any(ROW_TWIN in w for w in node.attrs.get("why", [])):
+            continue
+        twins = _row_twins(block, blocks)
+        if not any(heading(t) for t in twins) or CONTINUED.search(block.text):
+            continue  # a "(continued)" heading is a context paragraph either way (layout)
+        if not any(o is not block and o.size == block.size and o.bold == block.bold and heading(o)
+                   and abs(o.first.x0 - block.first.x0) <= 1 for o in blocks):
+            continue
+        rest = [b for b in blocks if all(b is not t for t in twins)]
+        if heading_decision(block, body, rest, ruled, fields)[0] is not None:
+            found.append(node)
+    return found
 
 
 def _continues(block: Block, nxt: Block) -> bool:
@@ -717,7 +755,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     if is_label_value(text):
         return None, "an address, a fee or a label with its value: form data, not a heading"
     if _has_row_twin(block, blocks):
-        return None, "same style beside it on the row (a grid of names or labels)"
+        return None, ROW_TWIN
     if _is_form_label(block, body, ruled, blocks):
         return None, "a short label inside a ruled form area"
     if _is_column_label(block, blocks):

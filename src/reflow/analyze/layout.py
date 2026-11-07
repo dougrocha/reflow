@@ -40,6 +40,7 @@ from reflow.analyze import form_grid
 from reflow.analyze.forms import place_flow, plan_page_forms
 from reflow.analyze.headings import (
     body_size,
+    demoted_by_twin,
     fix_heading_levels,
     heading_decision,
     heading_levels,
@@ -333,6 +334,8 @@ def _page_nodes(ctx: PageContext, state: PlanState, levels: dict) -> list[Node]:
             node.attrs.setdefault("why", []).append(UNHELD_WHY)
         if errors := sum(l.unicode_errors for l in b.lines):
             node.attrs["unicode_errors"] = errors  # confidence.apply turns it into a review fact
+    for node in demoted_by_twin(blocks, page_nodes, body, ctx.form, fields):
+        node.attrs["warn"] = "demoted-heading"
     if state.marks:
         _apply_marks(blocks, page_nodes, state.marks)
     plan = ctx.plan
