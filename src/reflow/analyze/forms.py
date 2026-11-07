@@ -40,6 +40,7 @@ from reflow.extract.forms import DetectionSource, Widget
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData, TableMethod
+from reflow.geometry import centre
 from reflow.model import BBox, HEADING_ROLES, LabelSource, Node, Role, Source
 from reflow.text_quality import squash
 
@@ -234,7 +235,7 @@ def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, lis
                 or any(not part.strip() for part in texts)):
             continue
         row = [w for w in boxes if line.top - 3 <= (w.bbox[1] + w.bbox[3]) / 2 <= line.bottom + 3
-               and line.x0 <= _centre(w.bbox)[0] <= line.x1]
+               and line.x0 <= centre(w.bbox)[0] <= line.x1]
         if len(row) != len(parts) - 1 or _labels_first(parts) and (
                 any(w.detected for w in row) or not question.endswith(("?", ":"))
                 or not _label_apart(max(row, key=lambda w: w.bbox[2]), line, lines)):
@@ -273,7 +274,7 @@ def split_blank_lines(page: PageContent, lines: Sequence[Line]) -> dict[int, lis
         per_char = (line.x1 - line.x0) / max(len(line.text), 1)
         start = line.x0 + blank.start() * per_char
         over = [w for w in fields if line.top - 3 <= (w.bbox[1] + w.bbox[3]) / 2 <= line.bottom + 3
-                and start - 2 * per_char <= _centre(w.bbox)[0] <= line.x1 + 2]
+                and start - 2 * per_char <= centre(w.bbox)[0] <= line.x1 + 2]
         if len(over) != 1:
             continue
         edge = min(start, over[0].bbox[0])
@@ -317,10 +318,6 @@ def split_option_questions(page: PageContent, lines: Sequence[Line]) -> dict[int
 def _row_probe(box: Widget) -> Line:
     """A line standing where the widget is, to ask whether another widget's row holds it."""
     return Line(box.page, box.bbox, "", box.bbox[3] - box.bbox[1], False, False, "")
-
-
-def _centre(b: BBox) -> tuple[float, float]:
-    return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
 
 
 def _overlaps_x(a: BBox, b: BBox, slack: float = 0.0) -> bool:
@@ -469,7 +466,7 @@ class _Planner:
                 trailing = len(parts) - 1 - len(texts)
             row = [w for w in self.widgets if w.kind in ("checkbox", "radio")
                    and self._row(w, line)
-                   and line.bbox[0] <= _centre(w.bbox)[0] <= line.bbox[2]]
+                   and line.bbox[0] <= centre(w.bbox)[0] <= line.bbox[2]]
             if (not texts or len(row) != len(texts) + trailing
                     or labels_first and not any(w.detected for w in row)):
                 continue
@@ -569,7 +566,7 @@ class _Planner:
         if line.rotated or not NUMERAL_ROW.fullmatch(text):
             return {}
         row = sorted((w for w in self.widgets if w.kind in ("checkbox", "radio") and self._row(w, line)
-                      and line.x0 - ROW_TOLERANCE <= _centre(w.bbox)[0] <= line.x1 + ROW_TOLERANCE),
+                      and line.x0 - ROW_TOLERANCE <= centre(w.bbox)[0] <= line.x1 + ROW_TOLERANCE),
                      key=lambda w: w.bbox[0])
         numbers = text.split()
         if len(row) != len(numbers):
@@ -577,7 +574,7 @@ class _Planner:
         return {w.index: Claim([line], "right", number, k) for k, (w, number) in enumerate(zip(row, numbers))}
 
     def _place(self, w: Widget) -> tuple[int, int, int] | None:
-        return _cell_at(self.tables, _centre(w.bbox))
+        return _cell_at(self.tables, centre(w.bbox))
 
     def _near_other_widget(self, w: Widget, line: Line) -> bool:
         """Another control sits between the line and the widget: the line is its label."""
@@ -612,7 +609,7 @@ class _Planner:
             if not self._free(l) or l.bottom > top + 3 or top - l.bottom > ABOVE_GAP:
                 continue
             # In a table the label is in the field's own cell: the text above that is a header.
-            if cell is not None and _cell_at(self.tables, _centre(l.bbox)) != cell:
+            if cell is not None and _cell_at(self.tables, centre(l.bbox)) != cell:
                 continue
             if l.x0 < x0 - 6 or l.x0 >= x1 or l.x1 > x1 + 60:
                 continue
@@ -675,7 +672,7 @@ class _Planner:
         cell = self.place.get(w.index)
         if cell is None or self.tables[cell[0]].method != TableMethod.FORM_GRID:
             return True
-        return _cell_at(self.tables, _centre(line.bbox)) == cell
+        return _cell_at(self.tables, centre(line.bbox)) == cell
 
     def _left(self, w: Widget, longest: int = MAX_LEFT_LABEL) -> Claim | None:
         cands = [l for l in self.lines if self._free(l) and self._row(w, l)
@@ -738,7 +735,7 @@ class _Planner:
         held = {c.part for c in self.option_labels.values() if c.lines[0] is line}
         followed = held or any(
             v is not w and v.kind in ("checkbox", "radio") and self._row(v, line)
-            and v.bbox[0] >= w.bbox[2] and line.x0 <= _centre(v.bbox)[0] <= line.x1
+            and v.bbox[0] >= w.bbox[2] and line.x0 <= centre(v.bbox)[0] <= line.x1
             for v in self.widgets)
         if len(parts) < 2 or not followed:
             return Claim([line], "right")
@@ -834,7 +831,7 @@ class _Planner:
                      and 0 <= w.bbox[1] - line.bottom <= ABOVE_GAP
                      and left - 6 <= line.x0 < right and line.x1 <= right + 60
                      and any(c.isalpha() for c in line.text)
-                     and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]]
+                     and _cell_at(self.tables, centre(line.bbox)) == self.place[w.index]]
             if above:
                 return Claim([max(above, key=lambda line: line.bottom)], "nearby")
         beside = [line for line in self.lines if not line.rotated and self._row(w, line)
@@ -842,7 +839,7 @@ class _Planner:
                   and w.bbox[0] - line.x1 <= LEFT_GAP * (2 if id(line) in self.taken else 1)
                   and any(c.isalpha() for c in line.text)
                   and norm(line.text).lower() not in CONNECTORS
-                  and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]
+                  and _cell_at(self.tables, centre(line.bbox)) == self.place[w.index]
                   and not any(v is not w and v.bbox[2] <= w.bbox[0]
                               and v.bbox[2] > line.x1 and self._row(v, line)
                               for v in self.widgets)]
@@ -858,7 +855,7 @@ class _Planner:
                  and w.kind in ("text", "combo", "list")
                  and any(c.isalpha() for c in line.text)
                  and len(norm(line.text)) <= MAX_LEFT_LABEL
-                 and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]
+                 and _cell_at(self.tables, centre(line.bbox)) == self.place[w.index]
                  and not self._near_other_widget(w, line)
                  and (self._hugs(w, line) or not self._starts_below(w, line))]
         if below:
@@ -885,7 +882,7 @@ class _Planner:
         cell = self.place[w.index]
         row = sorted((v for v in self.widgets if v.kind in kinds
                       and self.place[v.index] == cell
-                      and abs(_centre(v.bbox)[1] - _centre(w.bbox)[1]) <= 3),
+                      and abs(centre(v.bbox)[1] - centre(w.bbox)[1]) <= 3),
                      key=lambda v: v.bbox[0])
         at = row.index(w)
         first = at
@@ -901,7 +898,7 @@ class _Planner:
         beside = [line for line in self.lines if not line.rotated and self._row(head, line)
                   and line.x1 <= head.bbox[0] + 1 and head.bbox[0] - line.x1 <= reach
                   and any(c.isalpha() for c in line.text)
-                  and _cell_at(self.tables, _centre(line.bbox)) == cell]
+                  and _cell_at(self.tables, centre(line.bbox)) == cell]
         if not beside and not boxes and not any(self._under(w, l) and any(c.isalpha() for c in l.text) for l in self.lines):
             # A caption printed under the run's first box that has one ("Date of Birth" under the
             # month of a month / day / year row) names the boxes after it.
@@ -910,7 +907,7 @@ class _Planner:
                     continue   # only a run whose boxes repeat one tooltip: the caption is the run's name
                 under = [l for l in self.lines if not l.rotated and self._under(row[k], l)
                          and any(c.isalpha() for c in l.text) and len(norm(l.text)) <= MAX_LEFT_LABEL
-                         and _cell_at(self.tables, _centre(l.bbox)) == cell and not self._near_other_widget(row[k], l)]
+                         and _cell_at(self.tables, centre(l.bbox)) == cell and not self._near_other_widget(row[k], l)]
                 if under:
                     caption = norm(min(under, key=lambda l: l.top).text)
                     return Claim([], "nearby", f"{caption} {at - k + 1}/{last - k + 1}")
@@ -944,7 +941,7 @@ class _Planner:
                     if w.kind != member.kind:
                         continue
                     left, right = sorted((w, member), key=lambda v: v.bbox[0])
-                    same_row = (abs(_centre(w.bbox)[1] - _centre(member.bbox)[1]) <= 3
+                    same_row = (abs(centre(w.bbox)[1] - centre(member.bbox)[1]) <= 3
                                 and self.place[w.index] == self.place[member.index]
                                 and right.bbox[0] - left.bbox[2]
                                 <= GROUP_ROW_GAP * max(left.bbox[2] - left.bbox[0], 1)
@@ -1178,7 +1175,7 @@ class _Planner:
         if not held or len(held) > MAX_CELL_LABEL:
             return None
         self.taken.update(id(l) for l in self.lines
-                          if _cell_at(self.tables, _centre(l.bbox)) == cell)
+                          if _cell_at(self.tables, centre(l.bbox)) == cell)
         return Claim([], "cell", held)
 
     def caption_above(self, w: Widget) -> str:
@@ -1219,7 +1216,7 @@ class _Planner:
             self.tables[ti].rows[i][j] = ""
             if self.tables[ti].method == TableMethod.FORM_GRID:   # the box's lines are in the flow: they are the label
                 self.consumed_now.update(id(l) for l in self.lines if id(l) in self.flow_ids
-                                         and _cell_at(self.tables, _centre(l.bbox)) == widget_cell)
+                                         and _cell_at(self.tables, centre(l.bbox)) == widget_cell)
             return True
         flow = [id(l) in self.flow_ids for l in claim.lines]
         if all(flow):
@@ -1227,7 +1224,7 @@ class _Planner:
             return True
         if any(flow):
             return False
-        cells = {_cell_at(self.tables, _centre(l.bbox)) for l in claim.lines}
+        cells = {_cell_at(self.tables, centre(l.bbox)) for l in claim.lines}
         if len(cells) != 1 or None in cells:
             return False
         cell = cells.pop()
@@ -1318,7 +1315,7 @@ class _Planner:
         """The text box `w` is drawn over the label `line` of the check box `box` beside it."""
         return (w.bbox[0] - 1 <= line.x0 < line.x1 <= w.bbox[2] + 1
                 and line.top < w.bbox[3] and line.bottom > w.bbox[1] - ROW_TOLERANCE
-                and abs(_centre(line.bbox)[1] - _centre(box.bbox)[1]) <= max(box.bbox[3] - box.bbox[1], 10))
+                and abs(centre(line.bbox)[1] - centre(box.bbox)[1]) <= max(box.bbox[3] - box.bbox[1], 10))
 
     def _inline_blanks(self, singles: list[tuple[Node, Widget]],
                        pending: list[tuple[list[Widget], list[Node]]],
