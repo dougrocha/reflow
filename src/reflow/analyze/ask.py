@@ -32,7 +32,7 @@ from typing import ClassVar, Protocol
 
 from reflow import cachedir
 from reflow.analyze.vision import (OLLAMA_TIMEOUT, AnthropicVision, OllamaVision, ProviderError,
-                                   ProviderUnavailable, Reply, VisionImage)
+                                   ProviderUnavailable, Reply, VisionImage, first_json_object)
 from reflow.model import BBox, Document
 from reflow.providers import ASSIST_PROVIDERS, DEFAULT_ASSIST_PROVIDER, ASSIST_MODELS, resolve_model
 
@@ -378,7 +378,9 @@ class OllamaChoiceProvider:
                                       question.prompt(crop), picture, question.criteria)
         reply = self.vision.ask(question.system_prompt, question.prompt(crop), picture,
                                 question.schema())
-        return Reply(parse_choice(reply.text, question), reply.truncated, reply.usage)
+        # a local model may wrap the object in prose or a code fence despite the schema
+        answer = json.dumps(first_json_object(reply.text))
+        return Reply(parse_choice(answer, question), reply.truncated, reply.usage)
 
 
 class AnthropicChoiceProvider:

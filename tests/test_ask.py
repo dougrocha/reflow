@@ -111,6 +111,11 @@ def test_the_ollama_request_carries_the_image_the_schema_and_a_fixed_seed(monkey
     assert sent["messages"][1]["images"] == [base64.b64encode(b"PNG").decode()]
 
 
+def test_an_ollama_reply_may_wrap_the_object_in_a_code_fence(monkeypatch):
+    monkeypatch.setattr("urllib.request.urlopen", FakeHttp(chat('```json\n{"pick": "b"}\n```')))
+    assert ask.OllamaChoiceProvider("m").choose(QUESTION, b"png", BOX).text == "b"
+
+
 def test_ollama_replies_outside_the_enum_are_failed_questions(monkeypatch):
     for content in ('{"pick": "c"}', "free text", '{"other": 1}', ""):
         monkeypatch.setattr("urllib.request.urlopen", FakeHttp(chat(content)))
