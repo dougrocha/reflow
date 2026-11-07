@@ -26,6 +26,7 @@ import { passagesPath, readSidecar } from "../src/lib/published";
 import { boxPercent } from "../src/lib/source-region";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
 import { waitFor } from "./lib/net";
+import { norm } from "./lib/text";
 import type { AskResult } from "../src/lib/ask-contract";
 
 const web = resolve(import.meta.dir, "..");
@@ -112,9 +113,6 @@ async function shot(page: Page, label: string): Promise<void> {
 }
 
 // ---- helpers over the page ------------------------------------------------------------------
-
-const norm = (s: string): string =>
-  s.normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 
 // The viewer's own polite status region: the one directly in the viewer, beside its "Document view"
 // toolbar. A page may have other polite regions, each named for what it reports: with builds on, the
