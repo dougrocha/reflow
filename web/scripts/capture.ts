@@ -32,6 +32,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Page } from "playwright";
+import { escapeHtml } from "../src/lib/format";
 import { dataRoot, docsRoot, pdfsRoot } from "../src/lib/paths";
 import { checkFreshness, formatVerdicts, type Verdict } from "./freshness";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
@@ -262,10 +263,6 @@ async function resolveCapture(name: string, port: number): Promise<{ label: stri
 
 function dataUrl(path: string): string {
   return `data:image/png;base64,${readFileSync(path).toString("base64")}`;
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
 }
 
 /** One before | after image per view that either side has. */
