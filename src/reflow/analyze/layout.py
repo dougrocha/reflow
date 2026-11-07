@@ -334,7 +334,7 @@ def _page_nodes(ctx: PageContext, state: PlanState, levels: dict) -> list[Node]:
             node.attrs.setdefault("why", []).append(UNHELD_WHY)
         if errors := sum(l.unicode_errors for l in b.lines):
             node.attrs["unicode_errors"] = errors  # confidence.apply turns it into a review fact
-    for node in demoted_by_twin(blocks, page_nodes):
+    for node in demoted_by_twin(blocks, page_nodes, body, ctx.form, fields):
         node.attrs["warn"] = "demoted-heading"
     if state.marks:
         _apply_marks(blocks, page_nodes, state.marks)

@@ -982,10 +982,10 @@ def test_a_section_title_wrapped_onto_the_next_row_is_one_heading():
 
 # --- demoted_by_twin: a name the row-grid rule kept from a column of headings ---------------
 
-def _entry(x, top, text, *, size=11.0, lines=1):
-    return Block([Line(page=1, bbox=(x, top + 12.3 * i, x + 150, top + 12.3 * (i + 1)),
-                       text=text if i == 0 else "only", size=size, bold=True, italic=False,
-                       font="Helvetica-Bold") for i in range(lines)])
+def _entry(x, top, text, *, size=11.0, lines=1, bold=True, width=150):
+    return Block([Line(page=1, bbox=(x, top + 12.3 * i, x + width, top + 12.3 * (i + 1)),
+                       text=text if i == 0 else "only", size=size, bold=bold, italic=False,
+                       font="Helvetica-Bold" if bold else "Helvetica") for i in range(lines)])
 
 
 def _node(block, role):
@@ -1000,10 +1000,10 @@ def test_a_name_level_with_a_heading_in_the_next_column_is_flagged():
     sachdev = _entry(400.0, 145.4, "Sachdev, Mankanwal S, MD", lines=2)
     blocks = [reddy, reddymasu, sachdev]
     nodes = [_node(reddy, Role.H5), _node(reddymasu, Role.P), _node(sachdev, Role.H5)]
-    assert demoted_by_twin(blocks, nodes) == [nodes[1]]
+    assert demoted_by_twin(blocks, nodes, 11.0) == [nodes[1]]
     # its twin a paragraph too, or no heading at its left edge: the grid rule stands
-    assert demoted_by_twin(blocks, [nodes[0], nodes[1], _node(sachdev, Role.P)]) == []
-    assert demoted_by_twin(blocks, [_node(reddy, Role.P), nodes[1], nodes[2]]) == []
+    assert demoted_by_twin(blocks, [nodes[0], nodes[1], _node(sachdev, Role.P)], 11.0) == []
+    assert demoted_by_twin(blocks, [_node(reddy, Role.P), nodes[1], nodes[2]], 11.0) == []
 
 
 def test_a_row_of_form_labels_is_not_flagged():
@@ -1018,4 +1018,15 @@ def test_a_row_of_form_labels_is_not_flagged():
         blocks = [section, name, date, beside]
         nodes = [_node(section, Role.H3), _node(name, Role.P), _node(date, Role.P),
                  _node(beside, Role.H3)]
-        assert demoted_by_twin(blocks, nodes) == []
+        assert demoted_by_twin(blocks, nodes, 11.0) == []
+
+
+def test_body_text_beside_a_numbered_heading_is_not_flagged():
+    """A two-column statute in one regular 11 pt face: "Sec. 4." is a heading by its number,
+    and the sentence beside it would be body text even without its twin."""
+    sec1 = _entry(36, 60, "Sec. 1. DEFINITIONS.", bold=False, width=250)
+    sentence = _entry(36, 300, "This Act takes effect September 1, 2027.", bold=False, width=250)
+    sec4 = _entry(311, 300, "Sec. 4. EFFECTIVE DATE.", bold=False, width=250)
+    blocks = [sec1, sentence, sec4]
+    nodes = [_node(sec1, Role.H3), _node(sentence, Role.P), _node(sec4, Role.H3)]
+    assert demoted_by_twin(blocks, nodes, 11.0) == []
