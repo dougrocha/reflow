@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { CompareScreen, type CompareColumn } from "@/components/compare/compare-screen";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { SAMPLE_DOCS, sampleDoc } from "@/docs";
+import { sampleDoc, slugParams } from "@/docs";
 import { DEFAULT_PIPELINE, variantKey } from "@/pipelines";
 import { SIDECAR_TEXT_LIMIT, blocksOf, parseCols } from "@/lib/compare";
 import { readDocument, readFullTexts, readPage, shownTitle } from "@/lib/docs-data";
@@ -15,9 +15,7 @@ import { docBase } from "@/lib/urls";
 // The compare screen: one page of a document, its original image, then a column per built
 // variant. ?cols= names the columns (pipelines) in order, ?page= the page.
 
-export function generateStaticParams() {
-  return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
-}
+export const generateStaticParams = slugParams;
 
 export async function generateMetadata(props: PageProps<"/docs/[slug]/compare">) {
   const { slug } = await props.params;

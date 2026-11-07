@@ -246,6 +246,9 @@ const ENTRIES: Omit<SampleDoc, "collection">[] = [
 
 export const SAMPLE_DOCS: SampleDoc[] = ENTRIES.map((d) => ({ ...d, collection: collectionOf(d.source) }));
 
+/** One { slug } per sample document: the generateStaticParams of every /…/[slug] page. */
+export const slugParams = (): { slug: string }[] => SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
+
 const BY_SLUG = new Map(SAMPLE_DOCS.map((d) => [d.slug, d]));
 
 export const sampleDoc = (slug: string): SampleDoc | undefined => BY_SLUG.get(slug);

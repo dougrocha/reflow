@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { ArrowRight, BookOpenText, CircleCheck, Download, ScanSearch } from "lucide-react";
 import Link from "next/link";
-import { SAMPLE_DOCS, sampleDoc } from "@/docs";
+import { sampleDoc, slugParams } from "@/docs";
 import { PageHeader } from "@/components/app/page-header";
 import { Section } from "@/components/app/section";
 import { StatusBadge } from "@/components/app/status-badge";
@@ -19,9 +19,7 @@ import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { inspectUrl, viewerUrl } from "@/lib/urls";
 
-export function generateStaticParams() {
-  return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
-}
+export const generateStaticParams = slugParams;
 
 export async function generateMetadata(props: PageProps<"/docs/[slug]">) {
   const { slug } = await props.params;
