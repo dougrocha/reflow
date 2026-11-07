@@ -11,6 +11,7 @@ import { DecidedNode, DecisionPanel, type Redecide } from "./DecisionPanel";
 /** What the decision controls need to know about the page. */
 export type Decide = { slug: string; rev: string | null; supersedes: string | null; redecide: Redecide[] };
 import { cn } from "@/lib/utils";
+import { isRecord } from "@/lib/guards";
 
 // An attribute's label: "table_rows" → "Table rows".
 function label(key: string): string {
@@ -21,9 +22,6 @@ function label(key: string): string {
 function num(n: number): string {
   return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
 }
-
-const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 // One attribute value, formatted by its type. Nested objects become a nested list, arrays of
 // text become bullets, numbers are rounded, and nothing is shown as raw JSON.
@@ -53,7 +51,7 @@ function Value({ value, depth = 0 }: { value: unknown; depth?: number }): ReactN
       </ol>
     );
   }
-  if (isPlainObject(value)) {
+  if (isRecord(value)) {
     if (depth > 2) return <span className="text-muted-foreground">…</span>;
     return <Fields fields={value} depth={depth + 1} />;
   }

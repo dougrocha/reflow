@@ -1,3 +1,4 @@
+import { isRecord } from "@/lib/guards";
 // The client's boundary with POST /api/ask/<slug>.
 
 import {
@@ -28,9 +29,6 @@ const ERRORS: readonly string[] = [
 
 const NETWORK: AskResult = { kind: "error", why: "network" };
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 function finite(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);

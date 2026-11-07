@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isRecord } from "../guards";
 import { SLUG_RE } from "../../pipelines";
 import { jobsDir, publicationsFile } from "../paths";
 import { JOB_KINDS, JOB_STATES, type JobRecord, type JobState, type Who } from "./view";
@@ -166,7 +167,7 @@ export async function readPublications(dir: string): Promise<Publications> {
 
 function parsePublications(raw: unknown): Publications {
   const out: Publications = {};
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
+  if (!isRecord(raw)) return out;
   for (const [slug, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!SLUG_RE.test(slug) || typeof value !== "object" || value === null) continue;
     const v = value as Record<string, unknown>;

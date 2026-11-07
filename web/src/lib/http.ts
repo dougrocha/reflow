@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { isRecord } from "./guards";
 
 // What the API routes share: the answers, the same-site check and the capped body read. A browser
 // must say the request is from this site; a request with no Sec-Fetch-Site (curl, a script) is
@@ -91,7 +92,7 @@ export async function readJsonObject(
   if (bytes === null) return { error: "The request is too big.", status: 413 };
   try {
     const body = JSON.parse(new TextDecoder().decode(bytes));
-    if (typeof body === "object" && body !== null && !Array.isArray(body)) return { body };
+    if (isRecord(body)) return { body };
   } catch { /* fall through */ }
   return { error: "The body must be a JSON object.", status: 400 };
 }

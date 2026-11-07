@@ -1,3 +1,4 @@
+import { isRecord } from "../guards";
 import { assertSlug } from "../../pipelines";
 import type { Publications } from "../builds/record";
 import { readDecisions, readManifest, readReview } from "../published";
@@ -51,19 +52,18 @@ type PublishedEnv = {
 };
 
 type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" ? v : fallback);
 const HEX16 = /^[0-9a-f]{16}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 
 function finding(raw: unknown): PublishedFinding | null {
-  if (!isObj(raw) || typeof raw.code !== "string" || typeof raw.id !== "string" || !HEX16.test(raw.id)) return null;
+  if (!isRecord(raw) || typeof raw.code !== "string" || typeof raw.id !== "string" || !HEX16.test(raw.id)) return null;
   if (raw.severity !== "error" && raw.severity !== "warning") return null;
   return { code: raw.code, severity: raw.severity, id: raw.id };
 }
 
 function suggestion(raw: unknown): PublishedSuggestion | null {
-  if (!isObj(raw)) return null;
+  if (!isRecord(raw)) return null;
   const anchor = readAnchor(raw.anchor, true);
   const { was, now, rule, before, after, id } = raw;
   if (!anchor || typeof was !== "string" || was === "" || typeof now !== "string" || typeof rule !== "string") return null;
@@ -73,7 +73,7 @@ function suggestion(raw: unknown): PublishedSuggestion | null {
 }
 
 function item(raw: unknown): PublishedItem | null {
-  if (!isObj(raw) || typeof raw.id !== "string" || raw.id === "") return null;
+  if (!isRecord(raw) || typeof raw.id !== "string" || raw.id === "") return null;
   // A figure's anchor holds a crop hash, any other item's a text hash.
   const a = raw.anchor === undefined || raw.anchor === null ? null
     : (readAnchor(raw.anchor, false) ?? readAnchor(raw.anchor, true));
@@ -88,12 +88,12 @@ function item(raw: unknown): PublishedItem | null {
 /** The ledger, or null when it is not a usable version-1 ledger of a known PDF. Entries that are
  *  not well-formed are dropped. */
 function parseLedger(raw: unknown): Ledger | null {
-  if (!isObj(raw) || raw.v !== 1 || !isObj(raw.source) || typeof raw.source.sha256 !== "string" || !HEX64.test(raw.source.sha256)) return null;
+  if (!isRecord(raw) || raw.v !== 1 || !isRecord(raw.source) || typeof raw.source.sha256 !== "string" || !HEX64.test(raw.source.sha256)) return null;
   const rows = (key: string): Obj[] => {
     const v = raw[key];
-    return Array.isArray(v) ? v.filter((r): r is Obj => isObj(r) && typeof r.id === "string") : [];
+    return Array.isArray(v) ? v.filter((r): r is Obj => isRecord(r) && typeof r.id === "string") : [];
   };
-  const store = isObj(raw.store) ? raw.store : {};
+  const store = isRecord(raw.store) ? raw.store : {};
   const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   const page = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) ? v : null);
   const nums = (v: unknown): number[] | null => (Array.isArray(v) && v.every((x) => typeof x === "number") ? (v as number[]) : null);
@@ -103,8 +103,8 @@ function parseLedger(raw: unknown): Ledger | null {
     store: {
       id: typeof store.id === "string" ? store.id : null,
       bytes: n(store.bytes), lines: n(store.lines), torn: n(store.torn), unreadable: n(store.unreadable), duplicate: n(store.duplicate),
-      invalid: (Array.isArray(store.invalid) ? store.invalid : []).filter(isObj).map((i) => ({ id: typeof i.id === "string" ? i.id : null, reason: str(i.reason) })),
-      unsupported: (Array.isArray(store.unsupported) ? store.unsupported : []).filter(isObj).map((u) => ({ id: typeof u.id === "string" ? u.id : null, v: u.v, kind: u.kind })),
+      invalid: (Array.isArray(store.invalid) ? store.invalid : []).filter(isRecord).map((i) => ({ id: typeof i.id === "string" ? i.id : null, reason: str(i.reason) })),
+      unsupported: (Array.isArray(store.unsupported) ? store.unsupported : []).filter(isRecord).map((u) => ({ id: typeof u.id === "string" ? u.id : null, v: u.v, kind: u.kind })),
       error: typeof store.error === "string" ? store.error : null,
     },
     applied: rows("applied").map((r): LedgerApplied => ({
@@ -139,7 +139,7 @@ export async function readPublished(slug: string, env: PublishedEnv): Promise<{ 
   if (before?.publishing || after?.publishing || (before?.generation ?? 0) !== (after?.generation ?? 0)) {
     return conflict(409, BEING_PUBLISHED, true);
   }
-  const v = isObj(manifest) ? manifest.v : undefined;
+  const v = isRecord(manifest) ? manifest.v : undefined;
   const rev = typeof v === "string" && v !== "" ? v : typeof v === "number" ? String(v) : null;
   if (rev === null || !Array.isArray(review)) return conflict(409, BEING_PUBLISHED, true);
   return {
