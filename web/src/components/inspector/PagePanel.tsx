@@ -16,6 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { PageImageSet } from "@/reflow/core";
 import { styleFor, type InspectNode, type InspectTrace } from "@/lib/inspect";
 import { boxPercent } from "@/lib/source-region";
+import { typingIn } from "@/reflow/react/shortcuts";
 
 export type Zoom = { fit: "width" | "page" | "custom"; percent: number };
 const ZOOM_MIN = 50;
@@ -152,8 +153,7 @@ export function PagePanel({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      if (typingIn(e.target)) return;
       if (e.key === "+" || e.key === "=") stepZoomKey(1);
       else if (e.key === "-" || e.key === "_") stepZoomKey(-1);
       else return;
