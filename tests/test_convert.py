@@ -1,4 +1,3 @@
-import hashlib
 import json
 import threading
 import time
@@ -12,6 +11,7 @@ from reflow.analyze import review
 from reflow.convert import Summary, convert, convert_many
 from reflow.model import Document
 from reflow.names import ALT_CACHE
+from testkit import digests
 
 
 def test_reconvert_removes_the_old_trace(tmp_path):
@@ -168,11 +168,6 @@ def test_bad_ocr_mode_is_rejected_before_any_work(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
-def _digests(root):
-    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(root.rglob("*")) if p.is_file() and p.name != "working.pdf"}
-
-
 def test_convert_many_on_one_pool_matches_serial_output(tmp_path):
     a = make_pdf(tmp_path / "a.pdf", ["text", "text", "text"])
     b = make_pdf(tmp_path / "b.pdf", ["text", "empty"], title="Bee")
@@ -183,7 +178,7 @@ def test_convert_many_on_one_pool_matches_serial_output(tmp_path):
     assert [r.ok for r in results] == [True, True]
     assert results[1].summary.title == "Bee"
     for name in ("a", "b"):
-        assert _digests(tmp_path / name) == _digests(tmp_path / f"ref-{name}")
+        assert digests(tmp_path / name) == digests(tmp_path / f"ref-{name}")
 
 
 @pytest.mark.parametrize("options, serial", [

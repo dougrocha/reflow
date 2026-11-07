@@ -22,14 +22,11 @@ from reflow.convert import convert
 from reflow.model import Document, Fact, Mark, Node, PageInfo, PageKind, Role, Source
 from reflow.names import ASSIST_CACHE, PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON, WORKING_PDF
 from reflow.run import Options
+from testkit import para
 
 
 def head(text, box, role=Role.H2, page=1):
     return Node(role, page=page, bbox=box, text=text)
-
-
-def para(text, box, page=1):
-    return Node(Role.P, page=page, bbox=box, text=text)
 
 
 def document(*nodes):

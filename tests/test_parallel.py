@@ -1,4 +1,3 @@
-import hashlib
 from pathlib import Path
 
 from conftest import make_pdf
@@ -6,6 +5,7 @@ from reflow.convert import convert, convert_many
 from reflow.extract.pages import extract_pages
 from reflow.extract.parallel import chunk_ranges, extract_chunk, extract_document
 from reflow.extract.weights import page_weights, weighted_chunks
+from testkit import digests
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 
@@ -120,17 +120,11 @@ def test_extract_document_in_a_pool_matches_serial(tmp_path):
     assert seen == [2, 2, 2, 1]
 
 
-def _digests(root: Path) -> dict[str, str]:
-    # working.pdf is qpdf's rewrite of the input, with a fresh /ID each run: not our output.
-    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(root.rglob("*")) if p.is_file() and p.name != "working.pdf"}
-
-
 def test_jobs_2_output_is_identical_to_jobs_1_on_fw9(tmp_path):
     pdf = SAMPLES / "fw9.pdf"
     convert(pdf, tmp_path / "one", page_images=False, jobs=1)
     convert(pdf, tmp_path / "two", page_images=False, jobs=2, chunk_pages=2)
-    one, two = _digests(tmp_path / "one"), _digests(tmp_path / "two")
+    one, two = digests(tmp_path / "one"), digests(tmp_path / "two")
     assert one.keys() == two.keys()
     assert {k for k in one if one[k] != two[k]} == set()
     assert "document.json" in one
@@ -147,7 +141,7 @@ def test_convert_many_matches_convert_per_document(tmp_path):
     assert [r.ok for r in results] == [True, True]
     assert sorted(events) == [0, 1]
     for name in ("a", "b"):
-        got, ref = _digests(tmp_path / name), _digests(tmp_path / f"ref-{name}")
+        got, ref = digests(tmp_path / name), digests(tmp_path / f"ref-{name}")
         assert got == ref
         assert any(k.startswith("pages/") for k in got)
 

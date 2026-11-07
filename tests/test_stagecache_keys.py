@@ -14,6 +14,7 @@ from conftest import extract_cached
 from reflow import stagecache
 from reflow.ingest.ocr import OcrmypdfRunner, OcrPage, OcrPlan
 from reflow.stagecache import CachedRunner, ClosureError, code_hash
+from testkit import blank_pdf
 
 
 def _tree(root: Path, files: dict[str, str]) -> Path:
@@ -146,14 +147,6 @@ class Runner:
 PLAN = OcrPlan({1: OcrPage("no-text", "redo")})
 
 
-def _pdf(path: Path, pages: int = 1) -> Path:
-    with pikepdf.new() as pdf:
-        for _ in range(pages):
-            pdf.add_blank_page()
-        pdf.save(path)
-    return path
-
-
 def _ocr(runner, tmp_path, src, n):
     evidence = tmp_path / f"e{n}"
     evidence.mkdir()
@@ -161,7 +154,7 @@ def _ocr(runner, tmp_path, src, n):
 
 
 def test_the_ocr_entry_is_keyed_on_the_working_copy_it_reads(tmp_path):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     inner = Runner()
     runner = CachedRunner(inner, root, pdf)
     working = tmp_path / "working.pdf"
@@ -175,7 +168,7 @@ def test_the_ocr_entry_is_keyed_on_the_working_copy_it_reads(tmp_path):
 
 
 def test_the_ocr_entry_is_keyed_on_the_engine_s_data(tmp_path):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     inner = Runner()
     runner = CachedRunner(inner, root, pdf)
     _ocr(runner, tmp_path, pdf, 1)
@@ -185,7 +178,7 @@ def test_the_ocr_entry_is_keyed_on_the_engine_s_data(tmp_path):
 
 
 def test_ocr_is_not_cached_when_its_data_cannot_be_identified(tmp_path):
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     inner = Runner()
     inner.env = None
     runner = CachedRunner(inner, root, pdf)
@@ -230,8 +223,8 @@ def test_the_ocr_environment_is_unknown_without_the_language_s_data(tmp_path, mo
 
 def test_extraction_is_keyed_on_the_word_grades_beside_the_working_copy(tmp_path):
     from reflow.ingest.ocr_trust import sidecar_path
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    working = _pdf(tmp_path / "working.pdf")
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    working = blank_pdf(tmp_path / "working.pdf")
     assert extract_cached(root, pdf, working)[1] is False
     assert extract_cached(root, pdf, working)[1] is True
     sidecar_path(working).write_text('{"pages": {}}')
@@ -256,7 +249,7 @@ def test_the_working_copy_is_the_same_bytes_every_time_it_is_made(tmp_path):
 
 def test_a_build_outside_the_stage_s_closure_is_refused(tmp_path):
     from reflow.analyze import headings
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     outside = next(v for v in vars(headings).values()
                    if callable(v) and getattr(v, "__module__", "") == headings.__name__)
     for build in (outside, partial(outside)):
@@ -269,7 +262,7 @@ def test_a_build_outside_the_stage_s_closure_is_refused(tmp_path):
 def test_the_real_builds_are_inside_their_stage_s_closure(tmp_path):
     from reflow.extract.parallel import extract_document
     from reflow.ingest.pages import read_source
-    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     assert stagecache.cached_extract(root, pdf, pdf, partial(extract_document, pdf, 1))[1] is False
     with pytest.raises(ClosureError):
         stagecache.cached_extract(root, pdf, pdf, partial(read_source, pdf, tmp_path / "w.pdf"))
