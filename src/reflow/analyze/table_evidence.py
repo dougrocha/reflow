@@ -17,7 +17,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from reflow.analyze.headings import ROW_TWIN
+from reflow.analyze.headings import ROW_TWIN, TWIN_GAP
 from reflow.model import HEADING_ROLES, BBox, Node, Role
 from reflow.text_quality import squash
 
@@ -242,8 +242,8 @@ def _callout_label(heading: Node, siblings: Sequence[Node]) -> bool:
 
 def demoted_headings(siblings: Sequence[Node]) -> dict[int, str]:
     """Flag a paragraph that the row-grid rule (headings.ROW_TWIN) kept from being a heading
-    when the twin beside it on its row is itself a heading of its style (the same set_apart),
-    and a heading of that style starts at its left edge: a column of entries whose name sits
+    when the twin beside it on its row, within the rule's reach, is itself a heading of its
+    style (the same set_apart), and a heading of that style starts at its left edge: a column of entries whose name sits
     level with a name in the next column. In a true grid of labels the row's twins are
     paragraphs too."""
     styled: dict[tuple, list[Node]] = {}
@@ -258,15 +258,22 @@ def demoted_headings(siblings: Sequence[Node]) -> dict[int, str]:
             continue
         peers = [p for p in styled.get((node.page, node.attrs["set_apart"]), [])
                  if p.bbox]
-        if (any(_same_row(node.bbox, p.bbox) for p in peers)
+        if (any(_row_twin(node.bbox, p) for p in peers)
                 and any(abs(p.bbox[0] - node.bbox[0]) <= 1 for p in peers)):
             warnings[id(node)] = "demoted-heading"
     return warnings
 
 
-def _same_row(a: BBox, b: BBox) -> bool:
-    """Whether two boxes share more than half the height of the first."""
-    return min(a[3], b[3]) - max(a[1], b[1]) > 0.5 * (a[3] - a[1])
+def _row_twin(box: BBox, heading: Node) -> bool:
+    """Whether `heading` could be the twin headings._has_row_twin found beside `box`: on its
+    row (more than half its height shared) and within TWIN_GAP of its font size."""
+    size = heading.attrs.get("font_size")
+    h = heading.bbox
+    if not size or not h:
+        return False
+    gap = max(h[0] - box[2], box[0] - h[2])
+    return (gap <= TWIN_GAP * size
+            and min(box[3], h[3]) - max(box[1], h[1]) > 0.5 * (box[3] - box[1]))
 
 
 def _nearby_headings(left: Node, right: Node) -> bool:
