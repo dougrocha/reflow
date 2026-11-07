@@ -38,7 +38,7 @@ export function blocksOf(nodes: InspectNode[]): Block[] {
 
 /** How much two boxes cover each other: their intersection over the smaller one's area (0 to 1). A
  *  block one engine splits in two still matches the whole the other kept. */
-export function overlap(a: number[], b: number[]): number {
+function overlap(a: number[], b: number[]): number {
   const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
   const h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
   if (w <= 0 || h <= 0) return 0;

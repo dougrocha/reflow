@@ -24,8 +24,6 @@ import { cn } from "@/lib/utils";
 import { sortDocuments, type DocumentRow, type DocumentSort, type SortColumn } from "./documents-sort";
 import { overviewUrl } from "@/lib/urls";
 
-export type { DocumentRow } from "./documents-sort";
-
 /** One section of the list: a collection (docs.ts) and its rows, in the server's order. */
 export type DocumentSection = { id: string; name: string; rows: DocumentRow[] };
 

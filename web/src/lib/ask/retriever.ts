@@ -63,7 +63,7 @@ export function readRetrieverConfig(env: Record<string, string | undefined> = pr
   return { mode, model: (env.REFLOW_ASK_EMBED_MODEL ?? "").trim() || DEFAULT_EMBED_MODEL, host: ollamaHost(env.OLLAMA_HOST), cacheDir };
 }
 
-export const bm25: Retriever = async (corpus, question, k) => corpus.retrieve(question, k);
+const bm25: Retriever = async (corpus, question, k) => corpus.retrieve(question, k);
 
 /** The text embedded for a passage: its section trail and lead-in for context, then its text. */
 export function passageText(p: Passage): string {

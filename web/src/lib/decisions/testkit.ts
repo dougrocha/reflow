@@ -41,7 +41,7 @@ import type { Publication, Publications } from "../builds/record";
 export const FINDING = "0a1b2c3d4e5f6789";
 export const SUGGESTION_ID = "9f8e7d6c5b4a3210";
 
-export const suggestion = (over: Record<string, unknown> = {}) => ({
+const suggestion = (over: Record<string, unknown> = {}) => ({
   was: "8011O", now: "80110", rule: "zip-digit", bbox: [72, 100, 300, 112], anchor: textAnchor(),
   before: "CO ", after: "", id: SUGGESTION_ID, ...over,
 });
