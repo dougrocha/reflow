@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/native-button";
 import { clampPage, pageText } from "@/lib/pages";
 import type { AnswerResult, Evidence } from "@/lib/ask-contract";
 import { sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
+import { matchesMedia, useMediaQuery } from "@/lib/media";
 import { ViewModeToggle } from "./ViewModeToggle";
 import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
@@ -78,12 +79,7 @@ const noSubscription = () => () => {};
 
 // The sidebar is a column from Tailwind's lg breakpoint up and a sheet below it.
 const WIDE = "(min-width: 64rem)";
-const subscribeWide = (onChange: () => void) => {
-  const query = window.matchMedia(WIDE);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-};
-const isWide = () => window.matchMedia(WIDE).matches;
+const isWide = () => matchesMedia(WIDE);
 
 const OUTLINE_DEPTH = 3;
 // How long a filled PDF opened for printing keeps its blob URL.
@@ -175,7 +171,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       query.removeEventListener("change", crossing);
     };
   }, []);
-  const wide = useSyncExternalStore(subscribeWide, isWide, () => true);
+  const wide = useMediaQuery(WIDE);
   const askHost = wide ? columnAskHost : sheetAskHost;
   // The sheet is for narrow windows: on a wide one it is not open, whatever it was a moment ago.
   if (wide && contentsOpen) setContentsOpen(false);

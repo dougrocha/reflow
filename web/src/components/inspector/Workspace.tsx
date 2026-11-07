@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -19,6 +19,7 @@ import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
 import { DEFAULT_LAYOUT, LAYOUT_KEY, migrateLayout, validLayout } from "./layout-state";
 import { DockLayout } from "./DockLayout";
 import { inspectUrl } from "@/lib/urls";
+import { useMediaQuery } from "@/lib/media";
 import { typingIn } from "@/reflow/react/shortcuts";
 
 const TEXT_KEY = "reflow:inspect-text-size";
@@ -28,12 +29,6 @@ function validScale(raw: unknown): number | null {
 }
 
 const DESKTOP = "(min-width: 48rem)";
-function subscribeDesktop(onChange: () => void) {
-  const mq = window.matchMedia(DESKTOP);
-  mq.addEventListener("change", onChange);
-  return () => mq.removeEventListener("change", onChange);
-}
-const readDesktop = () => window.matchMedia(DESKTOP).matches;
 
 type WorkspaceProps = {
   slug: string;
@@ -70,7 +65,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const [layout, setLayout] = usePersisted(LAYOUT_KEY, DEFAULT_LAYOUT, validLayout);
   useEffect(() => { migrateLayout(); }, []);
   const [textScale, setTextScale] = usePersisted(TEXT_KEY, 1, validScale);
-  const isDesktop = useSyncExternalStore(subscribeDesktop, readDesktop, () => true);
+  const isDesktop = useMediaQuery(DESKTOP);
 
   // Layers: roles hidden on the page, and the text lines. Roles that are off by default start hidden.
   const [hidden, setHidden] = useState<Set<string>>(
