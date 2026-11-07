@@ -7,7 +7,7 @@ import { chunkFor, resolve, type Manifest } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
 import { Button } from "@/components/ui/native-button";
 import { clampPage, pageText } from "@/lib/pages";
-import type { AnswerResult, Evidence } from "@/lib/ask-contract";
+import type { AnswerResult } from "@/lib/ask-contract";
 import { sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { matchesMedia, useMediaQuery } from "@/lib/media";
 import { plural } from "@/lib/format";
@@ -81,6 +81,20 @@ const noSubscription = () => () => {};
 // The sidebar is a column from Tailwind's lg breakpoint up and a sheet below it.
 const WIDE = "(min-width: 64rem)";
 const isWide = () => matchesMedia(WIDE);
+
+/** Move focus to `el` without scrolling, making it focusable first when it is not. */
+function focusQuietly(el: HTMLElement): void {
+  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+  el.focus({ preventScroll: true });
+}
+
+/** Open every <details> that holds `el`, so it is not hidden. */
+function openDetailsAround(el: Element): void {
+  for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+}
+
+/** The innermost section of an answer's "A > B > C" section path. */
+const innermostSection = (path: string): string => path.split(" > ").pop()?.trim() ?? "";
 
 const OUTLINE_DEPTH = 3;
 // How long a filled PDF opened for printing keeps its blob URL.
@@ -305,8 +319,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
         heading.scrollIntoView({ block: "start" });
         markJump(heading);
         if (intended?.focusHeading) {
-          if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
-          heading.focus({ preventScroll: true });
+          focusQuietly(heading);
         }
         say(`Back to ${back.text} in the accessible transcript, page ${page}.`);
         return;
@@ -385,7 +398,6 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
 
   // ---- Ask this document: the highlights. The controller (AskBar.tsx) owns the question and the panel.
 
-  const sectionOf = (e: Evidence) => e.section.split(" > ").pop()?.trim() ?? "";
   const labelOf = useCallback((page: number) => pageText(page, manifest?.pages[page - 1]?.label), [manifest]);
 
   // Scroll to the active outline and move focus to the bar's "Back to answer". When the original
@@ -407,7 +419,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const showEvidenceOnPage = useCallback((result: AnswerResult, i: number, said?: (shown: string) => string) => {
     const ev = result.evidence[i];
     const items: SourceItem[] = result.evidence.map((e) => ({ page: e.page, nodeId: e.node, text: e.quote, region: e.region }));
-    const shownText = shownOnPage(labelOf(ev.page), sectionOf(ev));
+    const shownText = shownOnPage(labelOf(ev.page), innermostSection(ev.section));
     const spoken = said ? said(shownText) : shownText;
     flushSync(() => { setShown({ origin: "ask", items, active: i }); setTranscriptMark(null); });
     pinned.current = ev.page;
@@ -444,7 +456,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       pick?.focus({ preventScroll: true });
     });
     const ev = answer?.evidence[next];
-    say(shownOnPage(labelOf(item.page), ev ? sectionOf(ev) : ""));
+    say(shownOnPage(labelOf(item.page), ev ? innermostSection(ev.section) : ""));
   }, [shown, answer, say, labelOf]);
 
   // "Show in transcript" could not mark the passage: say so, and show it on the page image instead
@@ -532,14 +544,13 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     clearAskMarks(root);
     const mark = markQuote(block, m.quote);
     if (!mark) block.setAttribute("data-ask-block", "");
-    for (let d = block.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+    openDetailsAround(block);
     pinned.current = m.page;
     currentRef.current = m.page;
     setCurrent(m.page);
     (mark ?? block).scrollIntoView({ block: "center" });
-    if (!block.hasAttribute("tabindex")) block.setAttribute("tabindex", "-1");
-    block.focus({ preventScroll: true });
-    say(highlightedInTranscript(labelOf(m.page), m.section.split(" > ").pop()?.trim() ?? ""));
+    focusQuietly(block);
+    say(highlightedInTranscript(labelOf(m.page), innermostSection(m.section)));
   }, [transcriptMark, markHtml, mode, ensurePage, say, labelOf, markFailed]);
 
   const askEnabled = !!askUrl && !!manifest?.version;
@@ -566,7 +577,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     const mark = card && markMatch(card, find.query, pos.nth);
     if (!mark) return;
     // A match inside a closed <details> would be hidden.
-    for (let d = mark.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+    openDetailsAround(mark);
     pinned.current = pos.page;
     currentRef.current = pos.page;
     setCurrent(pos.page);
@@ -621,8 +632,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       requestAnimationFrame(() => {
         const label = scroller.current?.querySelector<HTMLElement>(`[data-page="${first}"] [data-page-label]`);
         if (!label) return;
-        if (!label.hasAttribute("tabindex")) label.setAttribute("tabindex", "-1");
-        label.focus({ preventScroll: true });
+        focusQuietly(label);
       });
     }
   }, [manifest, retryChunk, say]);
