@@ -16,6 +16,7 @@ from reflow.analyze.constants import (
     BULLET_GLYPHS,
     CALLOUT_LABEL,
     CENTRE_TOL,
+    CONTINUED,
     DOT_LEADER,
     HANGING_MIN,
     HEADING_SCALE,
@@ -210,7 +211,8 @@ def demoted_by_twin(blocks: Sequence[Block], nodes: Sequence[Node], body: float,
     although a twin it counted is itself a heading, a heading in the same style starts at the
     paragraph's left edge, and without its twins heading_decision makes it a heading: a column
     of entries whose name sits level with a name in the next column. A grid of labels (its
-    twins labels too) or body text (no heading without its twins) is never one."""
+    twins labels too), body text (no heading without its twins) or a "(continued)" label is
+    never one."""
     node_of = {id(b): n for b, n in zip(blocks, nodes)}
 
     def heading(b: Block) -> bool:
@@ -221,8 +223,8 @@ def demoted_by_twin(blocks: Sequence[Block], nodes: Sequence[Node], body: float,
         if node.role != Role.P or not any(ROW_TWIN in w for w in node.attrs.get("why", [])):
             continue
         twins = _row_twins(block, blocks)
-        if not any(heading(t) for t in twins):
-            continue
+        if not any(heading(t) for t in twins) or CONTINUED.search(block.text):
+            continue  # a "(continued)" heading is a context paragraph either way (layout)
         if not any(o is not block and o.size == block.size and o.bold == block.bold and heading(o)
                    and abs(o.first.x0 - block.first.x0) <= 1 for o in blocks):
             continue
