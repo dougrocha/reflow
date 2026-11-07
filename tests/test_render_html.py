@@ -884,7 +884,7 @@ def test_one_page_document_says_1_page(tmp_path):
     _, index = write(tmp_path, doc_with([Node(Role.P, page=1, text="Text")], pages=1))
     chunk = (tmp_path / "chunks/0001.html").read_text()
     for markup in (index, chunk):
-        assert "1 page<" in markup or "1 page\n" in markup
+        assert "1 page<" in markup or "1 page ·" in markup
         assert "1 pages" not in markup
 
 

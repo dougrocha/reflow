@@ -189,7 +189,7 @@ _code_hash: str | None = None
 
 
 def code_hash() -> str:
-    """Hash of every file under src/reflow (code, rendering templates and viewer assets),
+    """Hash of every file under src/reflow (code and viewer assets),
     computed once per process. Bytecode caches are skipped: they change on every run. It is the
     source digest a published document's provenance records (reflow.provenance)."""
     global _code_hash

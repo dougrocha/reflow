@@ -14,10 +14,10 @@ from pathlib import Path
 
 # The installed packages a conversion runs. A cached stage or a cached conversion made with
 # other versions is stale. The page-check harness (tests/pages/corpus.py) keys on these too.
-CONVERSION_PACKAGES = ("pypdfium2", "pikepdf", "pillow", "pdfplumber", "pdfminer.six", "jinja2",
-                       "ocrmypdf", "docling", "docling-core", "docling-parse", "docling-ibm-models",
+CONVERSION_PACKAGES = ("pypdfium2", "pikepdf", "pillow", "pdfplumber", "pdfminer.six", "ocrmypdf",
+                       "docling", "docling-core", "docling-parse", "docling-ibm-models",
                        "torch", "transformers")
-# The renderer escapes text through markupsafe (jinja2's autoescape). No cached stage renders, so
+# The renderer escapes text through markupsafe. No cached stage renders, so
 # its version is in the provenance record and the render key, not in the stage keys.
 RENDER_PACKAGES = ("markupsafe",)
 # OCR runs these programs when the ocrmypdf module is not installed, and tesseract either way.
