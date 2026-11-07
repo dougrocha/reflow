@@ -34,7 +34,7 @@ from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.pagecontent import PlumberPage, PageReader, reader_for
 from reflow.extract.pdfnav import Destinations, displayed_width, page_numbers
 from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, Role, Source
-from reflow.text_quality import squash
+from reflow.text_quality import fold, squash
 
 TRUSTED_SHARE = 0.8
 # Standard structure types → model roles. Anything else maps to None (order only).
@@ -428,10 +428,6 @@ class TagWitness:
         return PageClaims(page, order, tagged.tagged_share >= TRUSTED_SHARE)
 
 
-def _fold(text: str) -> str:
-    return squash(text).casefold()
-
-
 class BookmarkWitness:
     """The outline as heading claims: a bookmark whose title matches a heading's text on its
     page claims that heading at the bookmark's level. Trusted when the outline has at least
@@ -457,12 +453,12 @@ class BookmarkWitness:
         return total >= self.MIN_BOOKMARKS and resolved >= self.RESOLVED_SHARE * total
 
     def claims(self, page: int) -> PageClaims | None:
-        lines = [_fold(line) for line in self._texts.get(page, ())]
+        lines = [fold(line) for line in self._texts.get(page, ())]
         found = []
         for bookmark in self._bookmarks:
             if bookmark.page != page or bookmark.top is None:
                 continue
-            title = _fold(bookmark.title)
+            title = fold(bookmark.title)
             if title and any(line.startswith(title) for line in lines):
                 found.append(bookmark)
         if not found:
