@@ -17,8 +17,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from reflow.analyze.headings import ROW_TWIN, TWIN_GAP
-from reflow.model import HEADING_ROLES, BBox, Node, Role
+from reflow.model import HEADING_ROLES, Node, Role
 from reflow.text_quality import squash
 
 # Punctuation around a value that isn't part of it: "(12.5)," → "12.5". Signs, decimal
@@ -240,42 +239,6 @@ def _callout_label(heading: Node, siblings: Sequence[Node]) -> bool:
     return False
 
 
-def demoted_headings(siblings: Sequence[Node]) -> dict[int, str]:
-    """Flag a paragraph that the row-grid rule (headings.ROW_TWIN) kept from being a heading
-    when the twin beside it on its row, within the rule's reach, is itself a heading of its
-    style (the same set_apart), and a heading of that style starts at its left edge: a column of entries whose name sits
-    level with a name in the next column. In a true grid of labels the row's twins are
-    paragraphs too."""
-    styled: dict[tuple, list[Node]] = {}
-    for node in siblings:
-        if node.role in HEADING_ROLES and node.bbox and node.attrs.get("set_apart"):
-            styled.setdefault((node.page, node.attrs["set_apart"]), []).append(node)
-    warnings: dict[int, str] = {}
-    for node in siblings:
-        if node.role != Role.P or not node.bbox or not node.attrs.get("set_apart"):
-            continue
-        if not any(ROW_TWIN in w for w in node.attrs.get("why", []) if isinstance(w, str)):
-            continue
-        peers = [p for p in styled.get((node.page, node.attrs["set_apart"]), [])
-                 if p.bbox]
-        if (any(_row_twin(node.bbox, p) for p in peers)
-                and any(abs(p.bbox[0] - node.bbox[0]) <= 1 for p in peers)):
-            warnings[id(node)] = "demoted-heading"
-    return warnings
-
-
-def _row_twin(box: BBox, heading: Node) -> bool:
-    """Whether `heading` could be the twin headings._has_row_twin found beside `box`: on its
-    row (more than half its height shared) and within TWIN_GAP of its font size."""
-    size = heading.attrs.get("font_size")
-    h = heading.bbox
-    if not size or not h:
-        return False
-    gap = max(h[0] - box[2], box[0] - h[2])
-    return (gap <= TWIN_GAP * size
-            and min(box[3], h[3]) - max(box[1], h[1]) > 0.5 * (box[3] - box[1]))
-
-
 def _nearby_headings(left: Node, right: Node) -> bool:
     """Whether short headings are close enough to plausibly be one split label."""
     if not left.bbox or not right.bbox:
@@ -292,12 +255,12 @@ def flag_structure(root: Node) -> Counter[str]:
     counts: Counter[str] = Counter()
 
     def visit(parent: Node) -> None:
-        warned = heading_warnings(parent.children) | demoted_headings(parent.children)
+        warned = heading_warnings(parent.children)
         for node in parent.children:
             warning = None
             if node.role == Role.TABLE:
                 warning = table_warning(node)
-            elif node.role in HEADING_ROLES or node.role == Role.P:
+            elif node.role in HEADING_ROLES:
                 warning = warned.get(id(node))
             if warning:
                 if not node.attrs.get("warn"):
