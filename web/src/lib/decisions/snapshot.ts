@@ -1,4 +1,4 @@
-import { isRecord } from "../guards";
+import { isFiniteNumber, isRecord } from "../guards";
 import { assertSlug } from "../../pipelines";
 import type { Publications } from "../builds/record";
 import { readDecisions, readManifest, readReview } from "../published";
@@ -92,7 +92,7 @@ function parseLedger(raw: unknown): Ledger | null {
     return Array.isArray(v) ? v.filter((r): r is Obj => isRecord(r) && typeof r.id === "string") : [];
   };
   const store = isRecord(raw.store) ? raw.store : {};
-  const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const n = (v: unknown): number => (isFiniteNumber(v) ? v : 0);
   const page = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) ? v : null);
   const nums = (v: unknown): number[] | null => (Array.isArray(v) && v.every((x) => typeof x === "number") ? (v as number[]) : null);
   return {
