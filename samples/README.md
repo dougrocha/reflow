@@ -23,15 +23,23 @@ This folder holds real-world PDFs for trying out `reflow` and for the page check
 | `azblue/ma-provider-directory-maricopa-pinal.pdf` | AZ Blue 2025 Medicare Advantage HMO provider and pharmacy directory, Maricopa and Pinal counties, https://edge.sitecorecloud.io/bluecross-6f8ea2ea/media/project/bcbs-az/azblue/data/media/files/medicare/resources/medicare-advantage-plan-documents/2025/maricopa-pinal-counties/provider-directory/2025-ma-provider-directory-hmo-maricopa-pinal-508-en.pdf | 2,616 pages, 2 of them blank. A real-world scale test. Tagged, with a title and language set. |
 | `azblue/ma-provider-directory-bluejourney-sp.pdf` | AZ Blue BlueJourney (PPO) provider and pharmacy directory, Maricopa and Pima, https://edge.sitecorecloud.io/bluecross-6f8ea2ea/media/project/bcbs-az/azblue/data/media/files/medicare/resources/medicare-advantage-plan-documents/2025/pima-county/provider-directory/2025-ma-provider-directory-bluejourney-maricopa-pima-508-sp.pdf | 2,640 pages, the largest sample. The URL has `-sp` and `2025` in it, but the title says 2024, and the listings and `/Lang` (`EN-US`) are English. It is not a Spanish sample. It has 5 "intentionally blank" pages that carry only a page number. |
 
+## Real badly made PDFs in `robustness/`
+
+`robustness/MANIFEST.tsv` lists real PDFs that tools made badly, for the robustness harness. Small
+files we may redistribute are committed in `robustness/files/`; the rest are fetched into the main
+checkout's gitignored `robustness/fetched/`. `robustness/README.md` has the sources and licences.
+
 ## Gitignored samples come from the main checkout
 
-Two folders are not committed. A worktree reads them from the main checkout, so it needs no copy.
+Three folders are not committed. A worktree reads them from the main checkout, so it needs no copy.
 
 - `samples/azblue/site/` holds more AZ Blue PDFs from azblue.com. The `az-*` page checks and the
   sample list of the web app use them. `SOURCES.tsv` in that folder records the URL, download
   date, page count and SHA-256 of each file.
 - `samples/docaccess/` holds the DocAccess demo PDFs. The comparison in `docs/research/` and the
   `docaccess-*` page checks use them.
+- `samples/robustness/fetched/` holds the real badly made PDFs we may not redistribute.
+  `scripts/fetch_robustness_corpus.py` downloads them (see `robustness/README.md`).
 
 ## Public-domain test PDFs in `samples/corpus/`
 

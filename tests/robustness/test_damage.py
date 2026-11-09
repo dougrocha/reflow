@@ -6,7 +6,9 @@ converted whole, and scored against its clean conversion (tests/robustness/harne
 
 It is collected only with --robustness, so `-m pages` and the unit suite never see it. A cell
 fails pytest when its mutation is invalid (a harness bug), when a control is not the same as its
-base, or when an enforced cell misses its expectation. Every other miss is a scorecard entry:
+base, or when an enforced cell misses its expectation. The real files of
+samples/robustness/MANIFEST.tsv (real.py) run too: one that is not here is skipped, and one whose
+hash is not the manifest's fails. Every other miss is a scorecard entry:
 the session writes scorecard.md and run.json (input hashes, seeds and tool versions) to
 --robustness-out, or to its temporary folder, and with --robustness-doc into
 docs/robustness-scorecard.md.
@@ -20,21 +22,26 @@ from pathlib import Path
 import pytest
 from robustness.harness import CONTROL, REPO, Run, cells, update_doc
 from robustness.oracle import Outcome
+from robustness.real import load
 
 pytestmark = pytest.mark.pages
 
 CELLS = cells()
+REAL = load()
 
 
 @pytest.fixture(scope="session")
 def run(request, tmp_path_factory):
     from reflow import budget
 
-    wanted = [item.callspec.params["cell"] for item in request.session.items
-              if getattr(item, "callspec", None) and "cell" in item.callspec.params]
+    params = [item.callspec.params for item in request.session.items
+              if getattr(item, "callspec", None)]
+    wanted = [p["cell"] for p in params if "cell" in p]
+    rows = [p["row"] for p in params if "row" in p]
     root = tmp_path_factory.mktemp("robustness")
+    jobs = len(wanted) + len(rows)
     with budget.lease() as lease:
-        held = Run(root, wanted, lease.pool(min(len(wanted), budget.size() or os.cpu_count() or 1)))
+        held = Run(root, wanted, lease.pool(min(jobs, budget.size() or os.cpu_count() or 1)), rows)
         held.ensure()
     yield held
     out = request.config.getoption("--robustness-out")
@@ -62,3 +69,12 @@ def test_cell(cell, run):
         return
     if c.enforced:
         assert v.met, f"enforced cell missed: {v.outcome.value}: {v.detail}"
+
+
+@pytest.mark.parametrize("row", REAL, ids=[r.id for r in REAL])
+def test_real(row, run):
+    r = run.real_result(row.id)
+    if r.outcome == "absent" and "SHA-256" in r.detail:
+        pytest.fail(r.detail)
+    if r.outcome == "absent":
+        pytest.skip(f"{r.detail}: scripts/fetch_robustness_corpus.py {row.id}")

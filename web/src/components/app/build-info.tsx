@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import {
   altTextLine, answersLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, engineLabel, ocrLine,
-  perThousandLabel, polishCostLine, polishLine, providerLabel, usedAi, type BuildInfo, type DirectRun,
+  pdfMadeLine, perThousandLabel, polishCostLine, polishLine, providerLabel, usedAi, type BuildInfo, type DirectRun,
   type PolishRun,
 } from "@/lib/build-info";
 import { plural, secondsLabel } from "@/lib/format";
@@ -99,9 +99,11 @@ const OLD_BUILD = "This document was built before builds recorded how they were 
 export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slug: string }) {
   const variant = variantOf(slug)?.pipeline.label;
   if (!build) return <p className="text-sm">{OLD_BUILD}</p>;
+  const made = pdfMadeLine(build.pdf);
   return (
     <dl className="space-y-2 text-sm" data-testid="build-info">
       {variant ? <Row term="Variant">{variant}</Row> : null}
+      {build.pdf ? <Row term="PDF made by"><span data-testid="pdf-made">{made ?? "Not named in the PDF"}</span></Row> : null}
       <Row term="Layout">{engineLabel(build.engine)}</Row>
       <Row term="OCR">{build.engine === "direct" ? "None: the model reads each page's picture" : ocrLine(build.ocr)}</Row>
       {build.direct ? <Row term="Transcription"><DirectDetails run={build.direct} /></Row> : null}
