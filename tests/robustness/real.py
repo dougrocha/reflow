@@ -180,7 +180,9 @@ class RealResult:
 
     @property
     def scored(self) -> bool:
-        return self.outcome in ("preserved", "caught", "silent loss")
+        """A transcribed file is scored, and a crash on one counts as a miss."""
+        return self.outcome in ("preserved", "caught", "silent loss") or (
+            self.outcome == "crashed" and bool(self.row.transcript))
 
     @property
     def met(self) -> bool | None:
