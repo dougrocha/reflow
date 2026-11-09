@@ -274,7 +274,8 @@ def test_the_real_builds_are_inside_their_stage_s_closure(tmp_path):
 ALLOWED = {
     "ingest": {
         "reflow/__init__.py", "reflow/identity.py", "reflow/model.py", "reflow/pdfobjects.py",
-        "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/load.py",
+        "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/frame.py",
+        "reflow/ingest/load.py",
         "reflow/ingest/pages.py", "reflow/pool.py",
     },
     "ocr": {

@@ -27,7 +27,7 @@ def read_source(pdf: Path, working: Path, password: str = "", *,
                 lock: AbstractContextManager | None = None) -> Document:
     """Write the working copy of `pdf` to `working` (normalize) and read it (ingest). A long
     document is read on the pool; otherwise ingest holds pdfium's `lock` for the read."""
-    normalize(pdf, working, password)
+    normalize(pdf, working, password, lock=lock)
     return ingest(working, password, on_page, original=pdf, executor=executor, jobs=jobs,
                   lock=lock)
 

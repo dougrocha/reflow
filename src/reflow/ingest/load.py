@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
 import pikepdf
+
+from reflow.ingest.frame import upright_frame
 
 
 def _str(value: Any) -> str | None:
@@ -72,14 +75,18 @@ def restricted_action(allows_extract: bool, allow_restricted: bool) -> str:
     return "flag" if allow_restricted else "refuse"
 
 
-def normalize(src: Path, dst: Path, password: str = "") -> None:
-    """Write the canonical working copy: repaired by qpdf, decrypted, and linearized.
+def normalize(src: Path, dst: Path, password: str = "", *,
+              lock: AbstractContextManager | None = None) -> None:
+    """Write the canonical working copy: repaired by qpdf, decrypted, each page in the frame its
+    text is read in (reflow.ingest.frame), and linearized.
 
     Every stage after ingest reads this copy, never the original. qpdf tolerates damage
     that other readers don't (e.g. pdfplumber sees 0 pages when junk precedes `%PDF-`),
     and linearizing makes the same file servable with HTTP range requests. The copy is the
     same bytes each time it is made (its /ID is derived from its content, not the clock), so a
     stage keyed on those bytes (reflow.stagecache) still hits after the copy is made again.
+    `lock` is pdfium's, held while the frame reads a turned page's text.
     """
     with open_pdf(src, password) as pdf:
+        upright_frame(pdf, lock)
         pdf.save(dst, linearize=True, deterministic_id=True)
