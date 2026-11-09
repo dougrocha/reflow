@@ -63,7 +63,8 @@ A kind's `enforced` set names the bases on which a miss fails pytest; a bold cel
 enforced. Every other miss is a scorecard entry, so the suite lands while most cells are red. An
 invalid mutation always fails pytest, because it is a bug in the harness. When a fix makes a cell
 true, add its base to the kind's `enforced` set. The first enforced cells are the ones reflow
-already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropped-ligature flag.
+already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropped-ligature flag. The
+text witness of #308 added `tounicode-shifted` on every base.
 
 ## Bases
 
@@ -78,8 +79,10 @@ already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropp
 
 ## Notes on the kinds
 
-- `tounicode-shifted` expects `text-layer-suspect`, the fact the text-trust module of #308 will
-  raise. reflow has no such code yet (`PLANNED_CODES` in `kinds.py`).
+- `tounicode-shifted` expects `text-disputed`, the fact the text-trust preflight of #308 raises
+  when OCR of the page reads other words than its text layer (`reflow.ingest.text_trust`). Its
+  target is `font-map`, the note the font repair of #309 will leave (`PLANNED_CODES` in
+  `kinds.py`).
 - `outlines` uses `gs -dNoOutputFonts`, which drops the tag tree too, so it is a compound kind:
   outlines and no tags.
 - `shuffled-objects` moves only runs of three or more adjacent text objects that each set the text
@@ -112,7 +115,7 @@ converted Document records, not from the manifest.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `clean` | control | ok | ok | ok | ok | ok | ok |
 | `tounicode-missing` | same | n/a | n/a | n/a | n/a | ok | ok |
-| `tounicode-shifted` | flagged(text-layer-suspect) → repaired(text-layer-suspect) | LOSS | LOSS | LOSS | LOSS | LOSS | LOSS |
+| `tounicode-shifted` | flagged(text-disputed) → repaired(font-map) | **caught** | **caught** | **caught** | **caught** | **caught** | **caught** |
 | `tounicode-pua` | flagged(unicode-errors) → repaired(unicode-errors) | LOSS | LOSS | LOSS | LOSS | LOSS | LOSS |
 | `dropped-spaces` | same | ok | ok | ok | LOSS | ok | LOSS |
 | `broken-ligature` | flagged(dropped-ligature) → repaired(dropped-ligature) | **caught** | n/a | LOSS | n/a | n/a | n/a |
@@ -136,7 +139,7 @@ converted Document records, not from the manifest.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `clean` | 6 |  |  |  |  |  |  | 6/6 |
 | `tounicode-missing` | 2 |  |  |  |  | 4 |  | 2/2 |
-| `tounicode-shifted` |  |  | 6 |  |  |  |  | 0/6 |
+| `tounicode-shifted` |  | 6 |  |  |  |  |  | 6/6 |
 | `tounicode-pua` |  |  | 6 |  |  |  |  | 0/6 |
 | `dropped-spaces` | 4 |  | 2 |  |  |  |  | 4/6 |
 | `broken-ligature` |  | 1 | 1 |  |  | 4 |  | 1/2 |
@@ -156,29 +159,25 @@ converted Document records, not from the manifest.
 | `wrong-lang` | 4 |  | 2 |  |  |  |  | 4/6 |
 | `forms-flattened` |  |  | 2 |  |  | 4 |  | 0/2 |
 
-Run 2026-11-09T14:29:11 to 2026-11-09T14:37:42, seed 305, reflow 468efbb9f0c77c440dda2d742ecaa91b6a644532; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-09T14:56:51 to 2026-11-09T15:10:01, seed 305, reflow 57a9c2a3d33571c235ea4f8397b14f8129b5deea; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Why each cell that is not ok or n/a scored as it did:
 
-- `tounicode-shifted` on prose: silent loss. text-layer-suspect not raised; page 1 text: 59 words lost (a after and as brief check clear does), 59 words added (b bgufs boe bt csjfg difdl dmfbs epft); first change at word 4: 'annual office report the staff filed five official' became…
 - `tounicode-pua` on prose: silent loss. unicode-errors not raised; page 1 text: 59 words lost (a after and as brief check clear does); first change at word 4: 'annual office report the staff filed five official' became 'annual office report second section'
 - `white-text` on prose: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'annual office report the staff' became 'quartz zebra mandolin seventeen annual'
 - `tiny-text` on prose: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'annual office report the staff' became 'quartz zebra mandolin seventeen annual'
 - `hidden-text` on prose: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'annual office report the staff' became 'quartz zebra mandolin seventeen annual'
-- `tounicode-shifted` on tagged: silent loss. text-layer-suspect not raised; page 1 text: 7 words lost (a chapter first one paragraph paragraph that), 7 words added (b dibqufs gjstu pof qbsbhsbqi qbsbhsbqi uibu); first change at word 1: 'chapter one first paragraph a' became 'dibqufs…
 - `tounicode-pua` on tagged: silent loss. unicode-errors not raised; page 1 text: 7 words lost (a chapter first one paragraph paragraph that); first change at word 1: 'chapter one first paragraph a' became '(end)'
 - `white-text` on tagged: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'chapter one first paragraph a' became 'quartz zebra mandolin seventeen chapter'
 - `tiny-text` on tagged: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'chapter one first paragraph a' became 'quartz zebra mandolin seventeen chapter'
 - `hidden-text` on tagged: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'chapter one first paragraph a' became 'quartz zebra mandolin seventeen chapter'
 - `wrong-lang` on tagged: silent loss. language 'en' became 'ja'
-- `tounicode-shifted` on scan: silent loss. text-layer-suspect not raised; page 1 text: 19 words lost (are clerk county days deed due fees filed), 19 words added (bsf dmfsl dpvouz ebzt effe evf gfft gjmfe); first change at word 1: 'scanned letter of the county' became 'tdboofe mfuuf…
 - `tounicode-pua` on scan: silent loss. unicode-errors not raised; page 1 text: 6 words lost (clerk filed of office the the), 3 words added (clerkfiled offce ofthe); first change at word 3: 'scanned letter of the county office the' became 'scanned letter ofthe county offce clerk…
 - `broken-ligature` on scan: silent loss. dropped-ligature not raised; page 1 text: 2 words lost (filed office), 2 words added (fled offce); first change at word 6: 'of the county office the clerk filed the' became 'of the county offce the clerk fled the'
 - `white-text` on scan: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'scanned letter of the county' became 'quartz zebra mandolin seventeen scanned'
 - `tiny-text` on scan: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'scanned letter of the county' became 'quartz zebra mandolin seventeen scanned'
 - `hidden-text` on scan: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'scanned letter of the county' became 'quartz zebra mandolin seventeen scanned'
 - `wrong-lang` on scan: silent loss. language 'en' became 'ja'
-- `tounicode-shifted` on fw9: silent loss. text-layer-suspect not raised; page 1 text: 802 words lost (10231x 3a 3a a a a a a), 808 words added (10231y 2024 3 3b 3c 9 ajq b); first change at word 37: 'contents w 9 form rev march 2024 department' became 'contents w 9 gpsn sfw nbsdi…
 - `tounicode-pua` on fw9: silent loss. unicode-errors not raised; page 1 text: 820 words lost (1 1 1 1 10231x 1065 2 2); first change at word 37: 'contents w 9 form rev march 2024 department' became 'contents w 9 request for taxpayer identification number'; page 1 links: 2 beca…
 - `dropped-spaces` on fw9: silent loss. page 3 text: 57 words lost (1 2553 8832 a a a and appropriate), 16 words added (2553electingtobetaxedasa ccorporation entertheappropriatetax federaltaxpurposesor foru iftheentity individualonline1 individualor); first change at word 892: '…
 - `one-glyph-per-tj` on fw9: silent loss. page 5 text: 1 words lost (owner1), 2 words added (1 owner); first change at word 473: 'law the actual owner1 6 sole proprietorship or' became 'law the actual owner 1 6 sole proprietorship'; page 5 tables: 2 became 2; first change at 1: ((…
@@ -189,7 +188,6 @@ Why each cell that is not ok or n/a scored as it did:
 - `hidden-text` on fw9: silent loss. page 1 text: 7 words lost (and certification for identification number request taxpayer), 4 words added (mandolin quartz seventeen zebra); first change at word 125: 'the business disregarded request for taxpayer identification number' beca…
 - `doubled-text` on fw9: silent loss. page 1 text: 746 words added (1 1 1 1 1065 2 2 2); first change at word 148: 'different from above print or type see specific' became 'different from above 2 business name disregarded entity'; page 1 links: 2 became 3; first change at 2: '…
 - `forms-flattened` on fw9: silent loss. page 1 text: 16 words lost (are certification document for i identification identification it), 38 words added (be boxes boxes by check check draws form); first change at word 2: 'this document has fillable fields they' became 'this form d…
-- `tounicode-shifted` on arxiv-p1-2: silent loss. text-layer-suspect not raised; page 1 text: 361 words lost (31st a a a a accelerating achieves after), 361 words added (31tu b b b b bddfmfsbujoh bdijfwft bgufs); first change at word 1: 'provided proper attribution is provided' became 'qs…
 - `tounicode-pua` on arxiv-p1-2: silent loss. unicode-errors not raised; page 1 text: 371 words lost (2 2014 2014 2017 28 3 31st 4); first change at word 1: 'provided proper attribution is provided' became 'attention is all you need'; page 1 links: 10 became 8; first change at 2: 'lli…
 - `one-glyph-per-tj` on arxiv-p1-2: silent loss. page 1 text: 8 words lost (03762v7 1706 2 2023 arxiv aug cl cs); first change at word 32: 'all you need arxiv 1706 03762v7 cs cl' became 'all you need ashish vaswani google brain avaswani'
 - `rotated` on arxiv-p1-2: silent loss. page 1 text: the same words in another order, from word 1: 'provided proper attribution is provided' became 'arxiv 1706 03762v7 cs cl'; page 1 links: 10 became 8; first change at 6: '†' became 'aidan@cs.toronto.edu'; page 2 text: 1 words l…
@@ -197,7 +195,6 @@ Why each cell that is not ok or n/a scored as it did:
 - `tiny-text` on arxiv-p1-2: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'provided proper attribution is provided' became 'quartz zebra mandolin seventeen provided'
 - `hidden-text` on arxiv-p1-2: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'provided proper attribution is provided' became 'quartz zebra mandolin seventeen provided'
 - `doubled-text` on arxiv-p1-2: silent loss. page 1 text: 390 words added (2 2 2014 2014 2017 28 3 31st); first change at word 42: '2023 ashish vaswani google brain avaswani google com' became '2023 ashish vaswani ashish vaswani google brain google'; page 1 links: 10 became 20; first…
-- `tounicode-shifted` on i9: silent loss. text-layer-suspect not raised; page 1 text: 313 words lost (a a a a a a a acceptable), 313 words added (ajq ajq b b b b b bddfqubcmf); first change at word 98: 'anti discrimination notice all employees can choose which' became 'anti discri…
 - `tounicode-pua` on i9: silent loss. unicode-errors not raised; page 1 text: 325 words lost (1 1 2 2 3 3 4 9), 1 words added (n); first change at word 98: 'anti discrimination notice all employees can choose which' became 'anti discrimination notice section 1 section 2 sectio…
 - `dropped-spaces` on i9: silent loss. page 1 text: 341 words lost (1 2 2 2 3 4 94 a), 96 words added (94admissionnumber acitizenoftheunitedstates alawfulpermanentresident alienauthorizedtoworkuntil andmustphysicallyexamine anoncitizennationaloftheunitedstates attestingtomyciti…
 - `rotated` on i9: silent loss. page 1 text: 4 words lost (01 20 25 edition), 494 words added (1 1 1 1 1 2 2 2); first change at word 35: 'from the contents employment eligibility verification department of' became 'from the contents employer s business or organization';…
@@ -251,28 +248,28 @@ Unsupported preconditions:
 | iText | 1 | 1 | 0 | 0 | 1/1 | 0 | 0/0 |
 | veraPDF Test Builder | 4 | 4 | 0 | 0 | 1/4 | 2 | 0/2 |
 
-"flagged" counts the files that raised a fact some damage kind watches for (dropped-ligature, ocr-page, text-layer-suspect, unicode-errors).
+"flagged" counts the files that raised a fact some damage kind watches for (dropped-ligature, ocr-page, text-disputed, unicode-errors).
 
 | File | Family | Twin | Outcome | Facts raised | Quirk |
 | --- | --- | --- | --- | --- | --- |
-| `safedocs-0609714` | ABBYY | tounicode-shifted | inventory | alt-missing 1, prior 39, title 1, title-suspect 1, unicode-errors 24 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Hebrew reads as IPA modifier letters ('ʪʸʲʺ…'), words run together; the English case names read correctly |
-| `safedocs-4516169` | ABBYY | tounicode-shifted | inventory | prior 44, title 1, title-suspect 1, unicode-errors 32 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Ukrainian reads as Latin Extended and IPA letters ('ȱɧɮɨɪɦɚɰɿɹ…') |
+| `safedocs-0609714` | ABBYY | tounicode-shifted | inventory | alt-missing 1, prior 39, text-disputed 1, title 1, title-suspect 1, unicode-errors 24 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Hebrew reads as IPA modifier letters ('ʪʸʲʺ…'), words run together; the English case names read correctly |
+| `safedocs-4516169` | ABBYY | tounicode-shifted | inventory | prior 44, text-disputed 3, title 1, title-suspect 1, unicode-errors 32 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Ukrainian reads as Latin Extended and IPA letters ('ȱɧɮɨɪɦɚɰɿɹ…') |
 | `paper-capture-naca-ocr` | Acrobat Paper Capture | - | inventory | aligned-table 1, alt-missing 13, decorative-guessed 1, heading-from-ink 3, ocr-doubtful 228, ocr-image-text 442, ocr-in-picture 6, ocr-mark-lost 16, ocr-suggestion 6, ocr-words-omitted 9, prior 746, soft-columns 284, title 1, title-suspect 1, unread-handwriting 3, unread-text 19 | a scan under an Acrobat 9 Paper Capture OCR layer (HiddenHorzOCR font) that misreads words ('Tirne', 'rnile', '6'17 #i 5' on page 1); 436 bytes before %PDF- |
 | `apl-cdc-hepb-arabic` | Adobe PDF Library | tounicode-pua | inventory | alt-missing 4, level-disagreement 1, link 3, order-disagreement 1, prior 76, role-agreement 15, role-disagreement 6, tag-alt 1, title 1, unicode-errors 11 | Arabic text layer: page 1 reads 25 U+FFFD and lam-alef ligatures out of order ('االلتهاب' for 'الالتهاب'); lines come out shuffled |
 | `azblue-hca-nondiscrim-multilang` | Adobe PDF Library | tounicode-shifted | inventory | link 9, order-disagreement 1, prior 95, role-agreement 63, role-disagreement 4, soft-columns 17, tag-heading 1, title 1, unfinished-sentence 1, unicode-errors 6 | p3 Navajo tagline in a legacy Navajo font reads 'Bilag1ana bizaad doo bee y1n7[ti’' for 'Bilagáana bizaad doo bee yáníłti’' (1=á, 7=í, [=ł); Hindi, Gujarati and Khmer lose vowel signs (#124) |
 | `pdfjs-issue15910` | Amyuni | tounicode-shifted | inventory | prior 5, title 1 | an Arial TrueType font with no /ToUnicode and no /Encoding: 'Allgäu Käferhofen' reads 'Allg‰u K‰ferhofen' |
-| `safedocs-7122050` | Canva | tounicode-shifted | inventory | alt-missing 8, prior 48, title 1, unicode-errors 20 | a Canva flyer distilled by Acrobat Distiller 19, fonts with no /ToUnicode: 'LEASE' and 'HOMESTEAD VILLAGE' read as '1*&8*' and 'Bka)…' with control characters; one line reads correctly |
+| `safedocs-7122050` | Canva | tounicode-shifted | inventory | alt-missing 8, prior 48, text-disputed 2, title 1, unicode-errors 20 | a Canva flyer distilled by Acrobat Distiller 19, fonts with no /ToUnicode: 'LEASE' and 'HOMESTEAD VILLAGE' read as '1*&8*' and 'Bka)…' with control characters; one line reads correctly |
 | `ms-print-claim-form-booklet` | Microsoft Print to PDF | rasterized | inventory | alt-missing 13, decorative-guessed 1, ocr-doubtful 91, ocr-grades-unmatched 2, ocr-image-text 161, ocr-in-picture 5, ocr-page 8, ocr-words-omitted 7, prior 329, soft-columns 52, struck-word-unread 7, title 1, title-suspect 1, tracked-change-unplaced 2, unread-handwriting 2, unread-signature 2, unread-text 16 | Microsoft Print to PDF wrote all 8 pages as images with no text layer at all (pdfium reads 0 characters) |
-| `safedocs-3612614` | Microsoft Print to PDF | tounicode-shifted | inventory | alt-missing 3, heading-fragment 4, prior 24, title 1, unicode-errors 5 | Microsoft Print to PDF Type0 fonts whose /ToUnicode is off by 29: 'Offer valid in-store' reads '2IIHU YDOLG LQ\x10VWRUH'; other lines on the page read correctly |
+| `safedocs-3612614` | Microsoft Print to PDF | tounicode-shifted | inventory | alt-missing 3, heading-fragment 4, prior 24, text-disputed 1, title 1, unicode-errors 5 | Microsoft Print to PDF Type0 fonts whose /ToUnicode is off by 29: 'Offer valid in-store' reads '2IIHU YDOLG LQ\x10VWRUH'; other lines on the page read correctly |
 | `untagged-cdc-firstline-slides-es` | OpenOffice | tags-deleted | inventory | alt-missing 12, decorative-guessed 28, link 5, ocr-page 3, prior 137, role-agreement 2, title 1 | an Impress slide deck exported with no tag tree, no /Lang and no /MarkInfo; the text layer reads correctly |
 | `pdfjs-issue6605` | PDFlib | tounicode-pua | inventory | prior 7, title 1, title-suspect 1 | a bank statement whose Type3 font glyphs have a 0 0 0 0 /FontBBox; page 1 reads one U+FFFD |
 | `snagit-remittance-advice` | Snagit | rasterized | inventory | alt-missing 6, heading-from-ink 1, ocr-doubtful 42, ocr-grades-unmatched 1, ocr-image-text 27, ocr-in-picture 6, ocr-page 1, ocr-words-omitted 1, prior 117, title 1, title-suspect 1, tracked-change-unplaced 1 | a Snagit screen capture saved as PDF: one page image, no text layer |
 | `safedocs-0117100` | dvips | tounicode-pua | inventory | alt-missing 1, label-missing 1, prior 215, title 1, unfinished-sentence 1, unicode-errors 79 | dvips Type3 bitmap fonts with no /ToUnicode: every 'c' reads as a carriage return ('Quadrati\r splines' for 'Quadratic splines') |
-| `pdfjs-issue4550` | iText | tounicode-shifted | inventory | empty-transcript 1, prior 2, title 1, title-suspect 1, unicode-errors 1 | a Type1 font (MSTT31c64e) with a custom /Differences encoding and no /ToUnicode: the printed 'íú.' reads '!:.' |
+| `pdfjs-issue4550` | iText | tounicode-shifted | inventory | empty-transcript 1, prior 2, text-witness-unavailable 2, title 1, title-suspect 1, unicode-errors 1 | a Type1 font (MSTT31c64e) with a custom /Differences encoding and no /ToUnicode: the printed 'íú.' reads '!:.' |
 | `verapdf-ua1-7.1-t01-fail-a` | veraPDF Test Builder | all-artifact | inventory | prior 5, title 1 | tagged, but a paragraph of real content is marked as an Artifact |
 | `verapdf-ua1-7.21.4.1-t01-fail-a` | veraPDF Test Builder | - | inventory | prior 1, role-agreement 1, title 1 | Helvetica not embedded; the text layer reads correctly ('Go to last page') |
-| `verapdf-ua1-7.21.7-t01-fail-a` | veraPDF Test Builder | tounicode-shifted | silent loss: text-layer-suspect not raised; page 1 text: 2 words lost (hello world), 2 words added (7orld ello); first change at word 1: 'hello world' became 'ello 7orld' | prior 1, role-disagreement 1, title 1, unicode-errors 1 | a Type0 Identity-H font with no /ToUnicode: pdfium reads 'Hello World' as '(ELLO7ORLD', each letter as another |
-| `verapdf-ua1-7.21.7-t02-fail-a` | veraPDF Test Builder | tounicode-pua | silent loss: unicode-errors not raised; page 1 text: 1 words lost (u); first change at word 1: 'u' became '(end)' | empty-transcript 1, title 1 | a /ToUnicode that maps the only glyph to <0000>: the printed 'u' reads as U+FFFE |
+| `verapdf-ua1-7.21.7-t01-fail-a` | veraPDF Test Builder | tounicode-shifted | silent loss: text-disputed not raised; page 1 text: 2 words lost (hello world), 2 words added (7orld ello); first change at word 1: 'hello world' became 'ello 7orld' | prior 1, role-disagreement 1, text-witness-unavailable 1, title 1, unicode-errors 1 | a Type0 Identity-H font with no /ToUnicode: pdfium reads 'Hello World' as '(ELLO7ORLD', each letter as another |
+| `verapdf-ua1-7.21.7-t02-fail-a` | veraPDF Test Builder | tounicode-pua | silent loss: unicode-errors not raised; page 1 text: 1 words lost (u); first change at word 1: 'u' became '(end)' | empty-transcript 1, text-witness-unavailable 1, title 1 | a /ToUnicode that maps the only glyph to <0000>: the printed 'u' reads as U+FFFE |
 <!-- end of scorecard -->
 
 ## Defect injection
@@ -370,5 +367,5 @@ trifold, is an `order-disagreement` the page already carried.
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0` | none |
 
-Run 2026-11-09T14:37:42 to 2026-11-09T14:37:51, seed 306, reflow 468efbb9f0c77c440dda2d742ecaa91b6a644532. Each document's source and PDF hash are in defects.json.
+Run 2026-11-09T15:10:01 to 2026-11-09T15:10:13, seed 306, reflow 57a9c2a3d33571c235ea4f8397b14f8129b5deea. Each document's source and PDF hash are in defects.json.
 <!-- end of defects -->

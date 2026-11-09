@@ -64,7 +64,8 @@ def _refusal(record: dict, kwargs: dict, pdf: Path) -> CannotRerender | None:
     for reason, name, what in (("options", "options", "the options"),
                                ("code", "code", "the converter's code"),
                                ("tools", "tools", "the tools' versions"),
-                               ("tools", "ocr", "the OCR data")):
+                               ("tools", "ocr", "the OCR data"),
+                               ("tools", "witness", "the text witness's policy or OCR data")):
         if before.get(name) != now.inputs.get(name):
             return CannotRerender(reason, f"{what} changed since the conversion")
     return CannotRerender("model", "the saved model's key is not the one a conversion makes now")

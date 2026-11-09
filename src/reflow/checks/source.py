@@ -13,13 +13,13 @@ report.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 import pikepdf
 
+from reflow.fontcensus import font_census
 from reflow.ingest.pages import ingest
 from reflow.model import PageKind
 
@@ -142,46 +142,9 @@ def _text_check(pages) -> Finding:
     return _finding("SRC-TXT-001", "pass", f"text on every page ({len(pages)} pages)")
 
 
-_FONT_FILES = ("/FontFile", "/FontFile2", "/FontFile3")
-_SYMBOLIC = 1 << 2
-_NONSYMBOLIC = 1 << 5
-
-
-def _fonts(resources) -> Iterator[tuple[str, pikepdf.Object]]:
-    if resources is None:
-        return
-    fonts = resources.get("/Font")
-    if not isinstance(fonts, pikepdf.Dictionary):
-        return
-    for name, font in fonts.items():
-        if isinstance(font, pikepdf.Dictionary):
-            yield name, font
-
-
-def _descriptor(font: pikepdf.Dictionary):
-    if font.get("/Subtype") == "/Type0":
-        kids = font.get("/DescendantFonts")
-        if isinstance(kids, pikepdf.Array) and len(kids):
-            font = kids[0]
-    return font.get("/FontDescriptor")
-
-
 def _font_check(pdf: pikepdf.Pdf) -> Finding:
-    not_embedded: dict[str, list[int]] = {}
-    no_unicode: dict[str, list[int]] = {}
-    for number, page in enumerate(pdf.pages, start=1):
-        for _, font in _fonts(page.obj.get("/Resources")):
-            subtype = str(font.get("/Subtype", ""))
-            base = str(font.get("/BaseFont", subtype or "font")).lstrip("/")
-            descriptor = _descriptor(font)
-            flags = int(descriptor.get("/Flags", 0)) if descriptor is not None else 0
-            type3 = subtype == "/Type3"
-            if not type3 and (descriptor is None
-                              or not any(k in descriptor for k in _FONT_FILES)):
-                not_embedded.setdefault(base, []).append(number)
-            symbolic = bool(flags & _SYMBOLIC) and not flags & _NONSYMBOLIC
-            if (type3 or symbolic) and "/ToUnicode" not in font:
-                no_unicode.setdefault(base, []).append(number)
+    found = font_census(pdf)
+    not_embedded, no_unicode = found.not_embedded, found.no_unicode
 
     def names(d: dict[str, list[int]]) -> str:
         return ", ".join(sorted(d)[:5]) + (", …" if len(d) > 5 else "")

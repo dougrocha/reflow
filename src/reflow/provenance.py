@@ -139,9 +139,18 @@ def uncovered(options: Options) -> list[str]:
 
 def environment(package: Path = PACKAGE_DIR) -> dict[str, Any]:
     """The inputs every document of a build shares: the source and the dependencies."""
+    from reflow.ingest.text_trust import identity as witness_identity
     digest, files = source_identity(package)
     return {"source": {"digest": digest, "files": files, "git": git_state(package)},
-            "dependencies": identity.dependency_versions()}
+            "dependencies": {**identity.dependency_versions(),
+                             "text-witness": _witness(witness_identity())}}
+
+
+def _witness(value: dict[str, Any]) -> str:
+    """The text witness's identity (ingest.text_trust.identity) as one short string: its policy
+    and each language's Tesseract data, so a traineddata change shows as a dependency change."""
+    data = "; ".join(f"{lang} {(d or 'unknown')[:12]}" for lang, d in sorted(value["data"].items()))
+    return f"policy {value['policy']}, scale {value['scale']:.3f}; {data}"
 
 
 def inputs(pdf: Path, options: Options, env: dict[str, Any]) -> dict[str, Any]:

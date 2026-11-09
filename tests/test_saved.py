@@ -198,3 +198,25 @@ def test_the_saved_model_has_the_stage_root_layout(full):
     [entry] = list((full / "root" / "model").glob("*/*"))
     assert entry.parent.name == identity.file_sha256(RESNET)[:16]
     assert json.loads((entry / BUILD_JSON).read_text())["model"]["key"] == entry.name
+
+
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="the text witness needs Tesseract")
+def test_a_suspect_page_s_witness_facts_are_the_same_fresh_and_reused(tmp_path, monkeypatch):
+    """A shifted /ToUnicode (tests/robustness) makes page 1 suspect, so the text witness reads it
+    and the page gets text-disputed. A reused model publishes what a fresh conversion does."""
+    from conftest import make_text_pdf
+    from testkit import shifted_pdf
+    clean = make_text_pdf(tmp_path / "clean.pdf", [[
+        (72, 72, 11, "The staff filed five official files after the final fit check of the year."),
+        (72, 90, 11, "Our office flew the flag of the field team in the fall, as it does often."),
+        (72, 108, 11, "A brief note of thanks for the effort of everyone who offered to help.")]])
+    pdf = shifted_pdf(clean, tmp_path / "suspect.pdf")
+    convert(pdf, tmp_path / "uncached", page_images=False)
+    doc = json.loads((tmp_path / "uncached" / DOCUMENT_JSON).read_text())
+    assert any(f["code"] == "text-disputed" for f in doc["pages"][0].get("facts", []))
+    root = tmp_path / "root"
+    assert convert(pdf, tmp_path / "kept", page_images=False, stage_cache=root).model == "built, kept"
+    no_build(monkeypatch)
+    summary = convert(pdf, tmp_path / "reused", jobs=2, page_images=False, stage_cache=root)
+    assert summary.model == "stage cache"
+    _same_as_full(tmp_path / "reused", tmp_path)
