@@ -37,9 +37,10 @@ from pathlib import Path
 import pikepdf
 from pikepdf import Array, ContentStreamInstruction, Dictionary, Name, Operator, String
 
-# Codes a kind may expect before reflow raises them: the fact the text-trust module of #308 will
-# raise. Every other expected code is one reflow has (reflow.analyze.confidence.CODES).
-PLANNED_CODES = {"text-layer-suspect": "#308: a page whose text layer reads as plausible wrong letters"}
+# Codes a kind may expect before reflow raises them: the note the font repair of #309 will leave
+# on a page whose font it decoded. Every other expected code is one reflow has
+# (reflow.analyze.confidence.CODES).
+PLANNED_CODES = {"font-map": "#309: a font whose /ToUnicode reflow repaired, kept for review"}
 
 
 class Unsupported(Exception):
@@ -777,7 +778,8 @@ KINDS: list[DamageKind] = [
     DamageKind("tounicode-shifted", "Page 1's main font gets a /ToUnicode that reads each "
                "letter as the next one (\"Gpsn\" for \"Form\")",
                _pike(_damage_font(_shifted_tounicode)), Pixels.SAME,
-               flagged("text-layer-suspect"), target=repaired("text-layer-suspect")),
+               flagged("text-disputed"), target=repaired("font-map"),
+               enforced=frozenset({"prose", "tagged", "scan", "fw9", "arxiv-p1-2", "i9"})),
     DamageKind("tounicode-pua", "Page 1's main font gets a /ToUnicode into the Private Use Area",
                _pike(_damage_font(_pua_tounicode)), Pixels.SAME, flagged("unicode-errors"),
                target=repaired("unicode-errors")),

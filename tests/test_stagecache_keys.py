@@ -280,6 +280,13 @@ ALLOWED = {
     "ocr": {
         "reflow/__init__.py", "reflow/identity.py", "reflow/model.py", "reflow/pdfobjects.py",
         "reflow/ingest/__init__.py", "reflow/ingest/ocr.py", "reflow/ingest/ocr_trust.py",
+        "reflow/tessdata.py",
+    },
+    # The text witness renders a page and runs Tesseract: none of replacement OCR, none of the
+    # trust judge (reflow.ingest.text_trust), which reads its words.
+    "witness": {
+        "reflow/__init__.py", "reflow/identity.py", "reflow/model.py", "reflow/tessdata.py",
+        "reflow/ingest/__init__.py", "reflow/ingest/witness.py",
     },
     "extract": {
         "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py", "reflow/leaders.py",

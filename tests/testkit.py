@@ -80,3 +80,15 @@ def line_texts(path) -> list[str]:
     """The text of each line of a one-page PDF."""
     [page] = extract_pages(path)
     return [line.text for line in page.lines]
+
+
+def shifted_pdf(src: Path, dst: Path) -> Path:
+    """A copy of `src` whose page-1 main font reads each letter as the next one ("Gpsn" for
+    "Form"): the robustness harness's tounicode-shifted kind, pixel-identical to `src`. The
+    text-trust witness must dispute it (reflow.ingest.text_trust)."""
+    import random
+
+    from robustness.kinds import KINDS
+    [kind] = [k for k in KINDS if k.id == "tounicode-shifted"]
+    kind.transform(src, dst, random.Random(308))
+    return dst

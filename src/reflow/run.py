@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from reflow.extract.links import Pending
     from reflow.extract.pagecontent import PageReader
     from reflow.extract.tags import TagPage, Walked
+    from reflow.ingest.text_trust import TrustReport
     from reflow.render.pages import PageImages
 
 # on_progress(stage, done, total); total is None when unknown.
@@ -540,6 +541,9 @@ class Run:
     working: Path              # stage / names.WORKING_PDF
     ocr: OcrResult
     seconds: dict[str, float] = field(default_factory=dict)
+    # The text-trust preflight's judgments and witness words (ingest.text_trust); None on a run
+    # that restored a saved model, whose facts are already in its Document.
+    trust: TrustReport | None = None
     gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds[name], waiting for the GPU lease
     state: RunState = field(default_factory=RunState)
 

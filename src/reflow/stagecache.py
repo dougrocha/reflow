@@ -1,7 +1,11 @@
 """An opt-in cache of the slowest early stages of a conversion (page checks, `--stage-cache`).
 
-Editing analysis or rendering code should not repeat the PDF reading. Four stages are cached on
+Editing analysis or rendering code should not repeat the PDF reading. Five stages are cached on
 disk (`STAGES`), each keyed by what it reads and a hash of only the code it runs:
+
+  * Witness (`reflow.prepare.read_witness`, build `reflow.ingest.witness.read_page`): OCR of one rendered page that the text-trust
+    preflight compares with its text layer. Keyed by the working copy before replacement OCR,
+    the page, the render scale, the languages and the tessdata digest.
 
   * Ingest (`cached_ingest`, build `reflow.ingest.pages.read_source`): the working copy qpdf
     writes and the Document of facts and page info read from it. Keyed by the source PDF's bytes
@@ -62,6 +66,8 @@ STAGES: dict[str, tuple[str, ...]] = {
     "ocr": ("reflow.ingest.ocr",),             # the runner; it reads the working copy
     "extract": ("reflow.extract.parallel",),   # extract_document: every page's lines and tables
     "pages": ("reflow.extract.pagecontent",),  # the pdfplumber parse (reflow.extract.pagecontent)
+    # the text witness (reflow.ingest.witness): one entry per page it reads
+    "witness": ("reflow.ingest.witness",),
     # The finished model (reflow.saved): every pass, and the source pass that feeds them.
     "model": ("reflow.pipeline", "reflow.prepare"),
 }
@@ -484,3 +490,4 @@ def cached_extract(root: Path, pdf: Path, working: Path, build):
     """(pages and tables, hit) for this source PDF's working copy and the extraction code.
     `build` is extract_document with its arguments bound."""
     return cached(root, "extract", EXTRACT_ENTRIES, pdf, build, *_extract_parts(working))
+

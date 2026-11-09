@@ -63,7 +63,8 @@ A kind's `enforced` set names the bases on which a miss fails pytest; a bold cel
 enforced. Every other miss is a scorecard entry, so the suite lands while most cells are red. An
 invalid mutation always fails pytest, because it is a bug in the harness. When a fix makes a cell
 true, add its base to the kind's `enforced` set. The first enforced cells are the ones reflow
-already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropped-ligature flag.
+already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropped-ligature flag. The
+text witness of #308 added `tounicode-shifted` on every base.
 
 ## Bases
 
@@ -78,8 +79,10 @@ already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropp
 
 ## Notes on the kinds
 
-- `tounicode-shifted` expects `text-layer-suspect`, the fact the text-trust module of #308 will
-  raise. reflow has no such code yet (`PLANNED_CODES` in `kinds.py`).
+- `tounicode-shifted` expects `text-disputed`, the fact the text-trust preflight of #308 raises
+  when OCR of the page reads other words than its text layer (`reflow.ingest.text_trust`). Its
+  target is `font-map`, the note the font repair of #309 will leave (`PLANNED_CODES` in
+  `kinds.py`).
 - `outlines` uses `gs -dNoOutputFonts`, which drops the tag tree too, so it is a compound kind:
   outlines and no tags.
 - `shuffled-objects` moves only runs of three or more adjacent text objects that each set the text

@@ -18,16 +18,21 @@ from pathlib import Path
 import pytest
 
 from conftest import make_tagged_pdf
+from reflow.ingest import witness
 from stage_equivalence import OCR_NOISE, Code, Stage, Subject, ocr_available
+from testkit import shifted_pdf
 
 pytestmark = pytest.mark.pages
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 # Each document and the stages it must exercise; priming checks this (NOT_EXERCISED). fw9 is a
-# tagged, linked form; scan-w4 is a scanned form, so it is OCR'd.
+# tagged, linked form; scan-w4 is a scanned form, so it is OCR'd; fw9-shifted is fw9 with a
+# shifted /ToUnicode on page 1 (tests/robustness), a suspect page the text witness reads.
 DOCS = {
     "fw9": frozenset({Stage.INGEST, Stage.EXTRACT, Stage.PAGES, Stage.MODEL}),
     "scan-w4": frozenset({Stage.INGEST, Stage.OCR, Stage.EXTRACT, Stage.MODEL}),
+    "fw9-shifted": frozenset({Stage.INGEST, Stage.WITNESS, Stage.EXTRACT, Stage.PAGES,
+                              Stage.MODEL}),
 }
 CASES = [(slug, stage) for slug, stages in DOCS.items() for stage in Stage if stage in stages]
 PLANT = os.environ.get("REFLOW_STAGE_EQUIVALENCE_PLANT")   # the failing run, on purpose
@@ -36,6 +41,14 @@ PLANT = os.environ.get("REFLOW_STAGE_EQUIVALENCE_PLANT")   # the failing run, on
 def _needs(slug: str) -> None:
     if Stage.OCR in DOCS[slug] and not ocr_available():
         pytest.skip("no OCR runner: an OCR'd document cannot be converted")
+    if Stage.WITNESS in DOCS[slug] and (not witness.available() or witness.languages("") is None):
+        pytest.skip("no Tesseract with English data: the text witness cannot read")
+
+
+def _source(slug: str, work: Path) -> Path:
+    if slug == "fw9-shifted":
+        return shifted_pdf(SAMPLES / "fw9.pdf", work / "fw9-shifted.pdf")
+    return SAMPLES / f"{slug}.pdf"
 
 
 @pytest.fixture(scope="module")
@@ -44,8 +57,8 @@ def subjects(tmp_path_factory):
 
     def get(slug: str) -> Subject:
         if slug not in made:
-            made[slug] = Subject(SAMPLES / f"{slug}.pdf", tmp_path_factory.mktemp(slug),
-                                 expects=DOCS[slug])
+            work = tmp_path_factory.mktemp(slug)
+            made[slug] = Subject(_source(slug, work), work, expects=DOCS[slug])
         return made[slug]
     return get
 
@@ -61,6 +74,8 @@ def donor(tmp_path_factory, subjects):
             work = tmp_path_factory.mktemp(f"donor-{slug}")
             if slug == "fw9":     # a tagged PDF with a link: every stage fw9 caches
                 pdf = make_tagged_pdf(work / "donor.pdf")
+            elif slug == "fw9-shifted":   # a tagged PDF with a link and a suspect page
+                pdf = shifted_pdf(make_tagged_pdf(work / "tagged.pdf"), work / "donor.pdf")
             else:                 # another three-page scanned form
                 pdf = SAMPLES / "scan-i9.pdf"
             made[slug] = Subject(pdf, work)

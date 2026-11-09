@@ -44,15 +44,16 @@ def test_every_kind_of_the_issue_is_registered():
     assert len(KINDS) == len(KIND)
 
 
-def test_shifted_tounicode_is_registered_unenforced_with_flagged_then_repaired():
+def test_shifted_tounicode_is_flagged_by_the_witness_on_every_base_then_repaired_by_309():
     kind = KIND["tounicode-shifted"]
-    assert kind.enforced == frozenset()
-    assert kind.expect == flagged(kind.expect.code) and kind.target == repaired(kind.expect.code)
+    assert kind.enforced == frozenset(harness.BASE_BY_NAME)
+    assert kind.expect == flagged("text-disputed") and kind.target == repaired("font-map")
 
 
 def test_the_first_enforced_kinds_are_ones_reflow_survives():
     enforced = {k.id for k in KINDS if k.enforced}
-    assert enforced == {"one-glyph-per-tj", "rotated", "offset-cropbox", "broken-ligature"}
+    assert enforced == {"one-glyph-per-tj", "rotated", "offset-cropbox", "broken-ligature",
+                        "tounicode-shifted"}
     bases = set(harness.BASE_BY_NAME)
     assert all(k.enforced <= bases for k in KINDS)
 
