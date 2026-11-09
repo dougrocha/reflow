@@ -11,13 +11,14 @@ from collections.abc import Callable, Collection
 from statistics import median
 
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 
 from reflow.extract.chars import Char, read_chars
 from reflow.extract.fonts import GlyphNames, font_family
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.rtl import logical_order
 from reflow.leaders import REPLACEMENT, normalize_text
-from reflow.model import BBox
+from reflow.pdfobjects import iter_objects
 
 # Characters further apart than this many font sizes start a new segment, so text
 # side by side in columns or table cells isn't glued into one line.
@@ -486,51 +487,55 @@ def _hidden(c: Char, sized: bool, unseen: set[int]) -> bool:
     return (sized and c.size < INVISIBLE_SIZE) or id(c) in unseen
 
 
-def hidden_boxes(page: pdfium.PdfPage) -> list[BBox]:
-    """The boxes (top-left points) of the runs page_lines leaves out as hidden (_visible_chars):
-    another reader of the page (pdfplumber's chars in a ruled table) leaves out what they hold.
-    No glyph a reader sees is drawn in one: an unseen run's box renders flat, and a tiny run's
-    box is under a point high."""
+def hidden_indices(page: pdfium.PdfPage) -> list[int]:
+    """The textpage indices of the characters page_lines leaves out as hidden (_visible_chars),
+    so that another reader of the page (pdfplumber's chars in a ruled table) can leave out the
+    same glyphs."""
     chars = list(read_chars(page))
     sized, unseen = _hiding(chars, page)
-    boxes: dict[int | None, BBox] = {}
-    for c in chars:
-        if c is not None and _hidden(c, sized, unseen):
-            box = boxes.get(c.run)
-            boxes[c.run] = (c.x0, c.top, c.x1, c.bottom) if box is None else (
-                min(box[0], c.x0), min(box[1], c.top), max(box[2], c.x1), max(box[3], c.bottom))
-    return list(boxes.values())
+    return [c.index for c in chars if c is not None and _hidden(c, sized, unseen)]
 
 
 def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
     """The ids of the chars a reader cannot see: invisible ones (render mode 3), and white or
-    transparent ones (LIGHT_INK), whose box the rendered page fills with one flat colour
-    (FLAT_SPREAD). An invisible line draws nothing, so its box is flat when nothing is drawn
+    transparent ones (LIGHT_INK), whose word's box the rendered page fills with one flat colour
+    (FLAT_SPREAD). An invisible word draws nothing, so its box is flat when nothing is drawn
     under it: a scan's OCR layer lies over the scan's ink and stays, and a line hidden on a blank
-    spot goes. It is judged whole, as pdfium breaks it, and with a margin (LAYER_MARGIN), since
-    an OCR layer may draw each glyph on its own and a comma's box can miss its ink. A white text
-    object draws its glyphs, so its box is flat when they fall on white; on a dark fill they
-    show. A box off the page is unseen.
-    A page that renders as nothing at all keeps its text (an image pdfium cannot draw would
-    otherwise take the OCR layer with it). The page is rendered only when it has such text."""
-    groups: dict[tuple[str, int], list[Char]] = {}   # ("line", n) or ("run", text object)
-    line = 0
+    spot goes. Each word is judged on its own, so a dot of ink under one word keeps only that
+    word; with a margin (LAYER_MARGIN), since an OCR layer may draw each glyph on its own and a
+    comma's box can miss its ink. A white word draws its glyphs, so its box is flat when they
+    fall on white; on a dark fill they show. A word off the page is unseen.
+
+    A page that renders as nothing at all while it holds an image keeps its text (an image
+    pdfium cannot draw would otherwise take the OCR layer with it), and so does a page whose
+    crop box reaches past its media box: pdfium renders only their overlap, and the boxes would
+    not line up. The page is rendered only when it has such text."""
+    groups: list[tuple[bool, list[Char]]] = []   # (invisible, the word's chars)
+    current: list[Char] | None = None
+    kind: tuple | None = None
     for c in chars:
-        if c is None:
-            line += 1
-        elif c.invisible:
-            groups.setdefault(("line", line), []).append(c)
-        elif c.run is not None and c.ink <= LIGHT_INK:
-            groups.setdefault(("run", c.run), []).append(c)
+        if c is None or not (c.invisible or (c.run is not None and c.ink <= LIGHT_INK)):
+            current, kind = None, None
+            continue
+        here = ("invisible",) if c.invisible else ("light", c.run)
+        if current is None or c.space_before or here != kind:
+            current, kind = [], here
+            groups.append((c.invisible, current))
+        current.append(c)
     if not groups:
         return set()
+    left_edge, bottom_edge, right_edge, top_edge = page.get_cropbox()
+    m_left, m_bottom, m_right, m_top = page.get_mediabox()
+    if (left_edge < m_left - 0.01 or bottom_edge < m_bottom - 0.01 or right_edge > m_right + 0.01
+            or top_edge > m_top + 0.01):
+        return set()
     image = page.render(scale=SEE_SCALE).to_numpy()
-    if _flat(image):
-        return set()   # the page shows nothing at all: keep its text, as for tiny text
+    if _flat(image) and next(iter_objects(page, {pdfium_c.FPDF_PAGEOBJ_IMAGE}), None):
+        return set()
     height, width = image.shape[:2]
     unseen: set[int] = set()
-    for (kind, _), group in groups.items():
-        margin = LAYER_MARGIN if kind == "line" else 0.0
+    for invisible, group in groups:
+        margin = LAYER_MARGIN if invisible else 0.0
         x0, top = min(c.x0 for c in group) - margin, min(c.top for c in group) - margin
         x1, bottom = max(c.x1 for c in group) + margin, max(c.bottom for c in group) + margin
         left, right = max(math.ceil(x0 * SEE_SCALE), 0), min(math.floor(x1 * SEE_SCALE), width)

@@ -254,6 +254,7 @@ def test_a_panel_of_tiled_cells_with_words_is_not_a_figure(tmp_path):
     widths = [30, 22, 38]
     ops = [_rect(100 + sum(widths[:c]), 300 + 14 * r, 100 + sum(widths[:c + 1]), 314 + 14 * r, gray=0.9)
            for r in range(4) for c in range(3)]
+    ops += ["0 g"]   # black words: the cells' grey would leave them unseen
     ops += [_text(102 + sum(widths[:c]), 302 + 14 * r, f"Cell {r} {c}", pt=6)
             for r in range(4) for c in range(3)]
     page = _pdf_page(tmp_path, ops)

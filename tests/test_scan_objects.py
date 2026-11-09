@@ -5,7 +5,7 @@ import random
 
 import pikepdf
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 from pikepdf import Dictionary, Name
 
 from conftest import make_text_pdf
@@ -64,7 +64,10 @@ def test_a_visible_title_beside_an_invisible_ocr_layer_is_the_file_s_own_text(tm
         + [(72, 200 + i * 18, 10, text) for i, text in enumerate(body)]])
     with pikepdf.open(path, allow_overwriting_input=True) as pdf:
         page = pdf.pages[0]
-        raster = pdf.make_stream(Image.new("L", (612, 792), 255).tobytes())
+        image = Image.new("L", (612, 792), 255)
+        for i in range(len(body)):   # the scan's ink under each line the layer was read from
+            ImageDraw.Draw(image).line((72, 205 + i * 18, 400, 205 + i * 18), fill=0)
+        raster = pdf.make_stream(image.tobytes())
         raster.update(Dictionary(Type=Name.XObject, Subtype=Name.Image, Width=612, Height=792,
                                  ColorSpace=Name.DeviceGray, BitsPerComponent=8))
         page.Resources.XObject = Dictionary(Im0=raster)
