@@ -6,7 +6,8 @@ Two identities describe a conversion:
     model.json, trace/, figures/, working.pdf and its OCR word grades). It is the stage key of
     stagecache.STAGES["model"]: the code that import closure runs and the files beside it, the
     tool versions, and what the model reads: the source's name and bytes, the options that are
-    not render settings, and the OCR runner with its data.
+    not render settings, the OCR runner with its data, and the text witness's identity
+    (ingest.text_trust.identity: its policy version, render scale and Tesseract data).
   * the render key: the model key, the code a whole conversion runs (reflow.convert's closure:
     output, render/, viewer/), the render settings (Options fields marked
     RENDER) and the renderer's packages.
@@ -36,6 +37,7 @@ from pathlib import Path
 from typing import Literal
 
 from reflow import cachedir, identity, pipeline, stagecache
+from reflow.ingest import text_trust
 from reflow.ingest.ocr import LANGS_DEFAULT, make_runner
 from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, PAGES_DIR, WORKING_PDF
 from reflow.pipeline import Model
@@ -103,9 +105,11 @@ def identify(pdf: Path, opts: Options) -> Identity:
     if why:
         return Identity(source, None, None, tuple(why))
     model_options = options_part(opts, render=False)
-    model = stagecache.stage_key(stagecache.STAGES[KIND], *source, model_options, ocr)
+    witness = text_trust.identity()
+    model = stagecache.stage_key(stagecache.STAGES[KIND], *source, model_options, ocr, witness)
     inputs = {"code": stagecache.code_hash(stagecache.STAGES[KIND]),
-              "tools": identity.tool_key(), "options": model_options, "ocr": ocr}
+              "tools": identity.tool_key(), "options": model_options, "ocr": ocr,
+              "witness": witness}
     h = hashlib.sha256(model.encode())
     h.update(stagecache.code_hash(RENDER_ENTRIES).encode())
     h.update(json.dumps([options_part(opts, render=True), identity.dependency_versions()],
@@ -309,6 +313,11 @@ class Reuse:
             self.identity = dataclasses.replace(
                 self.identity, model=None, render=None,
                 unprovable=(f"OCR failed on pages {sorted(model.facts.ocr.failed)}",))
+            return
+        if run.trust is not None and (lost := text_trust.failed(run.trust)):   # likewise the witness
+            self.identity = dataclasses.replace(
+                self.identity, model=None, render=None,
+                unprovable=(f"the text witness failed on pages {lost}",))
             return
         (run.stage / BUILD_JSON).write_text(_record(self.identity, digest(run.stage), self.opts),
                                             encoding="utf-8")

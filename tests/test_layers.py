@@ -13,7 +13,8 @@ from reflow import stagecache
 LAYERS = (
     # The base: the document model and the helpers every stage shares. They import no stage.
     "reflow", "model", "geometry", "text_quality", "leaders", "patterns", "pdfobjects", "names", "cachedir",
-    "pool", "budget", "providers", "device", "pageimages", "identity", "checkout", "progress_lines",
+    "pool", "budget", "providers", "device", "pageimages", "identity", "tessdata", "fontcensus",
+    "checkout", "progress_lines",
     # The stages that read the PDF, and the cache that keys them.
     "ingest", "stagecache", "extract", "checks",
     # One conversion's options and workers, which every pass reads, and the pass that builds it.

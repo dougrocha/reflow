@@ -11,9 +11,12 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 
+from reflow.identity import file_sha256
+from reflow.ingest import text_trust, witness
 from reflow.ingest.load import restricted_action
 from reflow.ingest.ocr import OcrPlan, make_runner, needs_ocr, ocr_pages, record
 from reflow.ingest.pages import page_infos, read_source
+from reflow.ingest.text_trust import TrustReport
 from reflow import stagecache
 from reflow.model import Document, Fact, Source
 from reflow.names import ORIGINAL_PDF, WORKING_PDF
@@ -40,7 +43,11 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
       4. restricted_action(doc.meta["allows_extract"], options.allow_restricted):
          "refuse" → raise RestrictedPdf (output.staged discards the stage); "flag" → root
          fact extract-forbidden; "proceed" → nothing
-      5. with workers.pdfium: plan = needs_ocr(doc, working)   why and how each page is OCR'd
+      5. text_trust.preflight(doc, working, ...)   judge each BORN_DIGITAL page's text layer;
+         OCR a witness of the suspect ones (one task per page on workers.pool, joined here,
+         in page order) and record text-disputed / text-witness-unavailable. Reads `working`,
+         never writes it, and never replaces text
+      6. with workers.pdfium: plan = needs_ocr(doc, working)   why and how each page is OCR'd
          result = ocr_pages(working, plan, runner)   no lock: a subprocess and os.replace,
                  with no pdfium handle on `working` open and no pool task submitted yet
          record(doc, result)                         facts from each plan page's reason
@@ -83,6 +90,17 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
                                    "the PDF's owner forbids text extraction"))
     seconds = {"ingest": round(time.monotonic() - start, 2)}
 
+    # The text-trust preflight (ingest.text_trust): before replacement OCR, so the OCR sidecar
+    # is written against the copy's final bytes. It reads `working` and never writes it.
+    start = time.monotonic()
+    trust = TrustReport()
+    if ocr:
+        trust = text_trust.preflight(
+            doc, working, lock=workers.pdfium, executor=workers.pool,
+            enabled=options.ocr != "none",
+            reader=partial(witness_reader, root, pdf, working) if root is not None else None)
+    seconds["text_trust"] = round(time.monotonic() - start, 2)
+
     start = time.monotonic()
     with workers.pdfium:
         plan = needs_ocr(doc, working) if ocr else OcrPlan()
@@ -96,7 +114,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     seconds["ocr"] = round(time.monotonic() - start, 2)
 
     return Run(pdf=pdf, stage=stage, options=options, workers=workers, progress=report,
-               doc=doc, working=working, ocr=result, seconds=seconds)
+               doc=doc, working=working, ocr=result, seconds=seconds, trust=trust)
 
 
 def _reread_pages(doc: Document, working: Path, numbers: list[int]) -> None:
@@ -111,3 +129,23 @@ def _reread_pages(doc: Document, working: Path, numbers: list[int]) -> None:
     for info in fresh:
         page = by_number[info.number]
         page.kind, page.char_count, page.image_coverage = info.kind, info.char_count, info.image_coverage
+
+
+def read_witness(root: Path, pdf: Path, working_sha: str, working: Path, number: int,
+                 langs: tuple[str, ...]) -> witness.WitnessPage:
+    """witness.read_page of one page through the stage cache's "witness" stage, keyed by the
+    working copy's hash, the page, the render scale, the languages and their Tesseract data;
+    uncached when the data can't be identified. Runs in a pool worker or in the caller."""
+    data = witness.environment(langs)
+    if data is None:
+        return witness.read_page(working, number, langs)
+    value, _ = stagecache.cached(root, witness.STAGE, stagecache.STAGES[witness.STAGE], pdf,
+                                 partial(witness.read_page, working, number, langs),
+                                 working_sha, number, witness.SCALE, langs, data)
+    return value
+
+
+def witness_reader(root: Path, pdf: Path, working: Path):
+    """The page reader witness.read_pages takes to read through the stage cache: a partial of a
+    module function, so it pickles to the pool's workers."""
+    return partial(read_witness, root, pdf, file_sha256(working))
