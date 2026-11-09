@@ -21,6 +21,7 @@ from reflow.extract import pagecontent
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.grid import find_ruled_tables, wider_rule_groups
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
+from reflow.extract.text import hidden_boxes
 from reflow.model import BBox
 from reflow.text_quality import squash
 
@@ -82,6 +83,7 @@ def find_tables(path: Path, pages: Iterable[int],
         text_pdf = None
         for n in pages:
             page = pdf.pages[n - 1]
+            hidden: list[BBox] | None = None   # read when the page has a table
             try:
                 if contents is not None:
                     contents[n] = pagecontent.PlumberPage.from_page(page, words=bool(page.page_obj.annots))
@@ -98,7 +100,11 @@ def find_tables(path: Path, pages: Iterable[int],
                                     for b in row.cells] for row in complete.rows]
                         table = complete
                     else:
-                        rows = [[_clean(c) for c in row] for row in _extract(page, table)]
+                        if hidden is None:
+                            if text_pdf is None:
+                                text_pdf = stack.enter_context(pdfium.PdfDocument(path))
+                            hidden = _hidden_boxes(text_pdf, n)
+                        rows = [[_clean(c) for c in row] for row in _extract(page, table, hidden)]
                     if len(rows) < 2 or max(len(r) for r in rows) < 2:
                         continue
                     if not any(c for row in rows for c in row):
@@ -123,17 +129,32 @@ def find_tables(path: Path, pages: Iterable[int],
     return found
 
 
-def _extract(page, table) -> list[list[str | None]]:
+def _hidden_boxes(pdf: pdfium.PdfDocument, n: int) -> list[BBox]:
+    """The boxes of the text page n's lines leave out as hidden (text.hidden_boxes), in
+    pdfplumber's frame. The two frames agree on an unrotated page whose crop box is its media
+    box at the origin; on any other page nothing is left out."""
+    with closing(pdf[n - 1]) as page:
+        media = page.get_mediabox()
+        if page.get_rotation() % 360 or media[:2] != (0, 0) or page.get_cropbox() != media:
+            return []
+        return hidden_boxes(page)
+
+
+def _extract(page, table, hidden: Sequence[BBox] = ()) -> list[list[str | None]]:
     """table.extract(), with the same text. Table.extract tests every char of the page against
     every row and then every cell of the row, and works out each char's centre every time. Here
     the centres are worked out once, only the chars inside the table are tested, and a cell tests
     only the chars of its row. The test is Table.extract's (centre at or after the box's left and
-    top edge, before its right and bottom edge), and the text of a cell is pdfplumber's extract_text."""
+    top edge, before its right and bottom edge), and the text of a cell is pdfplumber's extract_text.
+    A char centred in one of the `hidden` boxes is text the page's lines leave out as hidden
+    (text.hidden_boxes), and is left out here too."""
     x0, top, x1, bottom = table.bbox
+    hidden = [b for b in hidden if b[0] < x1 and b[2] > x0 and b[1] < bottom and b[3] > top]
     inside = []
     for c in page.chars:
         h, v = (c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2
-        if x0 <= h < x1 and top <= v < bottom:
+        if x0 <= h < x1 and top <= v < bottom and not any(
+                b[0] <= h <= b[2] and b[1] <= v <= b[3] for b in hidden):
             inside.append((h, v, c))
     out: list[list[str | None]] = []
     for row in table.rows:
