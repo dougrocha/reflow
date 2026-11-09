@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import time
 import uuid
@@ -82,10 +83,14 @@ def _swap(stage: Path, out_dir: Path) -> None:
     """Put `stage` in place of `out_dir`. A rename can't replace a non-empty directory, so the
     old output moves aside first and comes back if the new one can't be moved in. A process
     killed between the two renames leaves `out_dir` missing and the old output in the `.old`
-    folder; the next `recover` moves it back. The caller holds `out_dir`'s lock (`_held`)."""
+    folder; the next `recover` moves it back. The caller holds `out_dir`'s lock (`_held`).
+    An earlier swap's `.old` (a kill while it was being deleted) goes first, so while
+    `out_dir` is missing there is never more than one `.old` to choose from."""
     if not out_dir.exists():
         stage.rename(out_dir)
         return
+    for leftover in _leftovers(out_dir).olds:
+        shutil.rmtree(leftover, ignore_errors=True)
     old = out_dir.with_name(f"{stage.name}.old")
     out_dir.rename(old)
     try:
@@ -115,29 +120,52 @@ def _held(out_dir: Path) -> Iterator[None]:
 UNLOCKED_STAGE_AGE = 6 * 3600
 
 
+@dataclass
+class _Leftovers:
+    olds: list[Path]
+    stages: list[Path]
+    locks: list[Path]   # the stages' lock files
+
+
+def _leftovers(out_dir: Path) -> _Leftovers:
+    """What `staged` and `_swap` put beside `out_dir`, matched by exact name, so a sibling
+    output whose name starts with this one's (`out.tmp-x`) is never taken for it."""
+    name = re.escape(out_dir.name)
+    pattern = re.compile(rf"(\.?)\.{name}\.tmp-[0-9a-f]{{12}}(\.old|\.lock)?")
+    found = _Leftovers([], [], [])
+    for p in out_dir.parent.iterdir():
+        if not (m := pattern.fullmatch(p.name)):
+            continue
+        dot, tail = m.groups()
+        if dot and tail == ".lock":
+            found.locks.append(p)
+        elif not dot and tail != ".lock" and p.is_dir() and not p.is_symlink():
+            (found.olds if tail else found.stages).append(p)
+    return found
+
+
 def recover(out_dir: Path, *, now: float | None = None) -> None:
     """Undo what a killed conversion into `out_dir` left beside it, before the next one reads
     `out_dir`: if `out_dir` is missing and a swap's `.old` folder is there (the kill came
     between `_swap`'s two renames), move the old output back; remove the other `.old`
     folders, and the staging folders whose run is gone (their lock is free). A live run's
     stage is never touched, so several conversions into one output can run at once."""
-    parent, prefix = out_dir.parent, f".{out_dir.name}.tmp-"
-    if not parent.is_dir():
+    if not out_dir.parent.is_dir():
         return
     now = time.time() if now is None else now
     with _held(out_dir):
-        found = [p for p in parent.iterdir() if p.name.startswith(prefix) and p.is_dir()
-                 and not p.is_symlink()]
-        olds = sorted((p for p in found if p.name.endswith(".old")),
-                      key=lambda p: p.stat().st_mtime, reverse=True)
+        found = _leftovers(out_dir)
+        # `_swap` keeps one `.old` at most while out_dir is missing; the newest wins only
+        # among the ones a reflow from before it left.
+        olds = sorted(found.olds, key=lambda p: p.stat().st_mtime, reverse=True)
         if olds and not out_dir.exists():
             olds.pop(0).rename(out_dir)
         for old in olds:
             shutil.rmtree(old, ignore_errors=True)
-        for stage in (p for p in found if not p.name.endswith(".old")):
+        for stage in found.stages:
             _drop_if_abandoned(stage, now)
-        for lk in parent.glob(f".{prefix}*.lock"):   # a stage's lock left by a killed run
-            stage = parent / lk.name[1:-len(".lock")]
+        for lk in found.locks:   # a stage's lock left by a killed run
+            stage = lk.with_name(lk.name[1:-len(".lock")])
             if not stage.exists():
                 _drop_if_abandoned(stage, now)
 
