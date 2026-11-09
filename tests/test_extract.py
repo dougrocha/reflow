@@ -440,15 +440,64 @@ def test_ocr_text_layer_in_render_mode_3_is_kept(tmp_path):
 
 
 def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
-    # Only size-invisible glyphs are dropped; render mode alone is not evidence.
+    # Render mode alone is not evidence: an OCR layer over the scan's ink (here a drawn stroke
+    # under the words) is the page's text.
     path = _raw_pdf(tmp_path, [
         "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "72 683 50 1.5 re f",
         "BT 3 Tr /F1 10 Tf 72 680 Td (Hidden OCR) Tj ET",
     ])
     assert sorted(line_texts(path)) == ["Hidden OCR", "Visible"]
     [page] = extract_pages(path)
     assert {line.text: line.ocr for line in page.lines} == {"Hidden OCR": True,
                                                          "Visible": False}
+
+
+def test_invisible_text_over_nothing_is_dropped(tmp_path):
+    # #321: a line in render mode 3 on a blank spot of a page that shows other things is text no
+    # reader sees (a hidden instruction), not an OCR layer.
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "BT 3 Tr /F1 10 Tf 72 600 Td (Quartz zebra mandolin) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible"]
+
+
+def test_white_text_on_white_is_dropped_and_on_a_dark_fill_kept(tmp_path):
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "BT 1 1 1 rg /F1 10 Tf 72 600 Td (Quartz zebra mandolin) Tj ET",
+        "0.1 0.2 0.5 rg 70 495 120 20 re f",
+        "BT 1 1 1 rg /F1 10 Tf 72 500 Td (Section heading) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible", "Section heading"]
+
+
+def test_text_off_the_page_is_dropped(tmp_path):
+    # Leftover copies outside the crop box (an azblue form's white headings at top -472).
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "BT 1 1 1 rg /F1 10 Tf 72 1200 Td (Off the page) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible"]
+
+
+def test_text_under_a_point_is_dropped_next_to_visible_text(tmp_path):
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "BT /F1 0.5 Tf 72 600 Td (Quartz zebra mandolin) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible"]
+
+
+def test_a_scans_ocr_layer_stays_and_a_hidden_line_on_its_blank_spot_goes(tmp_path):
+    path = make_scan_pdf(tmp_path / "scan.pdf", [[(100, "Scanned letter of the county"),
+                                                  (130, "office the clerk filed")]])
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        pdf.pages[0].contents_add(pdf.make_stream(
+            b"BT 3 Tr /F1 12 Tf 72 400 Td (Quartz zebra mandolin) Tj ET"))
+        pdf.save(path)
+    assert line_texts(path) == ["Scanned letter of the county", "office the clerk filed"]
 
 
 def _rotatable_pdf(tmp_path, name, ops, rotate=0):
