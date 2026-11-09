@@ -85,6 +85,17 @@ SCRIPT_LANGS = {
 STRONG_SCRIPT_SHARE = 0.6
 MIN_SCRIPT_LETTERS = 40
 
+# The languages that are not written in the Latin script: a text that is nearly all Latin
+# letters cannot be in one of them, however few words it has. Cyrillic and Devanagari
+# languages are left out with their scripts (Serbian is written in both Cyrillic and Latin).
+NON_LATIN_LANGS = frozenset(SCRIPT_LANG.values()).union(*SCRIPT_LANGS.values())
+# The most of a document's letters that the /Lang's own script may hold when the rest are
+# Latin and the /Lang is still contradicted: a Japanese document is far more Japanese than this.
+MAX_DECLARED_SCRIPT_SHARE = 0.05
+# A short Latin text that reads as another language by at least this many function words, and
+# by none of the /Lang's, is too short to overrule the /Lang but says enough to flag it.
+MIN_SHORT_STOPWORDS = 3
+
 # Characters of common words that Traditional and Simplified Chinese write differently, as
 # pairs in the same order. Whichever set a text uses more names its script.
 _TRADITIONAL = "這們為說開關體學會與電時國後務險費醫藥計資類項點從對應該買單據員際網號處義療內長當發實經師認證無請聯條擔擇選價額"
@@ -346,8 +357,9 @@ class LanguageChoice:
     tag: str                 # for <html lang>
     rtl: bool                # the document is right-to-left overall
     declared: str | None     # the /Lang tag, when it names a language
-    detected: str | None     # the language the text reads as, when clear
+    detected: str | None     # the language the text reads as, when clear (or, unsure, likely)
     issue: str | None        # "language-missing" or "language-mismatch", when the text decided
+    unsure: bool = False     # the text is too short to decide: the /Lang is published, flagged
 
 
 # The last answer of resolve_language: (the texts, the /Lang it saw, the choice).
@@ -368,6 +380,34 @@ def _written_in(detected: str, declared: str, script: str | None) -> bool:
     return primary == detected.split("-", 1)[0].lower() or primary in SCRIPT_LANGS.get(script, ())
 
 
+def _latin_not_declared(counts: Counter, declared: str) -> bool:
+    """Whether the text is in the Latin script and the /Lang names a language that is not
+    written in it: /Lang ja over English text. The /Lang's own script holds almost none of the
+    letters, so it is not a Japanese document with some English in it."""
+    primary = declared.split("-", 1)[0].lower()
+    if primary not in NON_LATIN_LANGS:
+        return False
+    total = sum(counts.values())
+    scripts = {script for script, langs in SCRIPT_LANGS.items() if primary in langs}
+    scripts |= {script for script, lang in SCRIPT_LANG.items() if lang == primary}
+    own = sum(counts[script] for script in scripts)
+    return counts["latin"] >= STRONG_SCRIPT_SHARE * total and own <= MAX_DECLARED_SCRIPT_SHARE * total
+
+
+def _short_text_language(texts: Iterable[str], declared: str) -> str | None:
+    """The language a text too short to detect leans to, when it is not the /Lang's: at least
+    MIN_SHORT_STOPWORDS function words of one language, by the usual margin, and none of the
+    /Lang's. None when the /Lang is a language the function words cannot see."""
+    primary = declared.split("-", 1)[0].lower()
+    if primary not in STOPWORDS:
+        return None
+    texts = list(texts)
+    words = [w for text in texts for w in _FUNCTION_WORD.findall(text.lower())]
+    if any(_LANG_OF_WORD.get(w) == primary for w in words):
+        return None
+    return detect_latin_language(texts, min_stopwords=MIN_SHORT_STOPWORDS)
+
+
 def _blocks_agree(texts: Iterable[str], detected: str, declared: str) -> bool:
     """Whether more blocks read as the detected language by themselves than as the declared
     one. Pooled words can come from names ("Clinica El Rio", "Los Arcos") that no block reads
@@ -383,8 +423,12 @@ def resolve_language(doc: Document) -> LanguageChoice:
 
     A usable /Lang is kept unless the text clearly reads as another Latin-script language
     and more of its blocks read as that language by themselves than as the /Lang, in which
-    case the text wins and the mismatch is reported. Without a usable /Lang the text decides
-    when it can, else the script decides, else "en".
+    case the text wins and the mismatch is reported. A /Lang for a language that is not written
+    in the Latin script loses to a text of at least MIN_SCRIPT_LETTERS Latin letters however
+    few words it has: the detected language wins, else "en", as when there is no /Lang. Below
+    that, or when a short Latin text leans to another Latin-script language, the /Lang is kept
+    and the mismatch reported as unsure. Without a usable /Lang the text decides when it can,
+    else the script decides, else "en".
     """
     global _resolved
     texts = tuple(_text_of(doc))
@@ -399,7 +443,7 @@ def resolve_language(doc: Document) -> LanguageChoice:
     declared = normalize_tag(doc.meta.get("lang"))
     detected = detect_latin_language(texts) if dominant == "latin" else None
     by_script = script_language(dominant, texts)
-    issue = None
+    issue, unsure = None, False
     if declared is None:
         if detected:
             tag, issue = detected, "language-missing"
@@ -411,11 +455,21 @@ def resolve_language(doc: Document) -> LanguageChoice:
     elif (by_script and _strong_script(counts, dominant)
           and not _written_in(by_script, declared, dominant)):
         tag, issue, detected = by_script, "language-mismatch", by_script
+    elif dominant == "latin" and _latin_not_declared(counts, declared):
+        issue = "language-mismatch"
+        if counts["latin"] >= MIN_SCRIPT_LETTERS:
+            tag = detected or DEFAULT_LANG
+        else:
+            tag, unsure = declared, True
+    elif (dominant == "latin" and detected is None
+          and (lean := _short_text_language(texts, declared))
+          and not _written_in(lean, declared, dominant)):
+        tag, issue, detected, unsure = declared, "language-mismatch", lean, True
     else:
         tag = declared
     primary = tag.split("-", 1)[0].lower()
     rtl = primary in RTL_LANGS or dominant in RTL_SCRIPTS
-    choice = LanguageChoice(tag, rtl, declared, detected, issue)
+    choice = LanguageChoice(tag, rtl, declared, detected, issue, unsure)
     _resolved = (texts, doc.meta.get("lang"), choice)
     return choice
 

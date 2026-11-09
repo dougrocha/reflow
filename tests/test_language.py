@@ -538,3 +538,67 @@ def test_names_alone_do_not_outvote_the_declared_language():
     assert detect_latin_language([NAMES_ENTRY] * 40 + [ENGLISH] * 2) == "es"
     choice = resolve_language(doc)
     assert (choice.tag, choice.issue) == ("en-US", None)
+
+
+# The text of the robustness harness's tagged base: too few function words to detect (#326).
+SHORT_ENGLISH = ["Chapter One", "First paragraph.", "A paragraph that continues here.", "Details",
+                 "Name", "Value"]
+
+
+def short_doc(texts, lang):
+    return doc_with([Node(Role.P, page=1, text=t) for t in texts], lang=lang)
+
+
+def test_a_lang_not_written_in_latin_loses_to_short_latin_text():
+    doc = short_doc(SHORT_ENGLISH, "ja-JP")
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.declared, choice.detected, choice.issue, choice.unsure) == \
+        ("en", "ja-JP", None, "language-mismatch", False)
+    [item] = [i for i in review_items(doc) if i["warn"] == "language-mismatch"]
+    assert item["text"].startswith("The PDF's language is ja-JP; the text is in the Latin script")
+    assert "Published as en." in item["text"]
+
+
+def test_a_lang_not_written_in_latin_loses_to_detected_latin_text():
+    choice = resolve_language(doc_with([Node(Role.P, page=1, text=SPANISH)], lang="ko"))
+    assert (choice.tag, choice.issue) == ("es", "language-mismatch")
+
+
+def test_too_little_latin_text_keeps_the_lang_and_flags_it():
+    doc = short_doc(["Name", "Value", "Date"], "ja-JP")
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.issue, choice.unsure) == ("ja-JP", "language-mismatch", True)
+    [item] = [i for i in review_items(doc) if i["warn"] == "language-mismatch"]
+    assert "too short to say which language" in item["text"] and "Published as ja-JP." in item["text"]
+
+
+def test_a_script_in_both_maps_is_counted_once():
+    # 59 Latin letters and two Arabic ones (3%): Arabic is in SCRIPT_LANG and SCRIPT_LANGS.
+    choice = resolve_language(short_doc([*SHORT_ENGLISH, "مر"], "ar"))
+    assert (choice.tag, choice.issue) == ("en", "language-mismatch")
+
+
+def test_a_japanese_document_with_english_in_it_keeps_its_lang():
+    # Most letters are Latin, but a third are Japanese: not an English text under a wrong /Lang.
+    doc = short_doc(["本書は申請者のための案内です。必要な書類をそろえて提出してください。",
+                     *SHORT_ENGLISH], "ja")
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.issue) == ("ja", None)
+
+
+def test_short_text_leaning_to_another_latin_language_keeps_the_lang_and_flags_it():
+    doc = short_doc(["Scanned letter of the county office", "The clerk filed the deed in March.",
+                     "Fees are due within thirty days."], "de-DE")
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.detected, choice.issue, choice.unsure) == \
+        ("de-DE", "en", "language-mismatch", True)
+    [item] = [i for i in review_items(doc) if i["warn"] == "language-mismatch"]
+    assert "may read as en, but it is too short to be sure" in item["text"]
+
+
+def test_short_text_in_its_declared_language_is_not_flagged():
+    for texts, lang in ((["Solicitud de permiso", "Nombre y apellidos", "Firme el formulario"], "es"),
+                        (["Nombre del solicitante", "El formulario es para los padres."], "es-MX"),
+                        (SHORT_ENGLISH, "en-US"), (["Name", "Value"], "en")):
+        choice = resolve_language(short_doc(texts, lang))
+        assert (choice.tag, choice.issue) == (lang, None), texts
