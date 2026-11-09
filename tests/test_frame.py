@@ -51,9 +51,14 @@ def _offset(src: Path, dst: Path, dx: float, dy: float) -> None:
             page.contents_add(pdf.make_stream(f"q 1 0 0 1 {dx} {dy} cm\n".encode()), prepend=True)
             page.contents_add(pdf.make_stream(b"\nQ\n"))
         page = pdf.pages[0]
+        go = pdf.make_indirect(Dictionary(S=Name.GoTo,   # one action, two links
+                                          D=[pdf.pages[1].obj, Name.XYZ, 90 + dx, 400 + dy, 0]))
         page.obj.Annots = pdf.make_indirect(Array([pdf.make_indirect(Dictionary(
             Type=Name.Annot, Subtype=Name.Link, Rect=[72 + dx, 600 + dy, 200 + dx, 620 + dy],
-            Dest=[pdf.pages[1].obj, Name.XYZ, 72 + dx, 500 + dy, 0]))]))
+            Dest=[pdf.pages[1].obj, Name.XYZ, 72 + dx, 500 + dy, 0]))] + [
+            pdf.make_indirect(Dictionary(Type=Name.Annot, Subtype=Name.Link, A=go,
+                                         Rect=[72 + dx, y + dy, 200 + dx, y + 20 + dy]))
+            for y in (300, 200)]))
         chapter = pdf.Root.Outlines.First
         chapter.Dest[3] = float(chapter.Dest[3]) + dy
         names = pdf.Root.Names.Dests.Names
@@ -68,7 +73,7 @@ def _targets(path: Path) -> list:
         outline = [dests.resolve(item.get("/Dest") or item.A.D)
                    for item in (pdf.Root.Outlines.First, pdf.Root.Outlines.First.First,
                                 pdf.Root.Outlines.Last)]
-        links = [(dests.resolve(a.Dest), [round(float(v), 2) for v in a.Rect])
+        links = [(dests.resolve(a.get("/Dest") or a.A.D), [round(float(v), 2) for v in a.Rect])
                  for a in pdf.pages[0].obj.get("/Annots", [])]
         return [outline, links, [[float(v) for v in p.obj.MediaBox] for p in pdf.pages]]
 
