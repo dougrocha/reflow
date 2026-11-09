@@ -63,7 +63,11 @@ def view_of(pg: Node) -> PageView:
     for n in pg.walk():
         if n.tag in ("input", "textarea", "select"):
             kind = n.attrs.get("type", "text") if n.tag == "input" else n.tag
-            value = n.attrs.get("value", "") + (" checked" if "checked" in n.attrs else "")
+            if n.tag == "select":   # the renderer marks the chosen options, not the select
+                value = " ".join(o.attrs.get("value", "") for o in n.find_all("option")
+                                 if "selected" in o.attrs)
+            else:
+                value = n.attrs.get("value", "") + (" checked" if "checked" in n.attrs else "")
             fields.append((kind, _control_name(n, labels), value.strip()))
     return PageView(tuple(page_tokens(text_of(pg, skip=_generated))), tables, links, tuple(fields))
 
@@ -156,10 +160,10 @@ def covers(fact: Fact, damage: Damage) -> bool:
 
 def flag_found(code: str, clean: list[Fact], damaged: list[Fact], damage: Damage) -> bool:
     """A fact `code` in the damaged conversion over the damaged region, where the clean
-    conversion raised none on that page."""
-    before = {f.page for f in clean if f.code == code}
-    return any(f.code == code and covers(f, damage) and f.page not in before and None not in before
-               for f in damaged)
+    conversion raised none over it: a fact the clean file already has there is no evidence."""
+    if any(f.code == code and covers(f, damage) for f in clean):
+        return False
+    return any(f.code == code and covers(f, damage) for f in damaged)
 
 
 # ---------------------------------------------------------------------------- outcomes
@@ -187,8 +191,8 @@ class Verdict:
 
 def judge(expect: Expect, diffs: list[str], flagged: bool) -> Verdict:
     """The outcome of a damaged conversion against the clean one. `same` is met by an equal
-    projection, `flagged` by the fact or an equal projection (nothing was lost to flag), and
-    `repaired` only by both."""
+    projection, `flagged` by the fact, and `repaired` only by both. A flagged kind whose
+    projection stayed the same without the fact is preserved, but its expectation is unmet."""
     same = not diffs
     outcome = Outcome.PRESERVED if same else Outcome.CAUGHT if flagged else Outcome.SILENT_LOSS
     if expect.code is None:
@@ -196,7 +200,7 @@ def judge(expect: Expect, diffs: list[str], flagged: bool) -> Verdict:
     elif expect.same:
         met = same and flagged
     else:
-        met = same or flagged
+        met = flagged
     detail = "; ".join(diffs[:3]) + (f" (+{len(diffs) - 3} more)" if len(diffs) > 3 else "")
     if expect.code is not None:
         detail = f"{expect.code} {'raised' if flagged else 'not raised'}" + (f"; {detail}" if detail else "")
