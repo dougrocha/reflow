@@ -184,3 +184,5 @@ def test_the_jobs_run_the_commands_scripts_affected_names(monkeypatch):
                        ("eval-structure", "eval-structure"), ("eval-scan", "eval-scan")):
         wanted = checks[check].command.replace(" --quick", "").split()   # the full suite, not quick
         assert jobs[job][1] == wanted, job
+    assert jobs["robustness"][1] == [*checks["robustness"].command.split(), "--robustness-out",
+                                     "{dir}"]
