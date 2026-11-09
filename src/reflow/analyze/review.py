@@ -182,8 +182,14 @@ def items(doc: Document) -> list[ReviewItem]:
         if choice.issue else ""
     if (choice.issue and not any(f.code == choice.issue for f in doc.root.facts)
             and language_id not in dismissed):
-        text = (f"The PDF's language is {choice.declared or 'not set'}; the text reads as "
-                f"{choice.detected}. Published as {choice.tag}. Check the document language.")
+        reads = (f"the text may read as {choice.detected}, but it is too short to be sure"
+                 if choice.unsure and choice.detected else
+                 "the text is in the Latin script, but it is too short to say which language"
+                 if choice.unsure else f"the text reads as {choice.detected}"
+                 if choice.detected else "the text is in the Latin script, which it is not "
+                 "written in")
+        text = (f"The PDF's language is {choice.declared or 'not set'}; {reads}. "
+                f"Published as {choice.tag}. Check the document language.")
         out.append({"id": doc.root.id, "severity": CODES[choice.issue].severity,
                     "role": "doc", "page": None, "confidence": 1.0, "source": "heuristic",
                     "needs": None, "warn": choice.issue, "label": CODES[choice.issue].label,
