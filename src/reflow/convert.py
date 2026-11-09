@@ -53,6 +53,7 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     opts = Options(**options)                       # ValueError before any work
     providers = pipeline.Providers.make(opts, label=label_provider, page_vision=page_vision_provider,
                                         direct=direct_reader, polish=polish_reader)
+    output.recover(out_dir)                          # what a killed run left beside it
     output.check_replaceable(out_dir)
     reuse = saved.Reuse.open(pdf, out_dir, opts)     # reads only; inert without the stage cache
 

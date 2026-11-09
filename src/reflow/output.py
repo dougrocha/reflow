@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from reflow import cachedir
 from reflow.names import (
     CARRIED,
     DECISIONS_LEDGER,
@@ -53,24 +55,34 @@ def check_replaceable(out_dir: Path) -> None:
 def staged(out_dir: Path) -> Iterator[Path]:
     """Yield an empty folder beside `out_dir` to write the conversion into. On a clean exit it
     replaces `out_dir`; on an exception it is deleted and `out_dir` is left as it was. The
-    folder's name is unique, so several conversions can run at once."""
+    folder's name is unique, so several conversions can run at once. The run holds a flock on
+    the folder's lock file (`.<stage>.lock`, taken before the folder exists) until the folder
+    is gone or swapped in, so `recover` can tell a live run's folder from a killed run's."""
     out_dir.parent.mkdir(parents=True, exist_ok=True)
     stage = out_dir.with_name(f".{out_dir.name}.tmp-{uuid.uuid4().hex[:12]}")
-    stage.mkdir()
+    owner = cachedir.lock(stage)
     try:
-        for name in CARRIED:
-            if (out_dir / name).is_file():
-                shutil.copyfile(out_dir / name, stage / name)
-        yield stage
-    except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    _swap(stage, out_dir)
+        stage.mkdir()
+        try:
+            for name in CARRIED:
+                if (out_dir / name).is_file():
+                    shutil.copyfile(out_dir / name, stage / name)
+            yield stage
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+        with _held(out_dir):
+            _swap(stage, out_dir)
+    finally:
+        cachedir.lock_path(stage).unlink(missing_ok=True)   # still held: see cachedir.lock
+        owner.release()
 
 
 def _swap(stage: Path, out_dir: Path) -> None:
     """Put `stage` in place of `out_dir`. A rename can't replace a non-empty directory, so the
-    old output moves aside first and comes back if the new one can't be moved in."""
+    old output moves aside first and comes back if the new one can't be moved in. A process
+    killed between the two renames leaves `out_dir` missing and the old output in the `.old`
+    folder; the next `recover` moves it back. The caller holds `out_dir`'s lock (`_held`)."""
     if not out_dir.exists():
         stage.rename(out_dir)
         return
@@ -83,6 +95,69 @@ def _swap(stage: Path, out_dir: Path) -> None:
         shutil.rmtree(stage, ignore_errors=True)
         raise
     shutil.rmtree(old, ignore_errors=True)
+
+
+@contextmanager
+def _held(out_dir: Path) -> Iterator[None]:
+    """Hold `out_dir`'s exclusive lock (`.<name>.lock` beside it), which every swap and every
+    `recover` takes, so a recovery never sees a swap half done. The lock file is removed
+    while held (cachedir.lock takes a lock on a replaced file again), so none is left."""
+    held = cachedir.lock(out_dir)
+    try:
+        yield
+    finally:
+        cachedir.lock_path(out_dir).unlink(missing_ok=True)
+        held.release()
+
+
+# A stage with no lock file may belong to a reflow from before stages were locked, still
+# running; it is removed only once it is this old (seconds).
+UNLOCKED_STAGE_AGE = 6 * 3600
+
+
+def recover(out_dir: Path, *, now: float | None = None) -> None:
+    """Undo what a killed conversion into `out_dir` left beside it, before the next one reads
+    `out_dir`: if `out_dir` is missing and a swap's `.old` folder is there (the kill came
+    between `_swap`'s two renames), move the old output back; remove the other `.old`
+    folders, and the staging folders whose run is gone (their lock is free). A live run's
+    stage is never touched, so several conversions into one output can run at once."""
+    parent, prefix = out_dir.parent, f".{out_dir.name}.tmp-"
+    if not parent.is_dir():
+        return
+    now = time.time() if now is None else now
+    with _held(out_dir):
+        found = [p for p in parent.iterdir() if p.name.startswith(prefix) and p.is_dir()
+                 and not p.is_symlink()]
+        olds = sorted((p for p in found if p.name.endswith(".old")),
+                      key=lambda p: p.stat().st_mtime, reverse=True)
+        if olds and not out_dir.exists():
+            olds.pop(0).rename(out_dir)
+        for old in olds:
+            shutil.rmtree(old, ignore_errors=True)
+        for stage in (p for p in found if not p.name.endswith(".old")):
+            _drop_if_abandoned(stage, now)
+        for lk in parent.glob(f".{prefix}*.lock"):   # a stage's lock left by a killed run
+            stage = parent / lk.name[1:-len(".lock")]
+            if not stage.exists():
+                _drop_if_abandoned(stage, now)
+
+
+def _drop_if_abandoned(stage: Path, now: float) -> None:
+    """Remove `stage` and its lock file when no run holds its lock."""
+    if not cachedir.lock_path(stage).exists():
+        try:
+            if now - stage.lstat().st_mtime < UNLOCKED_STAGE_AGE:
+                return
+        except FileNotFoundError:
+            return
+    held = cachedir.lock(stage, wait=False)
+    if held is None:   # a live run's
+        return
+    try:
+        shutil.rmtree(stage, ignore_errors=True)
+        cachedir.lock_path(stage).unlink(missing_ok=True)
+    finally:
+        held.release()
 
 
 @dataclass(frozen=True)
