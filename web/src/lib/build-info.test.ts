@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   answersLine, altTextLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, ocrLine, pageRanges,
-  parseBuildInfo, perThousandLabel, perThousandPages, polishCostLine, polishLine, usedAi, type BuildInfo,
+  parseBuildInfo, pdfMadeLine, perThousandLabel, perThousandPages, polishCostLine, polishLine, usedAi, type BuildInfo,
   type DirectRun, type PolishRun,
 } from "./build-info";
 
@@ -16,6 +16,16 @@ describe("build info", () => {
     expect(parseBuildInfo({ ...none, schema: 2 })).toBeNull();
     expect(parseBuildInfo(null)).toBeNull();
     expect(parseBuildInfo({ engine: "heuristic" })).toBeNull();
+  });
+
+  test("the tools that made the PDF: the producer, then the creator when it differs", () => {
+    expect(pdfMadeLine({ producer: "Adobe PDF Library 17.0", creator: "Adobe InDesign 18.1 (Macintosh)" }))
+      .toBe("Adobe PDF Library 17.0, from Adobe InDesign 18.1 (Macintosh)");
+    expect(pdfMadeLine({ producer: "Designer 6.5", creator: "Designer 6.5" })).toBe("Designer 6.5");
+    expect(pdfMadeLine({ producer: "Microsoft: Print To PDF", creator: null })).toBe("Microsoft: Print To PDF");
+    expect(pdfMadeLine({ producer: null, creator: "Canva" })).toBe("Canva");
+    expect(pdfMadeLine({ producer: " ", creator: null })).toBeNull();
+    expect(pdfMadeLine(undefined)).toBeNull();
   });
 
   test("a build with no AI says so", () => {

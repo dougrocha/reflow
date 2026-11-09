@@ -53,6 +53,8 @@ export type BuildInfo = {
   built: string;
   direct?: DirectRun;
   polish?: PolishRun;
+  /** The source PDF's /Producer and /Creator. Builds before 2026-11 did not record them. */
+  pdf?: { producer: string | null; creator: string | null };
 };
 
 /** The record, when it is one this app can show; null otherwise. */
@@ -141,6 +143,15 @@ export const directCostLine = (d: DirectRun) =>
   `${d.cached || Math.abs(d.spent - d.dollars) > 1e-9 ? `, ${dollarsLabel(d.spent)} spent by this build` : ""}; ${secondsLabel(d.seconds)} of model time`;
 
 /** "8d36858b7fb8+edits" */
+/** The tools that made the source PDF: "Adobe PDF Library 17.0, from Adobe InDesign 18.1", or
+ *  null when the PDF names none (or the build did not record them). */
+export function pdfMadeLine(pdf: BuildInfo["pdf"]): string | null {
+  const producer = pdf?.producer?.trim() || "";
+  const creator = pdf?.creator?.trim() || "";
+  if (!producer || !creator || producer === creator) return producer || creator || null;
+  return `${producer}, from ${creator}`;
+}
+
 export const commitLabel = (c: NonNullable<BuildInfo["converter"]>) => `${c.commit}${c.edits ? "+edits" : ""}`;
 
 /** Whether any model took part: an AI step or alt text. */
