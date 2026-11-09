@@ -502,26 +502,33 @@ def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
     (FLAT_SPREAD). An invisible word draws nothing, so its box is flat when nothing is drawn
     under it: a scan's OCR layer lies over the scan's ink and stays, and a line hidden on a blank
     spot goes. Each word is judged on its own, so a dot of ink under one word keeps only that
-    word; with a margin (LAYER_MARGIN), since an OCR layer may draw each glyph on its own and a
-    comma's box can miss its ink. A white word draws its glyphs, so its box is flat when they
+    word, and with a margin (LAYER_MARGIN), since an OCR layer's box can sit off its ink. A mark
+    with under two letters or digits (a comma, a lone "I") is judged with its whole line: an OCR
+    layer spaces its punctuation off as words, and their boxes miss the ink more often (naca-ocr). A white word draws its glyphs, so its box is flat when they
     fall on white; on a dark fill they show. A word off the page is unseen.
 
     A page that renders as nothing at all while it holds an image keeps its text (an image
     pdfium cannot draw would otherwise take the OCR layer with it), and so does a page whose
     crop box reaches past its media box: pdfium renders only their overlap, and the boxes would
     not line up. The page is rendered only when it has such text."""
-    groups: list[tuple[bool, list[Char]]] = []   # (invisible, the word's chars)
+    groups: list[tuple[bool, int, list[Char]]] = []   # (invisible, line, the word's chars)
+    lines: dict[int, list[Char]] = {}                  # each line's invisible chars
     current: list[Char] | None = None
     kind: tuple | None = None
+    line = 0
     for c in chars:
+        if c is None:
+            line += 1
         if c is None or not (c.invisible or (c.run is not None and c.ink <= LIGHT_INK)):
             current, kind = None, None
             continue
         here = ("invisible",) if c.invisible else ("light", c.run)
         if current is None or c.space_before or here != kind:
             current, kind = [], here
-            groups.append((c.invisible, current))
+            groups.append((c.invisible, line, current))
         current.append(c)
+        if c.invisible:
+            lines.setdefault(line, []).append(c)
     if not groups:
         return set()
     left_edge, bottom_edge, right_edge, top_edge = page.get_cropbox()
@@ -533,18 +540,24 @@ def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
     if _flat(image) and next(iter_objects(page, {pdfium_c.FPDF_PAGEOBJ_IMAGE}), None):
         return set()
     height, width = image.shape[:2]
-    unseen: set[int] = set()
-    for invisible, group in groups:
-        margin = LAYER_MARGIN if invisible else 0.0
+
+    def seen(group: list[Char], margin: float) -> bool | None:
+        """Whether the box of `group` shows anything; None when it is too small to judge."""
         x0, top = min(c.x0 for c in group) - margin, min(c.top for c in group) - margin
         x1, bottom = max(c.x1 for c in group) + margin, max(c.bottom for c in group) + margin
         left, right = max(math.ceil(x0 * SEE_SCALE), 0), min(math.floor(x1 * SEE_SCALE), width)
         up, down = max(math.ceil(top * SEE_SCALE), 0), min(math.floor(bottom * SEE_SCALE), height)
         if left >= right or up >= down:
-            if x1 <= 0 or bottom <= 0 or x0 * SEE_SCALE >= width or top * SEE_SCALE >= height:
-                unseen.update(id(c) for c in group)   # off the page
-            continue                                  # under a pixel: too small to judge
-        if _flat(image[up:down, left:right]):
+            off = x1 <= 0 or bottom <= 0 or x0 * SEE_SCALE >= width or top * SEE_SCALE >= height
+            return False if off else None
+        return not _flat(image[up:down, left:right])
+
+    unseen: set[int] = set()
+    for invisible, line, group in groups:
+        shown = seen(group, LAYER_MARGIN if invisible else 0.0)
+        if shown is False and invisible and sum(c.ch.isalnum() for c in group) < 2:
+            shown = seen(lines[line], LAYER_MARGIN)
+        if shown is False:
             unseen.update(id(c) for c in group)
     return unseen
 
