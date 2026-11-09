@@ -871,6 +871,24 @@ def test_figures_drawn_out_of_order_are_lines_of_their_own_with_their_tails_join
         (100, "6,854,060.0"), (200, "6,634,958."), (300, "2,966,949.")]
 
 
+def _run_chars(text, x0, run, space=False):
+    return [Char(ch, x0 + 5 * k, 100.0, x0 + 5 * (k + 1), 110.0, 10, False, False, "Arial",
+                 space and k == 0, False, False, run) for k, ch in enumerate(text)]
+
+
+def test_a_figure_drawn_after_the_na_on_its_right_is_a_cell_of_its_own():
+    # Audit p85: the export draws a row's "N/A" (debt per capita) before the population figure on
+    # its left, with no line break between them. Read as one line, the two cells were one:
+    # "N/A 759,155".
+    lines = lines_from_chars([*_run_chars("N/A", 300.0, 1), *_run_chars("759,155", 200.0, 2, True)], 1)
+    assert sorted((round(l.x0), l.text) for l in lines) == [(200, "759,155"), (300, "N/A")]
+
+
+def test_a_word_that_ends_in_na_is_no_cell_to_jump_back_from():
+    chars = [*_run_chars("DN/A", 300.0, 1), *_run_chars("759,155", 200.0, 2, True)]
+    assert len(lines_from_chars(chars, 1)) == 1
+
+
 def test_a_digit_after_the_next_cells_figure_joins_the_figure_it_ends(tmp_path):
     [first] = lines_of(tmp_path, [(100, 100, 10, "14,215,31")])
     lines = lines_of(tmp_path, [(100, 100, 10, "14,215,31"), (200, 100, 10, "9,641,176"),
