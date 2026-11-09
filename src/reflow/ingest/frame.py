@@ -112,10 +112,16 @@ def _dest_array(value) -> pikepdf.Array | None:
 def _destinations(pdf: pikepdf.Pdf) -> Iterator[pikepdf.Array]:
     """Every explicit destination array in the file, once: the named ones, the outline's and the
     annotations' (a /Dest, or a GoTo action's /D)."""
+    actions: set[tuple[int, int]] = set()   # a GoTo action two links share moves once
+
     def of(holder) -> pikepdf.Array | None:
         dest = holder.get("/Dest")
         action = holder.get("/A")
         if isinstance(action, pikepdf.Dictionary) and action.get("/S") == Name.GoTo:
+            if action.is_indirect:
+                if action.objgen in actions:
+                    return None
+                actions.add(action.objgen)
             dest = action.get("/D")
         return _dest_array(dest)
 
