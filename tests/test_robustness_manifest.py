@@ -116,6 +116,14 @@ def test_a_row_without_a_transcript_is_inventory(tmp_path):
     assert res.codes == Counter({"unicode-errors": 2})
 
 
+def test_a_crash_on_a_transcribed_file_is_a_scored_miss():
+    transcribed = next(r for r in ROWS if r.transcript)
+    other = next(r for r in ROWS if not r.transcript)
+    assert (RealResult(transcribed, "crashed").scored, RealResult(transcribed, "crashed").met) == (True, False)
+    assert RealResult(other, "crashed").met is None
+    assert RealResult(transcribed, "absent").met is None
+
+
 def test_read_transcript_splits_pages_on_form_feeds(tmp_path):
     t = tmp_path / "t.txt"
     t.write_text("Hello World\n\fSecond page", encoding="utf-8")
