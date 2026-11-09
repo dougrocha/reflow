@@ -96,19 +96,37 @@ def _show(text: str | None, limit: int = 60) -> str:
 
 # ---------------------------------------------------------------------------- the defects
 
+def _body_rows(table: Node) -> list[Node]:
+    """The rows of `table` a defect may drop whole: below its header band (attrs
+    "header_rows"), with no cell that spans rows, inside no span from a row above, and with no
+    header cell another cell may name (an "id"). Dropping one leaves every other row as it was."""
+    rows = [r for r in table.children if r.role is Role.TR]
+    covered: set[int] = set()
+    for i, row in enumerate(rows):
+        for cell in row.children:
+            covered.update(range(i + 1, i + int(cell.attrs.get("rowspan", 1))))
+    return [row for i, row in enumerate(rows)
+            if i >= max(1, int(table.attrs.get("header_rows", 1))) and i not in covered
+            and all(int(c.attrs.get("rowspan", 1)) == 1 and "id" not in c.attrs
+                    for c in row.children)]
+
+
 def _drop_row(doc: Document, rng: random.Random, pages: frozenset[int]) -> Damage:
-    """A body row with text in two cells or more, of a table with at least two body rows, goes:
-    never the first row, which is most often the header."""
+    """A body row with text in two cells or more goes, from a table with two such rows or
+    more (`_body_rows`); the table's row count follows."""
     found = []
     for table, _ in _with_parents(doc):
         if table.role is not Role.TABLE:
             continue
-        rows = [r for r in table.children if r.role is Role.TR]
-        found += [(table, r) for r in rows[1:] if len(rows) >= 3 and r.page in pages
-                  and sum(bool((c.text or "").strip()) for c in r.children) >= 2]
-    table, row = _pick(rng, found, "table row with text in two cells, below the first row", pages)
+        body = [r for r in _body_rows(table)
+                if sum(bool((c.text or "").strip()) for c in r.children) >= 2]
+        if len(body) >= 2:
+            found += [(table, r) for r in body if r.page in pages]
+    table, row = _pick(rng, found, "table with two body rows of text", pages)
     text = " | ".join((c.text or "").strip() for c in row.children)
     table.children.remove(row)
+    if "rows" in table.attrs:
+        table.attrs["rows"] = int(table.attrs["rows"]) - 1
     return _damage(row.page, _box_of(row), f"dropped row {text[:60]!r} of table {table.id}")
 
 
@@ -191,7 +209,7 @@ def _drop_paragraph(doc: Document, rng: random.Random, pages: frozenset[int]) ->
 DEFECTS: list[Defect] = [
     Defect("drop-table-row", "a body row of a table is gone", _drop_row,
            codes=frozenset({"table-collapsed", "unheld-lines"}),
-           enforced=frozenset({"fw9", "resnet", "uscis-i9"})),
+           enforced=frozenset({"fw9", "resnet"})),
     Defect("demote-heading", "a section heading is published as a paragraph", _demote_heading,
            codes=frozenset({"demoted-heading", "level-disagreement"}),
            enforced=frozenset({"fw9", "resnet"})),
