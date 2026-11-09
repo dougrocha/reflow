@@ -5,8 +5,8 @@ its fact codes:
   text-disputed             the witness (OCR of the rendered page, reflow.ingest.witness) reads
                             other words than the text layer over these regions
   text-witness-unavailable  the page looked suspect, and no witness could read it (a language
-                            Tesseract has no model for here, no Tesseract, or OCR failed).
-                            Unassessed never means agrees.
+                            Tesseract has no model for here, no Tesseract, OCR failed, or
+                            it read none of the layer's lines). Unassessed never means agrees.
 
 Both carry weight 0 (analyze.confidence): they put a page in the review queue and change no
 node's confidence. Page trust is not stored; it is derived from these facts when it is read.
@@ -247,6 +247,10 @@ LINE_LETTERS = 8          # letters a layer line needs before it can be disputed
 LINE_AGREES = 0.6         # character similarity at or above which a line agrees with the witness
 WITNESSED = 0.5           # share of a line's letters the witness must cover to testify on it
 PAGE_DISPUTED = 0.1       # share of the witnessed letters in disputed lines a page needs
+# Why a page the witness read is still unavailable: no layer line of LINE_LETTERS letters had
+# WITNESSED of its letters read back (faint or tiny print, or sideways text Tesseract reads as
+# noise). Not a failure: the same image reads the same way again, so a saved model keeps it.
+UNREAD = "the OCR read none of the text layer's lines"
 
 
 @dataclass(frozen=True)
@@ -362,7 +366,8 @@ def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: boo
     and an invisible layer someone else's OCR made), witness the suspect ones, and write the
     facts (module docstring) onto those pages. `enabled` False (--ocr none) witnesses
     nothing, so a suspect page is unavailable. `lock` is the pdfium lock: held while this
-    reads the working copy here, released while the witness tasks run. `reader`, when given, makes
+    reads the working copy here, released while the witness tasks run on `executor`, and held
+    around them when there is none (a serial run renders in this process). `reader`, when given, makes
     the witness's page reader (witness.read_pages `read`; the stage cache's when it is on), and is
     called only when a page is witnessed."""
     report = TrustReport()
@@ -405,7 +410,7 @@ def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: boo
     got_pages: dict[int, witness.WitnessPage] = {}
     if not why:
         got_pages = witness.read_pages(working, {n: langs for n in lines},
-                                       executor=executor,
+                                       executor=executor, lock=lock,
                                        read=reader() if reader is not None else None)
     by_number = {p.number: p for p in doc.pages}
     for n in sorted(lines):
@@ -420,8 +425,16 @@ def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: boo
                                    f"the page image: {reason}",
                                    {"verdict": judged.verdict, "reasons": list(judged.reasons)}))
             continue
-        report.witnessed[n] = got.words
         boxes, bad, seen = compare(lines[n], got.words)
+        if not seen:   # unassessed never means agrees: no line the witness could testify on
+            reason = UNREAD
+            report.unavailable[n] = reason
+            page.facts.append(Fact(FACT_UNAVAILABLE, Source.HEURISTIC,
+                                   "The text layer looks wrong and could not be checked against "
+                                   f"the page image: {reason}",
+                                   {"verdict": judged.verdict, "reasons": list(judged.reasons)}))
+            continue
+        report.witnessed[n] = got.words
         if boxes and seen and bad / seen >= PAGE_DISPUTED:
             page.facts.append(Fact(FACT_DISPUTED, Source.OCR,
                                    "OCR of the page image reads other words than the text layer "

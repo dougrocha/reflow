@@ -50,6 +50,28 @@ def fonts(resources) -> Iterator[tuple[str, pikepdf.Dictionary]]:
             yield name, font
 
 
+def form_fonts(resources, seen: set[tuple[int, int]] | None = None
+               ) -> Iterator[tuple[str, pikepdf.Dictionary]]:
+    """The fonts of the Form XObjects `resources` draws, and of the forms they draw, each form
+    once (a form that draws itself, or one drawn twice, is walked once)."""
+    seen = set() if seen is None else seen
+    if resources is None:
+        return
+    xobjects = resources.get("/XObject")
+    if not isinstance(xobjects, pikepdf.Dictionary):
+        return
+    for _, xobject in xobjects.items():
+        if not isinstance(xobject, pikepdf.Stream) or xobject.get("/Subtype") != pikepdf.Name.Form:
+            continue
+        key = xobject.objgen if xobject.is_indirect else (id(xobject), -1)
+        if key in seen:
+            continue
+        seen.add(key)
+        inner = xobject.get("/Resources")
+        yield from fonts(inner)
+        yield from form_fonts(inner, seen)
+
+
 def _descriptor(font: pikepdf.Dictionary):
     if font.get("/Subtype") == "/Type0":
         kids = font.get("/DescendantFonts")
@@ -66,12 +88,18 @@ def font_census(pdf: pikepdf.Pdf) -> FontCensus:
     remapped: dict[str, list[int]] = {}
     judged: dict[tuple[int, int], bool] = {}
     for number, page in enumerate(pdf.pages, start=1):
-        for _, font in fonts(page.obj.get("/Resources")):
+        resources = page.obj.get("/Resources")
+        # `remapped` reads the fonts the page's forms draw too: pdfium extracts their text with
+        # the page's. The audit's two lists keep to the page's own fonts, as they always have.
+        for _, font in (*fonts(resources), *form_fonts(resources)):
             key = font.objgen if font.is_indirect else (id(font), number)
             if key not in judged:
                 judged[key] = _remapped(font)
             if judged[key]:
-                remapped.setdefault(str(font.get("/BaseFont", "/font")).lstrip("/"), []).append(number)
+                pages = remapped.setdefault(str(font.get("/BaseFont", "/font")).lstrip("/"), [])
+                if number not in pages:
+                    pages.append(number)
+        for _, font in fonts(resources):
             subtype = str(font.get("/Subtype", ""))
             base = str(font.get("/BaseFont", subtype or "font")).lstrip("/")
             descriptor = _descriptor(font)
