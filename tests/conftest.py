@@ -261,10 +261,12 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """A page-check session ends by evicting from the shared caches by size and age
     (tests/pages/corpus.py `prune`), and says what it removed. A session that only collects
-    never prunes: the fast suite collects the page checks in nested sessions."""
+    never prunes: the fast suite collects the page checks in nested sessions. Neither does a
+    session of the robustness suite alone, which reads the cache and must leave it untouched."""
     corpus = sys.modules.get("corpus")
     if corpus is None or session.config.option.collectonly \
-            or not any(item.get_closest_marker("pages") for item in session.items):
+            or not any(item.get_closest_marker("pages") and "robustness" not in item.path.parts
+                       for item in session.items):
         return
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
     for report in corpus.prune():
