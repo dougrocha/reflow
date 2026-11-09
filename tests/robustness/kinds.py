@@ -824,7 +824,8 @@ KINDS: list[DamageKind] = [
     DamageKind("all-artifact", "Every page's content marked as an artifact",
                _pike(_all_artifact), Pixels.SAME, same()),
     DamageKind("wrong-lang", "/Lang names a language the text is not in", _pike(_wrong_lang),
-               Pixels.SAME, same()),
+               Pixels.SAME, same(),
+               enforced=frozenset({"prose", "tagged", "scan", "fw9", "arxiv-p1-2", "i9"})),
     DamageKind("forms-flattened", "Form fields flattened into the page (qpdf "
                "--generate-appearances --flatten-annotations=all)",
                _external(lambda s, d: ["qpdf", "--generate-appearances",
