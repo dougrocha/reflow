@@ -442,9 +442,10 @@ def test_ocr_text_layer_over_an_image_that_shows_nothing_is_kept(tmp_path):
     assert line_texts(path) == ["Scanned page text"]
 
 
-def test_invisible_text_on_a_blank_page_is_dropped(tmp_path):
-    path = _raw_pdf(tmp_path, ["BT 3 Tr /F1 10 Tf 72 700 Td (Quartz zebra mandolin) Tj ET"])
-    assert line_texts(path) == []
+def test_invisible_text_on_a_page_that_shows_nothing_is_kept(tmp_path):
+    # An OCR layer kept without its image is all such a page has (see _unseen).
+    path = _raw_pdf(tmp_path, ["BT 3 Tr /F1 10 Tf 72 700 Td (Scanned page text) Tj ET"])
+    assert line_texts(path) == ["Scanned page text"]
 
 
 def test_a_dot_of_ink_keeps_only_the_invisible_word_over_it(tmp_path):

@@ -11,14 +11,12 @@ from collections.abc import Callable, Collection
 from statistics import median
 
 import pypdfium2 as pdfium
-import pypdfium2.raw as pdfium_c
 
 from reflow.extract.chars import Char, read_chars
 from reflow.extract.fonts import GlyphNames, font_family
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.rtl import logical_order
 from reflow.leaders import REPLACEMENT, normalize_text
-from reflow.pdfobjects import iter_objects
 
 # Characters further apart than this many font sizes start a new segment, so text
 # side by side in columns or table cells isn't glued into one line.
@@ -507,10 +505,10 @@ def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
     layer spaces its punctuation off as words, and their boxes miss the ink more often (naca-ocr). A white word draws its glyphs, so its box is flat when they
     fall on white; on a dark fill they show. A word off the page is unseen.
 
-    A page that renders as nothing at all while it holds an image keeps its text (an image
-    pdfium cannot draw would otherwise take the OCR layer with it), and so does a page whose
-    crop box reaches past its media box: pdfium renders only their overlap, and the boxes would
-    not line up. The page is rendered only when it has such text."""
+    A page that renders as nothing at all keeps its text, as a page of only tiny text does: an
+    OCR layer whose image pdfium cannot draw, or that was kept without it, is all the page has.
+    So does a page whose crop box reaches past its media box: pdfium renders only their
+    overlap, and the boxes would not line up. The page is rendered only when it has such text."""
     groups: list[tuple[bool, int, list[Char]]] = []   # (invisible, line, the word's chars)
     lines: dict[int, list[Char]] = {}                  # each line's invisible chars
     current: list[Char] | None = None
@@ -535,7 +533,7 @@ def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
     if any(abs(a - b) > 0.01 for a, b in zip(page.get_cropbox(), page.get_bbox())):
         return set()
     image = page.render(scale=SEE_SCALE).to_numpy()
-    if _flat(image) and next(iter_objects(page, {pdfium_c.FPDF_PAGEOBJ_IMAGE}), None):
+    if _flat(image):
         return set()
     height, width = image.shape[:2]
 
