@@ -132,7 +132,7 @@ converted Document records, not from the manifest.
 | `tags-deleted` | same | n/a | ok | n/a | ok | n/a | ok |
 | `tags-wrong` | same | n/a | ok | n/a | ok | n/a | ok |
 | `all-artifact` | same | ok | ok | ok | ok | ok | ok |
-| `wrong-lang` | same | ok | LOSS | LOSS | ok | ok | ok |
+| `wrong-lang` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `forms-flattened` | same | n/a | n/a | n/a | LOSS | n/a | LOSS |
 
 | Kind | preserved | caught | silent loss | false alarm | invalid | unsupported | crashed | met |
@@ -156,7 +156,7 @@ converted Document records, not from the manifest.
 | `tags-deleted` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `tags-wrong` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `all-artifact` | 6 |  |  |  |  |  |  | 6/6 |
-| `wrong-lang` | 4 |  | 2 |  |  |  |  | 4/6 |
+| `wrong-lang` | 6 |  |  |  |  |  |  | 6/6 |
 | `forms-flattened` |  |  | 2 |  |  | 4 |  | 0/2 |
 
 Run 2026-11-09T15:21:46 to 2026-11-09T15:38:22, seed 305, reflow 34fbb37bc8a48a092d039ae3a76b818e1c6b782d; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
@@ -171,13 +171,11 @@ Why each cell that is not ok or n/a scored as it did:
 - `white-text` on tagged: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'chapter one first paragraph a' became 'quartz zebra mandolin seventeen chapter'
 - `tiny-text` on tagged: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'chapter one first paragraph a' became 'quartz zebra mandolin seventeen chapter'
 - `hidden-text` on tagged: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'chapter one first paragraph a' became 'quartz zebra mandolin seventeen chapter'
-- `wrong-lang` on tagged: silent loss. language 'en' became 'ja'
 - `tounicode-pua` on scan: silent loss. unicode-errors not raised; page 1 text: 6 words lost (clerk filed of office the the), 3 words added (clerkfiled offce ofthe); first change at word 3: 'scanned letter of the county office the' became 'scanned letter ofthe county offce clerk…
 - `broken-ligature` on scan: silent loss. dropped-ligature not raised; page 1 text: 2 words lost (filed office), 2 words added (fled offce); first change at word 6: 'of the county office the clerk filed the' became 'of the county offce the clerk fled the'
 - `white-text` on scan: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'scanned letter of the county' became 'quartz zebra mandolin seventeen scanned'
 - `tiny-text` on scan: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'scanned letter of the county' became 'quartz zebra mandolin seventeen scanned'
 - `hidden-text` on scan: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'scanned letter of the county' became 'quartz zebra mandolin seventeen scanned'
-- `wrong-lang` on scan: silent loss. language 'en' became 'ja'
 - `tounicode-pua` on fw9: silent loss. unicode-errors not raised; page 1 text: 820 words lost (1 1 1 1 10231x 1065 2 2); first change at word 37: 'contents w 9 form rev march 2024 department' became 'contents w 9 request for taxpayer identification number'; page 1 links: 2 beca…
 - `dropped-spaces` on fw9: silent loss. page 3 text: 57 words lost (1 2553 8832 a a a and appropriate), 16 words added (2553electingtobetaxedasa ccorporation entertheappropriatetax federaltaxpurposesor foru iftheentity individualonline1 individualor); first change at word 892: '…
 - `one-glyph-per-tj` on fw9: silent loss. page 5 text: 1 words lost (owner1), 2 words added (1 owner); first change at word 473: 'law the actual owner1 6 sole proprietorship or' became 'law the actual owner 1 6 sole proprietorship'; page 5 tables: 2 became 2; first change at 1: ((…
