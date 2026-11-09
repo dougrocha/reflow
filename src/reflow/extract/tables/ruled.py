@@ -94,7 +94,7 @@ def find_tables(path: Path, pages: Iterable[int],
                     if text_pdf is None:
                         text_pdf = stack.enter_context(pdfium.PdfDocument(path))
                     if hidden is None:
-                        hidden = _Hidden.of(text_pdf, n)
+                        hidden = _Hidden.of(text_pdf, n, page)
                     if complete is not table and hidden.any_in(page, complete.bbox):
                         rows = [[_clean(c) for c in row] for row in _extract(page, complete, hidden)]
                         table = complete
@@ -132,43 +132,58 @@ def find_tables(path: Path, pages: Iterable[int],
     return found
 
 
+# Two origins this close (points) are one glyph's: pdfium's and pdfminer's arithmetic differ
+# in the last digits.
+ORIGIN_SLACK = 0.05
+
+
 class _Hidden:
     """The glyphs of a page that its lines leave out as hidden (text.hidden_indices), keyed by
-    their origin in pdfminer's device space: pdfium's origin in PDF user space through the page
-    matrix pdfminer starts with (its MediaBox and /Rotate). pdfplumber's char `matrix` ends at
-    that origin, so a char is matched to its glyph whatever the page's rotation or boxes."""
+    their text and their origin in pdfminer's device space: pdfium's origin in PDF user space
+    through the matrix pdfminer starts the page with (PDFPageInterpreter.process_page, from the
+    page's resolved MediaBox and /Rotate). pdfplumber's char `matrix` ends at that origin, so a
+    char is matched to its glyph whatever the page's rotation or boxes. A key a visible glyph
+    shares (the same letter drawn hidden and shown at one spot) is left alone: it keeps text."""
 
-    def __init__(self, origins: list[tuple[float, float]]):
-        self.cells: dict[tuple[int, int], list[tuple[float, float]]] = {}
-        for x, y in origins:
-            self.cells.setdefault((round(x), round(y)), []).append((x, y))
+    def __init__(self, hidden: list[tuple[str, float, float]],
+                 shown: list[tuple[str, float, float]] = ()):
+        self.cells: dict[tuple[str, int, int], list[tuple[float, float]]] = {}
+        for ch, x, y in hidden:
+            if not any(t == ch and abs(x - sx) < ORIGIN_SLACK and abs(y - sy) < ORIGIN_SLACK
+                       for t, sx, sy in shown):
+                self.cells.setdefault((ch, round(x), round(y)), []).append((x, y))
 
     @classmethod
-    def of(cls, pdf: pdfium.PdfDocument, n: int) -> _Hidden:
+    def of(cls, pdf: pdfium.PdfDocument, n: int, plumbed) -> _Hidden:
+        """The hidden glyphs of page n, for the pdfplumber page `plumbed`."""
         with closing(pdf[n - 1]) as page:
-            indices = hidden_indices(page)
-            if not indices:
+            hidden = set(hidden_indices(page))
+            if not hidden:
                 return cls([])
-            x0, y0, x1, y1 = page.get_mediabox()
+            x0, y0, x1, y1 = plumbed.page_obj.mediabox
             ctm = {90: (0, -1, 1, 0, -y0, x1), 180: (-1, 0, 0, -1, x1, y1),
-                   270: (0, 1, -1, 0, y1, -x0)}.get(page.get_rotation() % 360,
+                   270: (0, 1, -1, 0, y1, -x0)}.get(plumbed.page_obj.rotate,
                                                     (1, 0, 0, 1, -x0, -y0))
             a, b, c, d, e, f = ctm
             x, y = ctypes.c_double(), ctypes.c_double()
-            origins = []
+            found: tuple[list, list] = ([], [])
             with closing(page.get_textpage()) as text:
-                for i in indices:
-                    if pdfium_c.FPDFText_GetCharOrigin(text.raw, i, ctypes.byref(x), ctypes.byref(y)):
-                        origins.append((a * x.value + c * y.value + e, b * x.value + d * y.value + f))
-            return cls(origins)
+                for i in range(text.count_chars()):
+                    ch = chr(pdfium_c.FPDFText_GetUnicode(text.raw, i))
+                    if ch.isspace() or not pdfium_c.FPDFText_GetCharOrigin(
+                            text.raw, i, ctypes.byref(x), ctypes.byref(y)):
+                        continue
+                    found[i in hidden].append((ch, a * x.value + c * y.value + e,
+                                               b * x.value + d * y.value + f))
+            return cls(found[1], found[0])
 
     def __contains__(self, char: dict) -> bool:
         if not self.cells:
             return False
-        x, y = char["matrix"][4], char["matrix"][5]
-        return any(abs(x - hx) < 0.05 and abs(y - hy) < 0.05
+        x, y, ch = char["matrix"][4], char["matrix"][5], char["text"]
+        return any(abs(x - hx) < ORIGIN_SLACK and abs(y - hy) < ORIGIN_SLACK
                    for i in (-1, 0, 1) for j in (-1, 0, 1)
-                   for hx, hy in self.cells.get((round(x) + i, round(y) + j), ()))
+                   for hx, hy in self.cells.get((ch, round(x) + i, round(y) + j), ()))
 
     def any_in(self, page, box: BBox) -> bool:
         """Whether a hidden glyph is centred in `box` (pdfplumber's frame)."""

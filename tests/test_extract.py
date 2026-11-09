@@ -457,6 +457,49 @@ def test_a_dot_of_ink_keeps_only_the_invisible_word_over_it(tmp_path):
     assert line_texts(path) == ["Visible", "Quartz"]
 
 
+def _table_cells(path):
+    from reflow.extract.tables.ruled import find_tables
+
+    [table] = find_tables(path, [1])[1]
+    return [c for row in table.rows for c in row if c]
+
+
+_GRID = " ".join(f"{x} 500 m {x} 600 l S" for x in (100, 250, 400)) + " " + \
+    " ".join(f"100 {y} m 400 {y} l S" for y in (500, 550, 600))
+
+
+def test_a_ruled_table_keeps_a_visible_letter_where_a_hidden_one_starts(tmp_path):
+    path = _raw_pdf(tmp_path, [
+        _GRID, "BT /F1 10 Tf 110 570 Td (Name) Tj ET", "BT /F1 10 Tf 260 570 Td (Value) Tj ET",
+        "BT /F1 10 Tf 110 520 Td (Alpha) Tj ET", "BT /F1 10 Tf 260 520 Td (Beta) Tj ET",
+        "BT /F1 0.5 Tf 110 520 Td (Quartz) Tj ET"])
+    assert "Alpha" in _table_cells(path)
+
+
+def test_a_ruled_table_leaves_out_hidden_text_under_an_inherited_media_box(tmp_path):
+    path = _raw_pdf(tmp_path, [
+        _GRID, "BT /F1 10 Tf 110 570 Td (Name) Tj ET", "BT /F1 10 Tf 260 570 Td (Value) Tj ET",
+        "BT /F1 10 Tf 110 520 Td (Alpha) Tj ET", "BT /F1 10 Tf 260 520 Td (Beta) Tj ET",
+        "BT 3 Tr /F1 10 Tf 300 520 Td (Quartz) Tj ET"])
+    for rotate in (0, 90, 180, 270):
+        with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+            page = pdf.pages[0].obj
+            if "/MediaBox" in page:
+                del page["/MediaBox"]
+            pdf.Root.Pages.MediaBox = pikepdf.Array([20, 30, 632, 822])
+            page.CropBox = pikepdf.Array([20, 30, 600, 780])
+            page.Rotate = rotate
+            pdf.save(path)
+        cells = {"".join(sorted(c)) for c in _table_cells(path)}   # pdfplumber reads 180° backwards
+        assert cells == {"".join(sorted(w)) for w in ("Name", "Value", "Alpha", "Beta")}, rotate
+
+
+def test_a_narrow_white_glyph_on_a_blank_spot_is_dropped(tmp_path):
+    path = _raw_pdf(tmp_path, ["BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+                               "BT 1 1 1 rg /F1 2 Tf 72 600 Td (i) Tj ET"])
+    assert line_texts(path) == ["Visible"]
+
+
 def test_a_ruled_table_leaves_out_hidden_text_on_a_turned_page(tmp_path):
     from reflow.extract.tables.ruled import find_tables
 

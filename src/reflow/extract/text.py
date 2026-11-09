@@ -531,33 +531,33 @@ def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
             lines.setdefault(line, []).append(c)
     if not groups:
         return set()
-    left_edge, bottom_edge, right_edge, top_edge = page.get_cropbox()
-    m_left, m_bottom, m_right, m_top = page.get_mediabox()
-    if (left_edge < m_left - 0.01 or bottom_edge < m_bottom - 0.01 or right_edge > m_right + 0.01
-            or top_edge > m_top + 0.01):
+    # pdfium renders the crop box's overlap with the media box (resolved, inherited or not).
+    if any(abs(a - b) > 0.01 for a, b in zip(page.get_cropbox(), page.get_bbox())):
         return set()
     image = page.render(scale=SEE_SCALE).to_numpy()
     if _flat(image) and next(iter_objects(page, {pdfium_c.FPDF_PAGEOBJ_IMAGE}), None):
         return set()
     height, width = image.shape[:2]
 
-    def seen(group: list[Char], margin: float) -> bool | None:
-        """Whether the box of `group` shows anything; None when it is too small to judge."""
+    def seen(group: list[Char], margin: float) -> bool:
+        """Whether the box of `group` shows anything."""
         x0, top = min(c.x0 for c in group) - margin, min(c.top for c in group) - margin
         x1, bottom = max(c.x1 for c in group) + margin, max(c.bottom for c in group) + margin
+        if x1 <= 0 or bottom <= 0 or x0 * SEE_SCALE >= width or top * SEE_SCALE >= height:
+            return False   # off the page
         left, right = max(math.ceil(x0 * SEE_SCALE), 0), min(math.floor(x1 * SEE_SCALE), width)
         up, down = max(math.ceil(top * SEE_SCALE), 0), min(math.floor(bottom * SEE_SCALE), height)
-        if left >= right or up >= down:
-            off = x1 <= 0 or bottom <= 0 or x0 * SEE_SCALE >= width or top * SEE_SCALE >= height
-            return False if off else None
+        if left >= right or up >= down:   # under a pixel inside: take the pixels it touches
+            left, right = max(math.floor(x0 * SEE_SCALE), 0), min(math.ceil(x1 * SEE_SCALE), width)
+            up, down = max(math.floor(top * SEE_SCALE), 0), min(math.ceil(bottom * SEE_SCALE), height)
         return not _flat(image[up:down, left:right])
 
     unseen: set[int] = set()
     for invisible, line, group in groups:
         shown = seen(group, LAYER_MARGIN if invisible else 0.0)
-        if shown is False and invisible and sum(c.ch.isalnum() for c in group) < 2:
+        if not shown and invisible and sum(c.ch.isalnum() for c in group) < 2:
             shown = seen(lines[line], LAYER_MARGIN)
-        if shown is False:
+        if not shown:
             unseen.update(id(c) for c in group)
     return unseen
 
