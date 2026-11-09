@@ -62,3 +62,40 @@ def test_narrow_letters_side_by_side_are_not_redraws():
     assert not seen.seen("l", (10, 10, 12.2, 20), 10, run=1)
     assert not seen.seen("l", (12.2, 10, 14.4, 20), 10, run=2)   # "ll" a 0.22 em advance apart
     assert not seen.seen("l", (10, 25, 12.2, 35), 10, run=2)     # the next line
+
+
+def test_an_artifact_copy_drawn_first_keeps_the_tagged_text(tmp_path):
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=pdf.make_indirect(
+        pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1,
+                           BaseFont=pikepdf.Name.Helvetica))))
+    line = b"BT /F1 12 Tf 72 700 Td (Heading) Tj ET"
+    page.Contents = pdf.make_stream(b"/Artifact BMC " + line + b" EMC /H1 <</MCID 0>> BDC "
+                                    + line + b" EMC")
+    pdf.save(tmp_path / "artifact-first.pdf")
+    with pdfplumber.open(tmp_path / "artifact-first.pdf") as plumber:
+        content = PlumberPage.from_page(plumber.pages[0], words=True)
+    assert content.summary([0])[1] == "Heading"
+    assert [w[0] for w in content.words] == ["Heading"]
+
+
+def test_a_ruled_table_with_open_sides_drawn_twice_reads_once(tmp_path):
+    """ResNet's Table 1 (page 5) takes its cells from pdfium's text in each box
+    (tables.ruled._complete_open_sides)."""
+    from reflow.extract.tables.ruled import find_tables
+
+    resnet = Path(__file__).resolve().parent.parent / "samples" / "resnet.pdf"
+    with pikepdf.open(resnet) as pdf:
+        for i in reversed(range(len(pdf.pages))):
+            if i != 4:
+                del pdf.pages[i]
+        pdf.save(tmp_path / "clean.pdf")
+        page = pdf.pages[0]
+        body = page.Contents.read_bytes() if isinstance(page.Contents, pikepdf.Stream) else \
+            b"\n".join(c.read_bytes() for c in page.Contents)
+        page.Contents = pdf.make_stream(b"q " + body + b" Q " + body)
+        pdf.save(tmp_path / "twice.pdf")
+    clean = [t.rows for t in find_tables(tmp_path / "clean.pdf", [1])[1]]
+    assert clean and clean[0][0][0] == "layer name"
+    assert [t.rows for t in find_tables(tmp_path / "twice.pdf", [1])[1]] == clean

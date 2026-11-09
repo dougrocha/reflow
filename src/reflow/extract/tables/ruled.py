@@ -103,8 +103,10 @@ def find_tables(path: Path, pages: Iterable[int],
                         with closing(text_pdf[n - 1]) as text_page:
                             with closing(text_page.get_textpage()) as text:
                                 height = text_page.get_height()
-                                rows = [[_clean(text.get_text_bounded(
-                                    b[0], height - b[3], b[2], height - b[1])) if b else None
+                                redrawn = _redrawn(text)
+                                rows = [[_clean(_bounded_text(
+                                    text, (b[0], height - b[3], b[2], height - b[1]), redrawn))
+                                    if b else None
                                     for b in row.cells] for row in complete.rows]
                         table = complete
                     else:
@@ -225,6 +227,48 @@ def _extract(page, table, hidden: _Hidden | None = None) -> list[list[str | None
             texts.append(pdfplumber.utils.extract_text(chars) if chars else "")
         out.append(texts)
     return out
+
+
+def _redrawn(text: pdfium.PdfTextPage) -> dict[int, tuple[float, float]]:
+    """The glyphs pdfium gives again in place (reflow.extract.redraws), by textpage index, with
+    the centre of each glyph's box."""
+    raw, redraws, found = text.raw, Redraws(), {}
+    for i in range(text.count_chars()):
+        ch = chr(pdfium_c.FPDFText_GetUnicode(raw, i))
+        if ch.isspace():
+            continue
+        obj = pdfium_c.FPDFText_GetTextObject(raw, i)
+        box = text.get_charbox(i)
+        if redraws.seen(ch, box, pdfium_c.FPDFText_GetFontSize(raw, i),
+                        ctypes.addressof(obj.contents) if obj else None):
+            found[i] = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    return found
+
+
+def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
+                  redrawn: dict[int, tuple[float, float]]) -> str:
+    """pdfium's text in `rect` (PDF coordinates: left, bottom, right, top). When a glyph drawn
+    again in place lies in it, the text is the glyphs whose centre lies in it, in pdfium's order,
+    without the redraws: a gap between them (whitespace, or a glyph outside) is one space."""
+    left, bottom, right, top = rect
+    if not any(left <= x < right and bottom <= y < top for x, y in redrawn.values()):
+        return text.get_text_bounded(left, bottom, right, top)
+    out: list[str] = []
+    gap = False
+    for i in range(text.count_chars()):
+        if i in redrawn:
+            continue
+        ch = chr(pdfium_c.FPDFText_GetUnicode(text.raw, i))
+        if not ch.isspace():
+            x0, y0, x1, y1 = text.get_charbox(i)
+            if left <= (x0 + x1) / 2 < right and bottom <= (y0 + y1) / 2 < top:
+                if gap and out:
+                    out.append(" ")
+                out.append(ch)
+                gap = False
+                continue
+        gap = True
+    return "".join(out)
 
 
 def _complete_open_sides(page, table):
