@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run the slow jobs (the full page checks, the full docs:build, the evals and a benchmark) on one
-commit of main, and keep one report per commit. systemd starts it (ops/systemd/); agents read the
-report instead of running these jobs.
+"""Run the slow jobs (the full page checks, the robustness suite, the full docs:build, the evals
+and a benchmark) on one commit of main, and keep one report per commit. systemd starts it
+(ops/systemd/); agents read the report instead of running these jobs.
 
     scripts/nightly [--ref REF] [--jobs a,b,...]   run the jobs that REF (default origin/main) lacks
     scripts/nightly status                         the latest report, and a run in progress
@@ -49,6 +49,8 @@ PYTEST = ["{py}", "-m", "pytest", "-o", "pythonpath=src", "-q"]
 JOBS: dict[str, tuple[str, list[str]]] = {
     "unit": (".", PYTEST),
     "pages": (".", [*PYTEST, "-m", "pages"]),
+    "robustness": (".", [*PYTEST, "-m", "pages", "--robustness", "tests/robustness",
+                         "--robustness-out", "{dir}"]),
     "docs": ("web", ["bun", "run", "docs:build"]),
     "eval-label": (".", ["{py}", "scripts/eval_label_assist.py"]),
     "eval-structure": (".", ["{py}", "scripts/eval_structure_assist.py"]),

@@ -201,6 +201,22 @@ def pytest_addoption(parser: pytest.Parser) -> None:
                      help="page checks: convert only the tested pages of long documents (with "
                           "neighbours), not whole documents. For iterating; run the full suite "
                           "before merging.")
+    parser.addoption("--robustness", action="store_true",
+                     help="collect the robustness suite (tests/robustness): damage good PDFs on "
+                          "purpose and score what reflow publishes. Run it with -m pages.")
+    parser.addoption("--robustness-out", default=None,
+                     help="robustness: the folder for scorecard.md and run.json (default: the "
+                          "session's temporary folder)")
+    parser.addoption("--robustness-doc", action="store_true",
+                     help="robustness: also write the scorecard into docs/robustness-scorecard.md")
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    """The robustness suite is collected only with --robustness, so neither the unit suite nor
+    `-m pages` sees it."""
+    if collection_path.name == "robustness" and collection_path.parent == Path(__file__).parent:
+        return None if config.getoption("--robustness") else True
+    return None
 
 
 FAST_SUITE_WORKERS = pytest.StashKey[int]()
