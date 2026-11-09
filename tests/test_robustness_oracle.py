@@ -12,6 +12,7 @@ import pytest
 from robustness import harness
 from robustness.harness import Run
 from robustness.kinds import (
+    ALL,
     KINDS,
     Damage,
     DamageKind,
@@ -55,7 +56,7 @@ def test_the_first_enforced_kinds_are_ones_reflow_survives():
     assert enforced == {"one-glyph-per-tj", "rotated", "offset-cropbox", "broken-ligature",
                         "tounicode-shifted"}
     bases = set(harness.BASE_BY_NAME)
-    assert all(k.enforced <= bases for k in KINDS)
+    assert all(k.enforced - ALL <= bases for k in KINDS)   # ALL: every base
 
 
 def test_every_expected_code_is_reflows_or_planned():
