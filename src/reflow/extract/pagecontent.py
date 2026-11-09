@@ -24,6 +24,7 @@ from pdfminer.layout import LTContainer
 from pdfplumber.utils import extract_words, resolve_all
 
 from reflow import geometry, identity
+from reflow.extract.redraws import Redraws
 from reflow.extract.weights import weighted_chunks
 from reflow.model import BBox
 from reflow.pool import submit_runs
@@ -83,6 +84,7 @@ class PlumberPage:
         drawn: dict[str, list[tuple[int, BBox]]] = {kind: [] for kind in GRAPHIC_KINDS}
         plain: list[dict] | None = [] if words else None
         total = 0
+        redraws = Redraws()
         for obj in _leaves(page.layout._objs):
             kind = _KINDS.get(type(obj).__name__)
             if kind is None:
@@ -90,9 +92,11 @@ class PlumberPage:
             top, bottom = (height - obj.y1) + mb_top, (height - obj.y0) + mb_top
             x0, x1 = (obj.x0 + mb_x0, obj.x1 + mb_x0) if shifted else (obj.x0, obj.x1)
             if kind == "char":
-                total += 1
                 size = resolve_all(obj.size)
                 text = obj.get_text()
+                if redraws.seen(text, (x0, top, x1, bottom), size or 0.0):
+                    continue   # a glyph drawn again in place is read once (reflow.extract.redraws)
+                total += 1
                 if plain is not None:
                     plain.append({"text": text, "x0": x0, "x1": x1, "top": top, "bottom": bottom,
                                   "doctop": top, "upright": obj.upright, "size": size})

@@ -22,6 +22,7 @@ from reflow import geometry
 from reflow.extract import pagecontent
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.grid import find_ruled_tables, wider_rule_groups
+from reflow.extract.redraws import Redraws
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.extract.text import hidden_indices
 from reflow.model import BBox
@@ -200,12 +201,15 @@ def _extract(page, table, hidden: _Hidden | None = None) -> list[list[str | None
     only the chars of its row. The test is Table.extract's (centre at or after the box's left and
     top edge, before its right and bottom edge), and the text of a cell is pdfplumber's extract_text.
     A `hidden` char is text the page's lines leave out as hidden (_Hidden), and is left out
-    here too."""
+    here too. A glyph drawn again in place is read once (reflow.extract.redraws)."""
     x0, top, x1, bottom = table.bbox
     inside = []
+    redraws = Redraws()
     for c in page.chars:
         h, v = (c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2
-        if x0 <= h < x1 and top <= v < bottom and not (hidden is not None and c in hidden):
+        if (x0 <= h < x1 and top <= v < bottom and not (hidden is not None and c in hidden)
+                and not redraws.seen(c["text"], (c["x0"], c["top"], c["x1"], c["bottom"]),
+                                     c["size"] or 0.0)):
             inside.append((h, v, c))
     out: list[list[str | None]] = []
     for row in table.rows:

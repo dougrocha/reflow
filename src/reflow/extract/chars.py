@@ -16,6 +16,7 @@ import pypdfium2.raw as pdfium_c
 from reflow import geometry
 from reflow.extract.fonts import LIGATURE_CODEPOINTS, FontCache, GlyphNames, font_family
 from reflow.extract.lines import SOFT_HYPHEN
+from reflow.extract.redraws import Redraws
 from reflow.model import BBox
 from reflow.pdfobjects import displayed, displayed_angle, fill_colour, iter_objects
 
@@ -203,6 +204,7 @@ def read_chars(page: pdfium.PdfPage, glyphs: GlyphNames | None = None,
         prev_ch, prev_box = "", None  # the last character written, and its box
         prev_i, prev_run = -1, None  # the pdfium index and run of that character
         lig_box = None  # the box of the ligature glyph the last character was drawn in
+        redraws = Redraws()
         for i in range(count):
             if pair_low:
                 pair_low = False
@@ -253,6 +255,9 @@ def read_chars(page: pdfium.PdfPage, glyphs: GlyphNames | None = None,
                 info = read_run(i, obj)
                 if run is not None:
                     runs[run] = info
+            if redraws.seen(ch, box, info.size, run):
+                space = False  # the gap before a copy is the copy's, not a word gap
+                continue
             if letters is None and (box_glyph := symbol_box(info.font, ch)):
                 ch = box_glyph
             inked_gap = (space and letters is None and ch.isalpha() and not info.rotated
