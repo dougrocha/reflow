@@ -277,7 +277,7 @@ trifold, is an `order-disagreement` the page already carried.
 | Defect | fw9 | resnet | uscis-i9 | irs-w4-2026 | cdc-antibiotics-trifold | checks | review |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `clean` | ok | ok | ok | ok | ok |  |  |
-| `drop-table-row` | **checks** | **checks** | **checks** | n/a | n/a | 3/3 | 0/3 |
+| `drop-table-row` | **checks** | **checks** | LOSS | n/a | n/a | 2/3 | 0/3 |
 | `demote-heading` | **checks** | **checks** | LOSS | LOSS | LOSS | 2/5 | 0/5 |
 | `swap-paragraphs` | LOSS | LOSS | LOSS | LOSS | **review** | 0/5 | 1/5 |
 | `change-number` | LOSS | LOSS | LOSS | **checks** | LOSS | 1/5 | 0/5 |
@@ -287,9 +287,9 @@ trifold, is an `order-disagreement` the page already carried.
 | --- | --- | --- | --- | --- | --- |
 | `drop-table-row` | fw9 | 5 | dropped row '10. Corporation or LLC electing corporate status on Form 883' of table 5:e05… | `table#7` | none |
 | `drop-table-row` | resnet | 6 | dropped row 'ResNet-34 A \| 25.03 \| 7.76' of table 6:75f37dfbfde4 | `table#4` | none |
-| `drop-table-row` | uscis-i9 | 4 | dropped row 'Date of Rehire (if applicable) \| New Name (if applicable)' of table 4:0070a… | `min_recall#0` | none |
-| `drop-table-row` | irs-w4-2026 | | unsupported: the tested pages [1] have no table row with text in two cells, below the first row | | |
-| `drop-table-row` | cdc-antibiotics-trifold | | unsupported: the tested pages [1] have no table row with text in two cells, below the first row | | |
+| `drop-table-row` | uscis-i9 | 1 | dropped row 'List A \| OR \| List B List C AND' of table 1:b61b46992444 | none | none |
+| `drop-table-row` | irs-w4-2026 | | unsupported: the tested pages [1] have no table with two body rows of text | | |
+| `drop-table-row` | cdc-antibiotics-trifold | | unsupported: the tested pages [1] have no table with two body rows of text | | |
 | `demote-heading` | fw9 | 5 | h3 'What Name and Number To Give the Requester' became a paragraph | `heading#3` | none |
 | `demote-heading` | resnet | 2 | h2 '2. Related Work' became a paragraph | `heading#2` | none |
 | `demote-heading` | uscis-i9 | 1 | h3 'USCIS Form I-9' became a paragraph | none | none |
@@ -311,5 +311,5 @@ trifold, is an `order-disagreement` the page already carried.
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0` | none |
 
-Run 2026-11-09T13:59:57 to 2026-11-09T14:00:00, seed 306, reflow 64b6503280a72114cd00687979595fe7af9796ca. Each document's source and PDF hash are in defects.json.
+Run 2026-11-09T14:06:04 to 2026-11-09T14:06:15, seed 306, reflow 5b75ee4e1a3aefc2f7e1868b41a20b2557602cc4. Each document's source and PDF hash are in defects.json.
 <!-- end of defects -->

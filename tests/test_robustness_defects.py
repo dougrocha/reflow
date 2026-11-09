@@ -8,7 +8,7 @@ import random
 
 import pytest
 from robustness.defects import DEFECTS
-from robustness.inject import review_catches
+from robustness.inject import review_catches, signals
 from robustness.kinds import Damage, Unsupported
 from robustness.oracle import Fact
 
@@ -28,7 +28,7 @@ def _doc() -> Document:
     rows = [Node(Role.TR, id=f"r{i}", page=1, children=[_node(Role.TD, a, 300 + 20 * i),
                                                          _node(Role.TD, b, 300 + 20 * i)])
             for i, (a, b) in enumerate([("Model", "Error"), ("Plain 18", "27.94"),
-                                        ("ResNet 34", "25.03")])]
+                                        ("ResNet 34", "25.03"), ("ResNet 50", "22.85")])]
     flat = [
         _node(Role.H1, "Annual report", 40),
         _node(Role.H2, "First section", 70),
@@ -37,7 +37,8 @@ def _doc() -> Document:
         _node(Role.H3, "A smaller part", 140),
         _node(Role.P, "Each fluent reader will find it in the right order.", 160),
         _node(Role.H2, "Second section", 200),
-        Node(Role.TABLE, id="t1", page=1, bbox=(72.0, 300.0, 500.0, 360.0), children=rows),
+        Node(Role.TABLE, id="t1", page=1, bbox=(72.0, 300.0, 500.0, 380.0), children=rows,
+             attrs={"rows": 4, "header_rows": 1}),
         _node(Role.H2, "Third section", 60, page=2),
         _node(Role.P, "Nothing on this page is tested by a spec at all.", 80, page=2),
     ]
@@ -95,12 +96,26 @@ def test_swapped_paragraphs_keep_their_words():
                          "The staff filed five official files after the check."]
 
 
-def test_a_dropped_row_is_never_the_first():
+def test_a_dropped_row_is_a_body_row_and_the_count_follows():
     for seed in range(10):
         doc = _doc()
         DEFECT["drop-table-row"].mutate(doc, random.Random(seed), frozenset({1}))
         table = next(n for n in doc.root.walk() if n.role is Role.TABLE)
-        assert table.children[0].children[0].text == "Model" and len(table.children) == 2
+        assert table.children[0].children[0].text == "Model" and len(table.children) == 3
+        assert table.attrs["rows"] == 3
+
+
+def test_header_rows_spanned_rows_and_named_headers_are_never_dropped():
+    doc = _doc()
+    table = next(n for n in doc.root.walk() if n.role is Role.TABLE)
+    table.attrs["header_rows"] = 2                       # row 1 is a second header row
+    table.children[2].children[0].attrs["rowspan"] = 2   # row 2 spans into row 3
+    with pytest.raises(Unsupported):
+        DEFECT["drop-table-row"].mutate(doc, random.Random(1), frozenset({1}))
+    table.children[2].children[0].attrs.pop("rowspan")
+    table.children[3].children[0].attrs["id"] = "h-resnet-50"   # a header other cells name
+    with pytest.raises(Unsupported):                     # one droppable row is not two
+        DEFECT["drop-table-row"].mutate(doc, random.Random(1), frozenset({1}))
 
 
 def test_a_changed_number_changes_one_digit():
@@ -126,3 +141,34 @@ def test_a_review_item_catches_a_defect_only_when_new_over_its_region_or_of_its_
     assert review_catches(swap, clean, [*clean, elsewhere, new_here], damage) == [
         "low-confidence", "order-disagreement (already there)"]
     assert review_catches(DEFECT["change-number"], clean, clean, damage) == []
+
+
+class _Out:
+    def __init__(self, items, nodes):
+        self._items, self._nodes = items, nodes
+
+    def review(self):
+        return self._items
+
+    def document(self):
+        return {"root": {"id": "doc", "children": self._nodes}}
+
+
+def test_a_review_code_points_at_its_own_targets_then_its_nodes_then_the_page():
+    nodes = [{"id": "a", "bbox": [0, 0, 10, 10]}, {"id": "b", "bbox": [90, 90, 100, 100]}]
+    page_item = {"id": "page:1", "page": 1, "warn": "order-disagreement",
+                 "findings": [{"code": "ruled-box-doubt"}, {"code": "scan-noisy"}],
+                 "targets": [{"code": "order-disagreement", "box": [0, 0, 10, 10]},
+                             {"code": "ruled-box-doubt", "box": [90, 90, 100, 100]}]}
+    collapsed = {"id": "a", "page": 1, "warn": "literal-bullets", "targets": [],
+                 "findings": [{"code": "literal-bullets"}], "group": {"nodeIds": ["a", "b"]}}
+    got = set(signals(_Out([page_item, collapsed], nodes)))
+    assert got == {Fact("order-disagreement", 1, (0, 0, 10, 10)),
+                   Fact("ruled-box-doubt", 1, (90, 90, 100, 100)),
+                   Fact("scan-noisy", 1, None),
+                   Fact("literal-bullets", 1, (0, 0, 10, 10)),
+                   Fact("literal-bullets", 1, (90, 90, 100, 100))}
+    between = Damage(frozenset({1}), {1: (45, 45, 55, 55)})
+    clean = signals(_Out([], nodes))
+    swap = DEFECT["swap-paragraphs"]
+    assert review_catches(swap, clean, list(got), between) == ["scan-noisy"]

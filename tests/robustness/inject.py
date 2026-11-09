@@ -23,12 +23,16 @@ Nothing here writes the page-check caches or the documents' published output.
 from __future__ import annotations
 
 import datetime
+import fcntl
 import hashlib
 import json
+import os
 import random
 import shutil
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -124,6 +128,28 @@ def render(folder: Path, mutate=None) -> Damage | None:
     return damage
 
 
+@contextmanager
+def _read_lock(entry: Path) -> Iterator[bool]:
+    """Hold the cache entry's shared lock (reflow.cachedir) without creating anything: True
+    while held, False when the entry has no lock file to open (then it is not read)."""
+    path = cachedir.lock_path(entry)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    except OSError:
+        yield False
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        try:   # an eviction removed the lock file meanwhile: the entry is going
+            st, now = os.fstat(fd), os.stat(path)
+            held = (st.st_dev, st.st_ino) == (now.st_dev, now.st_ino)
+        except FileNotFoundError:
+            held = False
+        yield held
+    finally:
+        os.close(fd)
+
+
 def digests(folder: Path) -> dict[str, str]:
     return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(folder.rglob("*")) if p.is_file()}
@@ -132,13 +158,24 @@ def digests(folder: Path) -> dict[str, str]:
 # ---------------------------------------------------------------------------- scoring
 
 def signals(out: DocOutput) -> list[Fact]:
-    """Every review code in review.json, with its item's page and box: the item's own code and
-    each of its findings'."""
+    """Every review code in review.json, each where it points: the boxes of its own targets,
+    else the boxes of the item's nodes (all the members of a collapsed item), else the whole
+    page. A code takes no box from another code's targets."""
+    boxes = {}
+    stack = [out.document()["root"]]
+    while stack:
+        node = stack.pop()
+        if node.get("bbox"):
+            boxes[node["id"]] = tuple(node["bbox"])
+        stack.extend(node.get("children", []))
     found = []
     for item in out.review():
-        box = tuple(item["bbox"]) if item.get("bbox") else None
-        codes = {item.get("warn")} | {f["code"] for f in item.get("findings", [])}
-        found += [Fact(code, item.get("page"), box) for code in sorted(c for c in codes if c)]
+        members = (item.get("group") or {}).get("nodeIds") or [item["id"]]
+        own = [boxes[m] for m in members if m in boxes]
+        codes = {item.get("warn"), item.get("needs")} | {f["code"] for f in item.get("findings", [])}
+        for code in sorted(c for c in codes if c):
+            where = [tuple(t["box"]) for t in item.get("targets", []) if t["code"] == code] or own
+            found += [Fact(code, item.get("page"), box) for box in where or [None]]
     return found
 
 
@@ -225,15 +262,11 @@ class Run:
                 "from": None, "pdf_sha256": hashlib.sha256(source(slug).read_bytes()).hexdigest()}
         self.docs[slug] = info
         cached = Corpus(quick=False)._path(slug)
-        held = cachedir.try_lock(cached, shared=True) if (cached / MANIFEST_JSON).exists() else None
-        try:
-            if (cached / MANIFEST_JSON).exists():
+        with _read_lock(cached) as held:
+            if held and (cached / MANIFEST_JSON).exists():
                 shutil.copytree(cached, base)
                 info["from"] = f"page-check cache {cached.parent.name}/{cached.name}"
                 info["cached"], info["digests"] = cached, digests(base)
-        finally:
-            if held is not None:
-                held.release()
         if info["from"] is None:
             from stage_equivalence import ConversionFailed, convert_in_child
             try:
