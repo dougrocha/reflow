@@ -399,7 +399,9 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
     """The public facts of the build `record` describes, whose conversion is in `data`: the
     engine, the pages OCR ran on, each AI step with its provider, resolved model, the answers it
     gave and the questions it was sent against the cap, the alt text, the reviewer's decisions
-    applied, and the converter commit ("+edits" when its tree was dirty) and the build time."""
+    applied, the converter commit ("+edits" when its tree was dirty) and the build time, and the
+    tools that made the source PDF (its /Producer and /Creator), so a reviewer sees which tool's
+    quirks to expect."""
     opts = record["options"]
     model = read_json(data / MODEL_JSON) or {}
     meta = _document_meta(data / DOCUMENT_JSON)
@@ -429,6 +431,7 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
         "converter": ({"commit": git["commit"][:12], "edits": bool(git.get("uncommitted"))}
                       if git else None),
         "built": (built or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "pdf": {"producer": meta.get("producer"), "creator": meta.get("creator")},
     }
     for step in STEPS:
         if step.run and (made := model_run(data, step.key)) is not None:

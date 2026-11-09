@@ -326,7 +326,8 @@ def test_build_info_is_the_public_part_of_a_build(tmp_path):
         "alt_text": {"provider": "anthropic", "described": 3, "cached": 1},
         "ocr": {"runner": "ocrmypdf", "done": [3, 1, 2]}}))
     meta = {"label_assist": {"model": "claude-haiku-5-5", "asked": 4, "calls": 3, "skipped": 0},
-            "structure_assist": {"model": "claude-haiku-5-5", "asked": 2, "calls": 2, "skipped": 1}}
+            "structure_assist": {"model": "claude-haiku-5-5", "asked": 2, "calls": 2, "skipped": 1},
+            "producer": "Adobe PDF Library 17.0", "creator": "Adobe InDesign 18.1 (Macintosh)"}
     (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
     (data / "decisions.json").write_text(json.dumps({"applied": [{"id": "a"}, {"id": "b"}]}))
     opts = provenance.options_record(Options(
@@ -345,6 +346,7 @@ def test_build_info_is_the_public_part_of_a_build(tmp_path):
     assert info["decisionsApplied"] == 2
     assert info["converter"] == {"commit": "8d36858b7fb8", "edits": True}
     assert info["built"] == "2026-11-04T20:14:00Z"
+    assert info["pdf"] == {"producer": "Adobe PDF Library 17.0", "creator": "Adobe InDesign 18.1 (Macintosh)"}
     assert str(tmp_path) not in json.dumps(info)
 
 
@@ -394,6 +396,7 @@ def test_build_info_of_a_build_with_no_ai_says_so(tmp_path):
     info = provenance.build_info(record, tmp_path)   # no model.json, document.json or ledger
     assert info["ai"] == [] and info["altText"] is None
     assert info["ocr"]["pages"] == [] and info["decisionsApplied"] == 0 and info["converter"] is None
+    assert info["pdf"] == {"producer": None, "creator": None}
 
 
 def test_record_returns_each_document_s_build_info(tmp_path):
