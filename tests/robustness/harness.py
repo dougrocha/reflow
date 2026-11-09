@@ -14,6 +14,11 @@ A cell is (base, kind). Its steps:
   4. the mutant's projection and facts are judged against the base's conversion (oracle.judge).
      The control is judged the same way: it must be the same, and a fact some kind watches for
      on a clean file is a false alarm.
+
+The real files of samples/robustness/MANIFEST.tsv (real.py) are converted in the same pool, each
+read where it lives and never copied into a cache. A row with a hand transcript is judged against
+it; every other row is inventory. The scorecard groups them by the family of the tool that made
+them, read from the converted Document's producer and creator.
 """
 
 from __future__ import annotations
@@ -33,10 +38,13 @@ from pathlib import Path
 
 import pikepdf
 from conftest import make_scan_pdf, make_tagged_pdf, make_text_pdf
-from robustness import oracle
+from robustness import oracle, real
 from robustness.kinds import KINDS, Damage, Pixels, Unsupported, save
 from robustness.oracle import Outcome, Verdict
+from robustness.real import RealResult, Row
 from stage_equivalence import ConversionFailed, convert_in_child
+
+from reflow.checkout import sample
 
 REPO = Path(__file__).resolve().parents[2]
 SAMPLES = REPO / "samples"
@@ -261,10 +269,13 @@ class Run:
     """The cells of one pytest session, worked out together on first use so the conversions run
     side by side: `workers` child processes at once."""
 
-    def __init__(self, root: Path, wanted: list[tuple[str, str]], workers: int = 1):
+    def __init__(self, root: Path, wanted: list[tuple[str, str]], workers: int = 1,
+                 real_rows: list[Row] = ()):
         self.root = root
         self.workers = max(1, workers)
         self.cells = {(b, k): Cell(b, k, cell_seed(b, k)) for b, k in wanted}
+        self.real_rows = {r.id: r for r in real_rows}
+        self.real: dict[str, RealResult] = {}
         self.bases: dict[str, dict] = {}
         self.started = datetime.datetime.now().isoformat(timespec="seconds")
         self.ended = ""
@@ -334,14 +345,34 @@ class Run:
                                                                cell.damage)
         cell.verdict = oracle.judge(kind.expect, diffs, flagged)
 
+    def _locate(self, row: Row) -> Path | RealResult:
+        """The real file to convert, or the result that says why there is none."""
+        path = sample(REPO, row.path)
+        if not path.exists():
+            return RealResult(row, "absent", detail=f"{row.path} is not here")
+        if (got := _sha(path)) != row.sha256:
+            return RealResult(row, "absent", detail=f"{path} has SHA-256 {got}, not the manifest's")
+        return path
+
+    def _score_real(self, row: Row, out: Path, error: str | None, seconds: float) -> None:
+        if error:
+            result = RealResult(row, "crashed", detail=error.splitlines()[-1][:300])
+        else:
+            want = real.read_transcript(REPO / row.transcript) if row.transcript else None
+            twin = KIND_BY_ID.get(row.damage_id)
+            result = real.judge_real(row, out, want, twin.expect.code if twin else None)
+        result.seconds = seconds
+        self.real[row.id] = result
+
     def ensure(self) -> None:
-        """Work out every cell that has no verdict yet."""
+        """Work out every cell and real file that has no verdict yet."""
         todo = [c for c in self.cells.values() if c.verdict is None and c.pdf is None]
-        if not todo:
+        rows = [r for r in self.real_rows.values() if r.id not in self.real]
+        if not todo and not rows:
             return
         for cell in todo:
             self._mutate(cell)
-        jobs: list[tuple[str, Path, Path, Cell | None]] = []
+        jobs: list[tuple[str, Path, Path, Cell | Row | None]] = []
         for name, base in self.bases.items():
             if not base["out"].exists():
                 jobs.append((name, base["pdf"], base["out"], None))
@@ -349,16 +380,28 @@ class Run:
             if cell.verdict is None:
                 cell.out = self.root / cell.base / f"out-{cell.kind}"
                 jobs.append((cell.base, cell.pdf, cell.out, cell))
+        for row in rows:
+            found = self._locate(row)
+            if isinstance(found, RealResult):
+                self.real[row.id] = found
+            else:
+                jobs.append((row.id, found, self.root / "real" / row.id, row))
         with ThreadPoolExecutor(self.workers) as pool:
             results = list(pool.map(lambda j: self._convert(j[1], j[2]), jobs))
         for (name, _, _, cell), (error, _) in zip(jobs, results, strict=True):
             if cell is None:
                 self.bases[name]["error"] = error
-        for (_, _, _, cell), (error, seconds) in zip(jobs, results, strict=True):
-            if cell is not None:
-                cell.seconds = seconds
-                self._score(cell, error)
+        for (_, _, out, job), (error, seconds) in zip(jobs, results, strict=True):
+            if isinstance(job, Cell):
+                job.seconds = seconds
+                self._score(job, error)
+            elif isinstance(job, Row):
+                self._score_real(job, out, error, seconds)
         self.ended = datetime.datetime.now().isoformat(timespec="seconds")
+
+    def real_result(self, row_id: str) -> RealResult:
+        self.ensure()
+        return self.real[row_id]
 
     def verdict(self, base: str, kind: str) -> Cell:
         self.ensure()
@@ -386,6 +429,13 @@ class Run:
                        "input_sha256": _sha(c.pdf) if c.pdf and c.pdf.exists() else None,
                        "seconds": round(c.seconds, 2)}
                       for c in self.cells.values()],
+            "real": [{"id": r.row.id, "manifest_family": r.row.family, "family": r.family,
+                      "producer": r.producer, "creator": r.creator, "sha256": r.row.sha256,
+                      "damage_id": r.row.damage_id, "quirk": r.row.quirk,
+                      "transcript": bool(r.row.transcript), "outcome": r.outcome, "met": r.met,
+                      "codes": dict(sorted(r.codes.items())), "detail": r.detail,
+                      "seconds": round(r.seconds, 2)}
+                     for _, r in sorted(self.real.items())],
         }
 
     def write(self, folder: Path) -> None:
@@ -448,7 +498,50 @@ def scorecard(record: dict) -> str:
                    if c["outcome"] == "unsupported"]
     if unsupported:
         lines += ["", "Unsupported preconditions:", "", *unsupported]
+    if record.get("real"):
+        lines += ["", *real_scorecard(record["real"])]
     return "\n".join(lines) + "\n"
+
+
+def _watched() -> set[str]:
+    return {k.expect.code for k in KINDS if k.expect.code}
+
+
+def real_scorecard(rows: list[dict]) -> list[str]:
+    """The real files: counts per family of the tool that made them, then each file."""
+    watched = _watched()
+    groups: dict[str, list[dict]] = {}
+    for r in rows:   # a file that did not convert has no Document: its manifest family stands in
+        groups.setdefault(r["family"] or r["manifest_family"], []).append(r)
+    lines = ["### Real files by the tool that made them", "",
+             f"{len(rows)} files from `samples/robustness/MANIFEST.tsv`, grouped by the family of "
+             "the producer and creator that the converted Document records. They were picked "
+             "because they are bad: the counts describe this manifest, not how common a quirk is. "
+             "Only a file with a hand transcript is scored; the rest are inventory.", "",
+             "| Family | files | converted | crashed | absent | flagged | scored | met |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for family in sorted(groups):
+        rs = groups[family]
+        converted = [r for r in rs if r["outcome"] not in ("crashed", "absent")]
+        scored = [r for r in rs if r["met"] is not None]
+        flagged = [r for r in converted if watched & set(r["codes"])]
+        lines.append(f"| {family} | {len(rs)} | {len(converted)} | "
+                     f"{sum(r['outcome'] == 'crashed' for r in rs)} | "
+                     f"{sum(r['outcome'] == 'absent' for r in rs)} | {len(flagged)}/{len(converted)} | "
+                     f"{len(scored)} | {sum(bool(r['met']) for r in scored)}/{len(scored)} |")
+    lines += ["", "\"flagged\" counts the files that raised a fact some damage kind watches for "
+              f"({', '.join(sorted(watched))}).", "",
+              "| File | Family | Twin | Outcome | Facts raised | Quirk |", "| --- | --- | --- | --- | --- | --- |"]
+    for r in sorted(rows, key=lambda r: (r["family"] or r["manifest_family"], r["id"])):
+        codes = ", ".join(f"{c} {n}" for c, n in r["codes"].items()) or "none"
+        outcome = r["outcome"] + (f": {_short(r['detail'], 160)}" if r["detail"] else "")
+        family = r["family"] or r["manifest_family"]
+        if r["family"] and r["family"] != r["manifest_family"]:
+            family += f" (manifest: {r['manifest_family']})"
+        quirk = r["quirk"].replace("|", "\\|")
+        lines.append(f"| `{r['id']}` | {family} | {r['damage_id'] or '-'} | {outcome} | {codes} | "
+                     f"{_short(quirk, 200)} |")
+    return lines
 
 
 def _short(text: str, limit: int = 240) -> str:
