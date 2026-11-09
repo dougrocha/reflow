@@ -54,10 +54,13 @@ def _kill_mid_swap(out, *, at):
         from pathlib import Path
         from reflow import output
         out = Path({str(out)!r})
-        def dying_swap(stage, out_dir):
-            out_dir.rename(out_dir.with_name(stage.name + ".old"))
-            os._exit(9)
-        output._swap = dying_swap
+        rename = Path.rename
+        def dying_rename(self, target):   # dies once the old output is aside
+            moved = rename(self, target)
+            if Path(target).name.endswith(".old"):
+                os._exit(9)
+            return moved
+        Path.rename = dying_rename
         with output.staged(out) as stage:
             (stage / "index.html").write_text("new")
             if {at!r} == "write":
@@ -128,3 +131,34 @@ def test_a_leftover_old_is_removed_when_the_output_exists(tmp_path):
     (old / "index.html").write_text("old")
     output.recover(out)
     assert (out / "index.html").read_text() == "new" and not old.exists()
+
+
+def test_a_sibling_outputs_leftovers_are_not_this_ones(tmp_path):
+    """`out.tmp-report` is another output; its `.old` and stage must survive recover("out")."""
+    out = _published(tmp_path)
+    sibling = [tmp_path / ".out.tmp-report.tmp-0123456789ab.old",
+               tmp_path / ".out.tmp-report.tmp-0123456789ab", tmp_path / ".out.tmp-notes.old"]
+    for p in sibling:
+        p.mkdir()
+    output.recover(out, now=1e12)   # every unlocked stage is old enough to go
+    assert all(p.is_dir() for p in sibling)
+
+
+def test_a_bracketed_output_name_is_matched_literally(tmp_path):
+    out = tmp_path / "report[1]"
+    out.mkdir()
+    lock = tmp_path / "..report[1].tmp-0123456789ab.lock"
+    lock.touch()
+    output.recover(out)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["report[1]"]
+
+
+def test_a_swap_clears_an_earlier_swaps_old_first(tmp_path):
+    """Two `.old` folders with the output missing would leave recover guessing by mtime."""
+    out = _published(tmp_path, "new")
+    leftover = tmp_path / ".out.tmp-0123456789ab.old"
+    leftover.mkdir()   # a kill while an earlier swap deleted its `.old`
+    _kill_mid_swap(out, at="swap")
+    assert not leftover.exists()
+    output.recover(out)
+    assert (out / "index.html").read_text() == "new"
