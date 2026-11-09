@@ -74,6 +74,8 @@ CHECKS = {
                             "compare the accuracy it prints with main's"),
     "eval-scan": Check("scan-field eval", "{py} scripts/eval_scan_fields.py", 120,
                        "compare the accuracy it prints with main's"),
+    "robustness": Check("robustness suite", f"{PY} -m pages --robustness tests/robustness", 304,
+                        "converts every damaged copy whole; writes scorecard.md and run.json"),
     "capture": Check("captures", "cd web && bun run capture", 21,
                      "needs this worktree's dev server (`scripts/dev start`) and its five documents current (see Testing). "
                      "`docs:build --stale --stage-cache` of the five took 9 s"),
@@ -159,6 +161,8 @@ AREAS = [
     Area("Page-check harness", ("tests/pages/corpus.py", "tests/pages/specs.py",
                                 "tests/pages/test_pages.py",
                                 "tests/conftest.py", "tests/pages/fixtures/**"), ("unit", "pages")),
+    Area("Robustness harness", ("tests/robustness/**",), ("robustness",),
+         ("tests/test_robustness_oracle.py",)),
     Area("A test file", ("tests/**/test_*.py",), how="test-file"),
     Area("Label-assist eval and its data", ("scripts/eval_label_assist.py", "tests/label_assist/**"),
          ("eval-label", "eval-structure"),
