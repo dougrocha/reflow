@@ -1176,6 +1176,36 @@ def test_a_side_of_figures_only_is_more_columns_of_the_table_not_a_layout_column
     assert table.rows[1][0] == "Account number 1" and table.rows[1][10].endswith("1,009")
 
 
+def _demographics(top=100.0, rows=6):
+    """Audit p82: a year column and six columns of figures, under headings of three lines each;
+    the gap between the third and the fourth column of figures lies at the middle of the page."""
+    rights = [200.0, 280.0, 370.0, 450.0, 550.0, 630.0]
+    heads = [("Total", "Personal", "Income"), ("Per", "Capita", "Income"), ("Personal", "Income", "Share"),
+             ("Median", "Age", "Years"), ("Public", "School", "Pupils"), ("Jobless", "Rate", "Share")]
+    lines = [_text(0, top + 10 * k, word, size=8.0, right=r - 4)
+             for r, words in zip(rights, heads) for k, word in enumerate(words)]
+    lines.append(_line_at(60.0, top + 20, "Year", size=8.0))
+    for i in range(rows):
+        y = top + 40 + 12 * i
+        lines.append(_line_at(60.0, y, str(2013 + i), size=8.0))
+        lines += [_text(0, y, f"{1000 * (i + 1) + k:,}", size=8.0, right=r) for k, r in enumerate(rights)]
+    lines.append(_text(0, top + 40 + 12 * rows, "n/a", size=8.0, right=rights[3]))
+    lines += [_text(0, top + 40 + 12 * rows, f"{9000 + k:,}", size=8.0, right=r)
+              for k, r in enumerate(rights) if k != 3]
+    lines.append(_line_at(60.0, top + 40 + 12 * rows, str(2013 + rows), size=8.0))
+    return lines
+
+
+def test_a_tables_rows_of_figures_cross_the_middle_under_their_headings():
+    # The headings over the columns right of the gap are words, so that side is not figures
+    # only; its rows still carry figures across the gap, so it is no layout gutter.
+    lines = _demographics()
+    assert layout_gutter(lines, 792.0) is None
+    [table] = aligned_tables(1, lines, 792.0)
+    assert {len(r) for r in table.rows} == {7}
+    assert table.rows[-1][4] == "n/a" and table.rows[-1][5] == "9,004"
+
+
 def test_a_side_of_words_beside_a_table_is_still_a_layout_column():
     lines = _year_columns(years=4)
     lines += [_line_at(480.0, 100.0 + 12 * i, f"Notes on the account number {i + 1}", x1=700.0)

@@ -158,9 +158,11 @@ def layout_gutter(lines: Sequence[Line], width: float,
                     and sum(_figures_only(l.text) for l in right) > FIGURE_SIDE * len(right)):
                 continue  # figures and years only: more columns of one table, not a layout column
             lo_f, hi_f = max(left_ends), min(right_starts)
-            if _ruled_rows_cross(lines, (lo_f + hi_f) / 2, rules):
-                continue  # the gap between a ruled table's stub column and its other columns
             mid = (lo_f + hi_f) / 2
+            if _ruled_rows_cross(lines, mid, rules):
+                continue  # the gap between a ruled table's stub column and its other columns
+            if not any(l.ocr for l in right) and _figure_rows_cross(lines, mid):
+                continue  # the gap between two of a table's columns, under their headings
             if hi_f - lo_f >= MIN_LAYOUT_GUTTER - GUTTER_ROUNDING and abs(mid - width / 2) <= CENTRAL * width:
                 if best is None or abs(mid - width / 2) < abs((best[0] + best[1]) / 2 - width / 2):
                     best = (lo_f, hi_f)  # the gap nearest the middle of the page
@@ -174,21 +176,40 @@ def _ruled_rows_cross(lines: Sequence[Line], mid: float, rules: Sequence[BBox]) 
     columns lie either side of the gap, so the gap is a column gap, not a layout gutter."""
     for box in rules:
         inside = [l for l in lines if geometry.inside(l.bbox, box, slack=2)]
-        rows: list[list[Line]] = []
-        for l in sorted(inside, key=lambda l: (l.top + l.bottom, l.x0)):
-            for row in rows:
-                ref = row[0]
-                if abs((l.top + l.bottom) - (ref.top + ref.bottom)) / 2 <= ROW_OVERLAP * max(
-                        l.height, ref.height):
-                    row.append(l)
-                    break
-            else:
-                rows.append([l])
-        across = [row for row in rows if len(row) >= MIN_ROW_SEGMENTS
+        across = [row for row in _baseline_rows(inside) if len(row) >= MIN_ROW_SEGMENTS
                   and any(l.x1 <= mid for l in row) and any(l.x0 >= mid for l in row)]
         if len(across) >= MIN_TABLE_ROWS and sum(map(len, across)) >= len(inside) / 2:
             return True
     return False
+
+
+def _figure_rows_cross(lines: Sequence[Line], mid: float) -> bool:
+    """Whether a table's rows carry figures across `mid`, with or without ruling: at least
+    MIN_TABLE_ROWS rows of MIN_ROW_SEGMENTS or more lines on one baseline have lines on both
+    sides of it and only figures on its right, and they hold at least half of the lines. The
+    headings over a table's columns are words, so a side's share of figures (FIGURE_SIDE) can
+    miss a short table of many columns (audit p82: seven columns, the gap between the third and
+    the fourth in the middle of a landscape page); its rows still cross the gap."""
+    across = [row for row in _baseline_rows(lines) if len(row) >= MIN_ROW_SEGMENTS
+              and any(l.x1 <= mid for l in row)
+              and (right := [l for l in row if l.x0 >= mid])
+              and all(_figures_only(l.text) for l in right)]
+    return len(across) >= MIN_TABLE_ROWS and sum(map(len, across)) >= len(lines) / 2
+
+
+def _baseline_rows(lines: Sequence[Line]) -> list[list[Line]]:
+    """The lines grouped by baseline, in the order of their baselines."""
+    rows: list[list[Line]] = []
+    for l in sorted(lines, key=lambda l: (l.top + l.bottom, l.x0)):
+        for row in rows:
+            ref = row[0]
+            if abs((l.top + l.bottom) - (ref.top + ref.bottom)) / 2 <= ROW_OVERLAP * max(
+                    l.height, ref.height):
+                row.append(l)
+                break
+        else:
+            rows.append([l])
+    return rows
 
 
 # Share of a side's lines that are bare figures: it holds no words of its own. A scan's lines are
@@ -196,12 +217,15 @@ def _ruled_rows_cross(lines: Sequence[Line], mid: float, rules: Sequence[BBox]) 
 FIGURE_SIDE = 0.8
 
 
+NO_FIGURE = re.compile(r"^n/a$", re.I)  # a cell that stands where a figure would
+
+
 def _figures_only(text: str) -> bool:
-    """Whether a line is a figure ("1,234", "$ 5", "(12)"), a lone currency sign or a heading of
-    the year columns ("FY 2023")."""
+    """Whether a line is a figure ("1,234", "$ 5", "(12)"), an "N/A" in place of one, a lone
+    currency sign or a heading of the year columns ("FY 2023")."""
     words = text.split()
-    return bool(words) and all(NUMBER.match(w) or w in CURRENCY_SIGNS or w in ("FY", "FY.")
-                               for w in words)
+    return bool(words) and all(NUMBER.match(w) or NO_FIGURE.match(w) or w in CURRENCY_SIGNS
+                               or w in ("FY", "FY.") for w in words)
 
 
 def _marks_only(text: str) -> bool:
@@ -545,7 +569,9 @@ def _table(page: int, run: list[Row], rules: Sequence[BBox], width: float = 0.0)
     if not columns:
         return None
     placed = _heading_rows(head, columns)
-    for row in run:
+    # The rows above the first row with a figure in it are the table's headings.
+    first_figures = next((i for i, r in enumerate(run) if any(c.numeric for c in r.cells)), len(run))
+    for ri, row in enumerate(run):
         by: dict[int, list[Cell]] = {}
         spanning: list[Cell] = []
         for cell in row.cells + row.extra:
@@ -560,6 +586,10 @@ def _table(page: int, run: list[Row], rules: Sequence[BBox], width: float = 0.0)
         for cell in spanning:
             over = [i for i, col in enumerate(columns)
                     if min(cell.x1, col.hi) - max(cell.x0, col.lo) > 0]
+            if len(over) == 1 and over[0] not in by and columns[over[0]].kind == "num" and (
+                    ri < first_figures or NO_FIGURE.match(cell.text.strip())):
+                by[over[0]] = [cell]  # a heading centred over its figures, or an "N/A" among them
+                continue
             if len(over) < 2 or any(c.numeric for c in row.cells) or any(k in by for k in over):
                 return None
             by[over[0]] = [cell]
