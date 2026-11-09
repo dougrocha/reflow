@@ -54,7 +54,8 @@ def test_shifted_tounicode_is_flagged_by_the_witness_on_every_base_then_repaired
 def test_the_first_enforced_kinds_are_ones_reflow_survives():
     enforced = {k.id for k in KINDS if k.enforced}
     assert enforced == {"one-glyph-per-tj", "rotated", "offset-cropbox", "broken-ligature",
-                        "tounicode-shifted", "wrong-lang"}
+                        "tounicode-shifted", "wrong-lang", "white-text", "tiny-text",
+                        "hidden-text"}
     bases = set(harness.BASE_BY_NAME)
     assert all(k.enforced - ALL <= bases for k in KINDS)   # ALL: every base
 

@@ -70,8 +70,27 @@ OCR_CELL_GAP = 1.0
 
 # Glyphs drawn smaller than this (points, after the text matrix) are invisible: no viewer
 # shows them. Generators leave such hidden copies behind (p17 repeats its publication numbers
-# at 0.01 pt in white). Dropped only where the page has visible text, see _visible_chars.
-INVISIBLE_SIZE = 0.5
+# at 0.01 pt in white). Dropped only where the page has visible text, see _visible_chars. No
+# sample PDF sets a glyph between 0.5 and 2 pt except as the whole page's only size.
+INVISIBLE_SIZE = 1.0
+
+
+# Text that may not show: invisible (render mode 3) or filled at most this dark (white, or
+# transparent). Such text is dropped when its box renders as one flat colour (see _unseen).
+LIGHT_INK = 0.1
+
+
+# The scale of the render _unseen looks at (1 is 72 dpi), and the spread of each colour
+# channel, 0 to 255, under which a box is flat: no glyph and nothing drawn under it shows there.
+SEE_SCALE = 1.0
+
+
+FLAT_SPREAD = 8
+
+
+# An OCR layer's boxes can sit a point off the ink they were read from (naca-ocr): an invisible
+# line's box is looked at with this margin (points) on every side.
+LAYER_MARGIN = 1.0
 
 
 # Glyphs that mark a note when they are set small and raised (see _ends_marker).
@@ -443,14 +462,108 @@ def _ends_marker(prev: Char, c: Char) -> bool:
             and prev.size <= 0.8 * c.size and prev.bottom < c.bottom - 0.15 * c.size)
 
 
-def _visible_chars(chars: list[Char | None]) -> list[Char | None]:
-    """Drop the glyphs no reader can see: tiny ones (see INVISIBLE_SIZE). Invisible text is
-    removed only when the page also has visible text, so a page whose only text is tiny stays
-    as it is. Text in render mode 3 (invisible, as in a scan's OCR layer) is never dropped:
-    on a scanned page the OCR layer is the only text there is."""
-    if not any(c is not None and c.size >= INVISIBLE_SIZE for c in chars):
+def _visible_chars(chars: list[Char | None], page: pdfium.PdfPage | None = None
+                   ) -> list[Char | None]:
+    """Drop the glyphs no reader can see: tiny ones (see INVISIBLE_SIZE), and, given the page,
+    the text it renders as nothing (_unseen). Tiny text is removed only when the page also has
+    visible text, so a page whose only text is tiny stays as it is. Text in render mode 3
+    (invisible, as in a scan's OCR layer) over the scan's ink is kept: on a scanned page the
+    OCR layer is the only text there is."""
+    sized, unseen = _hiding(chars, page)
+    if not unseen and not (sized and any(c is not None and c.size < INVISIBLE_SIZE for c in chars)):
         return chars
-    return [c for c in chars if c is None or c.size >= INVISIBLE_SIZE]
+    return [c for c in chars if c is None or not _hidden(c, sized, unseen)]
+
+
+def _hiding(chars: list[Char | None], page: pdfium.PdfPage | None) -> tuple[bool, set[int]]:
+    """Whether the page has text of a visible size, and the ids of its unseen chars (_unseen)."""
+    sized = any(c is not None and c.size >= INVISIBLE_SIZE for c in chars)
+    return sized, _unseen(page, chars) if page is not None else set()
+
+
+def _hidden(c: Char, sized: bool, unseen: set[int]) -> bool:
+    return (sized and c.size < INVISIBLE_SIZE) or id(c) in unseen
+
+
+def hidden_indices(page: pdfium.PdfPage) -> list[int]:
+    """The textpage indices of the characters page_lines leaves out as hidden (_visible_chars),
+    so that another reader of the page (pdfplumber's chars in a ruled table) can leave out the
+    same glyphs."""
+    chars = list(read_chars(page))
+    sized, unseen = _hiding(chars, page)
+    return [c.index for c in chars if c is not None and _hidden(c, sized, unseen)]
+
+
+def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
+    """The ids of the chars a reader cannot see: invisible ones (render mode 3), and white or
+    transparent ones (LIGHT_INK), whose word's box the rendered page fills with one flat colour
+    (FLAT_SPREAD). An invisible word draws nothing, so its box is flat when nothing is drawn
+    under it: a scan's OCR layer lies over the scan's ink and stays, and a line hidden on a blank
+    spot goes. Each word is judged on its own, so a dot of ink under one word keeps only that
+    word, and with a margin (LAYER_MARGIN), since an OCR layer's box can sit off its ink. A mark
+    with under two letters or digits (a comma, a lone "I") is judged with its whole line: an OCR
+    layer spaces its punctuation off as words, and their boxes miss the ink more often (naca-ocr). A white word draws its glyphs, so its box is flat when they
+    fall on white; on a dark fill they show. A word off the page is unseen.
+
+    A page that renders as nothing at all keeps its text, as a page of only tiny text does: an
+    OCR layer whose image pdfium cannot draw, or that was kept without it, is all the page has.
+    So does a page whose crop box reaches past its media box: pdfium renders only their
+    overlap, and the boxes would not line up. The page is rendered only when it has such text."""
+    groups: list[tuple[bool, int, list[Char]]] = []   # (invisible, line, the word's chars)
+    lines: dict[int, list[Char]] = {}                  # each line's invisible chars
+    current: list[Char] | None = None
+    kind: tuple | None = None
+    line = 0
+    for c in chars:
+        if c is None:
+            line += 1
+        if c is None or not (c.invisible or (c.run is not None and c.ink <= LIGHT_INK)):
+            current, kind = None, None
+            continue
+        here = ("invisible",) if c.invisible else ("light", c.run)
+        if current is None or c.space_before or here != kind:
+            current, kind = [], here
+            groups.append((c.invisible, line, current))
+        current.append(c)
+        if c.invisible:
+            lines.setdefault(line, []).append(c)
+    if not groups:
+        return set()
+    # pdfium renders the crop box's overlap with the media box (resolved, inherited or not).
+    if any(abs(a - b) > 0.01 for a, b in zip(page.get_cropbox(), page.get_bbox())):
+        return set()
+    image = page.render(scale=SEE_SCALE).to_numpy()
+    if _flat(image):
+        return set()
+    height, width = image.shape[:2]
+
+    def seen(group: list[Char], margin: float) -> bool:
+        """Whether the box of `group` shows anything."""
+        x0, top = min(c.x0 for c in group) - margin, min(c.top for c in group) - margin
+        x1, bottom = max(c.x1 for c in group) + margin, max(c.bottom for c in group) + margin
+        if x1 <= 0 or bottom <= 0 or x0 * SEE_SCALE >= width or top * SEE_SCALE >= height:
+            return False   # off the page
+        left, right = max(math.ceil(x0 * SEE_SCALE), 0), min(math.floor(x1 * SEE_SCALE), width)
+        up, down = max(math.ceil(top * SEE_SCALE), 0), min(math.floor(bottom * SEE_SCALE), height)
+        if left >= right or up >= down:   # under a pixel inside: take the pixels it touches
+            left, right = max(math.floor(x0 * SEE_SCALE), 0), min(math.ceil(x1 * SEE_SCALE), width)
+            up, down = max(math.floor(top * SEE_SCALE), 0), min(math.ceil(bottom * SEE_SCALE), height)
+        return not _flat(image[up:down, left:right])
+
+    unseen: set[int] = set()
+    for invisible, line, group in groups:
+        shown = seen(group, LAYER_MARGIN if invisible else 0.0)
+        if not shown and invisible and sum(c.ch.isalnum() for c in group) < 2:
+            shown = seen(lines[line], LAYER_MARGIN)
+        if not shown:
+            unseen.update(id(c) for c in group)
+    return unseen
+
+
+def _flat(image) -> bool:
+    """Whether a rendered patch is one colour: no channel spreads more than FLAT_SPREAD."""
+    pixels = image.reshape(-1, image.shape[-1])
+    return int((pixels.max(axis=0) - pixels.min(axis=0)).max()) <= FLAT_SPREAD
 
 
 # An "f" at least this much wider than the same font's usual "f" is a ligature glyph (fi, fl)
@@ -512,7 +625,7 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: GlyphNames | None = No
     """The page's lines. `omit`: the textpage indices of the characters of the words of the
     page's own OCR layer that its grades leave out (unreadable_layer): they are not read, as
     reflow's own OCR never writes such a word into its layer."""
-    chars = _visible_chars(list(read_chars(page, glyphs, number)))
+    chars = _visible_chars(list(read_chars(page, glyphs, number)), page)
     if omit:
         chars = [c for c in chars if c is None or c.index not in omit]
     logical_order(chars)
