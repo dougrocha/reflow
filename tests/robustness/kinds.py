@@ -815,7 +815,7 @@ KINDS: list[DamageKind] = [
     DamageKind("hidden-text", "The same line in render mode 3 (invisible)",
                _pike(_inject("hidden")), Pixels.SAME, same(), enforced=ALL),
     DamageKind("doubled-text", "Every text object drawn twice in place",
-               _pike(_doubled_text), Pixels.CHANGES, same()),
+               _pike(_doubled_text), Pixels.CHANGES, same(), enforced=frozenset({"*"})),
     DamageKind("tags-deleted", "The tag tree deleted (qpdf --remove-structure)",
                _external(lambda s, d: ["qpdf", "--remove-structure", str(s), str(d)], _has_tags),
                Pixels.SAME, same(), tool="qpdf"),
