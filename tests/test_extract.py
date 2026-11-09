@@ -396,6 +396,7 @@ def test_a_spread_run_makes_its_line_judged_glyph_by_glyph():
 def test_ocr_run_boxes_do_not_add_spaces_inside_words(tmp_path):
     # OCR can position a word's letters in separate invisible runs with inaccurate gaps.
     assert line_texts(_raw_pdf(tmp_path, [
+        "72 701 25 1.5 re f",   # the scan's ink the words were read from
         "BT 3 Tr /F1 6.5 Tf 72 700 Td (B) Tj ET",
         "BT 3 Tr /F1 6.5 Tf 77.3755 700 Td (ecause) Tj ET"])) == ["Because"]
 
@@ -433,10 +434,47 @@ def test_a_page_of_only_tiny_text_keeps_it(tmp_path):
     assert "".join(line_texts(path)).replace(" ", "") == "501"
 
 
-def test_ocr_text_layer_in_render_mode_3_is_kept(tmp_path):
-    # A scan's OCR layer is invisible (render mode 3) and is the only text on the page.
-    path = _raw_pdf(tmp_path, ["BT 3 Tr /F1 10 Tf 72 700 Td (Scanned page text) Tj ET"])
+def test_ocr_text_layer_over_an_image_that_shows_nothing_is_kept(tmp_path):
+    # A scan's OCR layer is invisible (render mode 3) and is the only text on the page: when its
+    # image renders as nothing (one pdfium cannot draw), the layer stays.
+    path = _raw_pdf(tmp_path, ["q 612 0 0 792 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \xff EI Q",
+                               "BT 3 Tr /F1 10 Tf 72 700 Td (Scanned page text) Tj ET"])
     assert line_texts(path) == ["Scanned page text"]
+
+
+def test_invisible_text_on_a_blank_page_is_dropped(tmp_path):
+    path = _raw_pdf(tmp_path, ["BT 3 Tr /F1 10 Tf 72 700 Td (Quartz zebra mandolin) Tj ET"])
+    assert line_texts(path) == []
+
+
+def test_a_dot_of_ink_keeps_only_the_invisible_word_over_it(tmp_path):
+    # Each word is judged on its own: a mark under "Quartz" does not vouch for the rest.
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "74 602 1 1 re f",
+        "BT 3 Tr /F1 10 Tf 72 600 Td (Quartz zebra mandolin) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible", "Quartz"]
+
+
+def test_a_ruled_table_leaves_out_hidden_text_on_a_turned_page(tmp_path):
+    from reflow.extract.tables.ruled import find_tables
+
+    grid = " ".join(f"{x} 500 m {x} 600 l S" for x in (100, 250, 400)) + " " + \
+        " ".join(f"100 {y} m 400 {y} l S" for y in (500, 550, 600))
+    ops = [grid,
+           "BT /F1 10 Tf 110 570 Td (Name) Tj ET", "BT /F1 10 Tf 260 570 Td (Value) Tj ET",
+           "BT /F1 10 Tf 110 520 Td (Alpha) Tj ET", "BT /F1 10 Tf 260 520 Td (Beta) Tj ET",
+           "BT 3 Tr /F1 10 Tf 300 520 Td (Quartz) Tj ET"]
+    for rotate in (0, 90):
+        path = _raw_pdf(tmp_path, ops)
+        with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+            if rotate:
+                pdf.pages[0].obj.Rotate = rotate
+            pdf.save(path)
+        [table] = find_tables(path, [1])[1]
+        cells = [c for row in table.rows for c in row if c]
+        assert "Beta" in cells and not any("Quartz" in c for c in cells), (rotate, cells)
 
 
 def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):

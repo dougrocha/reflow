@@ -8,6 +8,7 @@ This is the part of table detection the extraction stage runs; the rest runs in 
 
 from __future__ import annotations
 
+import ctypes
 import math
 from collections.abc import Iterable, Sequence
 from contextlib import ExitStack, closing
@@ -15,13 +16,14 @@ from pathlib import Path
 
 import pdfplumber
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 
 from reflow import geometry
 from reflow.extract import pagecontent
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.grid import find_ruled_tables, wider_rule_groups
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
-from reflow.extract.text import hidden_boxes
+from reflow.extract.text import hidden_indices
 from reflow.model import BBox
 from reflow.text_quality import squash
 
@@ -83,15 +85,20 @@ def find_tables(path: Path, pages: Iterable[int],
         text_pdf = None
         for n in pages:
             page = pdf.pages[n - 1]
-            hidden: list[BBox] | None = None   # read when the page has a table
+            hidden: _Hidden | None = None   # read when the page has a table
             try:
                 if contents is not None:
                     contents[n] = pagecontent.PlumberPage.from_page(page, words=bool(page.page_obj.annots))
                 for table in find_ruled_tables(page):
                     complete = _complete_open_sides(page, table)
-                    if complete is not table:
-                        if text_pdf is None:
-                            text_pdf = stack.enter_context(pdfium.PdfDocument(path))
+                    if text_pdf is None:
+                        text_pdf = stack.enter_context(pdfium.PdfDocument(path))
+                    if hidden is None:
+                        hidden = _Hidden.of(text_pdf, n)
+                    if complete is not table and hidden.any_in(page, complete.bbox):
+                        rows = [[_clean(c) for c in row] for row in _extract(page, complete, hidden)]
+                        table = complete
+                    elif complete is not table:
                         with closing(text_pdf[n - 1]) as text_page:
                             with closing(text_page.get_textpage()) as text:
                                 height = text_page.get_height()
@@ -100,10 +107,6 @@ def find_tables(path: Path, pages: Iterable[int],
                                     for b in row.cells] for row in complete.rows]
                         table = complete
                     else:
-                        if hidden is None:
-                            if text_pdf is None:
-                                text_pdf = stack.enter_context(pdfium.PdfDocument(path))
-                            hidden = _hidden_boxes(text_pdf, n)
                         rows = [[_clean(c) for c in row] for row in _extract(page, table, hidden)]
                     if len(rows) < 2 or max(len(r) for r in rows) < 2:
                         continue
@@ -129,32 +132,65 @@ def find_tables(path: Path, pages: Iterable[int],
     return found
 
 
-def _hidden_boxes(pdf: pdfium.PdfDocument, n: int) -> list[BBox]:
-    """The boxes of the text page n's lines leave out as hidden (text.hidden_boxes), in
-    pdfplumber's frame. The two frames agree on an unrotated page whose crop box is its media
-    box at the origin; on any other page nothing is left out."""
-    with closing(pdf[n - 1]) as page:
-        media = page.get_mediabox()
-        if page.get_rotation() % 360 or media[:2] != (0, 0) or page.get_cropbox() != media:
-            return []
-        return hidden_boxes(page)
+class _Hidden:
+    """The glyphs of a page that its lines leave out as hidden (text.hidden_indices), keyed by
+    their origin in pdfminer's device space: pdfium's origin in PDF user space through the page
+    matrix pdfminer starts with (its MediaBox and /Rotate). pdfplumber's char `matrix` ends at
+    that origin, so a char is matched to its glyph whatever the page's rotation or boxes."""
+
+    def __init__(self, origins: list[tuple[float, float]]):
+        self.cells: dict[tuple[int, int], list[tuple[float, float]]] = {}
+        for x, y in origins:
+            self.cells.setdefault((round(x), round(y)), []).append((x, y))
+
+    @classmethod
+    def of(cls, pdf: pdfium.PdfDocument, n: int) -> _Hidden:
+        with closing(pdf[n - 1]) as page:
+            indices = hidden_indices(page)
+            if not indices:
+                return cls([])
+            x0, y0, x1, y1 = page.get_mediabox()
+            ctm = {90: (0, -1, 1, 0, -y0, x1), 180: (-1, 0, 0, -1, x1, y1),
+                   270: (0, 1, -1, 0, y1, -x0)}.get(page.get_rotation() % 360,
+                                                    (1, 0, 0, 1, -x0, -y0))
+            a, b, c, d, e, f = ctm
+            x, y = ctypes.c_double(), ctypes.c_double()
+            origins = []
+            with closing(page.get_textpage()) as text:
+                for i in indices:
+                    if pdfium_c.FPDFText_GetCharOrigin(text.raw, i, ctypes.byref(x), ctypes.byref(y)):
+                        origins.append((a * x.value + c * y.value + e, b * x.value + d * y.value + f))
+            return cls(origins)
+
+    def __contains__(self, char: dict) -> bool:
+        if not self.cells:
+            return False
+        x, y = char["matrix"][4], char["matrix"][5]
+        return any(abs(x - hx) < 0.05 and abs(y - hy) < 0.05
+                   for i in (-1, 0, 1) for j in (-1, 0, 1)
+                   for hx, hy in self.cells.get((round(x) + i, round(y) + j), ()))
+
+    def any_in(self, page, box: BBox) -> bool:
+        """Whether a hidden glyph is centred in `box` (pdfplumber's frame)."""
+        x0, top, x1, bottom = box
+        return bool(self.cells) and any(
+            x0 <= (c["x0"] + c["x1"]) / 2 < x1 and top <= (c["top"] + c["bottom"]) / 2 < bottom
+            and c in self for c in page.chars)
 
 
-def _extract(page, table, hidden: Sequence[BBox] = ()) -> list[list[str | None]]:
+def _extract(page, table, hidden: _Hidden | None = None) -> list[list[str | None]]:
     """table.extract(), with the same text. Table.extract tests every char of the page against
     every row and then every cell of the row, and works out each char's centre every time. Here
     the centres are worked out once, only the chars inside the table are tested, and a cell tests
     only the chars of its row. The test is Table.extract's (centre at or after the box's left and
     top edge, before its right and bottom edge), and the text of a cell is pdfplumber's extract_text.
-    A char centred in one of the `hidden` boxes is text the page's lines leave out as hidden
-    (text.hidden_boxes), and is left out here too."""
+    A `hidden` char is text the page's lines leave out as hidden (_Hidden), and is left out
+    here too."""
     x0, top, x1, bottom = table.bbox
-    hidden = [b for b in hidden if b[0] < x1 and b[2] > x0 and b[1] < bottom and b[3] > top]
     inside = []
     for c in page.chars:
         h, v = (c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2
-        if x0 <= h < x1 and top <= v < bottom and not any(
-                b[0] <= h <= b[2] and b[1] <= v <= b[3] for b in hidden):
+        if x0 <= h < x1 and top <= v < bottom and not (hidden is not None and c in hidden):
             inside.append((h, v, c))
     out: list[list[str | None]] = []
     for row in table.rows:
