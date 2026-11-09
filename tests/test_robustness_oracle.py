@@ -97,12 +97,27 @@ def test_tables_links_fields_and_language_are_part_of_the_projection():
     assert differences(a, Projection("ja", a.pages)) == ["language 'en' became 'ja'"]
 
 
+def test_a_select_projects_its_selected_option():
+    from pages.checks import parse_html
+    from robustness.oracle import view_of
+
+    def state(chosen: str) -> PageView:
+        options = "".join(f'<option value="{v}"{" selected" if v == chosen else ""}>{v}</option>'
+                          for v in ("AZ", "CA"))
+        html = f'<div class="pg" data-page="1"><select aria-label="State">{options}</select></div>'
+        return view_of(next(n for n in parse_html(html).walk() if n.tag == "div"))
+
+    assert state("AZ").fields == (("select", "State", "AZ"),)
+    assert state("AZ") != state("CA")
+
+
 def test_expectations():
     lost = ["page 1 text: ..."]
     assert judge(flagged("x"), lost, True).outcome is Outcome.CAUGHT
     assert judge(flagged("x"), lost, True).met
     assert not judge(flagged("x"), lost, False).met
-    assert judge(flagged("x"), [], False).met            # nothing was lost to flag
+    unflagged = judge(flagged("x"), [], False)            # preserved, but nothing raised the fact
+    assert (unflagged.outcome, unflagged.met) == (Outcome.PRESERVED, False)
     assert not judge(repaired("x"), lost, True).met
     assert not judge(repaired("x"), [], False).met
     assert judge(repaired("x"), [], True).met
@@ -116,8 +131,9 @@ def test_only_the_named_fact_over_the_damage_and_new_to_the_page_counts():
     assert not flag_found("dropped-ligature", [], [Fact("dropped-ligature", 1, (10, 10, 50, 50))],
                           damage)
     assert not flag_found("dropped-ligature", [], [Fact("dropped-ligature", 2, over.box)], damage)
-    assert not flag_found("dropped-ligature", [Fact("dropped-ligature", 1, (0, 0, 9, 9))], [over],
-                          damage)
+    elsewhere = Fact("dropped-ligature", 1, (0, 0, 9, 9))   # the clean page has one, not over the damage
+    assert flag_found("dropped-ligature", [elsewhere], [elsewhere, over], damage)
+    assert not flag_found("dropped-ligature", [over], [over], damage)   # the clean file had it there
     assert flag_found("ocr-doc", [], [Fact("ocr-doc", None)], damage)   # a document-wide fact
 
 

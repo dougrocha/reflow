@@ -138,7 +138,7 @@ already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropp
 | `wrong-lang` | 4 |  | 2 |  |  |  |  | 4/6 |
 | `forms-flattened` |  |  | 2 |  |  | 4 |  | 0/2 |
 
-Run 2026-11-09T12:53:47 to 2026-11-09T12:58:49, seed 305, reflow 7fcdc292e430fffc2c1a8942ac5e21172c97f065; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-09T13:01:32 to 2026-11-09T13:06:42, seed 305, reflow 4d4d4cd80753e15a6641b0940bd8df6639b65ed0; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Why each cell that is not ok or n/a scored as it did:
 
