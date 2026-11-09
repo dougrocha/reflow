@@ -388,8 +388,9 @@ def _latin_not_declared(counts: Counter, declared: str) -> bool:
     if primary not in NON_LATIN_LANGS:
         return False
     total = sum(counts.values())
-    own = sum(counts[script] for script, langs in SCRIPT_LANGS.items() if primary in langs)
-    own += sum(counts[script] for script, lang in SCRIPT_LANG.items() if lang == primary)
+    scripts = {script for script, langs in SCRIPT_LANGS.items() if primary in langs}
+    scripts |= {script for script, lang in SCRIPT_LANG.items() if lang == primary}
+    own = sum(counts[script] for script in scripts)
     return counts["latin"] >= STRONG_SCRIPT_SHARE * total and own <= MAX_DECLARED_SCRIPT_SHARE * total
 
 

@@ -572,6 +572,12 @@ def test_too_little_latin_text_keeps_the_lang_and_flags_it():
     assert "too short to say which language" in item["text"] and "Published as ja-JP." in item["text"]
 
 
+def test_a_script_in_both_maps_is_counted_once():
+    # 59 Latin letters and two Arabic ones (3%): Arabic is in SCRIPT_LANG and SCRIPT_LANGS.
+    choice = resolve_language(short_doc([*SHORT_ENGLISH, "مر"], "ar"))
+    assert (choice.tag, choice.issue) == ("en", "language-mismatch")
+
+
 def test_a_japanese_document_with_english_in_it_keeps_its_lang():
     # Most letters are Latin, but a third are Japanese: not an English text under a wrong /Lang.
     doc = short_doc(["本書は申請者のための案内です。必要な書類をそろえて提出してください。",
