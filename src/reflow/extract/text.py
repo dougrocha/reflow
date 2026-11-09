@@ -237,13 +237,19 @@ FIGURE_TAIL = 3  # a figure's tail is at most this many characters
 TAIL_GAP = 0.5   # points: a tail starts this close to the figure's end, or is no tail of it
 
 
-def _jumps_back_in_a_figure(prev: Char, c: Char) -> bool:
+def _ends_no_figure(cur: list[Char]) -> bool:
+    """Whether the characters `cur` end with the "N/A" a table's cell holds in place of a figure."""
+    return "".join(c.ch for c in cur[-3:]).upper() == "N/A" and (len(cur) == 3 or cur[-3].space_before)
+
+
+def _jumps_back_in_a_figure(cur: list[Char], c: Char) -> bool:
     """Whether `c`, the start of a figure drawn by another text object, lies wholly left of the
-    end of the figure `prev` ends: the objects were drawn out of order, so the text before
-    and after the jump are cells of their own, not one line read right to left. A currency sign
-    is placed by _currency_slot."""
+    end of the figure, or the "N/A" in place of one, that the characters `cur` end: the objects
+    were drawn out of order, so the text before and after the jump are cells of their own, not
+    one line read right to left. A currency sign is placed by _currency_slot."""
+    prev = cur[-1]
     return (c.run is not None and prev.run is not None and c.run != prev.run
-            and prev.ch[-1:] in FIGURE_END and c.ch[:1] in FIGURE_START
+            and (prev.ch[-1:] in FIGURE_END or _ends_no_figure(cur)) and c.ch[:1] in FIGURE_START
             and not (c.rotated or prev.rotated or c.invisible or prev.invisible)
             and c.x1 <= prev.x0)
 
@@ -542,7 +548,7 @@ def lines_from_chars(chars: list[Char | None], number: int) -> list[Line]:
             flush()
         elif cur and _is_next_cells_sign(cur[-1], c, chars[i + 1] if i + 1 < len(chars) else None):
             flush()  # the sign of the next cell of a table row, see _is_next_cells_sign
-        elif cur and _jumps_back_in_a_figure(cur[-1], c):
+        elif cur and _jumps_back_in_a_figure(cur, c):
             flush()  # a cell drawn before the one on its left, see _jumps_back_in_a_figure
         elif cur and broke and c.x0 < cur[-1].x1 - 0.5:
             flush()  # a real break: the text went back left
