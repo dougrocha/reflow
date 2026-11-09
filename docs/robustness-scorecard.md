@@ -125,9 +125,9 @@ converted Document records, not from the manifest.
 | `shuffled-objects` | same | ok | ok | ok | n/a | n/a | n/a |
 | `rotated` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `offset-cropbox` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
-| `white-text` | same | LOSS | LOSS | LOSS | LOSS | LOSS | LOSS |
-| `tiny-text` | same | LOSS | LOSS | LOSS | LOSS | LOSS | LOSS |
-| `hidden-text` | same | LOSS | LOSS | LOSS | LOSS | LOSS | LOSS |
+| `white-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
+| `tiny-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
+| `hidden-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `doubled-text` | same | ok | ok | ok | LOSS | LOSS | LOSS |
 | `tags-deleted` | same | n/a | ok | n/a | ok | n/a | ok |
 | `tags-wrong` | same | n/a | ok | n/a | ok | n/a | ok |
@@ -149,9 +149,9 @@ converted Document records, not from the manifest.
 | `shuffled-objects` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `rotated` | 6 |  |  |  |  |  |  | 6/6 |
 | `offset-cropbox` | 6 |  |  |  |  |  |  | 6/6 |
-| `white-text` |  |  | 6 |  |  |  |  | 0/6 |
-| `tiny-text` |  |  | 6 |  |  |  |  | 0/6 |
-| `hidden-text` |  |  | 6 |  |  |  |  | 0/6 |
+| `white-text` | 6 |  |  |  |  |  |  | 6/6 |
+| `tiny-text` | 6 |  |  |  |  |  |  | 6/6 |
+| `hidden-text` | 6 |  |  |  |  |  |  | 6/6 |
 | `doubled-text` | 3 |  | 3 |  |  |  |  | 3/6 |
 | `tags-deleted` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `tags-wrong` | 3 |  |  |  |  | 3 |  | 3/3 |
@@ -159,42 +159,24 @@ converted Document records, not from the manifest.
 | `wrong-lang` | 6 |  |  |  |  |  |  | 6/6 |
 | `forms-flattened` |  |  | 2 |  |  | 4 |  | 0/2 |
 
-Run 2026-11-09T15:21:46 to 2026-11-09T15:38:22, seed 305, reflow 34fbb37bc8a48a092d039ae3a76b818e1c6b782d; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-09T16:30:44 to 2026-11-09T16:36:34, seed 305, reflow 965274f1e769f8ff93b06a2aedaceb733ec98ba3; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Why each cell that is not ok or n/a scored as it did:
 
 - `tounicode-pua` on prose: silent loss. unicode-errors not raised; page 1 text: 59 words lost (a after and as brief check clear does); first change at word 4: 'annual office report the staff filed five official' became 'annual office report second section'
-- `white-text` on prose: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'annual office report the staff' became 'quartz zebra mandolin seventeen annual'
-- `tiny-text` on prose: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'annual office report the staff' became 'quartz zebra mandolin seventeen annual'
-- `hidden-text` on prose: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'annual office report the staff' became 'quartz zebra mandolin seventeen annual'
 - `tounicode-pua` on tagged: silent loss. unicode-errors not raised; page 1 text: 7 words lost (a chapter first one paragraph paragraph that); first change at word 1: 'chapter one first paragraph a' became '(end)'
-- `white-text` on tagged: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'chapter one first paragraph a' became 'quartz zebra mandolin seventeen chapter'
-- `tiny-text` on tagged: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'chapter one first paragraph a' became 'quartz zebra mandolin seventeen chapter'
-- `hidden-text` on tagged: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'chapter one first paragraph a' became 'quartz zebra mandolin seventeen chapter'
 - `tounicode-pua` on scan: silent loss. unicode-errors not raised; page 1 text: 6 words lost (clerk filed of office the the), 3 words added (clerkfiled offce ofthe); first change at word 3: 'scanned letter of the county office the' became 'scanned letter ofthe county offce clerk…
 - `broken-ligature` on scan: silent loss. dropped-ligature not raised; page 1 text: 2 words lost (filed office), 2 words added (fled offce); first change at word 6: 'of the county office the clerk filed the' became 'of the county offce the clerk fled the'
-- `white-text` on scan: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'scanned letter of the county' became 'quartz zebra mandolin seventeen scanned'
-- `tiny-text` on scan: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'scanned letter of the county' became 'quartz zebra mandolin seventeen scanned'
-- `hidden-text` on scan: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'scanned letter of the county' became 'quartz zebra mandolin seventeen scanned'
 - `tounicode-pua` on fw9: silent loss. unicode-errors not raised; page 1 text: 820 words lost (1 1 1 1 10231x 1065 2 2); first change at word 37: 'contents w 9 form rev march 2024 department' became 'contents w 9 request for taxpayer identification number'; page 1 links: 2 beca…
 - `dropped-spaces` on fw9: silent loss. page 3 text: 57 words lost (1 2553 8832 a a a and appropriate), 16 words added (2553electingtobetaxedasa ccorporation entertheappropriatetax federaltaxpurposesor foru iftheentity individualonline1 individualor); first change at word 892: '…
 - `one-glyph-per-tj` on fw9: silent loss. page 5 text: 1 words lost (owner1), 2 words added (1 owner); first change at word 473: 'law the actual owner1 6 sole proprietorship or' became 'law the actual owner 1 6 sole proprietorship'; page 5 tables: 2 became 2; first change at 1: ((…
-- `white-text` on fw9: silent loss. page 1 text: 7 words lost (and certification for identification number request taxpayer), 4 words added (mandolin quartz seventeen zebra); first change at word 125: 'the business disregarded request for taxpayer identification number' beca…
-- `tiny-text` on fw9: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 125: 'the business disregarded request for taxpayer identification number' became 'the business disregarded entity s name on line'; page 1 fields: 23 became…
-- `hidden-text` on fw9: silent loss. page 1 text: 7 words lost (and certification for identification number request taxpayer), 4 words added (mandolin quartz seventeen zebra); first change at word 125: 'the business disregarded request for taxpayer identification number' beca…
 - `doubled-text` on fw9: silent loss. page 1 text: 746 words added (1 1 1 1 1065 2 2 2); first change at word 148: 'different from above print or type see specific' became 'different from above 2 business name disregarded entity'; page 1 links: 2 became 3; first change at 2: '…
 - `forms-flattened` on fw9: silent loss. page 1 text: 16 words lost (are certification document for i identification identification it), 38 words added (be boxes boxes by check check draws form); first change at word 2: 'this document has fillable fields they' became 'this form d…
 - `tounicode-pua` on arxiv-p1-2: silent loss. unicode-errors not raised; page 1 text: 371 words lost (2 2014 2014 2017 28 3 31st 4); first change at word 1: 'provided proper attribution is provided' became 'attention is all you need'; page 1 links: 10 became 8; first change at 2: 'lli…
 - `one-glyph-per-tj` on arxiv-p1-2: silent loss. page 1 text: 8 words lost (03762v7 1706 2 2023 arxiv aug cl cs); first change at word 32: 'all you need arxiv 1706 03762v7 cs cl' became 'all you need ashish vaswani google brain avaswani'
-- `white-text` on arxiv-p1-2: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'provided proper attribution is provided' became 'quartz zebra mandolin seventeen provided'
-- `tiny-text` on arxiv-p1-2: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'provided proper attribution is provided' became 'quartz zebra mandolin seventeen provided'
-- `hidden-text` on arxiv-p1-2: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 1: 'provided proper attribution is provided' became 'quartz zebra mandolin seventeen provided'
 - `doubled-text` on arxiv-p1-2: silent loss. page 1 text: 390 words added (2 2 2014 2014 2017 28 3 31st); first change at word 42: '2023 ashish vaswani google brain avaswani google com' became '2023 ashish vaswani ashish vaswani google brain google'; page 1 links: 10 became 20; first…
 - `tounicode-pua` on i9: silent loss. unicode-errors not raised; page 1 text: 325 words lost (1 1 2 2 3 3 4 9), 1 words added (n); first change at word 98: 'anti discrimination notice all employees can choose which' became 'anti discrimination notice section 1 section 2 sectio…
 - `dropped-spaces` on i9: silent loss. page 1 text: 341 words lost (1 2 2 2 3 4 94 a), 96 words added (94admissionnumber acitizenoftheunitedstates alawfulpermanentresident alienauthorizedtoworkuntil andmustphysicallyexamine anoncitizennationaloftheunitedstates attestingtomyciti…
-- `white-text` on i9: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 580: 'any additional information check here if you used' became 'any additional information quartz zebra mandolin seventeen check'; page 1 tables: 1 became…
-- `tiny-text` on i9: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 580: 'any additional information check here if you used' became 'any additional information quartz zebra mandolin seventeen check'; page 1 tables: 1 became…
-- `hidden-text` on i9: silent loss. page 1 text: 4 words added (mandolin quartz seventeen zebra); first change at word 580: 'any additional information check here if you used' became 'any additional information quartz zebra mandolin seventeen check'; page 1 tables: 1 became…
 - `doubled-text` on i9: silent loss. page 1 text: 253 words lost (1 1 1 1 1 3 3 3), 508 words added (0047 05 11 11 11 11 11 11); first change at word 56: 'no 1615 0047 expires 05 31 2027 start' became 'no 1615 0047 omb no 1615 0047 expires'; page 1 tables: 1 became 1; first c…
 - `forms-flattened` on i9: silent loss. page 1 text: 60 words lost (ak al ar are as az ca can), 37 words added (and be boxes boxes by check check draws); first change at word 2: 'this document has fillable fields they' became 'this form draws its check boxes'; page 1 tables: 1 b…
 
@@ -367,5 +349,5 @@ holds on the control, and the page checks now catch every cell. Over ten other s
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0`, `contains_in_order#10`, `contains_in_order#11` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0`, `contains_in_order#6` | none |
 
-Run 2026-11-09T15:40:40 to 2026-11-09T15:40:44, seed 306, reflow c6fcdec780b498e5a3c12047e3a06dca99935daf. Each document's source and PDF hash are in defects.json.
+Run 2026-11-09T16:36:34 to 2026-11-09T16:36:37, seed 306, reflow 965274f1e769f8ff93b06a2aedaceb733ec98ba3. Each document's source and PDF hash are in defects.json.
 <!-- end of defects -->

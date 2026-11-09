@@ -396,6 +396,7 @@ def test_a_spread_run_makes_its_line_judged_glyph_by_glyph():
 def test_ocr_run_boxes_do_not_add_spaces_inside_words(tmp_path):
     # OCR can position a word's letters in separate invisible runs with inaccurate gaps.
     assert line_texts(_raw_pdf(tmp_path, [
+        "72 701 25 1.5 re f",   # the scan's ink the words were read from
         "BT 3 Tr /F1 6.5 Tf 72 700 Td (B) Tj ET",
         "BT 3 Tr /F1 6.5 Tf 77.3755 700 Td (ecause) Tj ET"])) == ["Because"]
 
@@ -433,22 +434,152 @@ def test_a_page_of_only_tiny_text_keeps_it(tmp_path):
     assert "".join(line_texts(path)).replace(" ", "") == "501"
 
 
-def test_ocr_text_layer_in_render_mode_3_is_kept(tmp_path):
-    # A scan's OCR layer is invisible (render mode 3) and is the only text on the page.
+def test_ocr_text_layer_over_an_image_that_shows_nothing_is_kept(tmp_path):
+    # A scan's OCR layer is invisible (render mode 3) and is the only text on the page: when its
+    # image renders as nothing (one pdfium cannot draw), the layer stays.
+    path = _raw_pdf(tmp_path, ["q 612 0 0 792 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \xff EI Q",
+                               "BT 3 Tr /F1 10 Tf 72 700 Td (Scanned page text) Tj ET"])
+    assert line_texts(path) == ["Scanned page text"]
+
+
+def test_invisible_text_on_a_page_that_shows_nothing_is_kept(tmp_path):
+    # An OCR layer kept without its image is all such a page has (see _unseen).
     path = _raw_pdf(tmp_path, ["BT 3 Tr /F1 10 Tf 72 700 Td (Scanned page text) Tj ET"])
     assert line_texts(path) == ["Scanned page text"]
 
 
-def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
-    # Only size-invisible glyphs are dropped; render mode alone is not evidence.
+def test_a_dot_of_ink_keeps_only_the_invisible_word_over_it(tmp_path):
+    # Each word is judged on its own: a mark under "Quartz" does not vouch for the rest.
     path = _raw_pdf(tmp_path, [
         "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "74 602 1 1 re f",
+        "BT 3 Tr /F1 10 Tf 72 600 Td (Quartz zebra mandolin) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible", "Quartz"]
+
+
+def _table_cells(path):
+    from reflow.extract.tables.ruled import find_tables
+
+    [table] = find_tables(path, [1])[1]
+    return [c for row in table.rows for c in row if c]
+
+
+_GRID = " ".join(f"{x} 500 m {x} 600 l S" for x in (100, 250, 400)) + " " + \
+    " ".join(f"100 {y} m 400 {y} l S" for y in (500, 550, 600))
+
+
+def test_a_ruled_table_keeps_a_visible_letter_where_a_hidden_one_starts(tmp_path):
+    path = _raw_pdf(tmp_path, [
+        _GRID, "BT /F1 10 Tf 110 570 Td (Name) Tj ET", "BT /F1 10 Tf 260 570 Td (Value) Tj ET",
+        "BT /F1 10 Tf 110 520 Td (Alpha) Tj ET", "BT /F1 10 Tf 260 520 Td (Beta) Tj ET",
+        "BT /F1 0.5 Tf 110 520 Td (Quartz) Tj ET"])
+    assert "Alpha" in _table_cells(path)
+
+
+def test_a_ruled_table_leaves_out_hidden_text_under_an_inherited_media_box(tmp_path):
+    path = _raw_pdf(tmp_path, [
+        _GRID, "BT /F1 10 Tf 110 570 Td (Name) Tj ET", "BT /F1 10 Tf 260 570 Td (Value) Tj ET",
+        "BT /F1 10 Tf 110 520 Td (Alpha) Tj ET", "BT /F1 10 Tf 260 520 Td (Beta) Tj ET",
+        "BT 3 Tr /F1 10 Tf 300 520 Td (Quartz) Tj ET"])
+    for rotate in (0, 90, 180, 270):
+        with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+            page = pdf.pages[0].obj
+            if "/MediaBox" in page:
+                del page["/MediaBox"]
+            pdf.Root.Pages.MediaBox = pikepdf.Array([20, 30, 632, 822])
+            page.CropBox = pikepdf.Array([20, 30, 600, 780])
+            page.Rotate = rotate
+            pdf.save(path)
+        cells = {"".join(sorted(c)) for c in _table_cells(path)}   # pdfplumber reads 180° backwards
+        assert cells == {"".join(sorted(w)) for w in ("Name", "Value", "Alpha", "Beta")}, rotate
+
+
+def test_a_narrow_white_glyph_on_a_blank_spot_is_dropped(tmp_path):
+    path = _raw_pdf(tmp_path, ["BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+                               "BT 1 1 1 rg /F1 2 Tf 72 600 Td (i) Tj ET"])
+    assert line_texts(path) == ["Visible"]
+
+
+def test_a_ruled_table_leaves_out_hidden_text_on_a_turned_page(tmp_path):
+    from reflow.extract.tables.ruled import find_tables
+
+    grid = " ".join(f"{x} 500 m {x} 600 l S" for x in (100, 250, 400)) + " " + \
+        " ".join(f"100 {y} m 400 {y} l S" for y in (500, 550, 600))
+    ops = [grid,
+           "BT /F1 10 Tf 110 570 Td (Name) Tj ET", "BT /F1 10 Tf 260 570 Td (Value) Tj ET",
+           "BT /F1 10 Tf 110 520 Td (Alpha) Tj ET", "BT /F1 10 Tf 260 520 Td (Beta) Tj ET",
+           "BT 3 Tr /F1 10 Tf 300 520 Td (Quartz) Tj ET"]
+    for rotate in (0, 90):
+        path = _raw_pdf(tmp_path, ops)
+        with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+            if rotate:
+                pdf.pages[0].obj.Rotate = rotate
+            pdf.save(path)
+        [table] = find_tables(path, [1])[1]
+        cells = [c for row in table.rows for c in row if c]
+        assert "Beta" in cells and not any("Quartz" in c for c in cells), (rotate, cells)
+
+
+def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
+    # Render mode alone is not evidence: an OCR layer over the scan's ink (here a drawn stroke
+    # under the words) is the page's text.
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "72 683 50 1.5 re f",
         "BT 3 Tr /F1 10 Tf 72 680 Td (Hidden OCR) Tj ET",
     ])
     assert sorted(line_texts(path)) == ["Hidden OCR", "Visible"]
     [page] = extract_pages(path)
     assert {line.text: line.ocr for line in page.lines} == {"Hidden OCR": True,
                                                          "Visible": False}
+
+
+def test_invisible_text_over_nothing_is_dropped(tmp_path):
+    # #321: a line in render mode 3 on a blank spot of a page that shows other things is text no
+    # reader sees (a hidden instruction), not an OCR layer.
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "BT 3 Tr /F1 10 Tf 72 600 Td (Quartz zebra mandolin) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible"]
+
+
+def test_white_text_on_white_is_dropped_and_on_a_dark_fill_kept(tmp_path):
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "BT 1 1 1 rg /F1 10 Tf 72 600 Td (Quartz zebra mandolin) Tj ET",
+        "0.1 0.2 0.5 rg 70 495 120 20 re f",
+        "BT 1 1 1 rg /F1 10 Tf 72 500 Td (Section heading) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible", "Section heading"]
+
+
+def test_text_off_the_page_is_dropped(tmp_path):
+    # Leftover copies outside the crop box (an azblue form's white headings at top -472).
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "BT 1 1 1 rg /F1 10 Tf 72 1200 Td (Off the page) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible"]
+
+
+def test_text_under_a_point_is_dropped_next_to_visible_text(tmp_path):
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "BT /F1 0.5 Tf 72 600 Td (Quartz zebra mandolin) Tj ET",
+    ])
+    assert line_texts(path) == ["Visible"]
+
+
+def test_a_scans_ocr_layer_stays_and_a_hidden_line_on_its_blank_spot_goes(tmp_path):
+    path = make_scan_pdf(tmp_path / "scan.pdf", [[(100, "Scanned letter of the county"),
+                                                  (130, "office the clerk filed")]])
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        pdf.pages[0].contents_add(pdf.make_stream(
+            b"BT 3 Tr /F1 12 Tf 72 400 Td (Quartz zebra mandolin) Tj ET"))
+        pdf.save(path)
+    assert line_texts(path) == ["Scanned letter of the county", "office the clerk filed"]
 
 
 def _rotatable_pdf(tmp_path, name, ops, rotate=0):
