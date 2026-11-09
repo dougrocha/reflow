@@ -206,19 +206,22 @@ def _drop_paragraph(doc: Document, rng: random.Random, pages: frozenset[int]) ->
     return _damage(node.page, _box_of(node), f"dropped {_show(node.text)}")
 
 
+# The documents of inject.DOCS: every check-scored cell there is caught since #330.
+ALL_DOCS = frozenset({"fw9", "resnet", "uscis-i9", "irs-w4-2026", "cdc-antibiotics-trifold"})
+
 DEFECTS: list[Defect] = [
     Defect("drop-table-row", "a body row of a table is gone", _drop_row,
            codes=frozenset({"table-collapsed", "unheld-lines"}),
-           enforced=frozenset({"fw9", "resnet"})),
+           enforced=frozenset({"fw9", "resnet", "uscis-i9"})),
     Defect("demote-heading", "a section heading is published as a paragraph", _demote_heading,
            codes=frozenset({"demoted-heading", "level-disagreement"}),
-           enforced=frozenset({"fw9", "resnet"})),
+           enforced=ALL_DOCS),
     Defect("swap-paragraphs", "two adjacent paragraphs trade places", _swap_paragraphs,
            codes=frozenset({"order-disagreement", "ruled-box-doubt"}),
-           enforced=frozenset({"cdc-antibiotics-trifold"})),
+           enforced=ALL_DOCS),
     Defect("change-number", "one digit of a number is another digit", _change_number,
-           enforced=frozenset({"irs-w4-2026"})),
+           enforced=ALL_DOCS),
     Defect("drop-paragraph", "a paragraph is gone: the defect recall exists to catch",
            _drop_paragraph, codes=frozenset({"empty-transcript"}),
-           enforced=frozenset({"resnet", "uscis-i9", "irs-w4-2026", "cdc-antibiotics-trifold"})),
+           enforced=ALL_DOCS),
 ]
