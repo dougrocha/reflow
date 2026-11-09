@@ -27,6 +27,7 @@ import subprocess
 import tempfile
 from collections.abc import Callable
 from concurrent.futures import Executor
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -144,15 +145,18 @@ def witness_page(working: Path, number: int, langs: tuple[str, ...],
 
 def read_pages(working: Path, pages: dict[int, tuple[str, ...]], *,
                executor: Executor | None = None,
-               read: Callable[[Path, int, tuple[str, ...]], WitnessPage] | None = None
-               ) -> dict[int, WitnessPage]:
+               read: Callable[[Path, int, tuple[str, ...]], WitnessPage] | None = None,
+               lock: AbstractContextManager | None = None) -> dict[int, WitnessPage]:
     """Each page of `pages` (number -> languages) read by `witness_page`: one task per page on
-    `executor` when given, else one after another here; gathered in page order. Every page is
-    in the result, read or with its error. `read` must pickle (a module function or a partial
-    of one) when there is an executor."""
+    `executor` when given (one page too: the pool's workers hold the worker slots and their own
+    pdfium), else one after another here under `lock`, the run's pdfium lock, since the render
+    shares this process's pdfium; gathered in page order. Every page is in the result, read or
+    with its error. `read` must pickle (a module function or a partial of one) when there is an
+    executor."""
     order = sorted(pages)
-    if executor is None or len(order) < 2:
-        return {n: witness_page(working, n, pages[n], read) for n in order}
+    if executor is None:
+        with lock if lock is not None else nullcontext():
+            return {n: witness_page(working, n, pages[n], read) for n in order}
     futures = [executor.submit(witness_page, working, n, pages[n], read) for n in order]
     out: dict[int, WitnessPage] = {}
     for n, future in zip(order, futures, strict=True):

@@ -5,6 +5,8 @@ gets text-disputed; the transcript keeps the layer's text."""
 from __future__ import annotations
 
 import json
+import threading
+from concurrent.futures import Future
 from pathlib import Path
 
 import pikepdf
@@ -14,7 +16,7 @@ from testkit import shifted_pdf, walk_json
 
 from reflow.analyze.confidence import CODES
 from reflow.convert import convert
-from reflow.fontcensus import FontCensus
+from reflow.fontcensus import FontCensus, font_census
 from reflow.ingest import text_trust, witness
 from reflow.ingest.text_trust import CensusChar, LayerLine, compare, judge_page
 from reflow.ingest.witness import WitnessWord
@@ -194,6 +196,70 @@ def test_a_failed_witness_is_unavailable_and_its_model_is_not_kept(tmp_path, mon
     [fact] = _page_facts(out, "text-witness-unavailable")
     assert "OCR failed" in fact["detail"]
     assert summary.model.startswith("built, not kept: the text witness failed on pages [1]")
+
+
+def test_a_witness_that_reads_none_of_the_lines_is_unavailable_and_its_model_is_kept(
+        tmp_path, monkeypatch):
+    def blank(working, number, langs, read=None):   # Tesseract ran and read nothing it trusts
+        return witness.WitnessPage(number)
+    monkeypatch.setattr(witness, "witness_page", blank)
+    monkeypatch.setattr(witness, "available", lambda: True)
+    monkeypatch.setattr(witness, "languages", lambda lang: ("eng",))
+    clean = make_text_pdf(tmp_path / "clean.pdf", PROSE)
+    out = tmp_path / "out"
+    summary = convert(shifted_pdf(clean, tmp_path / "shifted.pdf"), out, page_images=False,
+                      stage_cache=tmp_path / "root")
+    [fact] = _page_facts(out, "text-witness-unavailable")
+    assert text_trust.UNREAD in fact["detail"]
+    assert not _page_facts(out, "text-disputed")
+    assert "not kept" not in summary.model   # the same image reads the same way again
+
+
+@needs_tesseract
+def test_a_sideways_shifted_page_is_never_silently_trusted(tmp_path):
+    clean = make_text_pdf(tmp_path / "clean.pdf", PROSE)
+    damaged = shifted_pdf(clean, tmp_path / "shifted.pdf")
+    with pikepdf.open(damaged, allow_overwriting_input=True) as pdf:
+        pdf.pages[0].Rotate = 90   # its lines now run down the displayed page
+        pdf.save(damaged)
+    out = tmp_path / "out"
+    convert(damaged, out, page_images=False)
+    assert _page_facts(out, "text-disputed") or _page_facts(out, "text-witness-unavailable")
+
+
+def test_a_shifted_font_a_form_xobject_draws_is_remapped(tmp_path):
+    clean = make_text_pdf(tmp_path / "clean.pdf", PROSE)
+    damaged = shifted_pdf(clean, tmp_path / "shifted.pdf")
+    nested = tmp_path / "nested.pdf"
+    with pikepdf.open(damaged) as src, pikepdf.new() as pdf:
+        pdf.add_blank_page(page_size=tuple(float(v) for v in src.pages[0].mediabox[2:]))
+        pdf.pages[0].add_overlay(pdf.copy_foreign(src.pages[0].as_form_xobject()))
+        pdf.save(nested)
+    with pikepdf.open(nested) as pdf:
+        assert "/Font" not in pdf.pages[0].Resources       # its only font is the form's
+        census = font_census(pdf)
+    assert census.remapped_on(1) and not census.not_embedded and not census.no_unicode
+
+
+def test_one_suspect_page_is_read_on_the_pool_and_a_serial_read_holds_the_pdfium_lock(tmp_path):
+    submitted = []
+
+    class Recording:
+        def submit(self, fn, *args):
+            submitted.append(args[1])
+            future = Future()
+            future.set_result(fn(*args))
+            return future
+
+    def read(working, number, langs):
+        return witness.WitnessPage(number, (WitnessWord("held" if lock.locked() else "free",
+                                                        (0, 0, 1, 1), 99.0),))
+    lock = threading.Lock()
+    got = witness.read_pages(tmp_path / "a.pdf", {3: ("eng",)}, executor=Recording(), read=read,
+                             lock=lock)
+    assert submitted == [3] and got[3].words[0].text == "free"
+    got = witness.read_pages(tmp_path / "a.pdf", {3: ("eng",), 1: ("eng",)}, read=read, lock=lock)
+    assert list(got) == [1, 3] and {w.text for p in got.values() for w in p.words} == {"held"}
 
 
 @needs_tesseract
