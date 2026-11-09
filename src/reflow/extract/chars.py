@@ -153,7 +153,7 @@ def read_chars(page: pdfium.PdfPage, glyphs: GlyphNames | None = None,
         font, bold, italic = fonts.lookup(textpage, i, matrix, obj)
         angle = displayed_angle(_char_angle(textpage, i, matrix), rotation)
         return _Run(font, bold, italic, angle, min(angle, 2 * math.pi - angle) > 0.05,
-                    _font_size(textpage, i, matrix), _ink(obj) if obj else 1.0,
+                    font_size(textpage, i, matrix), _ink(obj) if obj else 1.0,
                     bool(obj) and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == 3,
                     _accent(obj) if obj else "")
 
@@ -362,7 +362,7 @@ def _char_angle(textpage, i: int, matrix) -> float:
     return pdfium_c.FPDFText_GetCharAngle(textpage, i) % (2 * math.pi)
 
 
-def _font_size(textpage, i: int, matrix) -> float:
+def font_size(textpage, i: int, matrix) -> float:
     """Font size as rendered. pdfium's FPDFText_GetFontSize ignores the text matrix, so
     PDFs that set `1 Tf` and scale with `Tm` (common in generated reports) all read as
     size 1. Scale by the matrix: size × sqrt(|det|)."""

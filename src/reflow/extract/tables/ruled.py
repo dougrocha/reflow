@@ -20,6 +20,7 @@ import pypdfium2.raw as pdfium_c
 
 from reflow import geometry
 from reflow.extract import pagecontent
+from reflow.extract.chars import font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.grid import find_ruled_tables, wider_rule_groups
 from reflow.extract.redraws import Redraws
@@ -233,13 +234,14 @@ def _redrawn(text: pdfium.PdfTextPage) -> dict[int, tuple[float, float]]:
     """The glyphs pdfium gives again in place (reflow.extract.redraws), by textpage index, with
     the centre of each glyph's box."""
     raw, redraws, found = text.raw, Redraws(), {}
+    matrix = pdfium_c.FS_MATRIX()
     for i in range(text.count_chars()):
         ch = chr(pdfium_c.FPDFText_GetUnicode(raw, i))
         if ch.isspace():
             continue
         obj = pdfium_c.FPDFText_GetTextObject(raw, i)
         box = text.get_charbox(i)
-        if redraws.seen(ch, box, pdfium_c.FPDFText_GetFontSize(raw, i),
+        if redraws.seen(ch, box, font_size(raw, i, matrix),
                         ctypes.addressof(obj.contents) if obj else None):
             found[i] = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
     return found

@@ -84,10 +84,9 @@ class PlumberPage:
         drawn: dict[str, list[tuple[int, BBox]]] = {kind: [] for kind in GRAPHIC_KINDS}
         plain: list[dict] | None = [] if words else None
         total = 0
-        # A glyph drawn again in place is read once (reflow.extract.redraws): once on the page,
-        # and once in its marked content, so an artifact copy drawn first keeps the tagged one.
-        redraws = Redraws()
-        tagged: defaultdict[int, Redraws] = defaultdict(Redraws)
+        # A glyph drawn again in place is read once (reflow.extract.redraws): once on the page
+        # and once among the tagged glyphs, so an artifact copy drawn first keeps the tagged one.
+        redraws, tagged = Redraws(), Redraws()
         for obj in _leaves(page.layout._objs):
             kind = _KINDS.get(type(obj).__name__)
             if kind is None:
@@ -105,7 +104,7 @@ class PlumberPage:
                                       "bottom": bottom, "doctop": top, "upright": obj.upright,
                                       "size": size})
                 mcid = resolve_all(getattr(obj, "mcid", None))
-                if mcid is not None and not tagged[mcid].seen(text, box, size or 0.0):
+                if mcid is not None and not tagged.seen(text, box, size or 0.0):
                     chars[mcid].append((text, x0, top, x1, bottom, size or 0.0))
             else:
                 mcid = resolve_all(getattr(obj, "mcid", None))
