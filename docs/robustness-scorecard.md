@@ -156,7 +156,7 @@ converted Document records, not from the manifest.
 | `wrong-lang` | 4 |  | 2 |  |  |  |  | 4/6 |
 | `forms-flattened` |  |  | 2 |  |  | 4 |  | 0/2 |
 
-Run 2026-11-09T14:03:02 to 2026-11-09T14:13:27, seed 305, reflow 64b6503280a72114cd00687979595fe7af9796ca (src edited); pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-09T14:29:11 to 2026-11-09T14:37:42, seed 305, reflow 468efbb9f0c77c440dda2d742ecaa91b6a644532; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Why each cell that is not ok or n/a scored as it did:
 
@@ -370,5 +370,5 @@ trifold, is an `order-disagreement` the page already carried.
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0` | none |
 
-Run 2026-11-09T14:06:04 to 2026-11-09T14:06:15, seed 306, reflow 5b75ee4e1a3aefc2f7e1868b41a20b2557602cc4. Each document's source and PDF hash are in defects.json.
+Run 2026-11-09T14:37:42 to 2026-11-09T14:37:51, seed 306, reflow 468efbb9f0c77c440dda2d742ecaa91b6a644532. Each document's source and PDF hash are in defects.json.
 <!-- end of defects -->
