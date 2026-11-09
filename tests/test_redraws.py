@@ -64,20 +64,48 @@ def test_narrow_letters_side_by_side_are_not_redraws():
     assert not seen.seen("l", (10, 25, 12.2, 35), 10, run=2)     # the next line
 
 
-def test_an_artifact_copy_drawn_first_keeps_the_tagged_text(tmp_path):
+def _one_page(path: Path, content: bytes) -> Path:
     pdf = pikepdf.new()
     page = pdf.add_blank_page(page_size=(612, 792))
     page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=pdf.make_indirect(
         pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1,
                            BaseFont=pikepdf.Name.Helvetica))))
-    line = b"BT /F1 12 Tf 72 700 Td (Heading) Tj ET"
-    page.Contents = pdf.make_stream(b"/Artifact BMC " + line + b" EMC /H1 <</MCID 0>> BDC "
-                                    + line + b" EMC")
-    pdf.save(tmp_path / "artifact-first.pdf")
-    with pdfplumber.open(tmp_path / "artifact-first.pdf") as plumber:
-        content = PlumberPage.from_page(plumber.pages[0], words=True)
+    page.Contents = pdf.make_stream(content)
+    pdf.save(path)
+    return path
+
+
+HEADING = b"BT /F1 12 Tf 72 700 Td (Heading) Tj ET"
+
+
+def _content(path: Path) -> PlumberPage:
+    with pdfplumber.open(path) as plumber:
+        return PlumberPage.from_page(plumber.pages[0], words=True)
+
+
+def test_an_artifact_copy_drawn_first_keeps_the_tagged_text(tmp_path):
+    content = _content(_one_page(tmp_path / "artifact-first.pdf", b"/Artifact BMC " + HEADING
+                                 + b" EMC /H1 <</MCID 0>> BDC " + HEADING + b" EMC"))
     assert content.summary([0])[1] == "Heading"
     assert [w[0] for w in content.words] == ["Heading"]
+
+
+def test_a_copy_tagged_with_another_mcid_reads_once(tmp_path):
+    content = _content(_one_page(tmp_path / "two-mcids.pdf", b"/H1 <</MCID 0>> BDC " + HEADING
+                                 + b" EMC /H1 <</MCID 1>> BDC " + HEADING + b" EMC"))
+    assert content.summary([0, 1])[1] == "Heading"
+
+
+def test_a_redraw_scaled_by_the_text_matrix_is_found(tmp_path):
+    """`1 Tf` scaled to 12 pt by `Tm`: the shift allowed is a share of the size as drawn. Three
+    lines, then the three again, so pdfium does not drop the copies itself."""
+    from reflow.extract.tables.ruled import _redrawn
+
+    line = b"BT /F1 1 Tf 12 0 0 12 %s %d Tm (layer) Tj ET"
+    lines = [line % (x, 700 - 20 * k) for x in (b"72", b"72.3") for k in range(3)]
+    path = _one_page(tmp_path / "scaled.pdf", b" ".join(lines))
+    with pdfium.PdfDocument(path) as doc:
+        assert len(_redrawn(doc[0].get_textpage())) == 3 * len("layer")
 
 
 def test_a_ruled_table_with_open_sides_drawn_twice_reads_once(tmp_path):
