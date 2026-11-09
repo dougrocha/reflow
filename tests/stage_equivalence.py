@@ -54,24 +54,28 @@ class Stage(enum.Enum):
     OCR = "ocr"
     EXTRACT = "extract"
     PAGES = "pages"
+    WITNESS = "witness"   # the text witness (reflow.ingest.witness): OCR of a suspect page
     MODEL = "model"   # the finished model (reflow.saved): a hit reads no other stage
 
     @property
     def upstream(self) -> frozenset[Stage]:
         """The stages whose artifact this one reads (its key holds their bytes): an edit to this
         stage must leave them hits. Extraction and the page reads both read the OCR'd working
-        copy and not each other; the model is built from all four."""
+        copy and not each other; the witness reads the copy before OCR; the model is built from
+        all of them."""
         return {Stage.INGEST: frozenset(), Stage.OCR: frozenset({Stage.INGEST}),
+                Stage.WITNESS: frozenset({Stage.INGEST}),
                 Stage.EXTRACT: frozenset({Stage.INGEST, Stage.OCR}),
                 Stage.PAGES: frozenset({Stage.INGEST, Stage.OCR}),
                 Stage.MODEL: READING}[self]
 
 
-READING = frozenset({Stage.INGEST, Stage.OCR, Stage.EXTRACT, Stage.PAGES})   # read the PDF
+READING = frozenset({Stage.INGEST, Stage.OCR, Stage.EXTRACT, Stage.PAGES, Stage.WITNESS})   # read the PDF
 # The kind folders stagecache writes, by stage. A kind not here fails the check: a new stage
 # must say which stage it is.
 KINDS = {"ingest": Stage.INGEST, "ocr": Stage.OCR, "extract": Stage.EXTRACT,
-         "pages": Stage.PAGES, "pages-words": Stage.PAGES, "model": Stage.MODEL}
+         "pages": Stage.PAGES, "pages-words": Stage.PAGES, "witness": Stage.WITNESS,
+         "model": Stage.MODEL}
 # The module an invalidation case edits: the stage's entry module, which its key always holds.
 EDITED_MODULE = {stage: SRC.joinpath(*stagecache.STAGES[stage.value][0].split(".")).with_suffix(".py")
                  for stage in Stage}

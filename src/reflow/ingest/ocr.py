@@ -21,7 +21,6 @@ from __future__ import annotations
 import hashlib
 import importlib
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -33,7 +32,8 @@ from typing import Literal, Protocol
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.identity import file_sha256, program_output
+from reflow.identity import program_output
+from reflow.tessdata import data_digest
 from reflow.pdfobjects import INVISIBLE, iter_objects, layer_words, to_top_left
 import reflow.ingest.ocr_trust as ocr_trust
 from reflow.model import (FACT_OCR_MISSING, FACT_OCR_PAGE, BBox, Document, Fact, PageKind,
@@ -480,43 +480,16 @@ class OcrmypdfRunner:
                 from error
 
 
-def _tessdata(prefix: str | None) -> Path | None:
-    """The directory tesseract reads its models and configs from: TESSDATA_PREFIX when set
-    (tesseract 4 and later read the models straight from it), else the one `tesseract
-    --list-langs` names."""
-    if prefix:
-        return Path(prefix) if Path(prefix).is_dir() else None
-    listed = program_output("tesseract", "--list-langs") or ""
-    found = re.search(r'languages in "([^"]+)"', listed)
-    return Path(found.group(1)) if found and Path(found.group(1)).is_dir() else None
-
-
 def ocr_environment(langs: tuple[str, ...]) -> str | None:
-    """A digest of the OCR engine's data: the tessdata directory and TESSDATA_PREFIX, each
-    language's traineddata, every file in configs/ and tessconfigs/ (the output configs OCRmyPDF
-    asks tesseract for), and the Ghostscript version OCRmyPDF may rasterize with. None when the
-    directory or a language's model can't be found."""
-    prefix = os.environ.get("TESSDATA_PREFIX")
-    data = _tessdata(prefix)
-    if data is None:
+    """A digest of the OCR engine's data (reflow.tessdata.data_digest: the tessdata directory
+    and TESSDATA_PREFIX, each language's traineddata, every file in configs/ and tessconfigs/,
+    the output configs OCRmyPDF asks tesseract for), and the Ghostscript version OCRmyPDF may
+    rasterize with. None when the directory or a language's model can't be found."""
+    digest = data_digest(langs)
+    if digest is None:
         return None
-    h = hashlib.sha256(f"prefix={prefix};dir={data.resolve()}".encode())
-
-    def add(path: Path) -> None:
-        h.update(f";{path.relative_to(data)}=".encode())
-        h.update(file_sha256(path).encode())
-    for lang in langs:
-        model = data / f"{lang}.traineddata"
-        if not model.is_file():
-            return None
-        add(model)
-    for sub in ("configs", "tessconfigs"):
-        if (data / sub).is_dir():
-            for path in sorted(p for p in (data / sub).iterdir() if p.is_file()):
-                add(path)
     gs = (program_output("gs", "--version") or "absent").strip()
-    h.update(f";gs={gs}".encode())
-    return h.hexdigest()
+    return hashlib.sha256(f"{digest};gs={gs}".encode()).hexdigest()
 
 
 def make_runner(name: str) -> Runner | None:

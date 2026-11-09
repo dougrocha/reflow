@@ -70,6 +70,12 @@ CODES: dict[str, CodeSpec] = {
     # the OCR plan: a page image band with ink and no text that was not read
     "ocr-band-missing": CodeSpec("Part of the page image holds text that was not read", 0.0,
                                  "warning", "page"),
+    # the text-trust preflight (ingest.text_trust, the only writer): weight 0, so no node drops
+    # under its threshold and the calibration budgets don't move; page trust is read from these
+    "text-disputed": CodeSpec("OCR of the page reads other words than its text layer", 0.0,
+                              "warning", "page"),
+    "text-witness-unavailable": CodeSpec("Text layer looks wrong and could not be checked by OCR",
+                                         0.0, "warning", "page"),
     # the page scan
     "scan-noisy": CodeSpec("Page image is too grainy to find pictures; check for missing figures",
                            0.0, "warning", "page"),
