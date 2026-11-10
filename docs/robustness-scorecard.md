@@ -128,7 +128,7 @@ converted Document records, not from the manifest.
 | `white-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `tiny-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `hidden-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
-| `doubled-text` | same | ok | ok | ok | LOSS | LOSS | LOSS |
+| `doubled-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `tags-deleted` | same | n/a | ok | n/a | ok | n/a | ok |
 | `tags-wrong` | same | n/a | ok | n/a | ok | n/a | ok |
 | `all-artifact` | same | ok | ok | ok | ok | ok | ok |
@@ -152,14 +152,14 @@ converted Document records, not from the manifest.
 | `white-text` | 6 |  |  |  |  |  |  | 6/6 |
 | `tiny-text` | 6 |  |  |  |  |  |  | 6/6 |
 | `hidden-text` | 6 |  |  |  |  |  |  | 6/6 |
-| `doubled-text` | 3 |  | 3 |  |  |  |  | 3/6 |
+| `doubled-text` | 6 |  |  |  |  |  |  | 6/6 |
 | `tags-deleted` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `tags-wrong` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `all-artifact` | 6 |  |  |  |  |  |  | 6/6 |
 | `wrong-lang` | 6 |  |  |  |  |  |  | 6/6 |
 | `forms-flattened` |  |  | 2 |  |  | 4 |  | 0/2 |
 
-Run 2026-11-09T16:30:44 to 2026-11-09T16:36:34, seed 305, reflow 965274f1e769f8ff93b06a2aedaceb733ec98ba3; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-09T17:03:32 to 2026-11-09T17:09:24, seed 305, reflow d9153001e814eab792b0c6530b31fdb6f66686b8; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Why each cell that is not ok or n/a scored as it did:
 
@@ -170,14 +170,11 @@ Why each cell that is not ok or n/a scored as it did:
 - `tounicode-pua` on fw9: silent loss. unicode-errors not raised; page 1 text: 820 words lost (1 1 1 1 10231x 1065 2 2); first change at word 37: 'contents w 9 form rev march 2024 department' became 'contents w 9 request for taxpayer identification number'; page 1 links: 2 beca…
 - `dropped-spaces` on fw9: silent loss. page 3 text: 57 words lost (1 2553 8832 a a a and appropriate), 16 words added (2553electingtobetaxedasa ccorporation entertheappropriatetax federaltaxpurposesor foru iftheentity individualonline1 individualor); first change at word 892: '…
 - `one-glyph-per-tj` on fw9: silent loss. page 5 text: 1 words lost (owner1), 2 words added (1 owner); first change at word 473: 'law the actual owner1 6 sole proprietorship or' became 'law the actual owner 1 6 sole proprietorship'; page 5 tables: 2 became 2; first change at 1: ((…
-- `doubled-text` on fw9: silent loss. page 1 text: 746 words added (1 1 1 1 1065 2 2 2); first change at word 148: 'different from above print or type see specific' became 'different from above 2 business name disregarded entity'; page 1 links: 2 became 3; first change at 2: '…
 - `forms-flattened` on fw9: silent loss. page 1 text: 16 words lost (are certification document for i identification identification it), 38 words added (be boxes boxes by check check draws form); first change at word 2: 'this document has fillable fields they' became 'this form d…
 - `tounicode-pua` on arxiv-p1-2: silent loss. unicode-errors not raised; page 1 text: 371 words lost (2 2014 2014 2017 28 3 31st 4); first change at word 1: 'provided proper attribution is provided' became 'attention is all you need'; page 1 links: 10 became 8; first change at 2: 'lli…
 - `one-glyph-per-tj` on arxiv-p1-2: silent loss. page 1 text: 8 words lost (03762v7 1706 2 2023 arxiv aug cl cs); first change at word 32: 'all you need arxiv 1706 03762v7 cs cl' became 'all you need ashish vaswani google brain avaswani'
-- `doubled-text` on arxiv-p1-2: silent loss. page 1 text: 390 words added (2 2 2014 2014 2017 28 3 31st); first change at word 42: '2023 ashish vaswani google brain avaswani google com' became '2023 ashish vaswani ashish vaswani google brain google'; page 1 links: 10 became 20; first…
 - `tounicode-pua` on i9: silent loss. unicode-errors not raised; page 1 text: 325 words lost (1 1 2 2 3 3 4 9), 1 words added (n); first change at word 98: 'anti discrimination notice all employees can choose which' became 'anti discrimination notice section 1 section 2 sectio…
 - `dropped-spaces` on i9: silent loss. page 1 text: 341 words lost (1 2 2 2 3 4 94 a), 96 words added (94admissionnumber acitizenoftheunitedstates alawfulpermanentresident alienauthorizedtoworkuntil andmustphysicallyexamine anoncitizennationaloftheunitedstates attestingtomyciti…
-- `doubled-text` on i9: silent loss. page 1 text: 253 words lost (1 1 1 1 1 3 3 3), 508 words added (0047 05 11 11 11 11 11 11); first change at word 56: 'no 1615 0047 expires 05 31 2027 start' became 'no 1615 0047 omb no 1615 0047 expires'; page 1 tables: 1 became 1; first c…
 - `forms-flattened` on i9: silent loss. page 1 text: 60 words lost (ak al ar are as az ca can), 37 words added (and be boxes boxes by check check draws); first change at word 2: 'this document has fillable fields they' became 'this form draws its check boxes'; page 1 tables: 1 b…
 
 Unsupported preconditions:
@@ -231,7 +228,7 @@ Unsupported preconditions:
 | `safedocs-4516169` | ABBYY | tounicode-shifted | inventory | prior 44, text-disputed 3, title 1, title-suspect 1, unicode-errors 32 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Ukrainian reads as Latin Extended and IPA letters ('ȱɧɮɨɪɦɚɰɿɹ…') |
 | `paper-capture-naca-ocr` | Acrobat Paper Capture | - | inventory | aligned-table 1, alt-missing 13, decorative-guessed 1, heading-from-ink 3, ocr-doubtful 228, ocr-image-text 442, ocr-in-picture 6, ocr-mark-lost 16, ocr-suggestion 6, ocr-words-omitted 9, prior 746, soft-columns 284, title 1, title-suspect 1, unread-handwriting 3, unread-text 19 | a scan under an Acrobat 9 Paper Capture OCR layer (HiddenHorzOCR font) that misreads words ('Tirne', 'rnile', '6'17 #i 5' on page 1); 436 bytes before %PDF- |
 | `apl-cdc-hepb-arabic` | Adobe PDF Library | tounicode-pua | inventory | alt-missing 4, level-disagreement 1, link 3, order-disagreement 1, prior 76, role-agreement 15, role-disagreement 6, tag-alt 1, title 1, unicode-errors 11 | Arabic text layer: page 1 reads 25 U+FFFD and lam-alef ligatures out of order ('االلتهاب' for 'الالتهاب'); lines come out shuffled |
-| `azblue-hca-nondiscrim-multilang` | Adobe PDF Library | tounicode-shifted | inventory | link 9, order-disagreement 1, prior 95, role-agreement 63, role-disagreement 4, soft-columns 17, tag-heading 1, title 1, unfinished-sentence 1, unicode-errors 6 | p3 Navajo tagline in a legacy Navajo font reads 'Bilag1ana bizaad doo bee y1n7[ti’' for 'Bilagáana bizaad doo bee yáníłti’' (1=á, 7=í, [=ł); Hindi, Gujarati and Khmer lose vowel signs (#124) |
+| `azblue-hca-nondiscrim-multilang` | Adobe PDF Library | tounicode-shifted | inventory | link 9, order-disagreement 1, prior 96, role-agreement 64, role-disagreement 4, soft-columns 17, tag-heading 1, title 1, unfinished-sentence 1, unicode-errors 6 | p3 Navajo tagline in a legacy Navajo font reads 'Bilag1ana bizaad doo bee y1n7[ti’' for 'Bilagáana bizaad doo bee yáníłti’' (1=á, 7=í, [=ł); Hindi, Gujarati and Khmer lose vowel signs (#124) |
 | `pdfjs-issue15910` | Amyuni | tounicode-shifted | inventory | prior 5, title 1 | an Arial TrueType font with no /ToUnicode and no /Encoding: 'Allgäu Käferhofen' reads 'Allg‰u K‰ferhofen' |
 | `safedocs-7122050` | Canva | tounicode-shifted | inventory | alt-missing 8, prior 48, text-disputed 2, title 1, unicode-errors 20 | a Canva flyer distilled by Acrobat Distiller 19, fonts with no /ToUnicode: 'LEASE' and 'HOMESTEAD VILLAGE' read as '1*&8*' and 'Bka)…' with control characters; one line reads correctly |
 | `ms-print-claim-form-booklet` | Microsoft Print to PDF | rasterized | inventory | alt-missing 13, decorative-guessed 1, ocr-doubtful 91, ocr-grades-unmatched 2, ocr-image-text 161, ocr-in-picture 5, ocr-page 8, ocr-words-omitted 7, prior 329, soft-columns 52, struck-word-unread 7, title 1, title-suspect 1, tracked-change-unplaced 2, unread-handwriting 2, unread-signature 2, unread-text 16 | Microsoft Print to PDF wrote all 8 pages as images with no text layer at all (pdfium reads 0 characters) |
@@ -349,5 +346,5 @@ holds on the control, and the page checks now catch every cell. Over ten other s
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0`, `contains_in_order#10`, `contains_in_order#11` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0`, `contains_in_order#6` | none |
 
-Run 2026-11-09T16:36:34 to 2026-11-09T16:36:37, seed 306, reflow 965274f1e769f8ff93b06a2aedaceb733ec98ba3. Each document's source and PDF hash are in defects.json.
+Run 2026-11-09T17:09:24 to 2026-11-09T17:09:27, seed 306, reflow d9153001e814eab792b0c6530b31fdb6f66686b8. Each document's source and PDF hash are in defects.json.
 <!-- end of defects -->
