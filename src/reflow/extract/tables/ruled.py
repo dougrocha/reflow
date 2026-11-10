@@ -20,8 +20,10 @@ import pypdfium2.raw as pdfium_c
 
 from reflow import geometry
 from reflow.extract import pagecontent
+from reflow.extract.chars import font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.grid import find_ruled_tables, wider_rule_groups
+from reflow.extract.redraws import Redraws
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.extract.text import hidden_indices
 from reflow.model import BBox
@@ -102,8 +104,10 @@ def find_tables(path: Path, pages: Iterable[int],
                         with closing(text_pdf[n - 1]) as text_page:
                             with closing(text_page.get_textpage()) as text:
                                 height = text_page.get_height()
-                                rows = [[_clean(text.get_text_bounded(
-                                    b[0], height - b[3], b[2], height - b[1])) if b else None
+                                redrawn = _redrawn(text)
+                                rows = [[_clean(_bounded_text(
+                                    text, (b[0], height - b[3], b[2], height - b[1]), redrawn))
+                                    if b else None
                                     for b in row.cells] for row in complete.rows]
                         table = complete
                     else:
@@ -200,12 +204,15 @@ def _extract(page, table, hidden: _Hidden | None = None) -> list[list[str | None
     only the chars of its row. The test is Table.extract's (centre at or after the box's left and
     top edge, before its right and bottom edge), and the text of a cell is pdfplumber's extract_text.
     A `hidden` char is text the page's lines leave out as hidden (_Hidden), and is left out
-    here too."""
+    here too. A glyph drawn again in place is read once (reflow.extract.redraws)."""
     x0, top, x1, bottom = table.bbox
     inside = []
+    redraws = Redraws()
     for c in page.chars:
         h, v = (c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2
-        if x0 <= h < x1 and top <= v < bottom and not (hidden is not None and c in hidden):
+        if (x0 <= h < x1 and top <= v < bottom and not (hidden is not None and c in hidden)
+                and not redraws.seen(c["text"], (c["x0"], c["top"], c["x1"], c["bottom"]),
+                                     c["size"] or 0.0)):
             inside.append((h, v, c))
     out: list[list[str | None]] = []
     for row in table.rows:
@@ -221,6 +228,49 @@ def _extract(page, table, hidden: _Hidden | None = None) -> list[list[str | None
             texts.append(pdfplumber.utils.extract_text(chars) if chars else "")
         out.append(texts)
     return out
+
+
+def _redrawn(text: pdfium.PdfTextPage) -> dict[int, tuple[float, float]]:
+    """The glyphs pdfium gives again in place (reflow.extract.redraws), by textpage index, with
+    the centre of each glyph's box."""
+    raw, redraws, found = text.raw, Redraws(), {}
+    matrix = pdfium_c.FS_MATRIX()
+    for i in range(text.count_chars()):
+        ch = chr(pdfium_c.FPDFText_GetUnicode(raw, i))
+        if ch.isspace():
+            continue
+        obj = pdfium_c.FPDFText_GetTextObject(raw, i)
+        box = text.get_charbox(i)
+        if redraws.seen(ch, box, font_size(raw, i, matrix),
+                        ctypes.addressof(obj.contents) if obj else None):
+            found[i] = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    return found
+
+
+def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
+                  redrawn: dict[int, tuple[float, float]]) -> str:
+    """pdfium's text in `rect` (PDF coordinates: left, bottom, right, top). When a glyph drawn
+    again in place lies in it, the text is the glyphs whose centre lies in it, in pdfium's order,
+    without the redraws: a gap between them (whitespace, or a glyph outside) is one space."""
+    left, bottom, right, top = rect
+    if not any(left <= x < right and bottom <= y < top for x, y in redrawn.values()):
+        return text.get_text_bounded(left, bottom, right, top)
+    out: list[str] = []
+    gap = False
+    for i in range(text.count_chars()):
+        if i in redrawn:
+            continue
+        ch = chr(pdfium_c.FPDFText_GetUnicode(text.raw, i))
+        if not ch.isspace():
+            x0, y0, x1, y1 = text.get_charbox(i)
+            if left <= (x0 + x1) / 2 < right and bottom <= (y0 + y1) / 2 < top:
+                if gap and out:
+                    out.append(" ")
+                out.append(ch)
+                gap = False
+                continue
+        gap = True
+    return "".join(out)
 
 
 def _complete_open_sides(page, table):
