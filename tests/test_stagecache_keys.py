@@ -297,7 +297,7 @@ ALLOWED = {
         "reflow/extract/fonts.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
         "reflow/extract/images.py", "reflow/extract/lines.py", "reflow/extract/ocrwords.py",
         "reflow/extract/pagecontent.py", "reflow/extract/pages.py", "reflow/extract/parallel.py",
-        "reflow/extract/rtl.py", "reflow/extract/rulings.py", "reflow/extract/scan.py",
+        "reflow/extract/redraws.py", "reflow/extract/rtl.py", "reflow/extract/rulings.py", "reflow/extract/scan.py",
         "reflow/extract/tables/__init__.py", "reflow/extract/tables/cells.py",
         "reflow/extract/tables/ruled.py", "reflow/extract/text.py", "reflow/extract/weights.py",
         "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/ocr_trust.py",
@@ -306,8 +306,8 @@ ALLOWED = {
     "pages": {
         "reflow/__init__.py", "reflow/model.py", "reflow/cachedir.py", "reflow/stagecache.py",
         "reflow/names.py", "reflow/identity.py", "reflow/geometry.py", "reflow/pool.py",
-        "reflow/extract/__init__.py", "reflow/extract/pagecontent.py", "reflow/extract/weights.py",
-        "reflow/ingest/__init__.py", "reflow/ingest/ocr_trust.py",
+        "reflow/extract/__init__.py", "reflow/extract/pagecontent.py", "reflow/extract/redraws.py",
+        "reflow/extract/weights.py", "reflow/ingest/__init__.py", "reflow/ingest/ocr_trust.py",
     },
 }
 
