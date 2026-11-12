@@ -39,7 +39,7 @@ from pathlib import Path
 import pikepdf
 from conftest import make_scan_pdf, make_tagged_pdf, make_text_pdf
 from robustness import oracle, real
-from robustness.kinds import KINDS, Damage, Pixels, Unsupported, save
+from robustness.kinds import KINDS, WATCHED_CODES, Damage, Pixels, Unsupported, save
 from robustness.oracle import Outcome, Verdict
 from robustness.real import RealResult, Row
 from stage_equivalence import ConversionFailed, convert_in_child
@@ -335,8 +335,7 @@ class Run:
             if diffs:
                 return cell.end(Outcome.INVALID, "saving the base again changed the conversion: "
                                 + "; ".join(diffs[:3]))
-            watched = sorted({k.expect.code for k in KINDS if k.expect.code}
-                             & {f.code for f in clean})
+            watched = sorted(_watched() & {f.code for f in clean})
             cell.verdict = (Verdict(Outcome.FALSE_ALARM, None, f"the clean file raises {watched}")
                             if watched else Verdict(Outcome.PRESERVED, True))
             return
@@ -504,7 +503,7 @@ def scorecard(record: dict) -> str:
 
 
 def _watched() -> set[str]:
-    return {k.expect.code for k in KINDS if k.expect.code}
+    return {k.expect.code for k in KINDS if k.expect.code} | WATCHED_CODES
 
 
 def real_scorecard(rows: list[dict]) -> list[str]:
