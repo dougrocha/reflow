@@ -64,7 +64,8 @@ enforced. Every other miss is a scorecard entry, so the suite lands while most c
 invalid mutation always fails pytest, because it is a bug in the harness. When a fix makes a cell
 true, add its base to the kind's `enforced` set. The first enforced cells are the ones reflow
 already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropped-ligature flag. The
-text witness of #308 added `tounicode-shifted` on every base.
+text witness of #308 added `tounicode-shifted` on every base. The words-missing check of #310
+added `text-in-annotation` on every base but fw9 (the scan has no text to move).
 
 ## Bases
 
