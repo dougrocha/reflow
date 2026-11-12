@@ -12,7 +12,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.identity import file_sha256
-from reflow.ingest import flattened, text_trust, witness
+from reflow.ingest import flattened, font_map, text_trust, witness
 from reflow.ingest.load import restricted_action
 from reflow.ingest.ocr import OcrPlan, make_runner, needs_ocr, ocr_pages, record
 from reflow.ingest.pages import page_infos, read_source
@@ -49,6 +49,10 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
          OCR a witness of the suspect ones (one task per page on workers.pool, joined here,
          in page order) and record text-disputed / text-witness-unavailable. Reads `working`,
          never writes it, and never replaces text
+         font_map.repair(doc, working, trust, ...)  a font the witness reads as other letters
+         gets the decoded codes in its /ToUnicode: written to a sibling, checked, then
+         os.replace'd over `working` under the pdfium lock; text_trust.recheck then judges the
+         pages it changed again against the same witness words
       6. with workers.pdfium: plan = needs_ocr(doc, working)   why and how each page is OCR'd
          result = ocr_pages(working, plan, runner)   no lock: a subprocess and os.replace,
                  with no pdfium handle on `working` open and no pool task submitted yet
@@ -105,6 +109,15 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
             reader=partial(witness_reader, root, pdf, working) if root is not None else None)
     seconds["text_trust"] = round(time.monotonic() - start, 2)
 
+    # The font repair (ingest.font_map): the codes of a font the witness reads as other letters,
+    # decoded into its /ToUnicode in the working copy, so every reader sees one decode. Then the
+    # pages it changed are judged again against the same witness words.
+    start = time.monotonic()
+    fonts = font_map.repair(doc, working, trust, lock=workers.pdfium) if ocr else font_map.Repair()
+    if fonts.changes:
+        text_trust.recheck(doc, working, trust, sorted(fonts.changes), lock=workers.pdfium)
+    seconds["font_map"] = round(time.monotonic() - start, 2)
+
     start = time.monotonic()
     with workers.pdfium:
         plan = needs_ocr(doc, working) if ocr else OcrPlan()
@@ -118,7 +131,8 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     seconds["ocr"] = round(time.monotonic() - start, 2)
 
     return Run(pdf=pdf, stage=stage, options=options, workers=workers, progress=report,
-               doc=doc, working=working, ocr=result, seconds=seconds, trust=trust)
+               doc=doc, working=working, ocr=result, seconds=seconds, trust=trust,
+               fonts=fonts)
 
 
 def _reread_pages(doc: Document, working: Path, numbers: list[int]) -> None:
