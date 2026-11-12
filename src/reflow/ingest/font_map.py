@@ -305,22 +305,40 @@ def _vote_pages(doc: Document, report: TrustReport) -> list[int]:
 
 
 def _has_actual_text(pdf: pikepdf.Pdf, pages: Iterable[int]) -> list[int]:
+    """The pages whose content, or a form they draw, marks text with /ActualText."""
     found = []
     for n in sorted(pages):
         page = pdf.pages[n - 1]
         try:
             data = b"".join(s.read_bytes() for s in _contents(page))
+            if b"/ActualText" in data or _actual_in(page.obj.get("/Resources"), set()):
+                found.append(n)
         except Exception:  # noqa: BLE001 - an unreadable stream can't be checked: abstain
             found.append(n)
-            continue
-        if b"/ActualText" in data:
-            found.append(n)
-            continue
-        props = (page.obj.get("/Resources") or pikepdf.Dictionary()).get("/Properties")
-        if isinstance(props, pikepdf.Dictionary) and any(
-                isinstance(v, pikepdf.Dictionary) and "/ActualText" in v for _, v in props.items()):
-            found.append(n)
     return found
+
+
+def _actual_in(resources, seen: set) -> bool:
+    """/ActualText in `resources`' /Properties, or in a form they draw (each form once)."""
+    if not isinstance(resources, pikepdf.Dictionary):
+        return False
+    props = resources.get("/Properties")
+    if isinstance(props, pikepdf.Dictionary) and any(
+            isinstance(v, pikepdf.Dictionary) and "/ActualText" in v for _, v in props.items()):
+        return True
+    xobjects = resources.get("/XObject")
+    if not isinstance(xobjects, pikepdf.Dictionary):
+        return False
+    for _, xobject in xobjects.items():
+        if not isinstance(xobject, pikepdf.Stream) or xobject.get("/Subtype") != pikepdf.Name.Form:
+            continue
+        key = xobject.objgen if xobject.is_indirect else (id(xobject), -1)
+        if key in seen:
+            continue
+        seen.add(key)
+        if b"/ActualText" in xobject.read_bytes() or _actual_in(xobject.get("/Resources"), seen):
+            return True
+    return False
 
 
 def _contents(page: pikepdf.Page) -> list[pikepdf.Stream]:
@@ -462,7 +480,7 @@ def repair(doc: Document, working: Path, report: TrustReport, *, lock) -> Repair
             actual = {k: _has_actual_text(pk, table[k].pages) for k in by_font}
         for key in list(by_font):
             font = table[key]
-            shared = sorted({d.before for d in by_font[key] if d.code < 0})
+            shared = sorted(t for t in font.shared if t.isalpha())
             if font.unsupported:
                 out.abstained[font.label] = f"it is {font.unsupported}"
             elif shared:
