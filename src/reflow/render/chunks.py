@@ -164,6 +164,35 @@ def review_note(items: list[Node | Slice]) -> str:
     return f'<p class="review-note" role="note" data-generated>{escape(text)}</p>'
 
 
+def font_note(items: list[Node | Slice]) -> str:
+    """The note that says text on the page was decoded from a font whose text layer was wrong
+    (ingest.font_map), or "": what the PDF read and what the page shows, at most
+    REVIEW_NOTE_WORDS words and then a count. A node keeps the layer's reading in
+    attrs["layer_text"]; a node whose text is that reading again (a reviewer rejected the map)
+    is not counted. Marked `data-generated`: the reader's Find skips it."""
+    pairs: dict[tuple[str, str], None] = {}
+    for item in leaves(items):
+        for n in item.walk():
+            was, now = n.attrs.get("layer_text"), n.text or ""
+            if isinstance(was, str) and was != now and len(was) == len(now):
+                for a, b in zip(was.split(" "), now.split(" "), strict=False):
+                    if a != b:
+                        pairs.setdefault((a, b), None)
+    if not pairs:
+        return ""
+    words = list(pairs)
+
+    def listed(ws: list[str]) -> str:
+        shown = ", ".join(f"‘{w}’" for w in ws[:REVIEW_NOTE_WORDS])
+        more = len(ws) - REVIEW_NOTE_WORDS
+        return f"{shown} and {more} more" if more > 0 else shown
+
+    text = ("Text on this page was decoded from a font whose text layer was wrong. "
+            f"The PDF read {listed([a for a, _ in words])}; "
+            f"the page shows {listed([b for _, b in words])}.")
+    return f'<p class="review-note font-note" role="note" data-generated>{escape(text)}</p>'
+
+
 def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
     def one(item: Node | Slice) -> str:
         if isinstance(item, Slice):
@@ -221,6 +250,7 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
         notes += ocr_note(infos[number], any(is_ocr(n) for item in leaves(items)
                                              for n in item.walk()))
         notes += review_note(items)
+        notes += font_note(items)
         html = _page_html(number, r.labels.get(number, str(number)), items, r, has_images,
                           notes)
         first = len(chunks) == 1

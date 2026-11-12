@@ -10,6 +10,7 @@ import {
 const ID = /^[0-9a-z]{1,13}-[0-9a-f]{8}$/;
 export const HEX64 = /^[0-9a-f]{64}$/;
 export const HEX16 = /^[0-9a-f]{16}$/;
+const FONT_MAP = /^fm-[0-9a-f]{16}$/;
 
 type Obj = Record<string, unknown>;
 
@@ -120,6 +121,14 @@ function parseRecord(o: Obj): Parsed {
         if (!proposal.startsWith("pv-")) throw new Bad("proposal must be a proposal id");
         if (verdict !== "accept" && verdict !== "reject") throw new Bad("verdict must be accept or reject");
         record = { ...base, kind: "proposal", proposal, verdict, text: hex(o, "text", HEX64, 64) };
+        break;
+      }
+      case "font-map": {
+        const map = str(o, "map");
+        const verdict = o.verdict;
+        if (!FONT_MAP.test(map)) throw new Bad("map must be a font map id");
+        if (verdict !== "accept" && verdict !== "reject") throw new Bad("verdict must be accept or reject");
+        record = { ...base, kind: "font-map", map, verdict };
         break;
       }
     }

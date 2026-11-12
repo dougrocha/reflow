@@ -14,7 +14,7 @@ from reflow.convert import convert
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, MODEL_JSON
 from reflow.pipeline import Model
 from reflow.run import Options
-from testkit import no_build
+from testkit import no_build, walk_json
 
 RESNET = Path(__file__).resolve().parent.parent / "samples" / "resnet.pdf"   # 12 pages, 7 figures
 
@@ -202,8 +202,9 @@ def test_the_saved_model_has_the_stage_root_layout(full):
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="the text witness needs Tesseract")
 def test_a_suspect_page_s_witness_facts_are_the_same_fresh_and_reused(tmp_path, monkeypatch):
-    """A shifted /ToUnicode (tests/robustness) makes page 1 suspect, so the text witness reads it
-    and the page gets text-disputed. A reused model publishes what a fresh conversion does."""
+    """A shifted /ToUnicode (tests/robustness) makes page 1 suspect, so the text witness reads it,
+    and the font repair decodes what the witness's votes decide (font-map). A reused model
+    publishes what a fresh conversion does."""
     from conftest import make_text_pdf
     from testkit import shifted_pdf
     clean = make_text_pdf(tmp_path / "clean.pdf", [[
@@ -213,7 +214,8 @@ def test_a_suspect_page_s_witness_facts_are_the_same_fresh_and_reused(tmp_path, 
     pdf = shifted_pdf(clean, tmp_path / "suspect.pdf")
     convert(pdf, tmp_path / "uncached", page_images=False)
     doc = json.loads((tmp_path / "uncached" / DOCUMENT_JSON).read_text())
-    assert any(f["code"] == "text-disputed" for f in doc["pages"][0].get("facts", []))
+    assert any(f["code"] == "font-map" for f in doc["root"].get("facts", []))
+    assert any("layer_text" in n.get("attrs", {}) for n in walk_json(doc["root"]))
     root = tmp_path / "root"
     assert convert(pdf, tmp_path / "kept", page_images=False, stage_cache=root).model == "built, kept"
     no_build(monkeypatch)

@@ -79,10 +79,16 @@ text witness of #308 added `tounicode-shifted` on every base.
 
 ## Notes on the kinds
 
-- `tounicode-shifted` expects `text-disputed`, the fact the text-trust preflight of #308 raises
-  when OCR of the page reads other words than its text layer (`reflow.ingest.text_trust`). Its
-  target is `font-map`, the note the font repair of #309 will leave (`PLANNED_CODES` in
-  `kinds.py`).
+- `tounicode-shifted` expects `font-map`, the fact the font repair of #309 leaves
+  (`reflow.ingest.font_map`): the text witness of #308 reads the page, its words vote on what each
+  code of the shifted font is, and the decided codes are written into the font's /ToUnicode, so the
+  page reads the decoded text everywhere. The pages it changed are judged again, and once the text
+  agrees with OCR they lose `text-disputed`, so that fact is no longer the kind's expect; it stays
+  watched on the clean controls (`WATCHED_CODES` in `kinds.py`). Its target, `repaired(font-map)`,
+  is not met on any base: a code is decided only from three votes in two different words, so a
+  letter that appears in one word of the page (i9's g, j, M and z; capitals on fw9) keeps its
+  shifted reading, and the `font-map` fact lists it as undecided. arxiv's fi ligature reads as two
+  letters, which a one-letter swap can't decide.
 - `outlines` uses `gs -dNoOutputFonts`, which drops the tag tree too, so it is a compound kind:
   outlines and no tags.
 - `shuffled-objects` moves only runs of three or more adjacent text objects that each set the text
@@ -120,7 +126,7 @@ converted Document records, not from the manifest.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `clean` | control | ok | ok | ok | ok | ok | ok |
 | `tounicode-missing` | same | n/a | n/a | n/a | n/a | ok | ok |
-| `tounicode-shifted` | flagged(text-disputed) → repaired(font-map) | **caught** | **caught** | **caught** | **caught** | **caught** | **caught** |
+| `tounicode-shifted` | flagged(font-map) → repaired(font-map) | **caught** | **caught** | **caught** | **caught** | **caught** | **caught** |
 | `tounicode-pua` | flagged(unicode-errors) → repaired(unicode-errors) | LOSS | LOSS | LOSS | LOSS | LOSS | LOSS |
 | `dropped-spaces` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `broken-ligature` | flagged(dropped-ligature) → repaired(dropped-ligature) | **caught** | n/a | LOSS | n/a | n/a | n/a |
@@ -164,7 +170,7 @@ converted Document records, not from the manifest.
 | `wrong-lang` | 6 |  |  |  |  |  |  | 6/6 |
 | `forms-flattened` |  | 2 |  |  |  | 4 |  | 2/2 |
 
-Run 2026-11-12T15:58:02 to 2026-11-12T16:06:51, seed 305, reflow b625b18638f1194853367280ed81b3b644323031; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-12T16:29:11 to 2026-11-12T16:35:16, seed 305, reflow 0d04416f62c04a7fae6bb5736822d138ebf1c3fa; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Why each cell that is not ok or n/a scored as it did:
 
@@ -219,17 +225,17 @@ Unsupported preconditions:
 | iText | 1 | 1 | 0 | 0 | 1/1 | 0 | 0/0 |
 | veraPDF Test Builder | 4 | 4 | 0 | 0 | 1/4 | 2 | 0/2 |
 
-"flagged" counts the files that raised a fact some damage kind watches for (dropped-ligature, form-flattened, ocr-page, text-disputed, unicode-errors).
+"flagged" counts the files that raised a fact some damage kind watches for (dropped-ligature, font-map, form-flattened, ocr-page, text-disputed, unicode-errors).
 
 | File | Family | Twin | Outcome | Facts raised | Quirk |
 | --- | --- | --- | --- | --- | --- |
 | `safedocs-0609714` | ABBYY | tounicode-shifted | inventory | alt-missing 1, prior 39, text-disputed 1, title 1, title-suspect 1, unicode-errors 24 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Hebrew reads as IPA modifier letters ('ʪʸʲʺ…'), words run together; the English case names read correctly |
-| `safedocs-4516169` | ABBYY | tounicode-shifted | inventory | prior 44, text-disputed 3, title 1, title-suspect 1, unicode-errors 32 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Ukrainian reads as Latin Extended and IPA letters ('ȱɧɮɨɪɦɚɰɿɹ…') |
+| `safedocs-4516169` | ABBYY | tounicode-shifted | inventory | font-ambiguous 2, prior 44, text-disputed 3, title 1, title-suspect 1, unicode-errors 32 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Ukrainian reads as Latin Extended and IPA letters ('ȱɧɮɨɪɦɚɰɿɹ…') |
 | `paper-capture-naca-ocr` | Acrobat Paper Capture | - | inventory | aligned-table 1, alt-missing 13, decorative-guessed 1, heading-from-ink 3, ocr-doubtful 228, ocr-image-text 442, ocr-in-picture 6, ocr-mark-lost 16, ocr-suggestion 6, ocr-words-omitted 9, prior 746, soft-columns 284, title 1, title-suspect 1, unread-handwriting 3, unread-text 19 | a scan under an Acrobat 9 Paper Capture OCR layer (HiddenHorzOCR font) that misreads words ('Tirne', 'rnile', '6'17 #i 5' on page 1); 436 bytes before %PDF- |
 | `apl-cdc-hepb-arabic` | Adobe PDF Library | tounicode-pua | inventory | alt-missing 4, level-disagreement 1, link 3, order-disagreement 1, prior 76, role-agreement 15, role-disagreement 6, tag-alt 1, title 1, unicode-errors 11 | Arabic text layer: page 1 reads 25 U+FFFD and lam-alef ligatures out of order ('االلتهاب' for 'الالتهاب'); lines come out shuffled |
 | `azblue-hca-nondiscrim-multilang` | Adobe PDF Library | tounicode-shifted | inventory | link 9, order-disagreement 1, prior 96, role-agreement 64, role-disagreement 4, soft-columns 17, tag-heading 1, title 1, unfinished-sentence 1, unicode-errors 6 | p3 Navajo tagline in a legacy Navajo font reads 'Bilag1ana bizaad doo bee y1n7[ti’' for 'Bilagáana bizaad doo bee yáníłti’' (1=á, 7=í, [=ł); Hindi, Gujarati and Khmer lose vowel signs (#124) |
 | `pdfjs-issue15910` | Amyuni | tounicode-shifted | inventory | prior 5, title 1 | an Arial TrueType font with no /ToUnicode and no /Encoding: 'Allgäu Käferhofen' reads 'Allg‰u K‰ferhofen' |
-| `safedocs-7122050` | Canva | tounicode-shifted | inventory | alt-missing 8, prior 48, text-disputed 2, title 1, unicode-errors 20 | a Canva flyer distilled by Acrobat Distiller 19, fonts with no /ToUnicode: 'LEASE' and 'HOMESTEAD VILLAGE' read as '1*&8*' and 'Bka)…' with control characters; one line reads correctly |
+| `safedocs-7122050` | Canva | tounicode-shifted | inventory | alt-missing 8, font-ambiguous 1, prior 48, text-disputed 2, title 1, unicode-errors 20 | a Canva flyer distilled by Acrobat Distiller 19, fonts with no /ToUnicode: 'LEASE' and 'HOMESTEAD VILLAGE' read as '1*&8*' and 'Bka)…' with control characters; one line reads correctly |
 | `ms-print-claim-form-booklet` | Microsoft Print to PDF | rasterized | inventory | alt-missing 13, decorative-guessed 1, ocr-doubtful 91, ocr-grades-unmatched 2, ocr-image-text 161, ocr-in-picture 5, ocr-page 8, ocr-words-omitted 7, prior 329, soft-columns 52, struck-word-unread 7, title 1, title-suspect 1, tracked-change-unplaced 2, unread-handwriting 2, unread-signature 2, unread-text 16 | Microsoft Print to PDF wrote all 8 pages as images with no text layer at all (pdfium reads 0 characters) |
 | `safedocs-3612614` | Microsoft Print to PDF | tounicode-shifted | inventory | alt-missing 3, heading-fragment 4, prior 24, text-disputed 1, title 1, unicode-errors 5 | Microsoft Print to PDF Type0 fonts whose /ToUnicode is off by 29: 'Offer valid in-store' reads '2IIHU YDOLG LQ\x10VWRUH'; other lines on the page read correctly |
 | `untagged-cdc-firstline-slides-es` | OpenOffice | tags-deleted | inventory | alt-missing 12, decorative-guessed 28, link 5, ocr-page 3, prior 137, role-agreement 2, title 1 | an Impress slide deck exported with no tag tree, no /Lang and no /MarkInfo; the text layer reads correctly |
@@ -239,7 +245,7 @@ Unsupported preconditions:
 | `pdfjs-issue4550` | iText | tounicode-shifted | inventory | empty-transcript 1, prior 2, text-witness-unavailable 2, title 1, title-suspect 1, unicode-errors 1 | a Type1 font (MSTT31c64e) with a custom /Differences encoding and no /ToUnicode: the printed 'íú.' reads '!:.' |
 | `verapdf-ua1-7.1-t01-fail-a` | veraPDF Test Builder | all-artifact | inventory | prior 5, title 1 | tagged, but a paragraph of real content is marked as an Artifact |
 | `verapdf-ua1-7.21.4.1-t01-fail-a` | veraPDF Test Builder | - | inventory | prior 1, role-agreement 1, title 1 | Helvetica not embedded; the text layer reads correctly ('Go to last page') |
-| `verapdf-ua1-7.21.7-t01-fail-a` | veraPDF Test Builder | tounicode-shifted | silent loss: text-disputed not raised; page 1 text: 2 words lost (hello world), 2 words added (7orld ello); first change at word 1: 'hello world' became 'ello 7orld' | prior 1, role-disagreement 1, text-witness-unavailable 1, title 1, unicode-errors 1 | a Type0 Identity-H font with no /ToUnicode: pdfium reads 'Hello World' as '(ELLO7ORLD', each letter as another |
+| `verapdf-ua1-7.21.7-t01-fail-a` | veraPDF Test Builder | tounicode-shifted | silent loss: font-map not raised; page 1 text: 2 words lost (hello world), 2 words added (7orld ello); first change at word 1: 'hello world' became 'ello 7orld' | prior 1, role-disagreement 1, text-witness-unavailable 1, title 1, unicode-errors 1 | a Type0 Identity-H font with no /ToUnicode: pdfium reads 'Hello World' as '(ELLO7ORLD', each letter as another |
 | `verapdf-ua1-7.21.7-t02-fail-a` | veraPDF Test Builder | tounicode-pua | silent loss: unicode-errors not raised; page 1 text: 1 words lost (u); first change at word 1: 'u' became '(end)' | empty-transcript 1, text-witness-unavailable 1, title 1 | a /ToUnicode that maps the only glyph to <0000>: the printed 'u' reads as U+FFFE |
 <!-- end of scorecard -->
 
@@ -345,5 +351,5 @@ holds on the control, and the page checks now catch every cell. Over ten other s
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0`, `contains_in_order#10`, `contains_in_order#11` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0`, `contains_in_order#6` | none |
 
-Run 2026-11-12T16:06:51 to 2026-11-12T16:07:14, seed 306, reflow b625b18638f1194853367280ed81b3b644323031. Each document's source and PDF hash are in defects.json.
+Run 2026-11-12T16:35:17 to 2026-11-12T16:35:29, seed 306, reflow 0d04416f62c04a7fae6bb5736822d138ebf1c3fa. Each document's source and PDF hash are in defects.json.
 <!-- end of defects -->

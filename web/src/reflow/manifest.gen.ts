@@ -38,6 +38,11 @@ export type PublishedManifest = {
   tocComplete: boolean;
   /** The original PDF has named AcroForm fields, and the transcript's controls say which. */
   fillable?: true;
+  /** Fonts whose text layer read as other letters, decoded from OCR of the page images (the font-map review item): how many fonts and character codes. */
+  decoded?: {
+    fonts: number;
+    codes: number;
+  };
 };
 
 export type Size = [number, number];
@@ -186,6 +191,25 @@ export const MANIFEST_SCHEMA: Schema = {
     "fillable": {
       "description": "The original PDF has named AcroForm fields, and the transcript's controls say which.",
       "const": true
+    },
+    "decoded": {
+      "description": "Fonts whose text layer read as other letters, decoded from OCR of the page images (the font-map review item): how many fonts and character codes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fonts",
+        "codes"
+      ],
+      "properties": {
+        "fonts": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "codes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
     }
   },
   "$defs": {

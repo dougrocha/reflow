@@ -56,6 +56,7 @@ export function describeDecision(d: DecisionView): string {
     case "alt": return d.decorative ? "Marked a figure decorative" : `Alt text: “${d.text}”`;
     case "dismiss": return d.findings.length === 1 ? "Dismissed a warning" : `Dismissed ${d.findings.length} warnings`;
     case "proposal": return `${d.verdict === "accept" ? "Accepted" : "Rejected"} a proposal`;
+    case "font-map": return d.verdict === "accept" ? "Accepted a decoded font" : "Rejected a decoded font";
   }
 }
 
@@ -82,6 +83,7 @@ export function decidedWords(d: DecisionView): string {
     case "alt": return d.decorative ? "Decided: marked decorative" : "Decided: alt text written";
     case "dismiss": return "Decided: warning dismissed";
     case "proposal": return d.verdict === "accept" ? "Decided: proposal accepted" : "Decided: proposal rejected";
+    case "font-map": return d.verdict === "accept" ? "Decided: decoded font accepted" : "Decided: decoded font rejected";
   }
 }
 

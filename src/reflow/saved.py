@@ -7,7 +7,8 @@ Two identities describe a conversion:
     stagecache.STAGES["model"]: the code that import closure runs and the files beside it, the
     tool versions, and what the model reads: the source's name and bytes, the options that are
     not render settings, the OCR runner with its data, and the text witness's identity
-    (ingest.text_trust.identity: its policy version, render scale and Tesseract data).
+    (ingest.text_trust.identity: its policy version, render scale and Tesseract data) with
+    the font repair's vote policy (ingest.font_map.POLICY).
   * the render key: the model key, the code a whole conversion runs (reflow.convert's closure:
     output, render/, viewer/), the render settings (Options fields marked
     RENDER) and the renderer's packages.
@@ -37,7 +38,7 @@ from pathlib import Path
 from typing import Literal
 
 from reflow import cachedir, identity, pipeline, stagecache
-from reflow.ingest import text_trust
+from reflow.ingest import font_map, text_trust
 from reflow.ingest.ocr import LANGS_DEFAULT, make_runner
 from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, PAGES_DIR, WORKING_PDF
 from reflow.pipeline import Model
@@ -105,7 +106,7 @@ def identify(pdf: Path, opts: Options) -> Identity:
     if why:
         return Identity(source, None, None, tuple(why))
     model_options = options_part(opts, render=False)
-    witness = text_trust.identity()
+    witness = {**text_trust.identity(), "font_map": font_map.POLICY}
     model = stagecache.stage_key(stagecache.STAGES[KIND], *source, model_options, ocr, witness)
     inputs = {"code": stagecache.code_hash(stagecache.STAGES[KIND]),
               "tools": identity.tool_key(), "options": model_options, "ocr": ocr,

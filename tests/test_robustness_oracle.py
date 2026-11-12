@@ -45,10 +45,13 @@ def test_every_kind_of_the_issue_is_registered():
     assert len(KINDS) == len(KIND)
 
 
-def test_shifted_tounicode_is_flagged_by_the_witness_on_every_base_then_repaired_by_309():
+def test_shifted_tounicode_is_flagged_by_the_font_repair_on_every_base():
     kind = KIND["tounicode-shifted"]
     assert kind.enforced == frozenset(harness.BASE_BY_NAME)
-    assert kind.expect == flagged("text-disputed") and kind.target == repaired("font-map")
+    assert kind.expect == flagged("font-map") and kind.target == repaired("font-map")
+    # the witness's own fact still may not be raised by a clean control
+    from robustness.kinds import WATCHED_CODES
+    assert "text-disputed" in WATCHED_CODES and "text-disputed" in harness._watched()
 
 
 def test_a_flattened_form_is_flagged_on_the_bases_that_have_a_form():

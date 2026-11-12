@@ -17,7 +17,7 @@ from testkit import shifted_pdf, walk_json
 from reflow.analyze.confidence import CODES
 from reflow.convert import convert
 from reflow.fontcensus import FontCensus, font_census
-from reflow.ingest import text_trust, witness
+from reflow.ingest import font_map, text_trust, witness
 from reflow.ingest.text_trust import CensusChar, LayerLine, compare, judge_page
 from reflow.ingest.witness import WitnessWord
 from reflow.names import DOCUMENT_JSON, OCR_WORDS
@@ -145,7 +145,10 @@ def test_a_clean_page_starts_no_tesseract_and_gets_no_fact(tmp_path, monkeypatch
 
 
 @needs_tesseract
-def test_a_shifted_tounicode_is_disputed_over_its_lines_and_the_transcript_keeps_it(tmp_path):
+def test_a_shifted_tounicode_is_disputed_over_its_lines_and_the_transcript_keeps_it(
+        tmp_path, monkeypatch):
+    # the preflight alone: the font repair (ingest.font_map, tests/test_font_map.py) is off
+    monkeypatch.setattr(font_map, "repair", lambda *_a, **_k: font_map.Repair())
     clean = make_text_pdf(tmp_path / "clean.pdf", PROSE)
     damaged = shifted_pdf(clean, tmp_path / "shifted.pdf")
     out = tmp_path / "out"
@@ -224,7 +227,9 @@ def test_a_sideways_shifted_page_is_never_silently_trusted(tmp_path):
         pdf.save(damaged)
     out = tmp_path / "out"
     convert(damaged, out, page_images=False)
-    assert _page_facts(out, "text-disputed") or _page_facts(out, "text-witness-unavailable")
+    decoded = [f for f in _doc(out)["root"].get("facts", []) if f["code"] == "font-map"]
+    assert (_page_facts(out, "text-disputed") or _page_facts(out, "text-witness-unavailable")
+            or decoded)   # the witness read it sideways, and the font repair decoded the font
 
 
 def test_a_shifted_font_a_form_xobject_draws_is_remapped(tmp_path):

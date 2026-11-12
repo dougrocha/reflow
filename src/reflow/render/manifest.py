@@ -139,4 +139,10 @@ def make_manifest(doc: Document, *, title: str, lang: str, rtl: bool, ltr_lang: 
     }
     if any(n.role == Role.FIELD and n.attrs.get("name") for n in doc.root.walk()):
         manifest["fillable"] = True  # the original PDF has named AcroForm fields to fill
+    # A font the converter decoded from OCR votes (ingest.font_map): its review item stays
+    # until a reviewer answers it, and a reject restores the layer's reading.
+    decoded = next((f for f in doc.root.facts if f.code == "font-map"), None)
+    if decoded is not None:
+        manifest["decoded"] = {"fonts": len(decoded.data.get("fonts", [])),
+                               "codes": int(decoded.data.get("count", 0))}
     return manifest
