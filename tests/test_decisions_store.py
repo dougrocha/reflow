@@ -42,7 +42,7 @@ def test_the_fold_of_a_shared_fixture_is_its_expected_file(case):
 def test_there_is_a_fixture_for_every_store_case():
     assert {"torn-tail", "torn-then-append", "no-header", "duplicate-id", "undo-restores-older",
             "undo-invalid", "supersedes-across-keys", "keep-replaces-correct", "reattach-one-hop",
-            "unsupported", "proposal-family"} <= set(CASES)
+            "unsupported", "proposal-family", "font-map-family"} <= set(CASES)
 
 
 # -- the kit's records ---------------------------------------------------------------------------
