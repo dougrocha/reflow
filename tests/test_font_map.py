@@ -232,17 +232,42 @@ def test_a_doubt_page_with_a_few_wrong_letters_is_not_changed(tmp_path):
     assert file_sha256(working) == before and not doc.root.facts
 
 
-def test_a_map_that_is_not_one_to_one_is_ambiguous_and_nothing_is_applied(tmp_path, monkeypatch):
+@pytest.mark.parametrize("twin, reading", [
+    (("z", "e"), "f"),   # z's code reads 'f' too, a letter the page votes on often
+    (("z", "x"), "y"),   # z's code reads 'y' too, a letter too rare on the page to be decided
+])
+def test_a_map_that_is_not_one_to_one_is_ambiguous_and_nothing_is_applied(
+        tmp_path, monkeypatch, twin, reading):
     clean = make_text_pdf(tmp_path / "clean.pdf", [PROSE])
     clean_witness(monkeypatch, clean)
-    pdf = shared_shift(clean, tmp_path / "twin.pdf", twin=("z", "e"))   # z's code reads 'f' too
+    pdf = shared_shift(clean, tmp_path / "twin.pdf", twin=twin)
     out = tmp_path / "out"
     convert(pdf, out, page_images=False)
     [fact] = _root_facts(out, "font-ambiguous")
-    assert "not one-to-one" in fact["detail"] and "‘f’" in fact["detail"]
+    assert "not one-to-one" in fact["detail"] and f"‘{reading}’" in fact["detail"]
     assert not _root_facts(out, "font-map")
     assert "Uif tubgg gjmfe" in " ".join(_texts(out, 1))   # the layer's text, as it was
     assert "layer_text" not in json.dumps(_doc(out))
+
+
+def test_actual_text_in_a_form_the_page_draws_is_found():
+    """An /ActualText inside a Form XObject, or in a form's /Properties, as on the page itself;
+    a form that draws itself is walked once."""
+    with pikepdf.new() as pdf:
+        def page_with(form_stream: bytes, props=None) -> None:
+            form = pdf.make_stream(form_stream, Type=pikepdf.Name.XObject,
+                                   Subtype=pikepdf.Name.Form, BBox=[0, 0, 10, 10])
+            form.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Fm0=form))  # a cycle
+            if props is not None:
+                form.Resources.Properties = pikepdf.Dictionary(MC0=props)
+            page = pikepdf.Page(pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=[0, 0, 10, 10]))
+            page.obj.Contents = pdf.make_stream(b"/Fm0 Do")
+            page.obj.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Fm0=form))
+            pdf.pages.append(page)
+        page_with(b"BT ET")
+        page_with(b"/Span <</ActualText (fi)>> BDC BT ET EMC")
+        page_with(b"/Span /MC0 BDC BT ET EMC", pikepdf.Dictionary(ActualText=pikepdf.String("fi")))
+        assert font_map._has_actual_text(pdf, [1, 2, 3]) == [2, 3]
 
 
 # --------------------------------------------------------------------------- a reviewer's answer
