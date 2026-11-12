@@ -12,7 +12,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.identity import file_sha256
-from reflow.ingest import text_trust, witness
+from reflow.ingest import flattened, text_trust, witness
 from reflow.ingest.load import restricted_action
 from reflow.ingest.ocr import OcrPlan, make_runner, needs_ocr, ocr_pages, record
 from reflow.ingest.pages import page_infos, read_source
@@ -43,6 +43,8 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
       4. restricted_action(doc.meta["allows_extract"], options.allow_restricted):
          "refuse" → raise RestrictedPdf (output.staged discards the stage); "flag" → root
          fact extract-forbidden; "proceed" → nothing
+         flattened.record(doc, flattened.find(working))   form-flattened on each page that
+         draws the traces of a flattened form (ingest.flattened). Reads `working` only
       5. text_trust.preflight(doc, working, ...)   judge each BORN_DIGITAL page's text layer;
          OCR a witness of the suspect ones (one task per page on workers.pool, joined here,
          in page order) and record text-disputed / text-witness-unavailable. Reads `working`,
@@ -88,6 +90,8 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     if action == "flag":
         doc.root.facts.append(Fact("extract-forbidden", Source.TAGS,
                                    "the PDF's owner forbids text extraction"))
+    # A form flattened into its pages has no field left to read: say so (ingest.flattened).
+    flattened.record(doc, flattened.find(working))
     seconds = {"ingest": round(time.monotonic() - start, 2)}
 
     # The text-trust preflight (ingest.text_trust): before replacement OCR, so the OCR sidecar

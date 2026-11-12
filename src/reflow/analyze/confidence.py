@@ -76,6 +76,10 @@ CODES: dict[str, CodeSpec] = {
                               "warning", "page"),
     "text-witness-unavailable": CodeSpec("Text layer looks wrong and could not be checked by OCR",
                                          0.0, "warning", "page"),
+    # a form flattened into the page (ingest.flattened, the only writer): its fields are
+    # drawn, so the transcript has none to fill. Weight 0: the page's text is as trustworthy
+    "form-flattened": CodeSpec("Form was flattened: its fields are drawn on the page and the "
+                               "PDF has none to fill", 0.0, "warning", "page"),
     # the page scan
     "scan-noisy": CodeSpec("Page image is too grainy to find pictures; check for missing figures",
                            0.0, "warning", "page"),
