@@ -57,6 +57,16 @@ def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tm
     assert table.bbox == (40, 40, 280, 130)
 
 
+def test_a_ruled_cells_words_split_at_a_word_space_written_as_kerning(tmp_path):
+    # fw9 and the I-9 with their word spaces written as TJ kerning, as pdfTeX writes them (#324):
+    # an 8 pt space is 2.2 pt, under pdfplumber's default 3 pt at any size, and the cells read
+    # "2553electingtobetaxedasa". A digit run kerned tight stays one word.
+    from conftest import make_kerned_table_pdf
+
+    [table] = find_tables(make_kerned_table_pdf(tmp_path / "kerned.pdf"), [1])[1]
+    assert table.rows == [["two words", "2553 electing"], ["1706", "W-9"]]
+
+
 def test_ruled_records_beside_a_tall_label_are_not_joined_into_one_block(tmp_path):
     import pikepdf
 

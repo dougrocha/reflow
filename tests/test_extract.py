@@ -1,3 +1,4 @@
+import math
 import struct
 from functools import partial
 
@@ -1005,6 +1006,34 @@ def test_figures_drawn_out_of_order_are_lines_of_their_own_with_their_tails_join
 def _run_chars(text, x0, run, space=False):
     return [Char(ch, x0 + 5 * k, 100.0, x0 + 5 * (k + 1), 110.0, 10, False, False, "Arial",
                  space and k == 0, False, False, run) for k, ch in enumerate(text)]
+
+
+def test_a_break_pdfium_puts_inside_a_row_is_a_space_only_where_the_gap_is_one():
+    # fw9 p5 with one Tj per glyph (#324): pdfium breaks the line before the raised "1" of
+    # "owner1", which sits against the "r". A break before a word a space away still spaces it.
+    owner = _run_chars("owner", 100.0, 1)
+    note = Char("1", owner[-1].x1, 97.0, owner[-1].x1 + 3, 104.0, 6, False, False, "Arial",
+                False, False, False, 2)
+    assert one_line([*owner, None, note]).text == "owner1"
+    word = _run_chars("of", owner[-1].x1 + 3, 3)
+    assert one_line([*owner, None, *word]).text == "owner of"
+
+
+def test_a_rotated_row_broken_at_every_glyph_keeps_its_word_spaces():
+    # The arXiv margin stamp with one Tj per glyph (#324): pdfium breaks the rotated row after
+    # every glyph and gives no space, so "2 Aug 2023" read "2Aug2023".
+    def glyphs(text, bottom):  # read upward: each glyph sits 10 pt above the one before
+        out = []
+        for ch in text:
+            if ch == " ":
+                bottom -= 5
+                continue
+            out += [Char(ch, 14.0, bottom - 10, 37.0, bottom, 20, False, False, "Times",
+                         False, False, True, None, angle=math.pi / 2), None]
+            bottom -= 10
+        return out
+
+    assert one_line(glyphs("2 Aug 2023", 300.0)[:-1]).text == "2 Aug 2023"
 
 
 def test_a_figure_drawn_after_the_na_on_its_right_is_a_cell_of_its_own():

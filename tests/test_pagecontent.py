@@ -12,7 +12,7 @@ from conftest import make_tagged_pdf
 from pikepdf import Dictionary, Name
 
 from reflow import geometry
-from reflow.extract.pagecontent import GRAPHIC_KINDS, PlumberPage
+from reflow.extract.pagecontent import GRAPHIC_KINDS, WORD_GAP, PlumberPage
 
 FW9 = Path(__file__).resolve().parent.parent / "samples" / "fw9.pdf"
 
@@ -30,8 +30,19 @@ def from_dicts(page, words: bool) -> PlumberPage:
             if obj.get("mcid") is not None:
                 graphics[obj["mcid"]].append((obj["x0"], obj["top"], obj["x1"], obj["bottom"]))
     found = ([(w["text"], w["x0"], w["x1"], w["top"], w["bottom"])
-              for w in page.extract_words(keep_blank_chars=False)] if words else None)
+              for w in page.extract_words(keep_blank_chars=False, x_tolerance_ratio=WORD_GAP)]
+             if words else None)
     return PlumberPage(len(page.chars), dict(chars), dict(graphics), found)
+
+
+def test_words_split_at_a_word_space_written_as_kerning(tmp_path):
+    # The words under a link (#324): an 8 pt space written as TJ kerning is a word gap, and a
+    # digit run kerned tight is one word.
+    from conftest import make_kerned_table_pdf
+
+    with pdfplumber.open(make_kerned_table_pdf(tmp_path / "kerned.pdf")) as plumber:
+        page = PlumberPage.from_page(plumber.pages[0], words=True)
+    assert [w[0] for w in page.words] == ["two", "words", "2553", "electing", "1706", "W-9"]
 
 
 def same_content(path: Path, pages: range) -> list[PlumberPage]:

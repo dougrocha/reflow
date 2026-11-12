@@ -8,6 +8,7 @@ from hypothesis import strategies as st
 from pdfplumber.table import TableFinder, edges_to_intersections, intersections_to_cells
 
 from reflow.extract.grid import RuledFinder, cells_of
+from reflow.extract.pagecontent import WORD_GAP
 from reflow.extract.tables.ruled import _extract
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
@@ -77,11 +78,13 @@ def test_a_page_of_a_real_document_has_the_same_tables():
 
 
 def test_the_text_of_a_table_is_what_table_extract_gives():
+    # With words split at WORD_GAP font sizes: resnet's pdfTeX cells space their words by
+    # kerning, which pdfplumber's default 3 pt misses ("outputsize").
     seen = 0
     for name in ("fw9", "resnet"):
         with pdfplumber.open(SAMPLES / f"{name}.pdf") as pdf:
             for page in pdf.pages[:6]:
                 for table in RuledFinder(page).tables:
-                    assert _extract(page, table) == table.extract()
+                    assert _extract(page, table) == table.extract(x_tolerance_ratio=WORD_GAP)
                     seen += 1
     assert seen
