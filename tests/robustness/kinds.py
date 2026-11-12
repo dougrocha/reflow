@@ -931,7 +931,8 @@ KINDS: list[DamageKind] = [
                _pike(_doubled_text), Pixels.CHANGES, same(), enforced=ALL),
     DamageKind("text-in-annotation", "Page 1's largest text object drawn by a stamp "
                "annotation's appearance instead of the page", _pike(_text_to_annotation),
-               Pixels.SAME, flagged("words-missing")),
+               Pixels.SAME, flagged("words-missing"),
+               enforced=frozenset({"prose", "tagged", "arxiv-p1-2", "i9"})),
     DamageKind("tags-deleted", "The tag tree deleted (qpdf --remove-structure)",
                _external(lambda s, d: ["qpdf", "--remove-structure", str(s), str(d)], _has_tags),
                Pixels.SAME, same(), tool="qpdf"),
