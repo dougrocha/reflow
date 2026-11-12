@@ -90,6 +90,11 @@ text witness of #308 added `tounicode-shifted` on every base.
   no such run.
 - `tiny-text` and `forms-flattened` declare their pixels changed: a 0.5 pt line is within the
   render comparison's slack, and `qpdf --generate-appearances` redraws the fields.
+- `forms-flattened` expects `form-flattened`. Flattening takes the field names and values out of
+  the file, so `same` can't be met. The fact comes from the traces that flattening leaves
+  (`reflow.ingest.flattened`): widget annotations with no AcroForm to hold them, and form XObjects
+  that mark their content `/Tx`, as a text field's appearance does. Ruled boxes and tables leave
+  neither trace. Its region is the boxes of the flattened fields.
 
 ## Real files
 
