@@ -51,11 +51,18 @@ def test_shifted_tounicode_is_flagged_by_the_witness_on_every_base_then_repaired
     assert kind.expect == flagged("text-disputed") and kind.target == repaired("font-map")
 
 
+def test_a_flattened_form_is_flagged_on_the_bases_that_have_a_form():
+    kind = KIND["forms-flattened"]
+    assert kind.expect == flagged("form-flattened") and kind.target is None
+    assert kind.enforced == frozenset({"fw9", "i9"})
+
+
 def test_the_first_enforced_kinds_are_ones_reflow_survives():
     enforced = {k.id for k in KINDS if k.enforced}
     assert enforced == {"one-glyph-per-tj", "dropped-spaces", "rotated", "offset-cropbox",
                         "broken-ligature", "tounicode-shifted", "wrong-lang", "white-text",
-                        "tiny-text", "hidden-text", "doubled-text"}
+                        "tiny-text", "hidden-text", "doubled-text",
+                        "forms-flattened"}
     bases = set(harness.BASE_BY_NAME)
     assert all(k.enforced - ALL <= bases for k in KINDS)   # ALL: every base
 
