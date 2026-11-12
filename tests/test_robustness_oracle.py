@@ -66,7 +66,7 @@ def test_the_first_enforced_kinds_are_ones_reflow_survives():
     assert enforced == {"one-glyph-per-tj", "dropped-spaces", "rotated", "offset-cropbox",
                         "broken-ligature", "tounicode-shifted", "wrong-lang", "white-text",
                         "tiny-text", "hidden-text", "doubled-text",
-                        "forms-flattened"}
+                        "forms-flattened", "text-in-annotation"}
     bases = set(harness.BASE_BY_NAME)
     assert all(k.enforced - ALL <= bases for k in KINDS)   # ALL: every base
 
