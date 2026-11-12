@@ -77,6 +77,29 @@ def make_text_pdf(path: Path, pages: list[list[tuple]], size=LETTER) -> Path:
     return path
 
 
+def make_kerned_table_pdf(path: Path) -> Path:
+    """A ruled 2 x 2 table of 8 pt Helvetica whose word spaces are TJ kerning, as pdfTeX writes
+    them, and whose digits are kerned tight: "two words", "2553 electing", "1706" and "W-9"."""
+    cells = [["[(two)-278(words)]", "[(2553)-278(electing)]"],
+             ["[(1)-20(7)-20(0)-20(6)]", "[(W)80(-9)]"]]
+    ops = []
+    for r, row in enumerate(cells):
+        for c, shown in enumerate(row):
+            ops.append(f"BT /F1 8 Tf {80 + 180 * c} {792 - 115 - 20 * r} Td {shown} TJ ET")
+    for y in (100, 120, 140):
+        ops.append(f"72 {792 - y} m 432 {792 - y} l S")
+    for x in (72, 252, 432):
+        ops.append(f"{x} {792 - 100} m {x} {792 - 140} l S")
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=LETTER)
+    page.Resources = Dictionary(Font=Dictionary(F1=pdf.make_indirect(Dictionary(
+        Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica,
+        Encoding=Name.WinAnsiEncoding))))
+    page.Contents = pdf.make_stream("\n".join(ops).encode())
+    pdf.save(path)
+    return path
+
+
 def make_scan_pdf(path: Path, pages: list[list[tuple]], visible: bool = False) -> Path:
     """Scanned Letter pages as OCRmyPDF leaves them: a page image at 1 px/pt holding each line,
     and the same words over it as invisible text (drawn, with `visible`, as some OCR tools

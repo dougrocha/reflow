@@ -27,7 +27,8 @@ SEGMENT_GAP = 1.5
 TRACK_WINDOW = 4
 
 
-# A gap, in font sizes, between two runs on one line that is a word space (see _run_break_is_space).
+# A gap, in font sizes, between two runs on one line that is a word space (see _run_break_is_space),
+# and between two characters of a row that pdfium broke (see lines_from_chars).
 RUN_SPACE = 0.15
 
 
@@ -446,12 +447,19 @@ def _starts_rotated_line(cur: list[Char], c: Char) -> bool:
     if min(hi, c.x1) - max(lo, c.x0) < MIN_LINE_OVERLAP * max(c.x1 - c.x0, 0.1):
         return True
     prev = cur[-1]
+    return _baseline_gap(prev, c) > SEGMENT_GAP * max(c.size, prev.size, 1.0)
+
+
+def _baseline_gap(prev: Char, c: Char) -> float:
+    """The gap between two characters of a line along its baseline, in points: from the end of
+    `prev` to the start of `c` in the reading direction, upright or rotated."""
+    if not c.rotated:
+        return c.x0 - prev.x1
     dx, dy = math.cos(c.angle), -math.sin(c.angle)  # reading direction in top-left coordinates
     pcx, pcy = (prev.x0 + prev.x1) / 2, (prev.top + prev.bottom) / 2
     ccx, ccy = (c.x0 + c.x1) / 2, (c.top + c.bottom) / 2
     extent = lambda ch: abs(dx) * (ch.x1 - ch.x0) + abs(dy) * (ch.bottom - ch.top)  # noqa: E731
-    gap = (ccx - pcx) * dx + (ccy - pcy) * dy - (extent(prev) + extent(c)) / 2
-    return gap > SEGMENT_GAP * max(c.size, prev.size, 1.0)
+    return (ccx - pcx) * dx + (ccy - pcy) * dy - (extent(prev) + extent(c)) / 2
 
 
 def _ends_marker(prev: Char, c: Char) -> bool:
@@ -665,8 +673,10 @@ def lines_from_chars(chars: list[Char | None], number: int) -> list[Line]:
             flush()  # a cell drawn before the one on its left, see _jumps_back_in_a_figure
         elif cur and broke and c.x0 < cur[-1].x1 - 0.5:
             flush()  # a real break: the text went back left
-        elif cur and broke:
-            c.space_before = True  # pdfium broke the line mid-row (e.g. after a superscript)
+        if cur and broke and not c.space_before:
+            # pdfium broke the line mid-row (after a superscript, or between glyphs each shown
+            # by its own operator) and dropped the space it saw: the gap says whether one is there
+            c.space_before = _baseline_gap(cur[-1], c) > RUN_SPACE * max(c.size, cur[-1].size, 1.0)
         if cur and _ends_marker(cur[-1], c):
             c.space_before = True
         if cur and not c.space_before and not c.inked_gap and _run_break_is_space(cur[-1], c):
