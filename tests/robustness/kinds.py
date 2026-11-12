@@ -830,5 +830,8 @@ KINDS: list[DamageKind] = [
                _external(lambda s, d: ["qpdf", "--generate-appearances",
                                        "--flatten-annotations=all", str(s), str(d)], _has_fields),
                # --generate-appearances redraws the fields' appearances, so pixels change.
-               Pixels.CHANGES, same(), tool="qpdf"),
+               # The field names and values are gone from the file, so `same` can't be met:
+               # reflow says the form was flattened (ingest.flattened).
+               Pixels.CHANGES, flagged("form-flattened"), enforced=frozenset({"fw9", "i9"}),
+               tool="qpdf"),
 ]
