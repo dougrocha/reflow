@@ -41,7 +41,8 @@ def test_every_kind_of_the_issue_is_registered():
         "tounicode-missing", "tounicode-shifted", "tounicode-pua", "dropped-spaces",
         "broken-ligature", "outlines", "rasterized", "one-glyph-per-tj", "shuffled-objects",
         "rotated", "offset-cropbox", "white-text", "tiny-text", "hidden-text", "doubled-text",
-        "tags-deleted", "tags-wrong", "all-artifact", "wrong-lang", "forms-flattened"}
+        "tags-deleted", "tags-wrong", "all-artifact", "wrong-lang", "forms-flattened",
+        "text-in-annotation"}   # #310: the partial loss words-missing catches
     assert len(KINDS) == len(KIND)
 
 
