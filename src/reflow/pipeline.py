@@ -39,6 +39,7 @@ from reflow.analyze.engine import Backbone
 from reflow.analyze.enrich import Figures, make_provider
 from reflow.analyze.review import ReviewItem
 from reflow.ingest import font_map
+from reflow.ingest import text_trust
 from reflow.ingest.ocr import OcrPage, OcrPlan, OcrResult
 from reflow.model import Document
 from reflow.names import DOCUMENT_JSON, MODEL_JSON, REVIEW_JSON, TRACE_DIR
@@ -219,6 +220,11 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     if run.fonts is not None and run.fonts.changes:   # the layer's reading of each decoded node
         with run.step("layer_text"):
             font_map.mark_nodes(run.doc, run.fonts.changes)
+    with run.step("missing_words"):         # takes the pdfium lock itself, not around OCR
+        text_trust.flag_missing(run.doc, run.working, run.trust, lock=run.workers.pdfium,
+                                covers=page_integrity.covers_words,
+                                skip=frozenset(run.ocr.plan.pages),
+                                enabled=opts.engine_info.needs_ocr and opts.ocr != "none")
     items = decide(run)                     # a reviewer's decisions, then the review queue
     facts = ModelFacts(
         ocr=run.ocr, alt_text={"provider": described.provider, **described.stats},

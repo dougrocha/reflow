@@ -94,6 +94,12 @@ text witness of #308 added `tounicode-shifted` on every base.
 - `shuffled-objects` moves only runs of three or more adjacent text objects that each set the text
   state they use, and keeps the last one last, so the page renders the same. fw9, arxiv and i9 have
   no such run.
+- `text-in-annotation` is the partial loss: page 1's largest upright text object is drawn by a
+  stamp annotation's appearance instead of the page, so the page looks the same and no text
+  reader sees those words. It expects `words-missing`, which `text_trust.flag_missing` (#310)
+  raises over words OCR reads in ink the text layer does not draw. The scan base has no visible
+  text object to move. Words no reader can see (`white-text`, `tiny-text`, `hidden-text`) are
+  no loss: they stay `same`, and raise no `words-missing`.
 - `tiny-text` and `forms-flattened` declare their pixels changed: a 0.5 pt line is within the
   render comparison's slack, and `qpdf --generate-appearances` redraws the fields.
 - `forms-flattened` expects `form-flattened`. Flattening takes the field names and values out of
