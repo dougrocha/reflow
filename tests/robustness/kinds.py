@@ -37,10 +37,13 @@ from pathlib import Path
 import pikepdf
 from pikepdf import Array, ContentStreamInstruction, Dictionary, Name, Operator, String
 
-# Codes a kind may expect before reflow raises them: the note the font repair of #309 will leave
-# on a page whose font it decoded. Every other expected code is one reflow has
+# Codes a kind may expect before reflow raises them. Every other expected code is one reflow has
 # (reflow.analyze.confidence.CODES).
-PLANNED_CODES = {"font-map": "#309: a font whose /ToUnicode reflow repaired, kept for review"}
+PLANNED_CODES: dict[str, str] = {}
+# Codes no kind expects that a clean control must still never raise (a false alarm), and that the
+# real files' "flagged" column counts: text-disputed, which tounicode-shifted expected until the
+# font repair of #309 took over its damage.
+WATCHED_CODES = frozenset({"text-disputed"})
 
 
 class Unsupported(Exception):
@@ -775,10 +778,14 @@ def _has_text(pdf: pikepdf.Pdf) -> None:
 KINDS: list[DamageKind] = [
     DamageKind("tounicode-missing", "The /ToUnicode of page 1's main font removed",
                _pike(_damage_font(_missing_tounicode)), Pixels.SAME, same()),
+    # The font repair (#309) decodes most of the font's codes and raises font-map. A letter
+    # seen in one word only (fw9's capitals, i9's 'g', 'j', 'M', 'z', arxiv's fi ligature, most
+    # of the short synthetic pages) gets too few votes to decide, so it stays as the layer reads
+    # it and no base is the clean text yet: caught by font-map, not repaired.
     DamageKind("tounicode-shifted", "Page 1's main font gets a /ToUnicode that reads each "
                "letter as the next one (\"Gpsn\" for \"Form\")",
                _pike(_damage_font(_shifted_tounicode)), Pixels.SAME,
-               flagged("text-disputed"), target=repaired("font-map"),
+               flagged("font-map"), target=repaired("font-map"),
                enforced=frozenset({"prose", "tagged", "scan", "fw9", "arxiv-p1-2", "i9"})),
     DamageKind("tounicode-pua", "Page 1's main font gets a /ToUnicode into the Private Use Area",
                _pike(_damage_font(_pua_tounicode)), Pixels.SAME, flagged("unicode-errors"),
