@@ -144,6 +144,19 @@ def test_each_missing_occurrence_of_a_repeated_number_is_found(tmp_path):
     assert sum(w == "100" for w in fact.data["words"]) == 2
 
 
+
+@needs_tesseract
+@needs_gs
+@pytest.mark.parametrize("size", [8, 10])
+def test_a_lone_two_digit_number_left_out_passes_the_ink_gate(tmp_path, size):
+    text = [*PARAGRAPH, (72, 400, 12, "Total due: 12")]
+    pdf = outlined(tmp_path, text, [(72, 440, size, "12"), (300, 470, size, "12")])
+    total = Node(Role.P, page=1, bbox=(72.0, 400.0, 160.0, 414.0), text="Total due: 12")
+    doc = document(paragraph(), total)
+    flag_missing(doc, pdf, None, lock=LOCK)
+    [fact] = facts(doc)
+    assert fact.data["words"] == ["12", "12"]
+
 def test_a_witnessed_page_reports_the_words_outside_its_layer_lines(tmp_path, monkeypatch):
     """The preflight's whole-page witness is used as is: no second OCR. Its words over the
     layer's words are the comparison's business (text-disputed), not this pass's; a word over a
@@ -250,6 +263,19 @@ def test_fresh_and_reused_conversions_keep_the_fact_and_its_crop(tmp_path, monke
     for name in (DOCUMENT_JSON, REVIEW_JSON):
         assert (tmp_path / "reused" / name).read_bytes() == (tmp_path / "uncached" / name).read_bytes()
 
+
+
+@needs_tesseract
+def test_a_page_whose_ocr_failed_is_not_kept_in_a_saved_model(tmp_path, monkeypatch):
+    read = witness.read_image
+    def broken(image, langs, scale=witness.SCALE, sparse=False):
+        if sparse:   # flag_missing's read, not the preflight's
+            raise RuntimeError("tesseract exited 1")
+        return read(image, langs, scale)
+    monkeypatch.setattr(witness, "read_image", broken)
+    summary = convert(annotated(tmp_path), tmp_path / "out", page_images=False,
+                      stage_cache=tmp_path / "root")
+    assert summary.model.startswith("built, not kept: the text witness failed on pages [1]")
 
 def test_a_word_is_three_letters_or_digits_or_a_two_digit_number():
     from reflow.ingest.text_trust import _word

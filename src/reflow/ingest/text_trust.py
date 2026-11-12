@@ -491,9 +491,9 @@ def recheck(doc: Document, working: Path, report: TrustReport, pages: Sequence[i
                                     "region_boxes": [round(v, 2) for b in boxes for v in b]}))
 
 
-def failed(report: TrustReport) -> list[int]:
-    """The pages whose witness failed to run (not those it has no model for): a saved model
-    must not keep them (reflow.saved)."""
+def failed(report: TrustReport | MissingReport) -> list[int]:
+    """The pages whose witness (or flag_missing's OCR) failed to run (not those it has no model
+    for): a saved model must not keep them (reflow.saved)."""
     return sorted(n for n, why in report.unavailable.items() if why.startswith("OCR failed"))
 
 
@@ -514,7 +514,7 @@ MIN_INK = 24              # pixels at 72 dpi of ink that could be a word (_ink) 
                           # runs
 RULE = 24                 # points of unbroken ink, across or down, that make a rule (_ink)
 SMEAR = 3                 # points along x that join a word's letters (_ink)
-WORD = 14                 # points along x a smeared word runs at least: three 8 pt letters
+WORD = 9                  # points along x a smeared word runs at least: two 8 pt digits
 RUNNING = 6               # points a word may move between pages and still be one mark (_running)
 _WORD = re.compile(r"[^\W_]+")
 
