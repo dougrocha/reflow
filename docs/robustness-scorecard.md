@@ -164,7 +164,7 @@ converted Document records, not from the manifest.
 | `wrong-lang` | 6 |  |  |  |  |  |  | 6/6 |
 | `forms-flattened` |  | 2 |  |  |  | 4 |  | 2/2 |
 
-Run 2026-11-12T15:33:30 to 2026-11-12T15:41:55, seed 305, reflow 12ac492f56bb413e3b1b9b1ddbcc09acfd3971a8; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-12T15:58:02 to 2026-11-12T16:06:51, seed 305, reflow b625b18638f1194853367280ed81b3b644323031; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Why each cell that is not ok or n/a scored as it did:
 
@@ -173,11 +173,8 @@ Why each cell that is not ok or n/a scored as it did:
 - `tounicode-pua` on scan: silent loss. unicode-errors not raised; page 1 text: 6 words lost (clerk filed of office the the), 3 words added (clerkfiled offce ofthe); first change at word 3: 'scanned letter of the county office the' became 'scanned letter ofthe county offce clerk…
 - `broken-ligature` on scan: silent loss. dropped-ligature not raised; page 1 text: 2 words lost (filed office), 2 words added (fled offce); first change at word 6: 'of the county office the clerk filed the' became 'of the county offce the clerk fled the'
 - `tounicode-pua` on fw9: silent loss. unicode-errors not raised; page 1 text: 820 words lost (1 1 1 1 10231x 1065 2 2); first change at word 37: 'contents w 9 form rev march 2024 department' became 'contents w 9 request for taxpayer identification number'; page 1 links: 2 beca…
-- `dropped-spaces` on fw9: silent loss. page 3 text: 57 words lost (1 2553 8832 a a a and appropriate), 16 words added (2553electingtobetaxedasa ccorporation entertheappropriatetax federaltaxpurposesor foru iftheentity individualonline1 individualor); first change at word 892: '…
-- `one-glyph-per-tj` on fw9: silent loss. page 5 text: 1 words lost (owner1), 2 words added (1 owner); first change at word 473: 'law the actual owner1 6 sole proprietorship or' became 'law the actual owner 1 6 sole proprietorship'; page 5 tables: 2 became 2; first change at 1: ((…
 - `tounicode-pua` on arxiv-p1-2: silent loss. unicode-errors not raised; page 1 text: 371 words lost (2 2014 2014 2017 28 3 31st 4); first change at word 1: 'provided proper attribution is provided' became 'attention is all you need'; page 1 links: 10 became 8; first change at 2: 'lli…
 - `tounicode-pua` on i9: silent loss. unicode-errors not raised; page 1 text: 325 words lost (1 1 2 2 3 3 4 9), 1 words added (n); first change at word 98: 'anti discrimination notice all employees can choose which' became 'anti discrimination notice section 1 section 2 sectio…
-- `dropped-spaces` on i9: silent loss. page 1 text: 341 words lost (1 2 2 2 3 4 94 a), 96 words added (94admissionnumber acitizenoftheunitedstates alawfulpermanentresident alienauthorizedtoworkuntil andmustphysicallyexamine anoncitizennationaloftheunitedstates attestingtomyciti…
 
 Unsupported preconditions:
 
@@ -348,5 +345,5 @@ holds on the control, and the page checks now catch every cell. Over ten other s
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0`, `contains_in_order#10`, `contains_in_order#11` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0`, `contains_in_order#6` | none |
 
-Run 2026-11-12T15:41:56 to 2026-11-12T15:42:09, seed 306, reflow 12ac492f56bb413e3b1b9b1ddbcc09acfd3971a8. Each document's source and PDF hash are in defects.json.
+Run 2026-11-12T16:06:51 to 2026-11-12T16:07:14, seed 306, reflow b625b18638f1194853367280ed81b3b644323031. Each document's source and PDF hash are in defects.json.
 <!-- end of defects -->
