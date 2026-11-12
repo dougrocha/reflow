@@ -33,6 +33,7 @@ BIDI_CHARS = frozenset("؜‎‏‪‫‬‭‮"
 
 _ID = re.compile(r"^[0-9a-z]{1,13}-[0-9a-f]{8}$")
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
+_FONT_MAP = re.compile(r"^fm-[0-9a-f]{16}$")
 _HEX16 = re.compile(r"^[0-9a-f]{16}$")
 
 
@@ -44,6 +45,7 @@ class Kind(StrEnum):
     UNDO = "undo"
     REATTACH = "reattach"
     PROPOSAL = "proposal"
+    FONT_MAP = "font-map"
 
 
 class Verdict(StrEnum):
@@ -131,9 +133,18 @@ class ProposalVerdict(Base):
     text: str
 
 
-Record = Correct | Keep | AltText | Dismiss | Undo | Reattach | ProposalVerdict
+@dataclass(frozen=True, kw_only=True)
+class FontMapVerdict(Base):
+    """A reviewer's answer to a font-map item (ingest.font_map): accept keeps the decoded text,
+    reject puts the text layer's reading back on every node the map changed."""
+    kind: ClassVar[Kind] = Kind.FONT_MAP
+    map: str
+    verdict: Verdict
+
+
+Record = Correct | Keep | AltText | Dismiss | Undo | Reattach | ProposalVerdict | FontMapVerdict
 TextDecision = Correct | Keep
-Stackable = Correct | Keep | AltText | Dismiss | ProposalVerdict
+Stackable = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict
 
 
 @dataclass(frozen=True)
@@ -276,6 +287,13 @@ def parse_record(obj: Mapping[str, Any]) -> Parsed:
                     raise _Bad("verdict must be accept or reject")
                 return ProposalVerdict(**base, proposal=pid, verdict=Verdict(verdict),
                                        text=_hex(obj, "text", _HEX64, 64))
+            case Kind.FONT_MAP:
+                fm, verdict = _str(obj, "map"), obj.get("verdict")
+                if not _FONT_MAP.match(fm):
+                    raise _Bad("map must be a font map id")
+                if not isinstance(verdict, str) or verdict not in {x.value for x in Verdict}:
+                    raise _Bad("verdict must be accept or reject")
+                return FontMapVerdict(**base, map=fm, verdict=Verdict(verdict))
     except _Bad as e:
         return Invalid(ident, str(e))
     raise AssertionError(kind)   # pragma: no cover
@@ -422,6 +440,8 @@ def _family(rec: Stackable) -> list[tuple]:
             return [("dismiss", rec.pdf, f) for f in dict.fromkeys(rec.findings)]
         case ProposalVerdict():
             return [("proposal", rec.pdf, rec.proposal)]
+        case FontMapVerdict():
+            return [("font-map", rec.pdf, rec.map)]
 
 
 def _kin(rec: Stackable) -> type | tuple[type, ...] | None:
@@ -466,7 +486,8 @@ def fold(snapshot: Snapshot) -> Fold:
             reattach.append(rec)
         elif isinstance(rec, Undo):
             target = seen.get(rec.of)
-            if not isinstance(target, (Correct, Keep, AltText, Dismiss, ProposalVerdict)):
+            if not isinstance(target, (Correct, Keep, AltText, Dismiss, ProposalVerdict,
+                                       FontMapVerdict)):
                 invalid.append(Invalid(rec.id, "undo names no earlier decision"))
             elif target.id not in undone:
                 undone.add(target.id)

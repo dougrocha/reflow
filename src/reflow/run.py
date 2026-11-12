@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from reflow.extract.links import Pending
     from reflow.extract.pagecontent import PageReader
     from reflow.extract.tags import TagPage, Walked
+    from reflow.ingest.font_map import Repair
     from reflow.ingest.text_trust import TrustReport
     from reflow.render.pages import PageImages
 
@@ -544,6 +545,9 @@ class Run:
     # The text-trust preflight's judgments and witness words (ingest.text_trust); None on a run
     # that restored a saved model, whose facts are already in its Document.
     trust: TrustReport | None = None
+    # What the font repair decoded (ingest.font_map), with the characters it changed on each page;
+    # None on a run that restored a saved model, whose nodes already keep the layer's reading.
+    fonts: Repair | None = None
     gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds[name], waiting for the GPU lease
     state: RunState = field(default_factory=RunState)
 

@@ -80,6 +80,12 @@ CODES: dict[str, CodeSpec] = {
     # drawn, so the transcript has none to fill. Weight 0: the page's text is as trustworthy
     "form-flattened": CodeSpec("Form was flattened: its fields are drawn on the page and the "
                                "PDF has none to fill", 0.0, "warning", "page"),
+    # the font repair (ingest.font_map, the only writer): a decoded font stays in the queue
+    # until a reviewer accepts or rejects it; weight 0, as the preflight's codes
+    "font-map": CodeSpec("Text decoded from a font whose text layer was wrong; accept or reject "
+                         "it", 0.0, "warning", "doc"),
+    "font-ambiguous": CodeSpec("A font's text layer looks wrong and was not decoded", 0.0,
+                               "warning", "doc"),
     # the page scan
     "scan-noisy": CodeSpec("Page image is too grainy to find pictures; check for missing figures",
                            0.0, "warning", "page"),
