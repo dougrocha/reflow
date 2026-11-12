@@ -198,11 +198,12 @@ class _Hidden:
 
 
 def _extract(page, table, hidden: _Hidden | None = None) -> list[list[str | None]]:
-    """table.extract(), with the same text. Table.extract tests every char of the page against
-    every row and then every cell of the row, and works out each char's centre every time. Here
-    the centres are worked out once, only the chars inside the table are tested, and a cell tests
-    only the chars of its row. The test is Table.extract's (centre at or after the box's left and
-    top edge, before its right and bottom edge), and the text of a cell is pdfplumber's extract_text.
+    """table.extract(x_tolerance_ratio=WORD_GAP), with the same text. Table.extract tests every
+    char of the page against every row and then every cell of the row, and works out each char's
+    centre every time. Here the centres are worked out once, only the chars inside the table are
+    tested, and a cell tests only the chars of its row. The test is Table.extract's (centre at or
+    after the box's left and top edge, before its right and bottom edge), and the text of a cell
+    is pdfplumber's extract_text, with words split at a gap of pagecontent.WORD_GAP font sizes.
     A `hidden` char is text the page's lines leave out as hidden (_Hidden), and is left out
     here too. A glyph drawn again in place is read once (reflow.extract.redraws)."""
     x0, top, x1, bottom = table.bbox
@@ -225,7 +226,8 @@ def _extract(page, table, hidden: _Hidden | None = None) -> list[list[str | None
                 continue
             cx0, ctop, cx1, cbottom = cell
             chars = [m[2] for m in in_row if cx0 <= m[0] < cx1 and ctop <= m[1] < cbottom]
-            texts.append(pdfplumber.utils.extract_text(chars) if chars else "")
+            texts.append(pdfplumber.utils.extract_text(
+                chars, x_tolerance_ratio=pagecontent.WORD_GAP) if chars else "")
         out.append(texts)
     return out
 

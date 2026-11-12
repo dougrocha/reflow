@@ -39,6 +39,12 @@ type Word = tuple[str, float, float, float, float]   # text, x0, x1, top, bottom
 # Which pages to read the words of: every page asked for, none, or these pages.
 type WordsOf = bool | Collection[int]
 
+# The gap between two glyphs of a line, in font sizes, past which pdfplumber's words split (its
+# x_tolerance_ratio). A word space is a quarter of the size or more, and the letters of a word
+# nearly touch. pdfplumber's own default is 3 pt at any size, which an 8 pt space (2.2 pt)
+# written as TJ kerning instead of a space glyph, as pdfTeX writes it, does not reach.
+WORD_GAP = 0.15
+
 GRAPHIC_KINDS = ("image", "rect", "curve", "line")
 # pdfplumber's object kind for each pdfminer class it lists in Page.objects (Page.process_object
 # takes the lowercase class name without "LT"); the others, such as LTAnno, are not objects.
@@ -115,7 +121,7 @@ class PlumberPage:
             for mcid, box in drawn[kind]:
                 graphics[mcid].append(box)
         found = ([(w["text"], w["x0"], w["x1"], w["top"], w["bottom"])
-                  for w in extract_words(plain, keep_blank_chars=False)]
+                  for w in extract_words(plain, keep_blank_chars=False, x_tolerance_ratio=WORD_GAP)]
                  if plain is not None else None)
         return cls(total, dict(chars), dict(graphics), found)
 

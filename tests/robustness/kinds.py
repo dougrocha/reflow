@@ -784,7 +784,7 @@ KINDS: list[DamageKind] = [
                _pike(_damage_font(_pua_tounicode)), Pixels.SAME, flagged("unicode-errors"),
                target=repaired("unicode-errors")),
     DamageKind("dropped-spaces", "Word spaces written as TJ kerning, as pdfTeX writes them",
-               _pike(_drop_spaces), Pixels.SAME, same()),
+               _pike(_drop_spaces), Pixels.SAME, same(), enforced=ALL),
     DamageKind("broken-ligature", "fi and fl drawn as one ligature glyph that the text layer "
                "reads as a bare f", _pike(_broken_ligature), Pixels.CHANGES, flagged("dropped-ligature"),
                enforced=frozenset({"prose"}), target=repaired("dropped-ligature")),
@@ -799,8 +799,7 @@ KINDS: list[DamageKind] = [
                                        str(s)]),
                Pixels.CHANGES, flagged("ocr-page"), target=repaired("ocr-page"), tool="gs"),
     DamageKind("one-glyph-per-tj", "Every Tj and TJ split into one Tj per glyph",
-               _pike(_one_glyph_per_tj), Pixels.SAME, same(),
-               enforced=frozenset({"prose", "tagged", "scan", "i9"})),
+               _pike(_one_glyph_per_tj), Pixels.SAME, same(), enforced=ALL),
     DamageKind("shuffled-objects", "The text objects (BT..ET) drawn in a shuffled order",
                _pike(_shuffle_text), Pixels.SAME, same()),
     DamageKind("rotated", "/Rotate 90 on every page", _pike(_rotate), Pixels.CHANGES, same(),
