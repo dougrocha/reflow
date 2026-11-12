@@ -23,12 +23,14 @@ export type Dismiss = Base & { kind: "dismiss"; findings: string[] };
 export type Undo = Base & { kind: "undo"; of: string };
 export type Reattach = Base & { kind: "reattach"; from: string; to: string };
 type ProposalVerdict = Base & { kind: "proposal"; proposal: string; verdict: "accept" | "reject"; text: string };
+/** A reviewer's answer to a font-map item: reject puts the text layer's reading back. */
+type FontMapVerdict = Base & { kind: "font-map"; map: string; verdict: "accept" | "reject" };
 
-export type DecisionRecord = Correct | Keep | AltText | Dismiss | ProposalVerdict;
+export type DecisionRecord = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict;
 export type StoreRecord = DecisionRecord | Undo | Reattach;
 type RecordKind = StoreRecord["kind"];
 
-export const KINDS: readonly RecordKind[] = ["correct", "keep", "alt", "dismiss", "undo", "reattach", "proposal"];
+export const KINDS: readonly RecordKind[] = ["correct", "keep", "alt", "dismiss", "undo", "reattach", "proposal", "font-map"];
 
 /** What one line after the header parses to. An unknown `v` or `kind` is unsupported (kept,
  *  listed, never applied); a known kind with a wrong field is invalid. */
@@ -98,6 +100,8 @@ export type Ledger = {
   orphaned: LedgerOrphan[];
   stale: { id: string; kind: string; finding: string }[];
   proposals: { id: string; proposal: string; verdict: string }[];
+  /** Only in a build that applied a font-map answer. */
+  fonts?: { id: string; map: string; verdict: string; nodes: number }[];
 };
 
 /** The wire form of a record, for the store file: the shape docs/review-decisions.md gives. */
@@ -112,5 +116,6 @@ export function toWire(r: StoreRecord): Record<string, unknown> {
     case "undo": return { ...base, of: r.of };
     case "reattach": return { ...base, from: r.from, to: r.to };
     case "proposal": return { ...base, proposal: r.proposal, verdict: r.verdict, text: r.text };
+    case "font-map": return { ...base, map: r.map, verdict: r.verdict };
   }
 }

@@ -27,6 +27,7 @@ export type DecisionView = Common & (
   | { kind: "alt"; text: string; decorative: boolean; anchor: Anchor }
   | { kind: "dismiss"; findings: string[] }
   | { kind: "proposal"; proposal: string; verdict: "accept" | "reject" }
+  | { kind: "font-map"; map: string; verdict: "accept" | "reject" }
 );
 
 const NOTHING = { store: null, bytes: 0 } as const;
@@ -40,6 +41,8 @@ function settled(rec: DecisionRecord, ledger: Ledger): Verdict | null {
   if (applied) return { status: "applied", reason: null, page: applied.page };
   const satisfied = has(ledger.satisfied)[0];
   if (satisfied) return { status: "satisfied", reason: null, page: satisfied.page };
+  // a font-map answer also settles its finding (ledger.dismissed): it is applied, not dismissed
+  if (has(ledger.fonts ?? [])[0]) return { status: "applied", reason: null, page: null };
   const dismissed = has(ledger.dismissed)[0];
   if (dismissed) return { status: "dismissed", reason: null, page: dismissed.page };
   const orphaned = has(ledger.orphaned)[0];
@@ -88,6 +91,7 @@ export function decisionViews(snapshot: Snapshot, ledger: Ledger | null): { deci
       case "alt": decisions.push({ ...common(rec.anchor.page, rec.anchor.bbox), kind: "alt", text: rec.text, decorative: rec.decorative, anchor: rec.anchor }); break;
       case "dismiss": decisions.push({ ...common(null, null), kind: "dismiss", findings: rec.findings }); break;
       case "proposal": decisions.push({ ...common(null, null), kind: "proposal", proposal: rec.proposal, verdict: rec.verdict }); break;
+      case "font-map": decisions.push({ ...common(null, null), kind: "font-map", map: rec.map, verdict: rec.verdict }); break;
     }
   }
   return { decisions, pending: waiting.filter((e) => e.parsed.type === "record").length };

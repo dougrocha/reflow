@@ -11,23 +11,27 @@ from typing import Any
 
 from reflow import geometry
 from reflow.analyze import review
-from reflow.analyze.anchors import EXACT_EDGE_PT, MOVED_IOU, REBASED_IOU, Anchor, rounded, text_sha
+from reflow.analyze.anchors import (DOC_SCOPE, EXACT_EDGE_PT, MOVED_IOU, REBASED_IOU, Anchor,
+                                    finding_id, rounded, text_sha)
 from reflow.analyze.decisions import (
     AltText,
     Correct,
     Dismiss,
     Fold,
+    FontMapVerdict,
     Kind,
     Keep,
     ProposalVerdict,
     Snapshot,
     Stackable,
     TextDecision,
+    Verdict,
     eligible_pdfs,
     fold,
     invalid_now,
     read,
 )
+from reflow.ingest.font_map import FACT_MAP, LAYER_TEXT
 from reflow.model import (AI_DRAFTED, BBox, Document, Fact, Mark, Node, Role, Source, Span, is_ai_draft,
                           mark_order)
 from reflow.text_quality import squash
@@ -235,6 +239,7 @@ class _Ledger:
         self.orphaned: list[dict[str, Any]] = []
         self.stale: list[dict[str, Any]] = []
         self.proposals: list[dict[str, Any]] = []
+        self.fonts: list[dict[str, Any]] = []
         self.fingerprints: list[str] = []
 
     def orphan(self, doc: Document, rec: Stackable, reason: Reason) -> None:
@@ -261,7 +266,9 @@ class _Ledger:
                       "error": snapshot.error},
             "applied": self.applied, "satisfied": self.satisfied, "dismissed": self.dismissed,
             "refused": self.refused, "orphaned": self.orphaned, "stale": self.stale,
-            "proposals": self.proposals}
+            "proposals": self.proposals,
+            # only when a font-map answer was given, so a ledger without one is as it was
+            **({"fonts": self.fonts} if self.fonts else {})}
 
 
 def _text_now(doc: Document, anchor: Anchor) -> str:
@@ -343,6 +350,7 @@ def apply(target: Any, snapshot: Snapshot) -> dict[str, int]:
     ledger = _Ledger()
     found: list[tuple[TextDecision | AltText, Match]] = []
     dismissals: list[Dismiss] = []
+    font_maps: list[FontMapVerdict] = []
 
     for rec in folded.active:
         if rec.pdf not in eligible:
@@ -352,6 +360,8 @@ def apply(target: Any, snapshot: Snapshot) -> dict[str, int]:
         elif isinstance(rec, ProposalVerdict):
             ledger.proposals.append({"id": rec.id, "proposal": rec.proposal,
                                      "verdict": rec.verdict.value})
+        elif isinstance(rec, FontMapVerdict):
+            font_maps.append(rec)
         else:
             found.append((rec, match(doc, rec)))
 
@@ -371,6 +381,8 @@ def apply(target: Any, snapshot: Snapshot) -> dict[str, int]:
             edits.setdefault(id(got.node), (got.node, []))[1].append((rec, got))
     for node, node_edits in edits.values():
         _apply_text(doc, node, node_edits, ledger)
+    for rec in font_maps:
+        _apply_font_map(doc, rec, ledger)
 
     _warn(doc, snapshot, ledger)
     _settle(doc, dismissals, ledger)
@@ -501,6 +513,47 @@ def _title_after(doc: Document, old: str, new: str) -> str:
             or squash(title) != squash(old) or UNDECIDED_TITLE in root.attrs):
         return ""
     return new if title == old else squash(new)
+
+
+def _apply_font_map(doc: Document, rec: FontMapVerdict, ledger: _Ledger) -> None:
+    """A reviewer's answer to a font-map item. Both settle its finding; a reject also puts the
+    text layer's reading back on every node the map changed (`attrs["layer_text"]`, kept by
+    ingest.font_map.mark_nodes), character for character, so every span and mark keeps its
+    place, and the title with it. `revert` undoes it through `attrs["undecided"]`. A map this
+    build did not decode is stale."""
+    fact = next((f for f in doc.root.facts
+                 if f.code == FACT_MAP and f.data.get("map") == rec.map), None)
+    if fact is None:
+        ledger.stale.append({"id": rec.id, "kind": rec.kind.value, "finding": rec.map})
+        return
+    nodes = 0
+    if rec.verdict is Verdict.REJECT:
+        for node in doc.root.walk():
+            was, text = node.attrs.get(LAYER_TEXT), node.text or ""
+            if not isinstance(was, str) or was == text or len(was) != len(text):
+                continue
+            remember(node)
+            edits = [(i, i + 1, 1) for i, (a, b) in enumerate(zip(text, was, strict=True)) if a != b]
+            lines = node.attrs.get("lines")
+            title_new = _title_after(doc, text, was)
+            node.set_text(was, edits=edits)   # moves no span or mark: one character for one
+            if lines and " ".join(lines) == text:
+                at, back = 0, []
+                for line in lines:
+                    back.append(was[at:at + len(line)])
+                    at += len(line) + 1
+                node.attrs["lines"] = back
+            if title_new:
+                root = doc.root
+                root.attrs.setdefault(UNDECIDED_TITLE, root.attrs.get("title", ""))
+                root.attrs["title"] = title_new
+            nodes += 1
+    ledger.fonts.append({"id": rec.id, "map": rec.map, "verdict": rec.verdict.value,
+                         "nodes": nodes})
+    fp = finding_id(DOC_SCOPE, fact.code, fact.detail, fact.data)   # the item is answered
+    if fp not in ledger.fingerprints:
+        ledger.fingerprints.append(fp)
+        ledger.dismissed.append({"id": rec.id, "page": None, "code": fact.code, "finding": fp})
 
 
 AI_FIGURE_FACTS = ("alt-missing", AI_DRAFTED, "decorative-guessed")

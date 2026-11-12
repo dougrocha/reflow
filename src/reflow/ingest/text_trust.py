@@ -444,6 +444,51 @@ def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: boo
     return report
 
 
+def recheck(doc: Document, working: Path, report: TrustReport, pages: Sequence[int], *,
+            lock) -> None:
+    """After the font repair (ingest.font_map) changed the text of `pages` in the working copy:
+    judge each again and compare it again with the witness words the preflight read (no new
+    OCR), so its facts describe the text the conversion now reads. A page now trusted loses
+    them; a witnessed page keeps text-disputed only where the patched text still disagrees; a
+    page the witness could not read keeps its text-witness-unavailable while it looks wrong.
+    `report.unavailable` is left as it is (reflow.saved reads `failed` from it)."""
+    numbers = [n for n in sorted(set(pages)) if n in report.judged]
+    if not numbers:
+        return
+    lang = str(doc.meta.get("lang") or "")
+    mixed = {p.number for p in doc.pages if p.kind is PageKind.MIXED}
+    by_number = {p.number: p for p in doc.pages}
+    with lock:
+        with pikepdf.open(working) as pk:
+            fonts = font_census(pk)
+        pdf = pdfium.PdfDocument(working)
+        try:
+            read: dict[int, list[CensusChar]] = {}
+            for n in numbers:
+                page = pdf[n - 1]
+                try:
+                    read[n] = census(page, invisible=n in mixed)
+                finally:
+                    page.close()
+        finally:
+            pdf.close()
+    for n in numbers:
+        judged = judge_page(read[n], lang, fonts, n)
+        report.judged[n] = judged
+        page = by_number[n]
+        kept = [f for f in page.facts if f.code == FACT_UNAVAILABLE] if judged.suspect else []
+        page.facts = [f for f in page.facts if f.code not in CODES] + kept
+        if not judged.suspect or n not in report.witnessed:
+            continue
+        boxes, bad, seen = compare(layer_lines(read[n]), report.witnessed[n])
+        if boxes and seen and bad / seen >= PAGE_DISPUTED:
+            page.facts.append(Fact(FACT_DISPUTED, Source.OCR,
+                                   "OCR of the page image reads other words than the text layer "
+                                   "here; the text is kept as the layer gives it",
+                                   {"verdict": judged.verdict, "reasons": list(judged.reasons),
+                                    "region_boxes": [round(v, 2) for b in boxes for v in b]}))
+
+
 def failed(report: TrustReport) -> list[int]:
     """The pages whose witness failed to run (not those it has no model for): a saved model
     must not keep them (reflow.saved)."""

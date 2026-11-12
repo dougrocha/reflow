@@ -19,6 +19,7 @@ function family(rec: DecisionRecord): string[] {
     case "alt": return [JSON.stringify(["alt", rec.pdf, rec.anchor.page, rec.anchor.crop_sha])];
     case "dismiss": return [...new Set(rec.findings)].map((f) => JSON.stringify(["dismiss", rec.pdf, f]));
     case "proposal": return [JSON.stringify(["proposal", rec.pdf, rec.proposal])];
+    case "font-map": return [JSON.stringify(["font-map", rec.pdf, rec.map])];
   }
 }
 

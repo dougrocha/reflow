@@ -48,12 +48,13 @@ Every record but the header carries `v`, `id`, `at`, `pdf` and `kind`:
 ```jsonc
 {"v": 1, "id": "m2k9x4qq-ab12cd34", "at": "2026-10-28T09:14:03Z",
  "pdf": "<sha256 of the source PDF, 64 hex>",
- "kind": "correct" | "keep" | "alt" | "dismiss" | "undo" | "reattach" | "proposal",
+ "kind": "correct" | "keep" | "alt" | "dismiss" | "undo" | "reattach" | "proposal" | "font-map",
  "target": {"anchor": {...}, "range": {...}},   // correct, keep: anchor and range; alt: anchor
  "now": "80110",                                // correct
  "alt": {"text": "…", "decorative": false},     // alt
  "findings": ["<fingerprint>", ...],            // dismiss
  "proposal": "pv-…", "verdict": "accept" | "reject", "text": "<sha256>",   // proposal
+ "map": "fm-<16 hex>", "verdict": "accept" | "reject",                     // font-map
  "supersedes": "<id>",                          // optional, correct/keep/alt
  "of": "<id>",                                  // undo
  "from": "<sha256>", "to": "<sha256>"}          // reattach
@@ -67,7 +68,7 @@ Every record but the header carries `v`, `id`, `at`, `pdf` and `kind`:
 - `range` is `{"was", "before", "after", "rule"}`: OCR's reading and up to 20 characters of the
   node's text on each side, copied from the published suggestion. Offsets are never stored.
 - **Parsed once, at the boundary.** `decisions.parse_record` turns a JSON object into one typed
-  record (`Correct`, `Keep`, `AltText`, `Dismiss`, `Undo`, `Reattach`, `ProposalVerdict`) or
+  record (`Correct`, `Keep`, `AltText`, `Dismiss`, `Undo`, `Reattach`, `ProposalVerdict`, `FontMapVerdict`) or
   refuses it. A record with an unknown `v` or `kind` is `unsupported` (kept in the store, listed,
   never applied). A known kind with a wrong field is `invalid`. `now` must be one non-empty line with no
   control or bidi character, at most 200 characters and at most four times the length of `was`,
@@ -84,7 +85,8 @@ Every record but the header carries `v`, `id`, `at`, `pdf` and `kind`:
     page are two families;
   - `alt`: `(pdf, page, crop_sha)`;
   - `dismiss`: each fingerprint is its own family;
-  - `proposal`: `(pdf, proposal id)`.
+  - `proposal`: `(pdf, proposal id)`;
+  - `font-map`: `(pdf, map id)`.
 - **Supersession.** `supersedes: X` also replaces X when X is an earlier `correct`/`keep` (for a
   `correct`/`keep`) or an earlier `alt` (for an `alt`), across family keys. That is how a decision
   follows its target after it changed the node's text. A `supersedes` naming an unknown id, a later
@@ -194,10 +196,17 @@ enrich.describe → flag_empty → confidence.apply → decisions.apply → revi
 | `keep` | unchanged | that range's `doubt` mark and `ocr-suggestion` fact removed; a `reviewed-kept` fact |
 | `alt` | the reviewer's alt, `""` when decorative | `alt`, `decorative`, `provenance = "reviewer"`, `reviewed = True`; AI fields and facts removed; a `reviewed-alt` fact; `source = human` |
 | `dismiss` | unchanged | the fingerprint joins `meta["decisions"]["dismissed"]` |
+| `font-map` accept | unchanged: the decoded text | the `font-map` finding joins `dismissed` |
+| `font-map` reject | every node the font repair changed reads the text layer again | `text` and `lines` back to `attrs["layer_text"]`, the title too when it came from one; the prior state in `attrs["undecided"]`; the `font-map` finding joins `dismissed` |
 
 - **Print only what the page says.** A correction changes only a span reflow itself flagged.
 - **OCR's reading is kept** in the `fix` mark's `alt` (the page shows it), the fact, the ledger and
   the store.
+- **A font map** (#309) is a decision on the whole repair, not on a word: its id is the
+  `font-map` fact's `map`, a hash of the patched codes. When the repair changed nothing, or
+  changed other codes, the record is `stale`. A reject restores only nodes whose text layer
+  reading has the same length as the decoded text, which is every node the patch changed, since
+  it swaps one letter for one letter.
 - **The title** follows a correction of the heading it came from; otherwise the ledger entry says
   `title_unchanged`. Node ids never change, so heading anchors do not move.
 - **The record of the change.** The first decision on a node stores its prior state in
@@ -232,7 +241,8 @@ enrich.describe → flag_empty → confidence.apply → decisions.apply → revi
    "refused":   [{"id", "finding", "reason"}],
    "orphaned":  [{"id", "kind", "page", "bbox", "reason", "was", "now", "text_now"}],
    "stale":     [{"id", "kind", "finding"}],
-   "proposals": [{"id", "proposal", "verdict"}]}
+   "proposals": [{"id", "proposal", "verdict"}],
+   "fonts":     [{"id", "map", "verdict", "nodes"}]}   // only when a font-map record applied
   ```
 
 - `reflow convert` prints `decisions: 2 applied, 1 dismissed, 1 orphaned`.

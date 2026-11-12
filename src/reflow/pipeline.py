@@ -38,6 +38,7 @@ from reflow.analyze import (
 from reflow.analyze.engine import Backbone
 from reflow.analyze.enrich import Figures, make_provider
 from reflow.analyze.review import ReviewItem
+from reflow.ingest import font_map
 from reflow.ingest.ocr import OcrPage, OcrPlan, OcrResult
 from reflow.model import Document
 from reflow.names import DOCUMENT_JSON, MODEL_JSON, REVIEW_JSON, TRACE_DIR
@@ -215,6 +216,9 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:
         page_integrity.flag_empty(run.doc, run.working)
+    if run.fonts is not None and run.fonts.changes:   # the layer's reading of each decoded node
+        with run.step("layer_text"):
+            font_map.mark_nodes(run.doc, run.fonts.changes)
     items = decide(run)                     # a reviewer's decisions, then the review queue
     facts = ModelFacts(
         ocr=run.ocr, alt_text={"provider": described.provider, **described.stats},
