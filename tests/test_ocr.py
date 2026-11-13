@@ -743,3 +743,46 @@ def test_a_photo_under_a_title_is_redone_and_keeps_its_title(monkeypatch, tmp_pa
     assert [(mode, pages) for _, _, mode, pages in module.calls] == [("redo", "1")]
     text = page_text(run.working, 1)
     assert "Annual Report Title" in text and "redo words" in text
+
+
+# --------------------------------------------------------------------------- render order
+
+class _Page:
+    def __init__(self, pageno):
+        self.pageno = pageno
+
+
+def test_the_grafter_renders_the_text_layers_in_page_order(monkeypatch):
+    """OCRmyPDF hands its fpdf2 renderer the pages in the order their OCR finished, and the
+    renderer's shared font numbers glyphs in the order it draws them, so the output's bytes
+    followed the workers' timing. The plugin sorts the pages before the grafter renders."""
+    import sys
+    import types
+
+    seen = []
+
+    class OcrGrafter:
+        def __init__(self):
+            self.fpdf2_hocr_pages = [_Page(2), _Page(0), _Page(1)]
+            self.fpdf2_parsed_pages = []
+
+        def finalize(self):
+            seen.append([p.pageno for p in self.fpdf2_hocr_pages])
+            return "out.pdf"
+
+    graft = types.ModuleType("ocrmypdf._graft")
+    graft.OcrGrafter = OcrGrafter
+    monkeypatch.setitem(sys.modules, "ocrmypdf", types.ModuleType("ocrmypdf"))
+    monkeypatch.setitem(sys.modules, "ocrmypdf._graft", graft)
+    ocr_trust._graft_in_page_order()
+    ocr_trust._graft_in_page_order()    # idempotent: wraps once
+    assert OcrGrafter().finalize() == "out.pdf"
+    assert seen == [[0, 1, 2]]
+    assert OcrGrafter.finalize.__closure__ is not None
+    assert [p.pageno for p in ocr_trust.in_page_order([_Page(1), _Page(0)])] == [0, 1]
+
+
+def test_the_page_order_patch_is_a_no_op_without_ocrmypdf(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "ocrmypdf._graft", None)   # ImportError on import
+    ocr_trust._graft_in_page_order()
