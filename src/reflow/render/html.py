@@ -251,6 +251,14 @@ def _same_row_run(a: Node, b: Node) -> bool:
             and -1 <= b.bbox[0] - a.bbox[2] <= FIELD_RUN_GAP)
 
 
+def _has_words(name: str, label: str) -> bool:
+    """Whether the words of `label` run on in `name`, ignoring case, punctuation and marks
+    such as a trailing colon or a leading asterisk. A label with no words is in any name."""
+    def words(text: str) -> str:
+        return " ".join(re.findall(r"\w+", text.casefold()))
+    return not words(label) or f" {words(label)} " in f" {words(name)} "
+
+
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
                  page_of_label: dict[str, int] | None = None, rtl_document: bool = False,
@@ -529,24 +537,6 @@ class NodeRenderer:
         flush()
         return "".join(out)
 
-    def _prefers_caption(self, node: Node) -> bool:
-        """A field of a non-English document whose tooltip is English but whose printed caption
-        is bound to it: the reader hears the caption, not a translation of the form's source."""
-        a = node.attrs
-        if a.get("label") != LabelSource.TOOLTIP or not node.text or not a.get("aria"):
-            return False
-        if self.doc_lang.split("-", 1)[0].lower() == "en":
-            return False
-        caption = detect_latin_language([node.text], min_stopwords=1)
-        tooltip = detect_latin_language([a["aria"]], min_stopwords=1)
-        if caption == "en" or tooltip not in (None, "en"):
-            return False
-        # Short names ("Patient Name") have no function words to detect, so a tooltip that
-        # shares no word with the caption is taken for a translation of it, not the same words.
-        def words(text: str) -> set[str]:
-            return {w for w in re.findall(r"[^\W\d_]{3,}", text.lower())}
-        return not words(a["aria"]) & words(node.text)
-
     def _field(self, node: Node) -> str:
         """A form control and its label. Typing is for reading along only: nothing is submitted
         (there is no <form>), and ids are the page and annotation index, unique per document."""
@@ -561,8 +551,12 @@ class NodeRenderer:
             if kind in ("checkbox", "radio") and a.get("export"):
                 attrs.append(attribute('data-pdf-value', a['export']))
         name = a.get("aria") or ("" if node.text else self._field_name(node))
-        if self._prefers_caption(node):
-            name = ""   # the <label> names it; the English tooltip stays as its title
+        if node.text and a.get("label") == LabelSource.TOOLTIP and not _has_words(name, node.text):
+            # A tooltip that does not hold the printed label's words would override what the
+            # reader sees (WCAG 2.5.3, Label in Name): the <label> names the control and the
+            # tooltip stays as its title, the description. One that does ("Daytime Telephone
+            # Area Code" over "DAYTIME TELEPHONE") names it more exactly, so it stays.
+            name = ""
         if name:
             attrs.append(attribute('aria-label', name))
         if a.get("label") == LabelSource.ASSIST:
