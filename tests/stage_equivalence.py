@@ -556,9 +556,7 @@ class Subject:
         """Edit what only the renderer reads (RENDER_EDIT): the saved model must hit, no stage be
         built, and the output equal, byte for byte, a conversion by the edited code that builds
         the model again from the same reading (the model entries removed), and an uncached one
-        when the document is not OCR'd. Two OCR runs of a page can give text layers that differ
-        beyond OCR_NOISE (measured on scan-w4 under load), so an OCR'd document's baseline reads
-        the OCR the saved model was built from."""
+        (OCR_NOISE aside, on an OCR'd document)."""
         what = f"{self.pdf.name}: {RENDER_EDIT[0]} edited"
         if Stage.MODEL not in self.primed.stages:
             return Verdict(what, (Problem(Code.NOT_EXERCISED, Stage.MODEL.value),), ())
@@ -579,10 +577,10 @@ class Subject:
         events = StageEvents.between(before, snapshot(root))
         comparisons = [compare_outputs(rebuilt / "out", run / "out", (),
                                        ("model built (edited)", "model reused (edited)"))]
-        if not noise_of(run / "uncached"):
-            comparisons.append(compare_outputs(run / "uncached", run / "out", (),
-                                               ("uncached (edited)", "model reused (edited)"),
-                                               CACHED_ONLY))
+        comparisons.append(compare_outputs(run / "uncached", run / "out",
+                                           noise_of(run / "uncached"),
+                                           ("uncached (edited)", "model reused (edited)"),
+                                           CACHED_ONLY))
         unchanged = compare_outputs(self.uncached, run / "uncached", noise_of(self.uncached),
                                     ("before", "edited"))
         problems = []
