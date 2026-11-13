@@ -152,6 +152,7 @@ DOCUMENTS = {
         "samples/azblue/site/large-group-member-guide-with-rx.pdf",
     "az-ma-sob-classic-maricopa-en": "samples/azblue/site/ma-sob-classic-maricopa-en.pdf",
     "az-claim-form-instruction-booklet": "samples/azblue/site/claim-form-instruction-booklet.pdf",
+    "az-maternal-risk-assessment": "samples/azblue/site/maternal-risk-assessment.pdf",
     "az-nurse-on-call-flyer": "samples/azblue/site/nurse-on-call-flyer.pdf",
     "az-bluehpn-benefits": "samples/azblue/site/bluehpn-benefits.pdf",
     "az-claim-submission-guide":
