@@ -245,7 +245,7 @@ def test_a_decorative_figure_with_no_image_file_stays_silent(tmp_path):
 
 def test_a_page_link_with_no_chunk_is_never_an_empty_href():
     with pytest.raises(ValueError, match="page 9"):
-        resolve_links('<a href="\x00p9\x00">page 9</a>', {})
+        resolve_links('<a href="<p9>">page 9</a>', {})
 
 
 def test_figure_captions_keep_their_marks(tmp_path):
@@ -993,7 +993,7 @@ def test_a_note_reference_is_raised_once():
     bare = _marked(text, spans=[Span(at, at + 1, "noteref", "1:ab12")])
     marked = _marked(text, Mark(at, at + 1, "sup", "1"),
                      spans=[Span(at, at + 1, "noteref", "1:ab12")])
-    want = ('won competitions<sup><a role="doc-noteref" href="\x00p1:n-1:ab12\x00" '
+    want = ('won competitions<sup><a role="doc-noteref" href="<p1:n-1:ab12>" '
             'id="r-1:ab12">1</a></sup> here')
     assert str(render.inline(bare)) == want
     assert str(render.inline(marked)) == want
@@ -1263,3 +1263,39 @@ def test_manifest_says_when_page_one_opens_with_a_title(tmp_path):
     later = [Node(Role.H2, page=1, text="Overview"), Node(Role.H1, page=2, text="Part two")]
     render_html(doc_with(later), "Annual Report", tmp_path / "b", page_widths=())
     assert "titleOnPage" not in json.loads((tmp_path / "b" / "manifest.json").read_text())
+
+
+def test_a_both_scope_header_emits_no_invalid_scope_value(tmp_path):
+    # /Scope /Both heads its row and its column; the HTML scope attribute has no such value
+    # (row, col, rowgroup, colgroup). Without a scope a browser infers the cell's role from its
+    # position, so the cell keeps both axes instead of losing one to scope="col" or "row".
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[
+            Node(Role.TH, page=1, text="Corner", attrs={"scope": "both"}),
+            Node(Role.TH, page=1, text="2024")]),
+        Node(Role.TR, page=1, text="r1", children=[
+            Node(Role.TH, page=1, text="ResNet", attrs={"scope": "row"}),
+            Node(Role.TD, page=1, text="3.57")]),
+    ])
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    from pages.checks import parse_html
+    assert 'scope="both"' not in index
+    corner, _, resnet = parse_html(index).find_all("table")[0].find_all("th")
+    assert "scope" not in corner.attrs
+    assert resnet.attrs["scope"] == "row"
+
+
+def test_text_that_looks_like_a_page_link_placeholder_is_text(tmp_path):
+    # PDF strings (a tooltip, alt text, a title) can hold NUL: pdfium and pikepdf keep it and
+    # squash does not strip it. The page-link placeholder must not be something such text can
+    # spell (and a NUL is not valid HTML), or a crafted "\x00p9\x00" aborts the conversion at resolve_links.
+    forged = "see \x00p9\x00 and \x00p1:n-x\x00 here"
+    doc = doc_with([Node(Role.P, page=1, text=forged),
+                    Node(Role.FIELD, page=1, attrs={"kind": "text", "fid": "f1-0", "label": "none",
+                                                     "aria": "Name", "tooltip": forged}),
+                    Node(Role.P, page=1, text="Chapter 1", spans=[Span(0, 9, "link", "#p1")])],
+                   pages=1)
+    _, index = write(tmp_path, doc)
+    assert 'href="chunks/0001.html#p1"' in index          # the real link still resolves
+    assert "see p9 and p1:n-x here" in index   # the forged ones stay as text, minus the NULs
+    assert "\x00" not in index

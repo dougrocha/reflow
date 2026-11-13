@@ -117,11 +117,11 @@ def test_page_links_point_at_the_chunk_that_holds_the_page(tmp_path):
 
     own, other = Chunk(1, pages=[1]), Chunk(2, pages=[5])
     chunk_of_page = {1: own, 5: other}
-    html = '<a href="\x00p5\x00">5</a>'
+    html = '<a href="<p5>">5</a>'
     # Always chunks/NNNN.html#pN: the chunk pages set <base href="../">, so a bare "#pN" from
     # chunks/0001.html would go to the output root.
     assert resolve_links(html, chunk_of_page) == '<a href="chunks/0002.html#p5">5</a>'
-    same = '<a href="\x00p1\x00">1</a>'
+    same = '<a href="<p1>">1</a>'
     assert resolve_links(same, chunk_of_page) == '<a href="chunks/0001.html#p1">1</a>'
 
 

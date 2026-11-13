@@ -18,15 +18,32 @@ def test_spanish_caption_beats_english_tooltip_in_a_spanish_document():
     assert 'title="Patient Name"' in html
 
 
-def test_english_tooltip_still_names_the_field_in_an_english_document():
+def test_a_tooltip_does_not_override_the_printed_label_in_an_english_document():
+    # WCAG 2.5.3: the accessible name holds the visible label; the tooltip is the description.
     html = render.NodeRenderer({}, {}, doc_lang="en").render(_tooltip_field("Name of the patient"))
-    assert 'aria-label="Patient Name"' in html
+    assert "aria-label" not in html
+    assert '<label for="f1-0"' in html and "Name of the patient" in html
+    assert 'title="Patient Name"' in html
 
 
-def test_english_tooltip_still_names_an_english_caption_in_a_spanish_document():
+def test_a_tooltip_does_not_override_an_english_caption_in_a_spanish_document():
     field = _tooltip_field("Name of the patient, as it is on the card")
     html = render.NodeRenderer({}, {}, doc_lang="es").render(field)
-    assert 'aria-label="Patient Name"' in html
+    assert "aria-label" not in html
+    assert 'title="Patient Name"' in html
+
+
+def test_a_tooltip_that_holds_the_printed_label_still_names_the_field():
+    # "Patient Name" holds the label's words, so it is the more exact name and meets 2.5.3.
+    for caption in ("PATIENT NAME:", "*Patient name", "Patient Name"):
+        html = render.NodeRenderer({}, {}, doc_lang="en").render(_tooltip_field(caption))
+        assert 'aria-label="Patient Name"' in html
+
+
+def test_a_tooltip_still_names_a_field_with_no_printed_label():
+    field = _tooltip_field(None)
+    html = render.NodeRenderer({}, {}, doc_lang="en").render(field)
+    assert 'aria-label="Patient Name"' in html and "<label" not in html
 
 
 def _box(i, x):
