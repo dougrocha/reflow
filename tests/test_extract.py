@@ -837,6 +837,15 @@ def test_a_replacement_leader_is_not_a_unicode_error():
     assert _errors_of("Housing ���� 1�2") == 1
 
 
+def test_a_private_use_reading_counts_as_a_unicode_error_outside_a_symbol_font():
+    # A /ToUnicode into the Private Use Area maps the text font's letters to nothing (#342).
+    assert _errors_of(" W-9") == 4
+    assert _errors_of("", flagged=(0,)) == 4   # flagged once, not twice
+    # Symbol and Wingdings draw their bullets from it: a picture, not a lost letter.
+    assert _errors_of("", font="ABCDEF+Symbol") == 0
+    assert _errors_of("", font="Wingdings-Regular") == 0
+
+
 def test_a_flagged_replacement_character_counts_once():
     assert _errors_of("a�b", flagged={1}) == 1
     assert _errors_of("abc", flagged={1}) == 1

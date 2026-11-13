@@ -158,37 +158,46 @@ def ligature_letters(glyph: str) -> str | None:
 
 
 class GlyphNames:
-    """Glyph names for characters pdfium cannot map to Unicode.
+    """Glyph names for characters pdfium cannot map to Unicode, and the width each font
+    declares for its "f".
 
     pdfium reports such a character with its raw code in the font, and a simple font's
     /Encoding /Differences names the glyph for each code. pdfium drops the subset tag from
     a font's name, so the font dictionary is matched by its embedded font program instead.
     A glyph is named only when every matching dictionary on the page agrees on it.
     The PDF is opened on first use, so a document without such characters costs nothing.
+
+    `f_width` reads the same dictionaries, by name: the ligature check (extract.text._wide_f)
+    measures a page with too few f's to learn the font's usual "f" from against it.
     """
 
     def __init__(self, path: Path) -> None:
         self._path = path
         self._pdf: pikepdf.Pdf | None = None
-        self._pages: dict[int, dict[str, list[dict[int, str]]]] = {}
+        self._pages: dict[int, tuple[dict[str, list[dict[int, str]]],
+                                     dict[str, list[float | None]]]] = {}
 
     def close(self) -> None:
         if self._pdf is not None:
             self._pdf.close()
             self._pdf = None
 
-    def _page_fonts(self, number: int) -> dict[str, list[dict[int, str]]]:
-        """Program hash → each font dictionary's Differences, for the fonts on one page,
-        including the fonts of the form XObjects it draws (a form has its own resources)."""
+    def _page_fonts(self, number: int) -> tuple[dict[str, list[dict[int, str]]],
+                                               dict[str, list[float | None]]]:
+        """(program hash → each font dictionary's Differences, name key → each dictionary's
+        declared "f" width) for the fonts on one page, including the fonts of the form
+        XObjects it draws (a form has its own resources)."""
         if number not in self._pages:
             fonts: dict[str, list[dict[int, str]]] = {}
+            widths: dict[str, list[float | None]] = {}
             try:
                 if self._pdf is None:
                     self._pdf = pikepdf.open(self._path)
-                _collect_fonts(self._pdf.pages[number - 1].obj.get("/Resources", {}), fonts, 0)
+                _collect_fonts(self._pdf.pages[number - 1].obj.get("/Resources", {}), fonts,
+                               widths, 0)
             except (pikepdf.PdfError, AttributeError, IndexError, KeyError, TypeError, ValueError):
-                fonts = {}  # a PDF pikepdf can't read gives no glyph names
-            self._pages[number] = fonts
+                fonts, widths = {}, {}  # a PDF pikepdf can't read gives no glyph names
+            self._pages[number] = (fonts, widths)
         return self._pages[number]
 
     def letters(self, number: int, obj, code: int) -> str | None:
@@ -203,9 +212,16 @@ class GlyphNames:
             buf = ctypes.create_string_buffer(256)
             pdfium_c.FPDFFont_GetBaseFontName(font, buf, len(buf))
             key = _name_key(buf.value.decode("latin-1"))
-        names = {d.get(code) for d in self._page_fonts(number).get(key, [])}
+        names = {d.get(code) for d in self._page_fonts(number)[0].get(key, [])}
         glyph = names.pop() if len(names) == 1 else None
         return ligature_letters(glyph) if glyph else None
+
+    def f_width(self, number: int, font: str) -> float | None:
+        """The advance the page's font named `font` (as pdfium names it) declares for its "f",
+        per 1000 em, when every dictionary of that name on the page declares the same one;
+        None otherwise, and for a font that declares none (`_f_width`)."""
+        found = set(self._page_fonts(number)[1].get(_name_key(font), []))
+        return found.pop() if len(found) == 1 and None not in found else None
 
 
 @lru_cache(maxsize=None)
@@ -223,16 +239,43 @@ def _name_key(base_font: str) -> str:
 MAX_FORM_DEPTH = 8  # nesting of form XObjects followed when collecting fonts
 
 
-def _collect_fonts(resources, fonts: dict[str, list[dict[int, str]]], depth: int) -> None:
-    """Add the fonts in a resources dictionary, and in the forms it draws, to `fonts`."""
+def _collect_fonts(resources, fonts: dict[str, list[dict[int, str]]],
+                   widths: dict[str, list[float | None]], depth: int) -> None:
+    """Add the fonts in a resources dictionary, and in the forms it draws, to `fonts` (by
+    program hash, or name) and their declared "f" widths to `widths` (by name)."""
     for font in resources.get("/Font", {}).values():
-        key = _program_hash(font) or _name_key(str(font.get("/BaseFont", ""))[1:])
-        fonts.setdefault(key, []).append(_differences(font.get("/Encoding")))
+        name = _name_key(str(font.get("/BaseFont", ""))[1:])
+        fonts.setdefault(_program_hash(font) or name, []).append(_differences(font.get("/Encoding")))
+        widths.setdefault(name, []).append(_f_width(font))
     if depth >= MAX_FORM_DEPTH:
         return
     for xobject in resources.get("/XObject", {}).values():
         if xobject.get("/Subtype") == "/Form" and "/Resources" in xobject:
-            _collect_fonts(xobject["/Resources"], fonts, depth + 1)
+            _collect_fonts(xobject["/Resources"], fonts, widths, depth + 1)
+
+
+def _f_width(font) -> float | None:
+    """The advance a simple font (Type1, TrueType) declares for its "f", per 1000 em: its
+    /Widths entry at the code its encoding shows "f" at (reflow.fontcensus._encoding: a named
+    standard encoding, with /Differences, or a standard-14 font's own), or the standard 14
+    fonts' metrics for one without /Widths. None for any other font: a Type0 font's /W is by
+    CID, and a symbolic font's built-in encoding is in its program."""
+    try:
+        from pdfminer.fontmetrics import FONT_METRICS
+
+        from reflow.fontcensus import _encoding
+
+        code = next((c for c, t in (_encoding(font) or {}).items() if t == "f"), None)
+        if code is None:
+            return None
+        declared = font.get("/Widths")
+        if isinstance(declared, pikepdf.Array):
+            i = code - int(font.get("/FirstChar", 0))
+            return (float(declared[i]) if 0 <= i < len(declared) else 0.0) or None
+        base = str(font.get("/BaseFont", "/"))[1:].rpartition("+")[2]
+        return float(FONT_METRICS[base][1]["f"]) if base in FONT_METRICS else None
+    except Exception:  # noqa: BLE001 - a font this can't read declares nothing
+        return None
 
 
 def _program_hash(font) -> str | None:

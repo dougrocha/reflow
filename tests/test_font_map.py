@@ -80,6 +80,16 @@ def test_a_digit_or_symbol_never_changes():
         assert decided == [] and doubtful == [(FONT, 0x31)]
 
 
+def test_a_private_use_reading_is_decided_like_an_unknown_letter():
+    # A /ToUnicode into the Private Use Area (#342): the code reads as U+E047 and the witness
+    # reads "F" over it. A digit is still never decided.
+    b = ballots(*[(0x47, "F", w) for w in ("Form", "For", "Fee")])
+    [d], _ = decide(b, {(FONT, 0x47): ""})
+    assert (d.before, d.after, d.votes) == ("", "F", 3)
+    b = ballots(*[(0x39, "9", w) for w in ("W-9", "2019", "1099")])
+    assert decide(b, {(FONT, 0x39): ""}) == ([], [(FONT, 0x39)])
+
+
 def test_a_split_vote_under_80_percent_decides_nothing():
     b = ballots(*[(0x47, "F", w) for w in ("Ga", "Gb", "Gc")], (0x47, "E", "Gd"))
     assert decide(b, {(FONT, 0x47): "G"})[0] == []          # 3 of 4: 75%

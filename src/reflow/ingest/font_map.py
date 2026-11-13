@@ -22,7 +22,9 @@ lines, pdfplumber's table cells, link words and tag text) sees one decode.
   2. Decide (`decide`, pure). A code changes only when it has MIN_VOTES votes from MIN_WORDS
      distinct words (each identical word counted at most SAME_WORD_CAP times, so a running
      header can't dominate), AGREE of them for one reading, and both its reading and the new
-     one are single letters: a digit or symbol never changes. Undecided codes stay as they are.
+     one are single letters: a digit or symbol never changes. A reading in the Private Use
+     Area is no letter but says nothing either (a /ToUnicode into it maps the code to no
+     text), so it changes to a letter like one. Undecided codes stay as they are.
   3. Abstain, with font-ambiguous and nothing applied for the font, when a font the votes would
      change is a Type0 (CID) font, a Type3 font, has no /ToUnicode or one that is not
      one-to-one, or has /ActualText over it on a page that uses it.
@@ -54,6 +56,7 @@ from reflow.fontcensus import _remapped, fonts, form_fonts
 from reflow.ingest import witness
 from reflow.ingest.text_trust import FACT_DISPUTED, CensusChar, TrustReport, census
 from reflow.model import BBox, Document, Fact, Node, PageKind, Role, Source
+from reflow.pdfobjects import private_use
 
 __all__ = ["CODES", "POLICY", "Repair", "decide", "repair", "mark_nodes", "LAYER_TEXT"]
 
@@ -62,7 +65,8 @@ FACT_AMBIGUOUS = "font-ambiguous"
 CODES = (FACT_MAP, FACT_AMBIGUOUS)
 # The version of the vote rules below. It joins the text witness's identity in the model key
 # (reflow.saved.identify), so a change to it makes a saved model stale.
-POLICY = 1
+# 2: a private-use reading is decided like an unknown letter (#342).
+POLICY = 2
 LAYER_TEXT = "layer_text"   # node.attrs: the text layer's reading of a node the map changed
 
 MIN_VOTES = 3        # votes a code needs, after the cap
@@ -269,7 +273,8 @@ def decide(ballots: Ballots, reading: dict[Vote, str]) -> tuple[list[Decided], l
         distinct = len(ballots.votes[key][top])
         runner = max((v for r, v in tally.items() if r != top), default=0)
         ok = (n >= MIN_VOTES and distinct >= MIN_WORDS and n >= AGREE * total and runner < n
-              and len(top) == 1 and len(before) == 1 and top.isalpha() and before.isalpha())
+              and len(top) == 1 and len(before) == 1 and top.isalpha()
+              and (before.isalpha() or private_use(before)))
         if ok:
             decided.append(Decided(key[0], key[1] if isinstance(key[1], int) else -1, before,
                                    top, n, total))

@@ -283,6 +283,16 @@ def test_a_word_is_three_letters_or_digits_or_a_two_digit_number():
         == [True, True, True, False, False, False, False, False, False]
 
 
+def test_a_short_token_set_tall_is_a_word():
+    # fw9's title "W-9" drawn by an annotation: OCR reads "W=9", 18 pt tall (#342). The pieces
+    # OCR makes of rules, boxes and cut edges are a glyph's height, and a checkbox is one "O".
+    from reflow.ingest.text_trust import _tall
+    assert _tall(WitnessWord("W=9", (56, 36, 96, 54), 80))
+    assert not _tall(WitnessWord("W=9", (56, 36, 76, 45), 80))     # 9 pt: body text's "W-9"
+    assert not _tall(WitnessWord("O", (324, 180, 332, 198), 85))   # one letter or digit
+    assert not _tall(WitnessWord("|—", (10, 10, 20, 60), 85))      # no letter or digit
+
+
 def test_a_word_missing_at_the_same_place_on_two_pages_is_a_running_mark(tmp_path, monkeypatch):
     monkeypatch.setattr(witness, "available", lambda: True)
     monkeypatch.setattr(witness, "languages", lambda lang: ("eng",))
