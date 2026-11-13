@@ -230,11 +230,16 @@ use one, in 7.0 s with the same report, and the warm `docs:build` of the three t
 
 A record says when its build used the stage cache, with the hash of the working copy that keyed
 it, and `docs:check` says so too. Such a build is current like any other: the keys hold the code
-and versions each stage runs, so it read the inputs its record names. Two limits remain:
+and versions each stage runs, so it read the inputs its record names. Three limits remain:
 
 - Nothing evicts the cache but the page-check harness's `prune`, at the end of a page-check
   session: 4 GB and 14 days, the most recently used kept. `docs:build --stage-cache` of the whole
   corpus adds to it without pruning.
+- A stage's key hashes the code on disk when the key is computed, and a build can import more of
+  it later. After a build the key is computed again, and a result is not stored when it changed,
+  so an edit made during a build is not cached under the old code's key. This narrows the window
+  and does not close it: an edit reverted before the check, or code the process had already
+  imported, is not caught. The saved model (`reflow.saved`) is not rechecked.
 - The OCR entry stands for the working copy it read by the source PDF and the ingest code, not by
   that copy's bytes. A working copy made again differs only in its `/ID`, which qpdf takes from
   the clock (checked on `fw9` and `p17`), so OCR's output is what OCR of the new copy would give,

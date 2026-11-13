@@ -319,11 +319,19 @@ def _read(entry: Path, read):
     return _MISS
 
 
-def _cached(entry: Path, read, build, write):
+def _cached(entry: Path, read, build, write, entry_now):
     """(value, True) read from `entry`, or (build(), False) with the value written by
     `write(tmp, value)` and renamed into place. The build runs holding the entry's lock and only
     if the entry is still missing once it holds it, so two processes or threads never build one
-    key at once: the second waits, then reads what the first wrote."""
+    key at once: the second waits, then reads what the first wrote.
+
+    `entry_now()` is the entry the key gives now. The key hashes the code on disk when it is
+    computed, but the build may import more of that code later (an import inside a function, a
+    spawned worker), so an edit made during the build can leave a result of the new code under
+    the old code's key. When the entry differs after the build, the result is returned and not
+    written. This narrows that window and does not close it: an edit reverted before the check,
+    or code the process imported before the edit, still gets through. It runs only after a build,
+    never on a hit."""
     if (value := _read(entry, read)) is not _MISS:
         return value, True
     with cachedir.try_lock(entry) or nullcontext():
@@ -331,7 +339,8 @@ def _cached(entry: Path, read, build, write):
             return value, True
         cachedir.remove(entry)   # absent, or corrupt with no reader left
         value = build()
-        _write(entry, write, value)
+        if entry_now() == entry:
+            _write(entry, write, value)
         return value, False
 
 
@@ -405,7 +414,8 @@ def cached_ingest(root: Path, pdf: Path, working: Path, build):
     which writes `working` itself, saved for the next run. `build` is read_source with its
     arguments bound."""
     _check_build(INGEST_ENTRIES, build)
-    return _cached(_ingest_entry(root, pdf), _read_ingest(working), build, _write_ingest(working))
+    return _cached(_ingest_entry(root, pdf), _read_ingest(working), build, _write_ingest(working),
+                   lambda: _ingest_entry(root, pdf))
 
 
 class CachedRunner:
@@ -427,8 +437,10 @@ class CachedRunner:
             self.inner.run(src, dst, plan, langs, evidence)
             return
         _check_build(OCR_ENTRIES, self.inner.run)
-        key = stage_key(OCR_ENTRIES, self.inner.name, plan.key(), tuple(langs), data,
-                        identity.file_sha256(src))
+        def entry_now() -> Path:
+            return _entry(self.root, "ocr", self.pdf,
+                          stage_key(OCR_ENTRIES, self.inner.name, plan.key(), tuple(langs), data,
+                                    identity.file_sha256(src)))
 
         def read(entry: Path) -> None:
             if not (entry / "evidence").is_dir() or not _readable_pdf(entry / WORKING_PDF):
@@ -448,8 +460,8 @@ class CachedRunner:
             for f in evidence.iterdir():
                 shutil.copyfile(f, tmp / "evidence" / f.name)
 
-        _cached(_entry(self.root, "ocr", self.pdf, key), read,
-                lambda: self.inner.run(src, dst, plan, langs, evidence), write)
+        _cached(entry_now(), read, lambda: self.inner.run(src, dst, plan, langs, evidence), write,
+                entry_now)
 
 
 def _pickled_entry(root: Path, kind: str, entries: tuple[str, ...], pdf: Path,
@@ -483,7 +495,8 @@ def cached(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, build, *p
     or truncated entry is a miss and is removed. `build` must run code in the closure of
     `entries` (`_check_build`)."""
     _check_build(entries, build)
-    return _cached(_pickled_entry(root, kind, entries, pdf, parts), _unpickle, build, _pickle)
+    return _cached(_pickled_entry(root, kind, entries, pdf, parts), _unpickle, build, _pickle,
+                   lambda: _pickled_entry(root, kind, entries, pdf, parts))
 
 
 def cached_extract(root: Path, pdf: Path, working: Path, build):
