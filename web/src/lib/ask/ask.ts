@@ -9,7 +9,7 @@ import {
   type UnavailableReason,
 } from "@/lib/ask-contract";
 import { docSlug } from "@/lib/docs-data";
-import { ClientLimiter, clientKey, readClientLimitConfig, SHARED_CLIENT } from "./client-limit";
+import { ClientLimiter, clientKey, readClientLimitConfig } from "./client-limit";
 import { readAskConfig } from "./config";
 import { loadCorpus, type Corpus } from "./corpus";
 import { Gate } from "./gate";
@@ -56,10 +56,12 @@ export function startAskOllama(): void {
   if (config.ok) ollamaSupervisorFor(config.config, process.env, log)?.begin();
 }
 
-/** Who sent the request, as `ask` wants it: the address in the header REFLOW_ASK_CLIENT_HEADER names,
- *  or one shared client when it is unset (see client-limit.ts). */
-export function clientOf(headers: Headers, env: Record<string, string | undefined> = process.env): string {
-  return clientKey(headers, readClientLimitConfig(env).header);
+/** Who sent the request, as `ask` wants it: the address in the header REFLOW_ASK_CLIENT_HEADER names
+ *  (see client-limit.ts). Undefined when the variable is unset: no header can be trusted to tell
+ *  clients apart, so there is no per-client budget and the gate's alone applies. */
+export function clientOf(headers: Headers, env: Record<string, string | undefined> = process.env): string | undefined {
+  const { header } = readClientLimitConfig(env);
+  return header ? clientKey(headers, header) : undefined;
 }
 
 /** The process-wide deps: loadCorpus, createProvider(readAskConfig()), Gate {concurrent 1,
@@ -119,7 +121,7 @@ function remember(cache: Map<string, AskResult>, key: string, result: AskResult)
  *  2. clean the question (trim, collapse whitespace, at most ASK_MAX_QUESTION_CHARS)
  *  3. cache lookup (key: slug, version, folded question, provider, model, PROMPT_VERSION): a hit is
  *     served without spending the budget
- *  4. charge the client's per-minute budget, then the gate's (either refused -> busy; a refused
+ *  4. charge the client's per-minute budget (when the caller names a client), then the gate's (either refused -> busy; a refused
  *     gate gives the client's back); an in-flight hit refunds both.
  *     corpus null -> unavailable/not-indexed; corpus.version !== request.version -> unavailable/stale
  *  5. deps.retrieve (default corpus.retrieve, BM25); no hits -> none/no-match WITHOUT a model call
@@ -134,8 +136,8 @@ export async function ask(
   request: AskRequest,
   signal: AbortSignal,
   deps: AskDeps = defaultDeps(),
-  /** Who is asking, for the per-client budget; see clientOf. Every caller that omits it shares one. */
-  client: string = SHARED_CLIENT,
+  /** Who is asking, for the per-client budget; see clientOf. Undefined: only the gate's applies. */
+  client?: string,
 ): Promise<AskResult> {
   try {
     try {
@@ -161,15 +163,17 @@ export async function ask(
     // Every other well-formed request spends one of the minute's calls, before the corpus is read
     // or searched; one served from the cache or another caller's work gives it back below.
     // The client's own budget first, so that a client over it takes nothing from the gate's.
-    const own = deps.clients.charge(client);
-    if ("busy" in own) return { kind: "busy", retryAfterSeconds: own.busy };
+    const own = client === undefined ? undefined : deps.clients.charge(client);
+    if (own && "busy" in own) return { kind: "busy", retryAfterSeconds: own.busy };
+    const refundClient = () => {
+      if (client !== undefined && own) deps.clients.refund(client, own.charged);
+    };
     const spent = deps.gate.charge();
     if ("busy" in spent) {
-      deps.clients.refund(client, own.charged);
+      refundClient();
       return { kind: "busy", retryAfterSeconds: spent.busy };
     }
     const charged = spent.charged;
-    const refundClient = () => deps.clients.refund(client, own.charged);
 
     const corpus = await deps.corpus(slug);
     if (!corpus) {
