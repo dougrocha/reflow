@@ -1263,3 +1263,23 @@ def test_manifest_says_when_page_one_opens_with_a_title(tmp_path):
     later = [Node(Role.H2, page=1, text="Overview"), Node(Role.H1, page=2, text="Part two")]
     render_html(doc_with(later), "Annual Report", tmp_path / "b", page_widths=())
     assert "titleOnPage" not in json.loads((tmp_path / "b" / "manifest.json").read_text())
+
+
+def test_a_both_scope_header_emits_no_invalid_scope_value(tmp_path):
+    # /Scope /Both heads its row and its column; the HTML scope attribute has no such value
+    # (row, col, rowgroup, colgroup). Without a scope a browser infers the cell's role from its
+    # position, so the cell keeps both axes instead of losing one to scope="col" or "row".
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[
+            Node(Role.TH, page=1, text="Corner", attrs={"scope": "both"}),
+            Node(Role.TH, page=1, text="2024")]),
+        Node(Role.TR, page=1, text="r1", children=[
+            Node(Role.TH, page=1, text="ResNet", attrs={"scope": "row"}),
+            Node(Role.TD, page=1, text="3.57")]),
+    ])
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    from pages.checks import parse_html
+    assert 'scope="both"' not in index
+    corner, _, resnet = parse_html(index).find_all("table")[0].find_all("th")
+    assert "scope" not in corner.attrs
+    assert resnet.attrs["scope"] == "row"
