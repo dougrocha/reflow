@@ -1,5 +1,5 @@
 import { ASK_MAX_QUESTION_CHARS, type AskRequest, type AskResult } from "@/lib/ask-contract";
-import { ask, cleanQuestion, statusOf } from "@/lib/ask";
+import { ask, cleanQuestion, clientOf, statusOf } from "@/lib/ask";
 import { isRecord } from "@/lib/guards";
 import { NO_STORE, readCapped } from "@/lib/http";
 
@@ -27,13 +27,13 @@ function reply(result: AskResult): Response {
   return Response.json(result, { status: statusOf(result), headers });
 }
 
-/** Parse the body, call ask(slug, body, req.signal), reply with the AskResult at statusOf(result)
+/** Parse the body, call ask(slug, body, req.signal, deps, client), reply with the AskResult at statusOf(result)
  *  and Cache-Control: no-store. An invalid request is {kind: "error", why: "bad-request"}. */
 export async function POST(req: Request, ctx: RouteContext<"/api/ask/[slug]">): Promise<Response> {
   const { slug } = await ctx.params;
   const request = await parseAskRequest(req);
   if (!request) return reply({ kind: "error", why: "bad-request" });
-  return reply(await ask(slug, request, req.signal));
+  return reply(await ask(slug, request, req.signal, undefined, clientOf(req.headers)));
 }
 
 /** Body must be application/json {question: string, version: string}, question non-empty after trim

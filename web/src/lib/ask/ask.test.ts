@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AskResult, Evidence } from "@/lib/ask-contract";
-import { ask, statusOf, type AskDeps } from "./ask";
+import { ask, clientOf, statusOf, type AskDeps } from "./ask";
+import { ClientLimiter } from "./client-limit";
 import type { Corpus, Hit, Passage } from "./corpus";
 import { Gate } from "./gate";
 import { ProviderFailure, ProviderUnavailable, type ModelProvider } from "./providers";
@@ -27,6 +28,7 @@ type Setup = {
   corpus?: Corpus | null;
   provider?: ReturnType<AskDeps["provider"]>;
   gate?: Gate;
+  clients?: ClientLimiter;
 };
 
 function setup(o: Setup = {}) {
@@ -47,6 +49,7 @@ function setup(o: Setup = {}) {
     corpus: async () => corpus,
     provider: () => o.provider ?? model,
     gate: o.gate ?? new Gate({ concurrent: 1, waiting: 2, perMinute: 10_000 }),
+    clients: o.clients ?? new ClientLimiter({ perMinute: 10_000 }),
     cache: new Map(),
     inflight: new Map(),
     log: (l) => calls.log.push(l),
@@ -243,6 +246,69 @@ describe("ask: the minute's budget covers retrieval", () => {
     await ask(SLUG, { ...REQ, question: "" }, live(), deps);
     await ask("nope", REQ, live(), deps);
     expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+  });
+});
+
+describe("ask: a budget for each client", () => {
+  const q = (i: number) => ({ ...REQ, question: `question ${i}` });
+
+  test("a client over its limit is refused as busy while another client still gets through", async () => {
+    let t = 0;
+    const clients = new ClientLimiter({ perMinute: 2, now: () => t });
+    const { deps, calls } = setup({ clients });
+    const as = (client: string, i: number) => ask(SLUG, q(i), live(), deps, client);
+    expect((await as("a", 1)).kind).toBe("answer");
+    expect((await as("a", 2)).kind).toBe("answer");
+    expect(await as("a", 3)).toEqual({ kind: "busy", retryAfterSeconds: 60 });
+    expect(statusOf(await as("a", 3))).toBe(429);
+    expect((await as("b", 4)).kind).toBe("answer");
+    expect(calls.complete).toBe(3);
+    t = 61_000;
+    expect((await as("a", 5)).kind).toBe("answer");
+  });
+
+  test("a refused client takes nothing from the gate's budget", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 3 });
+    const { deps } = setup({ gate, clients: new ClientLimiter({ perMinute: 1 }) });
+    const as = (client: string, i: number) => ask(SLUG, q(i), live(), deps, client);
+    expect((await as("a", 1)).kind).toBe("answer");
+    for (let i = 2; i < 8; i++) expect((await as("a", i)).kind).toBe("busy");
+    expect((await as("b", 8)).kind).toBe("answer");
+    expect((await as("c", 9)).kind).toBe("answer");
+  });
+
+  test("the process-wide gate still applies to every client together", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 2 });
+    const { deps } = setup({ gate, clients: new ClientLimiter({ perMinute: 5 }) });
+    const as = (client: string, i: number) => ask(SLUG, q(i), live(), deps, client);
+    expect((await as("a", 1)).kind).toBe("answer");
+    expect((await as("b", 2)).kind).toBe("answer");
+    expect((await as("c", 3)).kind).toBe("busy");
+  });
+
+  test("a client the gate refused keeps its own call, and a cached answer spends none", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1 });
+    const clients = new ClientLimiter({ perMinute: 2 });
+    const { deps } = setup({ gate, clients });
+    const as = (client: string, i: number) => ask(SLUG, q(i), live(), deps, client);
+    expect((await as("b", 1)).kind).toBe("answer");
+    expect((await as("a", 2)).kind).toBe("busy");
+    expect((await as("a", 3)).kind).toBe("busy");
+    expect((await as("a", 1)).kind).toBe("answer");
+    expect((await as("a", 1)).kind).toBe("answer");
+    expect((await as("a", 1)).kind).toBe("answer");
+  });
+
+  test("clients that omit one share a budget", async () => {
+    const { deps } = setup({ clients: new ClientLimiter({ perMinute: 1 }) });
+    expect((await ask(SLUG, q(1), live(), deps)).kind).toBe("answer");
+    expect((await ask(SLUG, q(2), live(), deps)).kind).toBe("busy");
+  });
+
+  test("clientOf trusts no header unless REFLOW_ASK_CLIENT_HEADER names it", () => {
+    const headers = new Headers({ "x-forwarded-for": "6.6.6.6", "x-real-ip": "1.2.3.4" });
+    expect(clientOf(headers, {})).toBe("-");
+    expect(clientOf(headers, { REFLOW_ASK_CLIENT_HEADER: "X-Real-IP" })).toBe("1.2.3.4");
   });
 });
 
