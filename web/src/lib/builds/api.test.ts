@@ -17,6 +17,8 @@ let procs: FakeProcs;
 let fake: ReturnType<typeof fakeSpawn>;
 let store: BuildStore;
 let revalidated: string[];
+let installed: string[];
+let modelAsks: number;
 const SAVED = { ...process.env };
 
 beforeEach(async () => {
@@ -25,6 +27,8 @@ beforeEach(async () => {
   fake = fakeSpawn(procs);
   store = new BuildStore({ dir, procs });
   revalidated = [];
+  installed = [];
+  modelAsks = 0;
   setBuildsForTests(server());
   process.env.REFLOW_BUILDS = "1";
 });
@@ -39,6 +43,7 @@ const server = (record: string[] = revalidated) => makeBuilds({
   store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
   docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"],
   revalidate: async (slug) => void record.push(slug),
+  models: async () => { modelAsks++; return installed; },
 });
 
 const URL_ = "http://localhost:3447/api/builds";
@@ -163,6 +168,23 @@ describe("request checks", () => {
     }
     expect(fake.children).toHaveLength(0);
     expect(await store.snapshot()).toEqual({ active: [], recent: [] });
+  });
+
+  test("a variant the variants list would not offer is refused: only fixed pipelines and installed Ollama models", async () => {
+    installed = ["gemma4:e4b"];
+    for (const slug of ["fw9~nope", "fw9~ollama-llama3_2", "fw9~ollama-gemma4", "fw9~ollama-x", "nope~haiku", "fw9~default", "fw9~"]) {
+      expect((await post({ slug })).status).toBe(400);
+    }
+    expect(fake.children).toHaveLength(0);
+    expect(await store.snapshot()).toEqual({ active: [], recent: [] });
+    expect((await post({ slug: "fw9~ollama-gemma4_e4b" })).status).toBe(202);
+    expect((await post({ slug: "fw9~haiku" })).status).toBe(202);
+  });
+
+  test("a fixed pipeline's key is not checked against Ollama: no request to it per enqueue", async () => {
+    await post({ slug: "fw9~haiku" });
+    await post({ slug: "fw9" });
+    expect(modelAsks).toBe(0);
   });
 
   test("responses are not cached", async () => {

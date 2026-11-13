@@ -1,5 +1,6 @@
 import { SAMPLE_DOCS } from "../../docs";
 import { variantFolders } from "../variants/built";
+import { installedModels } from "../variants/ollama";
 import { buildsEnabled } from "./gate";
 import { buildsDir, dataRoot, docsRoot } from "../paths";
 import { BuildStore } from "./store";
@@ -17,6 +18,9 @@ export type Builds = {
   docsRoot: string;
   /** The documents a build can be started for. */
   slugs: () => string[];
+  /** The Ollama models a build may be started with: the vision models installed (what the
+   *  variants list offers). Asked only for a variant of an Ollama pipeline. */
+  models: () => Promise<string[]>;
   /** Mark stale this server's cached reads (`doc:<slug>`) of every document published since it
    *  last asked, once per document however many publications there were. Needs a request, and Next
    *  applies the mark only after that request's handler has returned (and not at all if it throws),
@@ -71,6 +75,8 @@ export function setRevalidateTagForTests(fn: RevalidateTag | undefined): void {
  *  (in Next, queued until the request's handler returns). Each Builds keeps what it has asked for in
  *  its own memory, as each server process has a cache of its own. */
 export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | "slugs"> & {
+  /** Defaults to no models. */
+  models?: Builds["models"];
   revalidate: (slug: string) => Promise<void>;
   /** The clock for RENEW_AFTER_MS. */
   now?: () => number;
@@ -112,6 +118,7 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | 
   };
   return {
     store: opts.store, runner: opts.runner, docsRoot: opts.docsRoot, slugs: opts.slugs,
+    models: opts.models ?? (async () => []),
     invalidatePublished: (behind = {}) => {
       // Before joining or making a pass: one that has not started reads them when it does.
       for (const [slug, generation] of Object.entries(behind)) reported.set(slug, Math.min(reported.get(slug) ?? generation, generation));
@@ -139,6 +146,7 @@ export function getBuilds(): Builds {
     holder[KEY] = makeBuilds({
       store, runner, docsRoot: docsRoot(),
       slugs: () => [...SAMPLE_DOCS.map((d) => d.slug), ...variantFolders(docsRoot())],
+      models: installedModels,
       revalidate: revalidateDoc,
     });
   }

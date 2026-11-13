@@ -4,7 +4,7 @@ import { fail, json, localOnly, notFound, perRequest, readJsonObject } from "../
 import { isFinished, isJobId } from "./record";
 import { getBuilds, type Builds } from "./system";
 import { parseBehind, type JobKind, type JobRecord } from "./view";
-import { isVariantKey } from "../../pipelines";
+import { isFixedPipeline, ollamaPipeline, variantOf } from "../../pipelines";
 
 // The /api/builds routes, as functions of a Request. The route files are one line each. Every
 // handler but the probe first checks the gate (404 when off), then the loopback Host and that the
@@ -56,9 +56,18 @@ export function listBuilds(req: Request): Promise<Response> {
   });
 }
 
+/** Whether the variants list would offer `key`: a fixed pipeline, or one made for an installed Ollama model. */
+async function offered(b: Builds, key: string): Promise<boolean> {
+  const v = variantOf(key);
+  if (!v) return false;
+  return isFixedPipeline(v.pipeline) || (await b.models()).some((m) => ollamaPipeline(m)?.name === v.pipeline.name);
+}
+
 async function enqueueSlug(b: Builds, slug: string, kind: JobKind = "build"): Promise<Response> {
-  // A document, or a variant of one: also one not built yet (src/pipelines.ts).
-  if (!b.slugs().includes(slug) && !isVariantKey(slug)) return fail(400, "That is not a document.");
+  // A document, one already built (a folder in public/docs), or a variant of a document that the
+  // variants list offers, also one not built yet (src/pipelines.ts): the job and claim keys are
+  // a bounded set, not whatever name a request makes up.
+  if (!b.slugs().includes(slug) && !(await offered(b, slug))) return fail(400, "That is not a document.");
   const { job, created } = await b.runner.enqueue(slug, kind);
   return json({ job, created }, created ? 202 : 200);
 }
