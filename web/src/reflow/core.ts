@@ -60,21 +60,21 @@ export type Manifest = Pick<PublishedManifest, "title" | "lang" | "dir" | "ltrLa
  * A cross-origin base also needs the document host to send CORS headers for the viewer's fetches.
  */
 export function resolve(base: string, path: string, version?: string): string {
-  const root = new URL(base, "http://x");
+  const relative = /^\/\/[^/\\\s]/.test(base);
+  const page = globalThis.location?.protocol;
+  const root = new URL((relative ? (page === "http:" || page === "https:" ? page : "https:") : "") + base, "http://x");
   let origin = "";
   if (root.protocol !== "http:" && root.protocol !== "https:") {
     throw new Error(`The document base must be an http(s) URL or a path, not "${root.protocol}": ${base}`);
-  } else if (/^https?:\/\/[^/\\\s]/i.test(base)) {
+  } else if (relative || /^https?:\/\/[^/\\\s]/i.test(base)) {
     origin = root.origin;
-  } else if (/^\/\/[^/\\\s]/.test(base)) {
-    const page = globalThis.location?.protocol;
-    origin = `${page === "http:" || page === "https:" ? page : "https:"}//${root.host}`;
-  } else if (root.host !== "x") {
+  } else if (/[\\\x00-\x1f]/.test(base) || /^[a-z][a-z0-9+.-]*:/i.test(base) || root.host !== "x") {
     throw new Error(`The document base is not a path or an http(s) URL: ${base}`);
   }
   const url = new URL(path, root);
   if (version && !url.searchParams.has("v")) url.searchParams.set("v", version);
-  return origin + url.pathname + url.search;
+  // "/.//host/x" parses to the path "//host/x", which a page would read as a host.
+  return origin + (origin ? url.pathname : url.pathname.replace(/^\/{2,}/, "/")) + url.search;
 }
 
 /** A page image as the `src` and `srcSet` of an <img>. */
