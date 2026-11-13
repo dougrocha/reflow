@@ -44,12 +44,12 @@ const server = (record: string[] = revalidated) => makeBuilds({
 const URL_ = "http://localhost:3447/api/builds";
 const post = (body: unknown, headers: Record<string, string> = {}, raw?: string) =>
   POST(new Request(URL_, {
-    method: "POST", headers: { "content-type": "application/json", host: "localhost:3447", ...headers },
+    method: "POST", headers: { "content-type": "application/json", host: "localhost:3447", origin: "http://localhost:3447", ...headers },
     body: raw ?? JSON.stringify(body),
   }));
 const get = (headers: Record<string, string> = {}) => GET(new Request(URL_, { headers: { host: "localhost:3447", ...headers } }));
 const idCall = (fn: (req: Request, ctx: never) => Promise<Response>, action: string, id: string, headers: Record<string, string> = {}) =>
-  fn(new Request(`${URL_}/${id}/${action}`, { method: "POST", headers: { host: "localhost:3447", ...headers } }),
+  fn(new Request(`${URL_}/${id}/${action}`, { method: "POST", headers: { host: "localhost:3447", origin: "http://localhost:3447", ...headers } }),
     { params: Promise.resolve({ id }) } as never);
 
 describe("the gate", () => {
@@ -107,7 +107,7 @@ describe("request checks", () => {
     expect(await store.snapshot()).toEqual({ active: [], recent: [] });
   });
 
-  test("same-origin and no header are allowed; a GET from the address bar (none) too", async () => {
+  test("same-origin is allowed; a GET from the address bar (none) too", async () => {
     expect((await post({ slug: "fw9" }, { "sec-fetch-site": "same-origin" })).status).toBe(202);
     expect((await get({ "sec-fetch-site": "none" })).status).toBe(200);
     expect((await get({ "sec-fetch-site": "cross-site" })).status).toBe(403);
@@ -117,6 +117,27 @@ describe("request checks", () => {
     expect((await post({ slug: "fw9" }, { origin: "http://evil.example" })).status).toBe(403);
     expect((await post({ slug: "fw9" }, { origin: "http://localhost:3447" })).status).toBe(202);
     expect(crossSite(new Request("http://a/x", { headers: { origin: "not a url" } }))).not.toBeNull();
+  });
+
+  test("a request to a name that is not loopback is refused, a DNS-rebinding page's too", async () => {
+    const rebound = { host: "evil.example:3447", origin: "http://evil.example:3447" };
+    expect((await post({ slug: "fw9" }, rebound)).status).toBe(403);
+    expect((await get(rebound)).status).toBe(403);
+    const { job } = await store.enqueue("p17", "ui");
+    await store.finish(job.id, "failed", "boom");
+    expect((await idCall(CANCEL, "cancel", job.id, rebound)).status).toBe(403);
+    expect((await idCall(RETRY, "retry", job.id, rebound)).status).toBe(403);
+    expect(await GET(new Request(URL_))).toHaveProperty("status", 403); // no Host at all
+    expect(fake.children).toHaveLength(0);
+    for (const host of ["localhost:3447", "127.0.0.1:3447", "[::1]:3447"]) {
+      expect((await get({ host })).status).toBe(200);
+    }
+  });
+
+  test("a write with no Origin is refused: a browser always sends one", async () => {
+    const bare = new Request(URL_, { method: "POST", headers: { "content-type": "application/json", host: "localhost:3447" }, body: JSON.stringify({ slug: "fw9" }) });
+    expect((await POST(bare)).status).toBe(403);
+    expect(await store.snapshot()).toEqual({ active: [], recent: [] });
   });
 
   test("the body must be JSON, an object, small, and hold a slug string", async () => {

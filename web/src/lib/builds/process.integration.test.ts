@@ -267,7 +267,7 @@ function server() {
     docsRoot: join(web, "public/docs"), slugs: () => ["fw9", "resnet"], revalidate: async (slug) => void revalidated.push(slug),
   }));
   const poll = async () => {
-    const body = await (await GET(new Request("http://localhost/api/builds"))).json();
+    const body = await (await GET(new Request("http://localhost/api/builds", { headers: { host: "localhost" } }))).json();
     const jobs: { slug: string; state: string; error: string | null }[] = [...body.active, ...body.recent];
     return { published: body.published as Record<string, number>, states: Object.fromEntries(jobs.map((j) => [j.slug, j.state])) as Record<string, string> };
   };
