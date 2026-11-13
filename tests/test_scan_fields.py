@@ -146,12 +146,13 @@ def test_cli_flags_reach_the_options(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
     from reflow import cli
+    from reflow.run import OptionsError
 
     seen = {}
 
     def fake_convert(pdf, output, **options):
         seen.update(options)
-        raise ValueError("stop here")
+        raise OptionsError("stop here")
 
     monkeypatch.setattr(cli, "run_convert", fake_convert)
     pdf = scan_pdf(tmp_path / "scan.pdf")

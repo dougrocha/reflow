@@ -33,22 +33,23 @@ from reflow.render.pages import start_page_images as start_images
 from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
 from reflow.render.site import render_html
+from reflow.run import OptionsError
 
 if TYPE_CHECKING:
     from reflow.pipeline import Model
     from reflow.run import Run
 
 def check_replaceable(out_dir: Path) -> None:
-    """Raise ValueError if `out_dir` holds anything a conversion didn't write. Publishing
+    """Raise OptionsError if `out_dir` holds anything a conversion didn't write. Publishing
     replaces the whole directory, so a folder of someone's own files must not be the output."""
     if not out_dir.exists():
         return
     if not out_dir.is_dir():
-        raise ValueError(f"output {out_dir} is not a directory")
+        raise OptionsError(f"output {out_dir} is not a directory")
     foreign = sorted(p.name for p in out_dir.iterdir() if p.name not in OUTPUT_NAMES)
     if foreign:
         shown = ", ".join(foreign[:5]) + (", ..." if len(foreign) > 5 else "")
-        raise ValueError(f"output {out_dir} holds files a conversion didn't write ({shown}); "
+        raise OptionsError(f"output {out_dir} holds files a conversion didn't write ({shown}); "
                          "choose an empty or new directory")
 
 
