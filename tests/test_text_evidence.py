@@ -70,12 +70,13 @@ def test_unfinished_block_is_a_review_item_only_when_it_continues_below_in_its_c
     assert [(i["warn"], i["id"] == broken.id) for i in items] == [("unfinished-sentence", True)]
 
 
-def _chars(text: str, widths: dict[str, float]) -> list[Char]:
+def _chars(text: str, widths: dict[str, float], run: int | None = 1) -> list[Char]:
+    """Characters of one text object (`run`), 9 pt Serif, 3 pt wide unless `widths` says."""
     out, x = [], 0.0
     for i, ch in enumerate(text):
         w = widths.get(ch, 3.0)
         out.append(Char(ch, x, 0, x + w, 9, 9.0, False, False, "Serif", ch == " ", False,
-                         False, None))
+                         False, run))
         x += w
     return out
 
@@ -141,6 +142,17 @@ def test_declared_widths_are_measured_at_the_scale_the_fonts_letters_are_drawn()
     assert _wide_f(chars, _declared) == set()
     # Too few letters to fix the scale: nothing is measured against a declared width.
     assert _wide_f(_chars("of fled", {"f": 4.5}), _declared) == set()
+    # One text object set with its own Tz beside the page's text at the same drawn size: its
+    # letters are not at the page's scale, so its f is not measured (sol's second case).
+    page = _chars("the deed held the clerk", {})
+    stretched = _chars("of", {"f": 2.5 * 2.5}, run=2)
+    stretched[0].x1 = stretched[0].x0 + 3.0 * 2.5
+    assert _wide_f(page + stretched, _declared) == set()
+    # A glyph shown by an operator of its own says nothing about its scale either.
+    alone = _chars("f", {"f": 4.5}, run=3)
+    assert _wide_f(page + alone, _declared) == set()
+    # The f's own object at the page's scale, with a real ligature glyph: found.
+    assert len(_wide_f(page + _chars("fled", {"f": 4.5}, run=4), _declared)) == 1
 
 
 def test_a_horizontally_scaled_page_raises_no_dropped_ligature(tmp_path):
@@ -159,6 +171,13 @@ def test_a_horizontally_scaled_page_raises_no_dropped_ligature(tmp_path):
     pdf.save(tmp_path / "wide.pdf")
     (content,) = extract_pages(tmp_path / "wide.pdf")
     assert [line.ligature_words for line in content.lines] == [()]
+    # sol's second case: ordinary text at 19 pt, and "of" at 12 pt with 250 Tz, which pdfium
+    # sizes the same, so the page's letters would calibrate the stretched f.
+    page.Contents = pdf.make_stream(b"BT /F1 19 Tf 72 700 Td (the deed held by the clerk) Tj ET "
+                                    b"BT /F1 12 Tf 250 Tz 72 650 Td (of) Tj ET")
+    pdf.save(tmp_path / "mixed.pdf")
+    (content,) = extract_pages(tmp_path / "mixed.pdf")
+    assert [line.ligature_words for line in content.lines] == [(), ()]
 
 
 def test_a_kept_ocr_layer_is_checked_for_ligatures_and_the_layer_reflow_wrote_is_not():

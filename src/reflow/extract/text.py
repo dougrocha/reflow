@@ -649,6 +649,7 @@ def _wide_f(chars: list[Char | None],
         if c is not None and c.ch == "f" and not c.rotated:
             seen_f.setdefault((c.font, round(c.size, 1)), Counter())[round(c.x1 - c.x0, 1)] += 1
     usual: dict[tuple[str, float], tuple[float, float]] = {}   # key -> (width, the ratio over it)
+    calibrated: dict[tuple[str, float], tuple[float, dict[str, float]]] = {}   # (scale, declared)
     for key, seen in seen_f.items():
         width, count = seen.most_common(1)[0]
         if count >= WIDE_F_MIN_USUAL and count >= 0.5 * sum(seen.values()):
@@ -657,14 +658,28 @@ def _wide_f(chars: list[Char | None],
             scale = _drawn_scale(chars, key, declared)
             if scale is not None:
                 usual[key] = declared["f"] * key[1] / 1000 * scale, WIDE_F_DECLARED
+                calibrated[key] = scale, declared
     wide = set()
     for c in chars:
         if c is None or c.ch != "f" or (c.font, round(c.size, 1)) not in usual:
             continue
-        width, ratio = usual[(c.font, round(c.size, 1))]
-        if c.x1 - c.x0 >= ratio * width and not (c.italic and ratio == WIDE_F_DECLARED):
-            wide.add(id(c))
+        key = (c.font, round(c.size, 1))
+        width, ratio = usual[key]
+        if c.x1 - c.x0 < ratio * width:
+            continue
+        if ratio == WIDE_F_DECLARED and (c.italic or not _run_at_scale(chars, c, *calibrated[key])):
+            continue
+        wide.add(id(c))
     return wide
+
+
+def _ratios(chars: list[Char | None], declared: dict[str, float], size: float,
+            keep: Callable[[Char], bool]) -> list[float]:
+    """Drawn width over declared width, sorted, for the letters other than "f" that `keep`
+    and the font declares."""
+    return sorted((c.x1 - c.x0) / (declared[c.ch] * size / 1000) for c in chars
+                  if c is not None and c.ch != "f" and c.ch in declared and not c.rotated
+                  and not c.spread and keep(c))
 
 
 def _drawn_scale(chars: list[Char | None], key: tuple[str, float],
@@ -675,12 +690,28 @@ def _drawn_scale(chars: list[Char | None], key: tuple[str, float],
     drawn width and not in its size, and a /Widths table can be off its glyphs by one factor:
     either would make every "f" look wide. None with too few letters to tell."""
     font, size = key
-    ratios = sorted((c.x1 - c.x0) / (declared[c.ch] * size / 1000) for c in chars
-                    if c is not None and c.ch != "f" and c.ch in declared and c.font == font
-                    and round(c.size, 1) == size and not c.rotated and not c.spread)
+    ratios = _ratios(chars, declared, size,
+                     lambda c: c.font == font and round(c.size, 1) == size)
     if len(ratios) < CALIBRATE_MIN:
         return None
     return ratios[len(ratios) // 2]
+
+
+# A declared width is measured against only where the f's own text object draws its other
+# letters within this share of the page's scale: a run set with its own Tz, or a text matrix
+# that stretches a smaller size to the same drawn size, is not at the page's scale.
+RUN_SCALE = 0.2
+
+
+def _run_at_scale(chars: list[Char | None], f: Char, scale: float,
+                  declared: dict[str, float]) -> bool:
+    """Whether the text object that drew `f` draws its other letters at `scale`, the page's
+    (`_drawn_scale`), by the median of their ratios. False for an object with no other letter
+    the font declares (one glyph per show operator): nothing says what it is drawn at."""
+    if f.run is None:
+        return False
+    ratios = _ratios(chars, declared, round(f.size, 1), lambda c: c.run == f.run)
+    return bool(ratios) and abs(ratios[len(ratios) // 2] - scale) <= RUN_SCALE * scale
 
 
 def _dropped_ligature_words(line: list[Char], wide: set[int]) -> tuple[str, ...]:
