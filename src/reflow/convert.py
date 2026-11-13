@@ -7,6 +7,7 @@ from __future__ import annotations
 import multiprocessing
 import pickle
 import threading
+import traceback
 from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Executor, ThreadPoolExecutor, wait
@@ -42,8 +43,9 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     The output is built beside `out_dir` and replaces it only once the conversion succeeds
     (reflow.output.staged). With the stage cache on, a saved model whose identity is proved
     (reflow.saved: the previous output, or the stage root) is rendered instead of built again.
-    Raises ValueError (bad option, foreign files in out_dir), ProviderUnavailable,
-    pikepdf.PasswordError / PdfError. Nothing is written before the checks.
+    Raises OptionsError (a ValueError: bad option, foreign files in out_dir), ProviderUnavailable,
+    OcrUnavailable, SourceUnreadable (the PDF needs a password, or is not one), RestrictedPdf.
+    Nothing is written before the checks.
     `label_provider` replaces the provider (`assist_provider`) of `assist_labels`, `assist_structure` and `assist_scan_fields` (tests).
     `page_vision_provider` replaces the local Ollama model of `assist_page_vision` (tests).
     `direct_reader` replaces the model of `engine="direct"` (tests), `polish_reader` that of
@@ -202,11 +204,22 @@ class _PoolHolder:
 
 @dataclass
 class DocResult:
-    """The outcome of one document in convert_many: `summary` on success, else `error`."""
+    """The outcome of one document in convert_many: `summary` on success, else `error` and
+    `traceback_text`, its formatted text (an exception's traceback object cannot cross the process
+    boundary of isolate=True, so the text is what every mode keeps)."""
     pdf: Path
     out_dir: Path
     summary: Summary | None = None
     error: BaseException | None = None
+    traceback_text: str = ""
+
+    @classmethod
+    def failed(cls, pdf: Path, out_dir: Path, error: BaseException, text: str | None = None
+               ) -> DocResult:
+        """The result of a document that raised `error`: `text` is its traceback, formatted
+        from `error` when not given (give it when `error` is a stand-in for the one raised)."""
+        text = "".join(traceback.format_exception(error)) if text is None else text
+        return cls(pdf, out_dir, error=error.with_traceback(None), traceback_text=text)
 
     @property
     def ok(self) -> bool:
@@ -218,11 +231,12 @@ def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict) -> D
     try:
         return DocResult(pdf, out_dir, summary=convert(pdf, out_dir, jobs=jobs, **options))
     except Exception as e:  # noqa: BLE001 - reported per document
+        text = "".join(traceback.format_exception(e))
         try:
             pickle.dumps(e)
         except Exception:  # noqa: BLE001 - an exception that cannot cross the process boundary
             e = RuntimeError(f"{type(e).__name__}: {e}")
-        return DocResult(pdf, out_dir, error=e)
+        return DocResult.failed(pdf, out_dir, e, text)
 
 
 def _one_at_a_time(options: dict) -> bool:
@@ -293,7 +307,7 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
                 except BrokenProcessPool as e:   # a worker crashed: this one fails as it would have
                     if lease:
                         lease.give(slots)
-                    results[i] = DocResult(pdf, out_dir, error=e)
+                    results[i] = DocResult.failed(pdf, out_dir, e)
                     if on_done:
                         on_done(i, results[i])
             if not running:
@@ -307,7 +321,7 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
                 try:
                     results[i] = future.result()
                 except Exception as e:  # noqa: BLE001 - a crashed worker fails the documents on it
-                    results[i] = DocResult(docs[i][0], docs[i][1], error=e)
+                    results[i] = DocResult.failed(docs[i][0], docs[i][1], e)
                 if on_done:
                     on_done(i, results[i])
     return results  # type: ignore[return-value]
@@ -359,12 +373,13 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
                               **_options_of(options, decisions_dir, out_dir))
             result = DocResult(pdf, out_dir, summary=summary)
         except Exception as e:  # noqa: BLE001 - reported per document
+            text = "".join(traceback.format_exception(e))
             if isinstance(e, BrokenProcessPool) and holder:
                 # A worker died (crash, out of memory). The pool is unusable for everyone who
                 # was on it; the documents that start later get a fresh one.
                 holder.replace(pool)
                 e = BrokenProcessPool(f"a worker process crashed while converting {pdf.name}: {e}")
-            result = DocResult(pdf, out_dir, error=e)
+            result = DocResult.failed(pdf, out_dir, e, text)
         results[i] = result
         if on_done:
             on_done(i, result)
