@@ -52,6 +52,48 @@ def test_extract_invalidated_by_extract_code(tmp_path, monkeypatch):
     assert extract_cached(root, pdf, pdf)[1] is False
 
 
+def _kept(root: Path, kind: str) -> list[Path]:
+    """The entries of a stage (its folders also hold the writers' locks and temp files)."""
+    return [p for p in (root / kind).glob("*/*") if not p.name.startswith(".")]
+
+
+def _code_changes_after(monkeypatch, hashes: int) -> None:
+    """The code hash is the same for the first `hashes` calls, then another: an edit made while a
+    stage builds, after its key was computed and before the check that follows the build."""
+    calls = iter(range(hashes))
+    monkeypatch.setattr(stagecache, "code_hash",
+                        lambda entries, root=None: "before" if next(calls, None) is not None else "after")
+
+
+def test_a_source_edit_during_a_build_keeps_its_result_out_of_the_cache(tmp_path, monkeypatch):
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    entries = stagecache.EXTRACT_ENTRIES
+    _code_changes_after(monkeypatch, 2)   # the key, then the check: no edit
+    assert stagecache.cached(root, "extract", entries, pdf, lambda: "built") == ("built", False)
+    assert len(_kept(root, "extract")) == 1
+    monkeypatch.setattr(stagecache, "code_hash", lambda entries, root=None: "before")
+    assert stagecache.cached(root, "extract", entries, pdf, lambda: "again")[1] is True
+
+    other = blank_pdf(tmp_path / "b.pdf", 2)
+    _code_changes_after(monkeypatch, 1)   # the key, then an edit before the check
+    assert stagecache.cached(root, "extract", entries, other, lambda: "new") == ("new", False)
+    assert len(_kept(root, "extract")) == 1   # the result is returned, and nothing is stored
+
+
+def test_a_source_edit_during_ocr_keeps_its_output_out_of_the_cache(tmp_path, monkeypatch):
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    inner = FakeRunner()
+    runner = CachedRunner(inner, root, pdf)
+    _code_changes_after(monkeypatch, 1)
+    runner.run(pdf, tmp_path / "o1.pdf", PLAN, ("eng",), _evidence(tmp_path, "e1"))
+    assert inner.calls == 1 and (tmp_path / "o1.pdf").exists()   # the run's output is used
+    assert not _kept(root, "ocr")
+    monkeypatch.setattr(stagecache, "code_hash", lambda entries, root=None: "after")
+    runner.run(pdf, tmp_path / "o2.pdf", PLAN, ("eng",), _evidence(tmp_path, "e2"))
+    runner.run(pdf, tmp_path / "o3.pdf", PLAN, ("eng",), _evidence(tmp_path, "e3"))
+    assert inner.calls == 2   # the first of these was a miss, and kept: the second hit
+
+
 def _extract_entry(root: Path) -> Path:
     """The one entry file of the extract stage (its folder also holds the writer's lock)."""
     (entry,) = [p for p in (root / "extract").rglob("*") if p.is_file() and not p.name.startswith(".")]
