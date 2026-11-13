@@ -43,6 +43,9 @@
     {
       "xfail": "The scan layout promotes many fragments of addresses and column labels to headings.",
       "max_headings": 6
-    }
+    },
+    {"xfail": "#291: OCR's misreadings of the small print are kept.", "no_text": ["revene", "ERAsinthe", "Tofals"]},
+    {"xfail": "#291: OCR misreads the small print, and its low-confidence words get no second reading.", "contains": ["revenue and payment cycle solutions", "ERAs in the", "offered to you at no additional cost", "available online"]},
+    {"xfail": "#291: OCR drops the decimal points of the claim totals.", "contains": ["136.14", "131.86", "105.49", "26.37"]}
   ]
 }
