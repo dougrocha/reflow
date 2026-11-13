@@ -9,6 +9,7 @@ import {
   type UnavailableReason,
 } from "@/lib/ask-contract";
 import { docSlug } from "@/lib/docs-data";
+import { ClientLimiter, clientKey, readClientLimitConfig } from "./client-limit";
 import { readAskConfig } from "./config";
 import { loadCorpus, type Corpus } from "./corpus";
 import { Gate } from "./gate";
@@ -24,6 +25,8 @@ export type AskDeps = {
   retrieve?: Retriever;
   provider: () => ModelProvider | { unavailable: UnavailableReason; operatorMessage: string };
   gate: Gate;
+  /** Each client's own budget of questions a minute, charged before the gate's. */
+  clients: ClientLimiter;
   /** LRU of 200; only answer and none results are stored. */
   cache: Map<string, AskResult>;
   /** Identical concurrent questions share one call. */
@@ -53,8 +56,16 @@ export function startAskOllama(): void {
   if (config.ok) ollamaSupervisorFor(config.config, process.env, log)?.begin();
 }
 
+/** Who sent the request, as `ask` wants it: the address in the header REFLOW_ASK_CLIENT_HEADER names
+ *  (see client-limit.ts). Undefined when the variable is unset: no header can be trusted to tell
+ *  clients apart, so there is no per-client budget and the gate's alone applies. */
+export function clientOf(headers: Headers, env: Record<string, string | undefined> = process.env): string | undefined {
+  const { header } = readClientLimitConfig(env);
+  return header ? clientKey(headers, header) : undefined;
+}
+
 /** The process-wide deps: loadCorpus, createProvider(readAskConfig()), Gate {concurrent 1,
- *  waiting 2, perMinute 20}, module-level cache and inflight maps, console.error. Built once.
+ *  waiting 2, perMinute 20}, a ClientLimiter (REFLOW_ASK_PER_CLIENT, default 5), module-level cache and inflight maps, console.error. Built once.
  *  In development, an ollama provider is wrapped by the supervisor (ollama-supervisor.ts), which starts it again if it has gone. */
 function defaultDeps(): AskDeps {
   if (shared) return shared;
@@ -75,6 +86,7 @@ function defaultDeps(): AskDeps {
       return provider;
     },
     gate: new Gate({ concurrent: 1, waiting: 2, perMinute: 20, maxWaitMs: QUEUE_WAIT_MS }),
+    clients: new ClientLimiter({ perMinute: readClientLimitConfig().perMinute }),
     cache: new Map(),
     inflight: new Map(),
     log,
@@ -109,7 +121,8 @@ function remember(cache: Map<string, AskResult>, key: string, result: AskResult)
  *  2. clean the question (trim, collapse whitespace, at most ASK_MAX_QUESTION_CHARS)
  *  3. cache lookup (key: slug, version, folded question, provider, model, PROMPT_VERSION): a hit is
  *     served without spending the budget
- *  4. charge the gate's per-minute budget (refused -> busy); an in-flight hit refunds it.
+ *  4. charge the client's per-minute budget (when the caller names a client), then the gate's (either refused -> busy; a refused
+ *     gate gives the client's back); an in-flight hit refunds both.
  *     corpus null -> unavailable/not-indexed; corpus.version !== request.version -> unavailable/stale
  *  5. deps.retrieve (default corpus.retrieve, BM25); no hits -> none/no-match WITHOUT a model call
  *  6. provider unavailable -> unavailable; gate.run(buildPrompt -> provider.complete) -> busy if refused;
@@ -123,6 +136,8 @@ export async function ask(
   request: AskRequest,
   signal: AbortSignal,
   deps: AskDeps = defaultDeps(),
+  /** Who is asking, for the per-client budget; see clientOf. Undefined: only the gate's applies. */
+  client?: string,
 ): Promise<AskResult> {
   try {
     try {
@@ -147,8 +162,17 @@ export async function ask(
 
     // Every other well-formed request spends one of the minute's calls, before the corpus is read
     // or searched; one served from the cache or another caller's work gives it back below.
+    // The client's own budget first, so that a client over it takes nothing from the gate's.
+    const own = client === undefined ? undefined : deps.clients.charge(client);
+    if (own && "busy" in own) return { kind: "busy", retryAfterSeconds: own.busy };
+    const refundClient = () => {
+      if (client !== undefined && own) deps.clients.refund(client, own.charged);
+    };
     const spent = deps.gate.charge();
-    if ("busy" in spent) return { kind: "busy", retryAfterSeconds: spent.busy };
+    if ("busy" in spent) {
+      refundClient();
+      return { kind: "busy", retryAfterSeconds: spent.busy };
+    }
     const charged = spent.charged;
 
     const corpus = await deps.corpus(slug);
@@ -163,6 +187,7 @@ export async function ask(
       if (hit) {
         remember(deps.cache, key, hit);
         deps.gate.refund(charged);
+        refundClient();
         return hit;
       }
       const running = deps.inflight.get(key);
@@ -171,6 +196,7 @@ export async function ask(
       // The leader's caller went away; take over unless ours has too.
       if (!abandoned.has(result) || signal.aborted) {
         deps.gate.refund(charged);
+        refundClient();
         return result;
       }
     }
@@ -179,6 +205,9 @@ export async function ask(
     deps.inflight.set(key, work);
     try {
       const result = await work;
+      // Busy: the gate refused the call and gave its own back. An abandoned call keeps both charges,
+      // since the model may already have been called.
+      if (result.kind === "busy") refundClient();
       if (!signal.aborted && (result.kind === "answer" || result.kind === "none")) {
         remember(deps.cache, key, result);
       }
