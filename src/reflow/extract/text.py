@@ -17,6 +17,7 @@ from reflow.extract.fonts import GlyphNames, font_family
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.rtl import logical_order
 from reflow.leaders import REPLACEMENT, normalize_text
+from reflow.pdfobjects import private_use
 
 # Characters further apart than this many font sizes start a new segment, so text
 # side by side in columns or table cells isn't glued into one line.
@@ -380,17 +381,55 @@ def _style_runs(chars: list[Char], starts: list[int], end: int) -> tuple[StyleRu
 LEGACY_FONT = re.compile(r"navajo", re.IGNORECASE)
 
 
+# Fonts that draw pictures from the Private Use Area by design, by a part of the family name
+# (font_family): the symbol fonts, and the icon fonts web pages print with. A private-use
+# reading in one is a picture, not a lost letter.
+ICON_FONTS = ("symbol", "wingdings", "webdings", "zapfdingbats", "fontawesome", "materialsymbols",
+              "materialicons", "codicon", "icomoon", "glyphicons", "octicons", "ionicons",
+              "dashicons")
+
+
+def _icon_font(font: str) -> bool:
+    family = font_family(font)
+    return any(name in family for name in ICON_FONTS)
+
+
+def _private_use_errors(chars: list[Char]) -> int:
+    """The private-use characters of a line that read where letters should: in a word (between
+    spaces) of two or more letters, digits or private-use characters, outside an icon font.
+    A text font whose /ToUnicode reads into the Private Use Area maps its letters to nothing;
+    a lone private-use glyph between two words is an icon or a bullet, whatever its font."""
+    found = 0
+    word: list[Char] = []
+
+    def end() -> None:
+        nonlocal found
+        if sum(c.ch.isalnum() or private_use(c.ch) for c in word) >= 2:
+            found += sum(1 for c in word if private_use(c.ch) and not c.unicode_error
+                         and not _icon_font(c.font))
+        word.clear()
+
+    for c in chars:
+        if c.space_before or c.ch.isspace():
+            end()
+        if not c.ch.isspace():
+            word.append(c)
+    end()
+    return found
+
+
 def _unicode_errors(text: str, chars: list[Char]) -> int:
     """How many characters of a line cannot be trusted. pdfium flags the glyphs it could not
     map (`unicode_error`), but it also hands back a bare U+FFFD for a lost vowel sign or mark
-    without flagging it, so a U+FFFD that is not part of a dot leader counts too. Every
+    without flagging it, so a U+FFFD that is not part of a dot leader counts too. So does a
+    Private Use Area reading in a word, outside an icon font (`_private_use_errors`). Every
     character set in a legacy-encoded font (one named for Navajo: its letters sit on digits and
     brackets) counts: its text layer is wrong by construction."""
     flagged = sum(c.unicode_error for c in chars if c.ch != REPLACEMENT)
     lost = max(sum(c.unicode_error for c in chars if c.ch == REPLACEMENT),
                normalize_text(text)[2])
     legacy = sum(1 for c in chars if LEGACY_FONT.search(c.font) and not c.ch.isspace())
-    return flagged + lost + legacy
+    return flagged + lost + _private_use_errors(chars) + legacy
 
 
 def _make_line(page: int, chars: list[Char]) -> Line:
@@ -583,20 +622,96 @@ WIDE_F = 1.25
 WIDE_F_MIN_USUAL = 4
 
 
-def _wide_f(chars: list[Char | None]) -> set[int]:
-    """ids of the "f" characters drawn wider than their font's usual "f" at that size."""
-    widths: dict[tuple[str, float], Counter] = {}
+# An "f" at least this much wider than the advance its font declares for "f" is a ligature
+# glyph, on a page with too few f's to learn the usual width from. Wider than WIDE_F: pdfium's
+# box takes in a glyph's overhang, and an upright f's hook can overhang its advance by a
+# quarter (fw9's HelveticaNeue Italic: 375 against 296); a fi or fl is two thirds wider or
+# more (Helvetica 500 against 278, Times 556 against 333).
+WIDE_F_DECLARED = 1.5
+
+
+# Letters of a font, at one size, other than "f" that fix the scale its declared widths are
+# drawn at (see _drawn_scale) before a declared width is measured against.
+CALIBRATE_MIN = 8
+
+
+def _wide_f(chars: list[Char | None],
+            widths: Callable[[str], dict[str, float] | None] | None = None) -> set[int]:
+    """ids of the "f" characters drawn wider than their font's usual "f" at that size. The
+    usual width is learned from the page: the one that WIDE_F_MIN_USUAL or more of the font's
+    f's share. A font with too few f's to learn from is measured against the width it declares
+    for its "f" (`widths(font)`, per 1000 em by the character: GlyphNames.widths), drawn at the
+    scale its other letters are (`_drawn_scale`): a page of two f's and two ligature glyphs
+    read as "f" has no usual width to learn. An italic f's hook overhangs its advance, so
+    italics are only ever measured against each other."""
+    seen_f: dict[tuple[str, float], Counter] = {}
     for c in chars:
         if c is not None and c.ch == "f" and not c.rotated:
-            widths.setdefault((c.font, round(c.size, 1)), Counter())[round(c.x1 - c.x0, 1)] += 1
-    usual = {}
-    for key, seen in widths.items():
+            seen_f.setdefault((c.font, round(c.size, 1)), Counter())[round(c.x1 - c.x0, 1)] += 1
+    usual: dict[tuple[str, float], tuple[float, float]] = {}   # key -> (width, the ratio over it)
+    calibrated: dict[tuple[str, float], tuple[float, dict[str, float]]] = {}   # (scale, declared)
+    for key, seen in seen_f.items():
         width, count = seen.most_common(1)[0]
         if count >= WIDE_F_MIN_USUAL and count >= 0.5 * sum(seen.values()):
-            usual[key] = width
-    return {id(c) for c in chars
-            if c is not None and c.ch == "f" and (c.font, round(c.size, 1)) in usual
-            and c.x1 - c.x0 >= WIDE_F * usual[(c.font, round(c.size, 1))]}
+            usual[key] = width, WIDE_F
+        elif widths is not None and (declared := widths(key[0])) and "f" in declared:
+            scale = _drawn_scale(chars, key, declared)
+            if scale is not None:
+                usual[key] = declared["f"] * key[1] / 1000 * scale, WIDE_F_DECLARED
+                calibrated[key] = scale, declared
+    wide = set()
+    for c in chars:
+        if c is None or c.ch != "f" or (c.font, round(c.size, 1)) not in usual:
+            continue
+        key = (c.font, round(c.size, 1))
+        width, ratio = usual[key]
+        if c.x1 - c.x0 < ratio * width:
+            continue
+        if ratio == WIDE_F_DECLARED and (c.italic or not _run_at_scale(chars, c, *calibrated[key])):
+            continue
+        wide.add(id(c))
+    return wide
+
+
+def _ratios(chars: list[Char | None], declared: dict[str, float], size: float,
+            keep: Callable[[Char], bool]) -> list[float]:
+    """Drawn width over declared width, sorted, for the letters other than "f" that `keep`
+    and the font declares."""
+    return sorted((c.x1 - c.x0) / (declared[c.ch] * size / 1000) for c in chars
+                  if c is not None and c.ch != "f" and c.ch in declared and not c.rotated
+                  and not c.spread and keep(c))
+
+
+def _drawn_scale(chars: list[Char | None], key: tuple[str, float],
+                 declared: dict[str, float]) -> float | None:
+    """How much wider the font's letters are drawn at this size than it declares them: the
+    median, over CALIBRATE_MIN or more of its letters other than "f", of the drawn width over
+    the declared one. Horizontal scaling (Tz) and a stretched text matrix are in a glyph's
+    drawn width and not in its size, and a /Widths table can be off its glyphs by one factor:
+    either would make every "f" look wide. None with too few letters to tell."""
+    font, size = key
+    ratios = _ratios(chars, declared, size,
+                     lambda c: c.font == font and round(c.size, 1) == size)
+    if len(ratios) < CALIBRATE_MIN:
+        return None
+    return ratios[len(ratios) // 2]
+
+
+# A declared width is measured against only where the f's own text object draws its other
+# letters within this share of the page's scale: a run set with its own Tz, or a text matrix
+# that stretches a smaller size to the same drawn size, is not at the page's scale.
+RUN_SCALE = 0.2
+
+
+def _run_at_scale(chars: list[Char | None], f: Char, scale: float,
+                  declared: dict[str, float]) -> bool:
+    """Whether the text object that drew `f` draws its other letters at `scale`, the page's
+    (`_drawn_scale`), by the median of their ratios. False for an object with no other letter
+    the font declares (one glyph per show operator): nothing says what it is drawn at."""
+    if f.run is None:
+        return False
+    ratios = _ratios(chars, declared, round(f.size, 1), lambda c: c.run == f.run)
+    return bool(ratios) and abs(ratios[len(ratios) // 2] - scale) <= RUN_SCALE * scale
 
 
 def _dropped_ligature_words(line: list[Char], wide: set[int]) -> tuple[str, ...]:
@@ -637,12 +752,16 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: GlyphNames | None = No
     if omit:
         chars = [c for c in chars if c is None or c.index not in omit]
     logical_order(chars)
-    return lines_from_chars(chars, number)
+    widths = (lambda font: glyphs.widths(number, font)) if glyphs is not None else None
+    return lines_from_chars(chars, number, widths)
 
 
-def lines_from_chars(chars: list[Char | None], number: int) -> list[Line]:
+def lines_from_chars(chars: list[Char | None], number: int,
+                     widths: Callable[[str], dict[str, float] | None] | None = None
+                     ) -> list[Line]:
     """The lines of a page's characters, in logical order, `None` marking where pdfium inserted
-    a line break: the part of page_lines that reads no PDF."""
+    a line break: the part of page_lines that reads no PDF. `widths` is what a font declares
+    for its letters' advances, for the ligature check (`_wide_f`)."""
     made: list[list[Char]] = []  # the characters of each line, in order
     cur: list[Char] = []
     top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it
@@ -655,7 +774,7 @@ def lines_from_chars(chars: list[Char | None], number: int) -> list[Line]:
             made.append(cur)
             cur = []
 
-    wide = _wide_f(chars)
+    wide = _wide_f(chars, widths)
     for i, c in enumerate(chars):
         if c is None:
             broke = True

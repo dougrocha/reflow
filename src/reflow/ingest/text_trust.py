@@ -46,7 +46,7 @@ from reflow.fontcensus import FontCensus, font_census
 from reflow.ingest import witness
 from reflow.ingest.ocr import MIN_LETTER_SHARE, letter_share
 from reflow.model import BBox, Document, Fact, Node, PageKind, Role, Source
-from reflow.pdfobjects import INVISIBLE, SOFT_BREAK, to_top_left
+from reflow.pdfobjects import INVISIBLE, SOFT_BREAK, private_use, to_top_left
 
 __all__ = ["CODES", "POLICY", "TrustReport", "Judgment", "judge_page", "preflight", "identity"]
 
@@ -55,7 +55,8 @@ FACT_UNAVAILABLE = "text-witness-unavailable"
 CODES = (FACT_DISPUTED, FACT_UNAVAILABLE)
 # The version of the rules below. It is in the model key (reflow.saved.identify) with the
 # witness's languages and Tesseract data, so a change to either makes a saved model stale.
-POLICY = 1
+# 2: the witness disputes a line of private-use characters (#342).
+POLICY = 2
 
 Verdict = Literal["trust", "doubt", "gibberish"]
 
@@ -160,7 +161,7 @@ def _bad(ch: str) -> bool:
     """A character no text layer means: the Private Use Area, U+FFFD, or a C0 control other than
     whitespace and pdfium's soft-hyphen mark."""
     o = ord(ch)
-    return (0xE000 <= o <= 0xF8FF or 0xF0000 <= o or ch == "�"
+    return (private_use(ch) or ch == "�"
             or (o < 0x20 and not ch.isspace() and ch != SOFT_BREAK))
 
 
@@ -311,7 +312,9 @@ def _union(boxes: Sequence[BBox]) -> BBox:
 
 
 def _letters(text: str) -> str:
-    return "".join(ch for ch in text.casefold() if ch.isalnum())
+    """The letters and digits of `text`, folded, with its private-use characters: what the
+    layer reads where it should read a letter, which the witness's letters then dispute."""
+    return "".join(ch for ch in text.casefold() if ch.isalnum() or private_use(ch))
 
 
 def _inside(word: BBox, line: BBox) -> bool:
@@ -327,7 +330,8 @@ def compare(lines: Sequence[LayerLine], words: Sequence[witness.WitnessWord]
     first layer line whose box holds its centre; a line is witnessed when the words it holds
     cover WITNESSED of its letters, and disputed when its letters and theirs, aligned in order
     (difflib), agree less than LINE_AGREES. A line the witness did not read is unassessed,
-    never disputed."""
+    never disputed. A private-use character is a letter of the layer's here: a font whose
+    /ToUnicode reads into the Private Use Area gives its lines no other."""
     held: list[list[witness.WitnessWord]] = [[] for _ in lines]
     for w in words:
         for i, line in enumerate(lines):
@@ -338,7 +342,7 @@ def compare(lines: Sequence[LayerLine], words: Sequence[witness.WitnessWord]
     bad = seen = 0
     for line, ws in zip(lines, held, strict=True):
         mine = _letters(line.text)
-        if sum(ch.isalpha() for ch in mine) < LINE_LETTERS or not ws:
+        if sum(ch.isalpha() or private_use(ch) for ch in mine) < LINE_LETTERS or not ws:
             continue
         theirs = _letters(" ".join(w.text for w in sorted(ws, key=lambda w: w.box[0])))
         if len(theirs) < WITNESSED * len(mine):
@@ -508,6 +512,8 @@ def failed(report: TrustReport | MissingReport) -> list[int]:
 
 FACT_MISSING = "words-missing"
 MISSING_CONF = 80.0       # Tesseract confidence a word needs before it is missing
+TALL_WORD = 14.0          # points of height from which a token of two letters or digits is a
+                          # word (`_tall`): a title's "W-9", type of 20 pt or so
 MASK_PAD = 0.25           # a layer run's box grows by this share of its height in the mask
 DARK = 160                # grey under which a pixel of the masked render is ink
 MIN_INK = 24              # pixels at 72 dpi of ink that could be a word (_ink) before OCR
@@ -539,6 +545,14 @@ def _word(text: str) -> bool:
     of the edge of a word the mask cut ("ol", "SS")."""
     return any(len(t) >= 3 or (len(t) == 2 and t.isdigit())
                for t in _WORD.findall(text.casefold()))
+
+
+def _tall(word: witness.WitnessWord) -> bool:
+    """A short token set in large type, which `_word` would not report: a title drawn by an
+    annotation reads "W-9". The pieces OCR makes of rules, boxes and cut edges are a glyph's
+    height at most, so a token TALL_WORD points tall with two letters or digits is a word."""
+    return (word.box[3] - word.box[1] >= TALL_WORD
+            and sum(ch.isalnum() for ch in word.text) >= 2)
 
 
 def _running(missing: dict[int, list[witness.WitnessWord]]) -> set[tuple[int, int]]:
@@ -655,7 +669,8 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
     The words compared: on a page the preflight witnessed (trust.witnessed), the witness's
     words outside the text layer's runs and the covering figures; on another page, OCR of the
     ink the layer's runs and the covering figures leave, in this process and only when ink
-    other than rules is left (`_ink`, MIN_INK). Those words are counted against the
+    other than rules is left (`_ink`, MIN_INK). A word is three letters or digits, a two-digit
+    number (`_word`), or a short token set tall (`_tall`). Those words are counted against the
     transcript's words beyond the layer's own, one occurrence each: one surviving "100" covers
     one missing "100", not three. A word another page misses at the same place is a running
     mark (`_running`), not reported. `lock` is the pdfium lock, held while this reads the
@@ -731,7 +746,7 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
         pool = said[n] - drawn   # what the transcript holds beyond the layer's own words
         missing[n] = []
         for w in sorted(read, key=lambda w: (w.box[1], w.box[0])):
-            if w.conf < MISSING_CONF or not _word(w.text):
+            if w.conf < MISSING_CONF or not (_word(w.text) or _tall(w)):
                 continue
             if any(geometry.centre_in(w.box, f) for f in covered.get(n, ())):
                 continue

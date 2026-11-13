@@ -344,8 +344,8 @@ class Run:
                             if watched else Verdict(Outcome.PRESERVED, True))
             return
         kind = KIND_BY_ID[cell.kind]
-        flagged = bool(kind.expect.code) and oracle.flag_found(kind.expect.code, clean, damaged,
-                                                               cell.damage)
+        flagged = any(oracle.flag_found(code, clean, damaged, cell.damage)
+                      for code in kind.expect.codes)
         cell.verdict = oracle.judge(kind.expect, diffs, flagged)
 
     def _locate(self, row: Row) -> Path | RealResult:
@@ -533,7 +533,7 @@ def _unenforced(record: dict, bases: list[str]) -> list[str]:
 
 
 def _watched() -> set[str]:
-    return {k.expect.code for k in KINDS if k.expect.code} | WATCHED_CODES
+    return {code for k in KINDS for code in k.expect.codes} | WATCHED_CODES
 
 
 def real_scorecard(rows: list[dict]) -> list[str]:
