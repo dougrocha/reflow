@@ -6,9 +6,9 @@ items catch it (tests/robustness/inject.py).
         tests/robustness/test_defects.py [--robustness-out DIR] [--robustness-doc]
 
 Collected only with --robustness, beside the damage suite. A cell fails pytest when its
-mutation is invalid (a harness bug), when a control does not render back to its conversion, when
-recall catches swapped paragraphs (it is order-blind, so that would be a harness bug), or when
-an enforced cell is missed. The session also checks that the cached conversions it copied are
+mutation is invalid (a harness bug), when a control does not render back to its conversion or
+fails a spec assertion with no defect (a false alarm), when recall catches swapped paragraphs (it
+is order-blind, so that would be a harness bug), or when an enforced cell is missed. The session also checks that the cached conversions it copied are
 untouched, and that a second run scores every cell the same. Every other miss is a scorecard
 entry: the session writes defects.md and defects.json to --robustness-out, or to its temporary
 folder, and with --robustness-doc into docs/robustness-scorecard.md.
@@ -57,7 +57,7 @@ def test_defect(defect_cell, injected):
     if v.outcome is Outcome.INVALID:
         pytest.fail(f"invalid: {v.detail}")
     if c.defect == CONTROL:
-        assert v.outcome in (Outcome.PRESERVED, Outcome.FALSE_ALARM), f"{v.outcome.value}: {v.detail}"
+        assert v.outcome is Outcome.PRESERVED, f"{v.outcome.value}: {v.detail}"
         return
     if c.defect == "swap-paragraphs":
         recall = [n for n in c.checks if n.startswith("min_recall#")]

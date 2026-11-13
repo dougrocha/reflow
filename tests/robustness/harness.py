@@ -231,6 +231,10 @@ class Cell:
     def enforced(self) -> bool:
         return self.kind != CONTROL and KIND_BY_ID[self.kind].enforced_on(self.base)
 
+    @property
+    def why_unenforced(self) -> str:
+        return "" if self.kind == CONTROL else KIND_BY_ID[self.kind].why_unenforced(self.base)
+
     def end(self, outcome: Outcome, detail: str) -> None:
         self.verdict = Verdict(outcome, None, detail)
 
@@ -417,10 +421,12 @@ class Run:
                       for n, b in sorted(self.bases.items())},
             "kinds": {k.id: {"blurb": k.blurb, "pixels": k.pixels.value, "expect": str(k.expect),
                              "target": str(k.target) if k.target else None, "tool": k.tool,
-                             "enforced": sorted(k.enforced)} for k in KINDS},
+                             "enforced": sorted(k.enforced), "unenforced": k.unenforced}
+                      for k in KINDS},
             "cells": [{"base": c.base, "kind": c.kind, "seed": c.seed,
                        "outcome": c.verdict.outcome.value if c.verdict else None,
                        "met": c.verdict.met if c.verdict else None, "enforced": c.enforced,
+                       "why_unenforced": c.why_unenforced,
                        "detail": c.verdict.detail if c.verdict else "",
                        "damage": {"pages": sorted(c.damage.pages),
                                   "boxes": {str(p): b for p, b in c.damage.boxes.items()},
@@ -497,9 +503,33 @@ def scorecard(record: dict) -> str:
                    if c["outcome"] == "unsupported"]
     if unsupported:
         lines += ["", "Unsupported preconditions:", "", *unsupported]
+    waiting = _unenforced(record, bases)
+    if waiting:
+        lines += ["", "Cells that are not enforced, and why:", "", *waiting]
     if record.get("real"):
         lines += ["", *real_scorecard(record["real"])]
     return "\n".join(lines) + "\n"
+
+
+def _open(c: dict) -> bool:
+    """A cell the kind could damage that no enforced bit holds."""
+    return c["kind"] != CONTROL and c["outcome"] not in (None, "unsupported") and not c["enforced"]
+
+
+def unexplained(record: dict) -> list[str]:
+    """The cells that are neither enforced nor say why: each must be one or the other."""
+    return [f"{c['kind']} on {c['base']}" for c in record["cells"]
+            if _open(c) and not c.get("why_unenforced")]
+
+
+def _unenforced(record: dict, bases: list[str]) -> list[str]:
+    """One line per kind and reason: the open cells it covers, with their outcomes."""
+    groups: dict[tuple[str, str], list[str]] = {}
+    for c in sorted((c for c in record["cells"] if _open(c)),
+                    key=lambda c: (list(record["kinds"]).index(c["kind"]), bases.index(c["base"]))):
+        why = c.get("why_unenforced") or "no reason written (add one to the kind's `unenforced`)"
+        groups.setdefault((c["kind"], why), []).append(f"{c['base']} ({MARK[c['outcome']]})")
+    return [f"- `{kind}` on {', '.join(where)}: {why}." for (kind, why), where in groups.items()]
 
 
 def _watched() -> set[str]:
@@ -519,17 +549,22 @@ def real_scorecard(rows: list[dict]) -> list[str]:
              "Only a file with a hand transcript is scored; the rest are inventory.", "",
              "| Family | files | converted | crashed | absent | flagged | scored | met |",
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
-    for family in sorted(groups):
-        rs = groups[family]
+    def tally(name: str, rs: list[dict]) -> str:
         converted = [r for r in rs if r["outcome"] not in ("crashed", "absent")]
         scored = [r for r in rs if r["met"] is not None]
         flagged = [r for r in converted if watched & set(r["codes"])]
-        lines.append(f"| {family} | {len(rs)} | {len(converted)} | "
-                     f"{sum(r['outcome'] == 'crashed' for r in rs)} | "
-                     f"{sum(r['outcome'] == 'absent' for r in rs)} | {len(flagged)}/{len(converted)} | "
-                     f"{len(scored)} | {sum(bool(r['met']) for r in scored)}/{len(scored)} |")
+        return (f"| {name} | {len(rs)} | {len(converted)} | "
+                f"{sum(r['outcome'] == 'crashed' for r in rs)} | "
+                f"{sum(r['outcome'] == 'absent' for r in rs)} | {len(flagged)}/{len(converted)} | "
+                f"{len(scored)} | {sum(bool(r['met']) for r in scored)}/{len(scored)} |")
+    lines += [tally(family, groups[family]) for family in sorted(groups)]
+    lines.append(tally("all", rows))
+    unmeasured = [name for name, _ in real.FAMILIES if name not in groups]
     lines += ["", "\"flagged\" counts the files that raised a fact some damage kind watches for "
-              f"({', '.join(sorted(watched))}).", "",
+              f"({', '.join(sorted(watched))}). An absent file is counted only as absent.", "",
+              f"No file here comes from {', '.join(unmeasured)}: the scorecard makes no claim "
+              "about those tools." if unmeasured else "Every family of `real.FAMILIES` has a file.",
+              "",
               "| File | Family | Twin | Outcome | Facts raised | Quirk |", "| --- | --- | --- | --- | --- | --- |"]
     for r in sorted(rows, key=lambda r: (r["family"] or r["manifest_family"], r["id"])):
         codes = ", ".join(f"{c} {n}" for c, n in r["codes"].items()) or "none"
