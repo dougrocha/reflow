@@ -46,6 +46,16 @@ def test_convert_not_a_pdf_exits_1_with_a_readable_message(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
+def test_convert_needs_password_exits_2(tmp_path):
+    path = make_pdf(tmp_path / "locked.pdf", ["text"], password="pw")
+    result = runner.invoke(app, ["convert", str(path), "-o", str(tmp_path / "out")])
+    assert result.exit_code == 2, result.output
+    assert "is encrypted; pass --password" in " ".join(result.output.split())
+    assert not (tmp_path / "out").exists()
+    assert runner.invoke(app, ["convert", str(path), "-o", str(tmp_path / "out"),
+                               "--password", "pw", "--no-page-images"]).exit_code == 0
+
+
 def test_convert_writes_a_site(tmp_path):
     from conftest import make_text_pdf
     pdf = make_text_pdf(tmp_path / "doc.pdf", [
@@ -313,3 +323,70 @@ def test_bare_password_before_help_shows_help(tmp_path):
     result = runner.invoke(app, ["inspect", str(pdf), "--password", "--help"])
     assert result.exit_code == 0, result.output
     assert "Usage" in result.output
+
+
+def _text_pdf(tmp_path):
+    from conftest import make_text_pdf
+    return make_text_pdf(tmp_path / "doc.pdf", [[(72, 60, 12, "Hello")]])
+
+
+def test_convert_a_valueerror_from_inside_the_run_is_not_reported_as_a_bad_option(
+        tmp_path, monkeypatch):
+    import reflow.pipeline
+
+    def broken(*args, **kwargs):
+        raise ValueError("node p1: spans or marks but no text")
+
+    monkeypatch.setattr(reflow.pipeline, "read_pages", broken)
+    result = runner.invoke(app, ["convert", str(_text_pdf(tmp_path)), "-o", str(tmp_path / "out")])
+    assert result.exit_code not in (0, 2)
+    assert type(result.exception) is ValueError   # surfaced, with its traceback
+    assert not (tmp_path / "out").exists()
+
+
+def test_convert_a_pdf_library_error_from_inside_the_run_is_not_reported_as_unreadable(
+        tmp_path, monkeypatch):
+    import pikepdf
+
+    import reflow.pipeline
+
+    def broken(*args, **kwargs):
+        raise pikepdf.PdfError("a page tree that is gone")
+
+    monkeypatch.setattr(reflow.pipeline, "read_pages", broken)
+    result = runner.invoke(app, ["convert", str(_text_pdf(tmp_path)), "-o", str(tmp_path / "out")])
+    assert isinstance(result.exception, pikepdf.PdfError)
+    assert "Could not open" not in result.output
+
+
+@pytest.mark.parametrize("args", [
+    ["--alt-text", "cloud"],
+    ["--alt-text-model", "m"],
+    ["--assist-labels-max-calls", "-1"],
+])
+def test_convert_a_bad_option_exits_2_with_its_message(tmp_path, args):
+    result = runner.invoke(app, ["convert", str(_text_pdf(tmp_path)), "-o", str(tmp_path / "out"),
+                                 *args])
+    assert result.exit_code == 2, result.output
+    assert not isinstance(result.exception, ValueError)
+    assert not (tmp_path / "out").exists()
+
+
+def test_convert_an_output_folder_with_foreign_files_exits_2(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "mine.txt").write_text("keep")
+    result = runner.invoke(app, ["convert", str(_text_pdf(tmp_path)), "-o", str(out)])
+    assert result.exit_code == 2, result.output
+    assert "holds files a conversion didn't write" in " ".join(result.output.split())
+    assert (out / "mine.txt").read_text() == "keep"
+
+
+def test_options_error_is_a_valueerror_and_the_password_is_not_in_a_repr():
+    from reflow.run import Options, OptionsError
+    with pytest.raises(ValueError) as caught:
+        Options(engine="nope")
+    assert type(caught.value) is OptionsError
+    options = Options(password="hunter2-secret")
+    assert options.password == "hunter2-secret"
+    assert "hunter2" not in repr(options)

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from conftest import make_pdf
 from reflow.convert import convert, convert_many
 from reflow.extract.pages import extract_pages
@@ -193,3 +195,29 @@ def test_a_crashed_worker_gets_the_later_documents_a_fresh_pool():
         assert fresh.submit(int, "3").result() == 3
     finally:
         holder.close()
+
+
+@pytest.mark.parametrize("isolate", [False, True])
+def test_a_failed_document_carries_its_traceback_as_text(tmp_path, isolate):
+    from reflow.prepare import SourceUnreadable
+    bad = tmp_path / "bad.pdf"
+    bad.write_text("this is not a pdf")
+    [result] = convert_many([(bad, tmp_path / "bad")], jobs=1, isolate=isolate, page_images=False)
+    assert not result.ok
+    assert isinstance(result.error, SourceUnreadable) and result.error.__traceback__ is None
+    assert result.traceback_text.startswith("Traceback (most recent call last):")
+    assert "in prepare" in result.traceback_text      # the frames that raised it
+    assert "SourceUnreadable: " in result.traceback_text
+
+
+def test_convert_many_cli_prints_the_traceback_of_a_failed_document(tmp_path):
+    from typer.testing import CliRunner
+
+    from reflow.cli import app
+    bad = tmp_path / "bad.pdf"
+    bad.write_text("nope")
+    r = CliRunner().invoke(app, ["convert-many", str(bad), str(tmp_path / "b"), "-j", "1",
+                                 "--no-page-images"])
+    assert r.exit_code == 1, r.output
+    assert "Traceback (most recent call last):" in r.output
+    assert "in prepare" in r.output
