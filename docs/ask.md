@@ -131,7 +131,7 @@ The server reads these variables in `web/src/lib/ask/config.ts`, `client-limit.t
 | `OLLAMA_HOST` | `localhost:11434` | Normalised the same way as the Python assist normalises it. |
 | `ANTHROPIC_API_KEY` | none | Required for `anthropic`. Without it, readers see "questions are not set up". |
 | `REFLOW_ASK_PER_CLIENT` | `5` | Questions a minute for one client, a positive whole number. Any other value gives 5. See [Each client has its own budget](#each-client-has-its-own-budget). |
-| `REFLOW_ASK_CLIENT_HEADER` | unset | The name of a request header that your own proxy sets to the client's address, such as `x-real-ip` or `cf-connecting-ip`. Unset, no header is trusted and all clients share one budget. |
+| `REFLOW_ASK_CLIENT_HEADER` | unset | The name of a request header that your own proxy sets to the client's address, such as `x-real-ip` or `cf-connecting-ip`. Unset, no header is trusted and there is no per-client budget: only the 20-a-minute budget of the whole server applies. |
 | `REFLOW_DATA_ROOT` | `web/.reflow` | The folder that holds the converted documents. |
 | `REFLOW_ASK_RETRIEVER` | `bm25` | Experimental. `embed` or `hybrid` ranks passages with a local embedding model. See [Experimental: retrieval by embeddings](#experimental-retrieval-by-embeddings). |
 | `REFLOW_ASK_EMBED_MODEL` | `qwen3-embedding:0.6b` | The Ollama embedding model for `embed` and `hybrid`. |
@@ -139,7 +139,7 @@ The server reads these variables in `web/src/lib/ask/config.ts`, `client-limit.t
 
 ## Each client has its own budget
 
-A client that has spent its 5 questions a minute is told that the server is busy, with the seconds
+When `REFLOW_ASK_CLIENT_HEADER` is set, a client that has spent its 5 questions a minute is told that the server is busy, with the seconds
 until its oldest question leaves the minute. It is the same answer (status 429, `Retry-After`) that
 the 20-a-minute limit gives, and the viewer shows the same sentence. A client over its limit takes
 nothing from the 20, so other readers still get through. A cached answer, and a question that
@@ -149,14 +149,14 @@ shares another caller's model call, count against neither. The server keeps the 
 **Who a client is.** Next.js 16 gives a route handler no peer address: `request.ip` is gone, and
 the socket is out of reach. Next also fills `x-forwarded-for` from the socket only when the request
 has no such header, so a client can write any `x-forwarded-for`, `x-real-ip` or similar header it
-likes. The server therefore trusts no header by default, and then **all clients share one budget of
-5 a minute**. That protects the model and your API key, but one client can still spend it all.
+likes. The server therefore trusts no header by default, and then **there is no per-client budget**:
+only the server's 20-a-minute budget applies, and one client can still spend it all.
 
 To limit each client on its own, put a proxy that you control in front of the server, make it set
 or overwrite a header with the client's address (a header the client cannot reach), and name that
 header in `REFLOW_ASK_CLIENT_HEADER`. The server keys on the last comma-separated entry of the
-header, which is the one a proxy appends to `x-forwarded-for`. A request without that header, or
-with an empty one, goes to the shared budget. Set the variable only when every request comes
+header, which is the one a proxy appends to `x-forwarded-for`. Requests without that header, or
+with an empty one, share one client's budget between them. Set the variable only when every request comes
 through that proxy: a client that reaches the server directly can choose its own key.
 
 ## The route does not authenticate callers

@@ -313,15 +313,17 @@ describe("ask: a budget for each client", () => {
     expect(calls.complete).toBe(1);
   });
 
-  test("clients that omit one share a budget", async () => {
+  test("a caller that names no client has no per-client budget", async () => {
     const { deps } = setup({ clients: new ClientLimiter({ perMinute: 1 }) });
     expect((await ask(SLUG, q(1), live(), deps)).kind).toBe("answer");
-    expect((await ask(SLUG, q(2), live(), deps)).kind).toBe("busy");
+    expect((await ask(SLUG, q(2), live(), deps)).kind).toBe("answer");
+    expect(deps.clients.size).toBe(0);
   });
 
   test("clientOf trusts no header unless REFLOW_ASK_CLIENT_HEADER names it", () => {
     const headers = new Headers({ "x-forwarded-for": "6.6.6.6", "x-real-ip": "1.2.3.4" });
-    expect(clientOf(headers, {})).toBe("-");
+    expect(clientOf(headers, {})).toBeUndefined();
+    expect(clientOf(new Headers(), { REFLOW_ASK_CLIENT_HEADER: "X-Real-IP" })).toBe("-");
     expect(clientOf(headers, { REFLOW_ASK_CLIENT_HEADER: "X-Real-IP" })).toBe("1.2.3.4");
   });
 });
