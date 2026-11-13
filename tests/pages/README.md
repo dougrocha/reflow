@@ -2,21 +2,21 @@
 
 The page-check suite checks the converter's output on the sample PDFs in `samples/`, one page at
 a time. Each check converts a real document, so the suite is slow. It is opt-in, and the default
-`uv run pytest` skips it.
+`.venv/bin/python -m pytest -o pythonpath=src -q` run skips it.
 
 ## Run the page checks
 
 Run quick mode while you work on a branch. Run the full suite (`-m pages`, about ten minutes) once
 on main after merging.
 
-    uv run pytest -m pages                     # every page check (converts every document)
-    uv run pytest -m pages -k fw9              # only pages whose id contains "fw9" (converts fw9 only)
-    uv run pytest -m pages -k "p17-138"        # one page
-    uv run pytest -m pages --quick             # only the tested pages of long documents: minutes, not ten
-    uv run python tests/pages/report.py        # a pass, xfail or fail status per page
-    uv run python tests/pages/report.py -v pima   # with the message for each failure and xfail
-    uv run python tests/pages/report.py --quick --scorecard      # plus a per-document scorecard
-    uv run python tests/pages/report.py --write                  # write docs/corpus-scorecard.md (full run)
+    .venv/bin/python -m pytest -o pythonpath=src -q -m pages                   # every page check (converts every document)
+    .venv/bin/python -m pytest -o pythonpath=src -q -m pages -k fw9            # only pages whose id contains "fw9" (converts fw9 only)
+    .venv/bin/python -m pytest -o pythonpath=src -q -m pages -k "p17-138"      # one page
+    .venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick           # only the tested pages of long documents: minutes, not ten
+    PYTHONPATH=src .venv/bin/python tests/pages/report.py                      # a pass, xfail or fail status per page
+    PYTHONPATH=src .venv/bin/python tests/pages/report.py -v pima              # with the message for each failure and xfail
+    PYTHONPATH=src .venv/bin/python tests/pages/report.py --quick --scorecard  # plus a per-document scorecard
+    PYTHONPATH=src .venv/bin/python tests/pages/report.py --write              # write docs/corpus-scorecard.md (full run)
 
 Make the committed scorecard from a full run on an idle machine.
 
@@ -28,7 +28,7 @@ Make the committed scorecard from a full run on an idle machine.
    `web/public/docs/<slug>/pages/NNNN.webp`.
 3. Write the spec. Assert what is correct on the image. For a real defect, use `xfail` with a
    reason that names the defect.
-4. Run `uv run python tests/pages/report.py -v <id>` until it shows only `pass` and `xfail`.
+4. Run `PYTHONPATH=src .venv/bin/python tests/pages/report.py -v <id>` until it shows only `pass` and `xfail`.
 
 ## Each spec describes one page
 
