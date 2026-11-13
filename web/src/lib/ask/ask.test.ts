@@ -299,6 +299,20 @@ describe("ask: a budget for each client", () => {
     expect((await as("a", 1)).kind).toBe("answer");
   });
 
+  test("a call abandoned after the model was called keeps the client's charge", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 100 });
+    const { deps, calls } = setup({ gate, clients: new ClientLimiter({ perMinute: 1 }) });
+    const controller = new AbortController();
+    deps.provider = () => ({
+      model: "fake:1b",
+      complete: async () => (calls.complete++, controller.abort(), "{}"),
+    });
+    await ask(SLUG, q(1), controller.signal, deps, "a");
+    expect(calls.complete).toBe(1);
+    expect((await ask(SLUG, q(2), live(), deps, "a")).kind).toBe("busy");
+    expect(calls.complete).toBe(1);
+  });
+
   test("clients that omit one share a budget", async () => {
     const { deps } = setup({ clients: new ClientLimiter({ perMinute: 1 }) });
     expect((await ask(SLUG, q(1), live(), deps)).kind).toBe("answer");

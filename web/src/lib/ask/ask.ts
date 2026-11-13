@@ -201,8 +201,9 @@ export async function ask(
     deps.inflight.set(key, work);
     try {
       const result = await work;
-      // The gate refuses or the caller goes away without a call made: the gate gave its call back.
-      if (result.kind === "busy" || abandoned.has(result)) refundClient();
+      // Busy: the gate refused the call and gave its own back. An abandoned call keeps both charges,
+      // since the model may already have been called.
+      if (result.kind === "busy") refundClient();
       if (!signal.aborted && (result.kind === "answer" || result.kind === "none")) {
         remember(deps.cache, key, result);
       }
