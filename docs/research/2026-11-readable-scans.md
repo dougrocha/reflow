@@ -9,12 +9,12 @@ this measurement. The site has those builds only for the three azblue documents.
 ## Summary
 
 - **Readers get none of the words #291 checks for.** On the ten pages, the default conversion
-  shows 0 of the 36 words the specs ask for, and 20 of the known junk strings. The junk is
-  "8USINES3", "ap ted", "w1th", "¢" for bullets, "revene", "HOWTO", "J. LI N E", the scrambled
-  form row, and "Not transcribed" crops.
+  shows 0 of the 37 words and orders the specs ask for, and 19 of the known junk strings. The
+  junk is "8USINES3", "ap ted", "w1th", "¢" for bullets, "revene", "HOWTO", "J. LI N E", and
+  "Not transcribed" crops.
 - **A local model reads them.** `qwen3-vl:8b` through Ollama, reading each page whole, gives 31
-  of the 36 words and no junk. DocAccess gives 24 of the 26 it can be graded on. MiniCPM-V 4.7
-  (35B-A3B) and GLM-OCR give 27 each.
+  of the 37 and no junk. DocAccess gives 24 of the 26 it can be graded on. MiniCPM-V 4.7
+  (35B-A3B) and GLM-OCR give 28 each.
 - **`qwen3-vl:8b` is the model to wire first.** It has the lowest error rate on printed lines
   (CER 2.1%), and it read the most handwritten ledger cells among the local routes run here
   (264 of 323). It is the only local route that read both budget signatures. It takes 6.6 s a
@@ -29,8 +29,8 @@ this measurement. The site has those builds only for the three azblue documents.
 ### Pages and specs
 
 Each page that #291 names now has page-check assertions (`tests/pages/specs/`). The assertions
-check for words a reader should get (`contains`) and for junk a reader must not get
-(`no_text`). The ones that fail today are `xfail`, and each reason names #291. The assertions
+check for words a reader should get (`contains`, and `contains_in_order` for the maternal
+form's row) and for junk a reader must not get (`no_text`). The ones that fail today are `xfail`, and each reason names #291. The assertions
 that already pass guard against a regression, such as the old chem-math junk ("DgCusoux",
 "NaCzMsOr"), which #147 removed.
 
@@ -56,7 +56,7 @@ alt that ends at "not transcribed.".
 `scripts/bench_transcription.py compare` grades every reading of a page with the words in its
 spec: the words found, and the junk left. A one-word item is found whatever its case, markup or
 spacing ("CuSO_4" and "CuSO 4" are CuSO4). A phrase keeps its spaces, so "ERAsinthe" is not
-"ERAs in the".
+"ERAs in the". An ordered run (the maternal row) counts as one item, found only in its order.
 
 | Reading | How it was made |
 | --- | --- |
@@ -88,10 +88,10 @@ Each cell is words found / words checked, then the junk strings left.
 | remittance p1 | 0/8, 3 | 8/8 | 7/8 | 8/8 | — | 8/8 |
 | claim booklet p1 | 0/2, 2 | 2/2 | 2/2 | 2/2 | — | 2/2 |
 | claim booklet p4 | 2 junk | — | — | — | — | — |
-| maternal p1 | 1 junk | — | 1 junk | 1 junk | — | — |
-| **All** | **0/36, 20 junk** | **31/36, 0** | **27/36, 1** | **27/36, 1** | **24/26, 0** | **10/10, 0** |
+| maternal p1 | 0/1 | 0/1 | 1/1 | 1/1 | — | 0/1 |
+| **All** | **0/37, 19 junk** | **31/37, 0** | **28/37, 0** | **28/37, 0** | **24/26, 0** | **10/11, 0** |
 
-On claim booklet p4 and maternal p1 the specs check only junk.
+On claim booklet p4 the spec checks only junk.
 
 The models' misses:
 
@@ -101,8 +101,9 @@ The models' misses:
   glm-ocr writes "[or]".
 - **The signatures** on budget p4. qwen reads "Sara Dieringer" and "Angela Elliott", though the
   prompt says not to guess signatures (#345 decides when a name is shown). MiniCPM reads neither.
-- **The maternal form row.** MiniCPM and glm-ocr keep OCR's order across the check boxes.
-  qwen reads the row in order.
+- **The maternal form row.** qwen and Haiku read the row in order but drop its parentheses
+  ("□ not known EDD:"), so the strict order check misses them. MiniCPM and glm-ocr read it as
+  printed.
 
 ### Against the hand-checked truth (`score`)
 

@@ -438,9 +438,9 @@ def score(work: Path, truth: Path, out_json: Path | None) -> None:
 
 
 def issue_words(spec_id: str) -> tuple[list[str], list[str]]:
-    """The words a page's spec asks for under #291 (`contains`, and the name an `alt_has`
-    pattern ends with) and the junk it forbids (`no_text`), from the assertions whose xfail or
-    why names #291."""
+    """The words a page's spec asks for under #291 (`contains`, the name an `alt_has` pattern
+    ends with, and a `contains_in_order` run as one item: a tuple, found only in that order) and
+    the junk it forbids (`no_text`), from the assertions whose xfail or why names #291."""
     data = json.loads((SPECS / f"{spec_id}.json").read_text(encoding="utf-8"))
     want, junk = [], []
     for a in data["assertions"]:
@@ -448,6 +448,8 @@ def issue_words(spec_id: str) -> tuple[list[str], list[str]]:
             continue
         want += a.get("contains", [])
         want += [p.rsplit(".*", 1)[-1] for p in a.get("alt_has", [])]
+        if "contains_in_order" in a:
+            want.append(tuple(a["contains_in_order"]))
         junk += a.get("no_text", [])
     return want, junk
 
@@ -482,6 +484,26 @@ def transcript_page(out: Path, page: int) -> str | None:
     return "\n".join([page_text(pg)] + [img.attrs.get("alt", "") for img in pg.find_all("img")])
 
 
+def found_in(item: str | tuple[str, ...], text: str) -> bool:
+    """Whether `item` is in `text`, case and markup apart. A one-word item is found whatever the
+    spacing inside it ("CuSO_4", "CuSO 4"); a phrase keeps its spaces, so "ERAsinthe" is not
+    "ERAs in the". A tuple is found when its pieces are, each after the one before."""
+    if isinstance(item, tuple):
+        hay, at = normalize(text), 0
+        for piece in item:
+            at = hay.find(normalize(piece), at)
+            if at < 0:
+                return False
+            at += len(normalize(piece))
+        return True
+    return (normalize(item) in normalize(text)
+            or (" " not in item and squeeze(item) in squeeze(text)))
+
+
+def label(item: str | tuple[str, ...]) -> str:
+    return " … ".join(item) if isinstance(item, tuple) else item
+
+
 def compare(work: Path, out_json: Path | None) -> None:
     """Grade every reading of each #291 page with its spec's words: the correct words found
     and the known junk left. The readings are each route's (reflow today is the transcript a
@@ -507,14 +529,11 @@ def compare(work: Path, out_json: Path | None) -> None:
         for source, text in texts.items():
             if text is None:
                 continue
-            # Case and markup apart. A one-word item is found whatever the spacing inside it
-            # ("CuSO_4", "CuSO 4"); a phrase keeps its spaces, so "ERAsinthe" is not
-            # "ERAs in the", and "HOWTO" is junk where "HOW TO" is right.
-            found = [w for w in want if (normalize(w) in normalize(text)) or
-                     (" " not in w and squeeze(w) in squeeze(text))]
+            # Junk keeps its spaces too: "HOWTO" is junk where "HOW TO" is right.
+            found = [w for w in want if found_in(w, text)]
             left = [j for j in junk if normalize(j) in normalize(text)]
             table.setdefault(page, {})[source] = {"found": len(found), "want": len(want),
-                                                  "missed": [w for w in want if w not in found],
+                                                  "missed": [label(w) for w in want if w not in found],
                                                   "junk": left}
     for page, sources in table.items():
         print(f"{page} ({COMPARED[page][0]})")
