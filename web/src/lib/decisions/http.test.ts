@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loopbackHost, sameOriginWrite } from "./http";
+import { loopbackHost, sameOriginWrite } from "../http";
 
 const req = (headers: Record<string, string>, method = "POST") =>
   new Request("http://localhost:3447/api/decisions/fw9", { method, headers });
