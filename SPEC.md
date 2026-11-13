@@ -46,7 +46,7 @@ compliance claim.
 ## 3. Pipeline
 
 `reflow convert` runs one conversion as a fixed sequence of passes. The sequence is in
-`src/reflow/convert.py`. Each pass reads a frozen `Run`, which holds the options, the worker
+`src/reflow/pipeline.py`, and `src/reflow/convert.py` runs it. Each pass reads a frozen `Run`, which holds the options, the worker
 pool, the staging folder, and the `Document`. A pass changes only the `Document` and its fact
 ledger (§5). reflow writes nothing until the options, the model provider, and the output
 directory pass their checks. It builds the output in a staging folder, which replaces the output
@@ -143,7 +143,7 @@ output.publish                    every derived file
    per document. Each accepted answer becomes a fact with source `assist`, and the review lists
    that fact as a warning. `docs/assist.md` lists what leaves the machine.
 6. **Figures** (`analyze.enrich.describe`). This pass crops each figure to WebP. With
-   `--alt-text local` or `--assist local`, an on-device vision model (Qwen3-VL-8B) drafts alt
+   `--alt-text local`, an on-device vision model (Qwen3-VL-8B) drafts alt
    text from the crop, the caption, and the text near the figure. `--alt-text ollama` and
    `--alt-text anthropic` ask a model server instead. reflow caches the drafts in
    `alt-text-cache.json` and still lists them for review. Then `analyze.page_integrity` flags
@@ -192,13 +192,14 @@ These parts are not in the pipeline yet:
 
 - axe-core validation runs against the web viewer (`bun run a11y` in `web/`), not inside
   `reflow convert`. It does not block publishing.
-- The converter never writes a reviewer's decisions. The web app saves them in a decision store,
-  and `reflow convert --decisions` or `reflow rerender` applies them (`docs/review-decisions.md`).
+- The converter never writes the decision store of a reviewer. The web app saves decisions in
+  it, and `reflow convert --decisions` or `reflow rerender` applies them
+  (`docs/review-decisions.md`). `reflow review` saves only the accept or reject of page-vision
+  proposals, in `proposal-decisions.json`.
   The web app records decisions only on a development server, or with `REFLOW_BUILDS=1`, and has
   no authentication.
 - reflow does not publish to object storage or a CDN. The output is a static folder.
-- Outside the opt-in assist passes (`--assist-page-vision`, `--polish`), no pass uses AI to
-  repair headings and tables.
+- Outside the opt-in AI passes (§3, item 5), no pass uses AI to repair headings and tables.
 - No pass decides for good whether a figure is decorative. The figure pass guesses from the
   size, place, and repetition of a figure (`decorative-guessed`), and a model's alt-text draft
   can say decorative. A reviewer checks both.
@@ -354,7 +355,8 @@ the serialized `Document`.
   server. Results will deep-link to `#p37` or to heading anchors. The web app has its own find
   over the chunks it has loaded, and "Ask a question" (`docs/ask.md`).
 - **Images.** Each image has `loading="lazy"`, an explicit width and height so that the layout
-  does not shift, and alt text from the model.
+  does not shift. The alt text is the reviewer's, the author's, a model draft (only when
+  `--alt-text` is on, labelled as AI-drafted), or a plain description of where the figure is.
 - **Progressive enhancement.** Without JavaScript, the TOC links to the standalone chunk pages,
   because each chunk is also a full HTML page. JavaScript adds continuous scrolling.
 - **Accessibility of the shell.** The shell has landmarks and a skip link. When a chunk loads
