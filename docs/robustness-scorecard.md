@@ -216,7 +216,7 @@ already has one.
 | `wrong-lang` | 6 |  |  |  |  |  |  | 6/6 |
 | `forms-flattened` |  | 2 |  |  |  | 4 |  | 2/2 |
 
-Run 2026-11-12T20:37:54 to 2026-11-12T20:48:07, seed 305, reflow f283d42cb47def4426cc69c9050aee1a98f6841f (src edited); pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-12T20:59:39 to 2026-11-12T21:09:34, seed 305, reflow 50b15cef2214089a0d57ab3deeb3d2aed78e2e1a; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Unsupported preconditions:
 
@@ -424,7 +424,7 @@ already carried.
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0`, `contains_in_order#10`, `contains_in_order#11` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0`, `contains_in_order#6` | none |
 
-Run 2026-11-12T20:48:07 to 2026-11-12T20:48:10, seed 306, reflow f283d42cb47def4426cc69c9050aee1a98f6841f (src edited). Each document's source and PDF hash are in defects.json.
+Run 2026-11-12T21:09:34 to 2026-11-12T21:09:37, seed 306, reflow 50b15cef2214089a0d57ab3deeb3d2aed78e2e1a. Each document's source and PDF hash are in defects.json.
 
 The conversions the cells read: cdc-antibiotics-trifold, fw9, irs-w4-2026, resnet, uscis-i9 from the page-check cache. A cache entry is keyed by the converter source by content, the tool versions and the PDF, so each one is what the source that ran makes of the PDF: current, in the sense of `bun run docs:check`.
 <!-- end of defects -->
