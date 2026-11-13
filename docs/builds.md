@@ -200,11 +200,16 @@ never at build time, so one production build can serve with builds on or off.
 - **Off.** Every `/api/builds` route except `enabled` answers an empty 404, and `/builds` is a
   404. The runner does not start, and no build control renders.
 - **On.** The Rebuild buttons, the status cells, and the Builds page exist.
-- **Every request.** `Sec-Fetch-Site`, when present, must be `same-origin`, and `none` is also
-  allowed for `GET` and `HEAD`. `Origin`, when present, must match the request's host. Enqueue
-  needs `application/json` and a body of at most 1,000 bytes. `slug` must equal a `SAMPLE_DOCS`
-  slug. The routes accept requests without `Sec-Fetch-Site`, such as requests from curl or a
-  script. These checks are not authentication. **Do not set `REFLOW_BUILDS=1` on a server the
+- **Every request.** `Host` must be `localhost`, `127.0.0.1` or `[::1]`. `Sec-Fetch-Site`, when
+  present, must be `same-origin`, and `none` is also allowed for `GET` and `HEAD`. `Origin`, when
+  present, must match the request's host, and a write (`POST`) must carry it: a browser always
+  sends one. These are the `/api/decisions` checks. Enqueue needs `application/json` and a body of
+  at most 1,000 bytes. `slug` must be a `SAMPLE_DOCS` slug, a variant already built, or a variant
+  the document's variants list offers: a fixed pipeline, or an Ollama one for an installed vision
+  model (as of the last 15 seconds). `GET /api/variants/<slug>?fresh=1` runs its provenance check
+  only with builds on, and concurrent checks share one process. The routes accept requests
+  without `Sec-Fetch-Site`, such as requests from curl or a script. These checks are not
+  authentication. **Do not set `REFLOW_BUILDS=1` on a server the
   public can reach**, because anyone who can reach the port can spend the machine's CPU.
 
 ### Where the server listens
@@ -215,7 +220,7 @@ on the `/api/decisions` routes (`docs/review-decisions.md`, "Recording decisions
 which change the words a published conversion shows, so the listening address matters more now.
 
 - **What the request checks stop:** a page on another site, a DNS-rebinding page (its requests
-  carry the attacker's host name, and the decisions routes accept only `localhost`, `127.0.0.1`
+  carry the attacker's host name, and the builds and decisions routes accept only `localhost`, `127.0.0.1`
   and `[::1]` as `Host`), and a page on another origin of the same machine.
 - **What they do not stop:** a program that can reach the port and sends `Host: localhost` with a
   matching `Origin`. A route cannot tell where a request came from: Next takes `x-forwarded-for`
