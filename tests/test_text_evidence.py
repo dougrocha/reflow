@@ -105,22 +105,60 @@ def test_an_intact_fl_ligature_is_not_a_dropped_one():
     assert _dropped_ligature_words(chars[len(usual) + len(intact):], wide) == ("flled",)
 
 
+DECLARED = {"f": 278.0, **{ch: 333.0 for ch in "ocedlh"}}   # per 1000 em: at 9 pt, 2.5 and 3.0
+
+
+def _declared(font: str) -> dict[str, float] | None:
+    return DECLARED if font == "Serif" else None
+
+
 def test_a_font_with_too_few_fs_is_measured_against_the_width_it_declares():
     # Two plain f's and two ligature glyphs read as "f": no usual width to learn (#342). The
-    # font declares 278 per 1000 em for "f" (Helvetica); at 9 pt that is 2.5 pt.
-    chars = _chars("of ", {"f": 2.5}) + _chars("offce ", {"f": 2.5}) + _chars("fled", {"f": 4.5})
+    # font declares 278 per 1000 em for "f" (Helvetica); at 9 pt that is 2.5 pt. Its other
+    # letters (eight or more: CALIBRATE_MIN) are drawn as declared, 3.0 pt.
+    chars = (_chars("of ", {"f": 2.5}) + _chars("offce ", {"f": 2.5}) + _chars("fled ", {"f": 4.5})
+             + _chars("held", {}))
     chars[2 + 2].x0, chars[2 + 2].x1 = chars[2 + 1].x1, chars[2 + 1].x1 + 4.5   # the fi of "offce"
     assert _wide_f(chars) == set()                                     # nothing declared
-    wide = _wide_f(chars, lambda font: 278.0 if font == "Serif" else None)
+    wide = _wide_f(chars, _declared)
     assert [c.ch for c in chars if id(c) in wide] == ["f", "f"]
     assert all(c.x1 - c.x0 == 4.5 for c in chars if id(c) in wide)
     assert _wide_f(chars, lambda font: None) == set()
     # An f a quarter wider than declared is an overhang, not a ligature (fw9's italic f).
-    assert _wide_f(_chars("of", {"f": 3.2}), lambda font: 278.0) == set()
+    assert _wide_f(_chars("of held deed", {"f": 3.2}), _declared) == set()
     # An italic f's hook overhangs its advance: italics are never measured against it.
     for c in chars:
         c.italic = True
-    assert _wide_f(chars, lambda font: 278.0) == set()
+    assert _wide_f(chars, _declared) == set()
+
+
+def test_declared_widths_are_measured_at_the_scale_the_fonts_letters_are_drawn():
+    # Horizontal scaling (Tz 250) widens every glyph's drawn box and not its size: the f's
+    # are 2.5 times the declared width, and so is every other letter, so none is wide.
+    chars = _chars("of the deed held", {"f": 2.5 * 2.5})
+    for c in chars:
+        c.x1 = c.x0 + (c.x1 - c.x0) * (1.0 if c.ch == "f" else 2.5)
+    assert _wide_f(chars, _declared) == set()
+    # Too few letters to fix the scale: nothing is measured against a declared width.
+    assert _wide_f(_chars("of fled", {"f": 4.5}), _declared) == set()
+
+
+def test_a_horizontally_scaled_page_raises_no_dropped_ligature(tmp_path):
+    # sol's reproduction on the first draft of #342: Helvetica at 12 pt with 250 Tz, where
+    # "of" measured against the declared "f" alone reads as a dropped ligature.
+    import pikepdf
+    from pikepdf import Dictionary, Name
+
+    from reflow.extract.pages import extract_pages
+
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=pdf.make_indirect(Dictionary(
+        Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica))))
+    page.Contents = pdf.make_stream(b"BT /F1 12 Tf 250 Tz 72 700 Td (of the deed of the clerk) Tj ET")
+    pdf.save(tmp_path / "wide.pdf")
+    (content,) = extract_pages(tmp_path / "wide.pdf")
+    assert [line.ligature_words for line in content.lines] == [()]
 
 
 def test_a_kept_ocr_layer_is_checked_for_ligatures_and_the_layer_reflow_wrote_is_not():
@@ -151,7 +189,8 @@ def test_a_ligature_glyph_on_a_page_of_two_fs_is_found_from_the_fonts_metrics(tm
                         [[(72, 72, 12, "The clerk filed the deed of the office in March")]])
     dst = tmp_path / "ligatures.pdf"
     next(k for k in KINDS if k.id == "broken-ligature").transform(src, dst, random.Random(1))
-    assert GlyphNames(src).f_width(1, "Helvetica") == 278.0
+    declared = GlyphNames(src).widths(1, "Helvetica")
+    assert declared["f"] == 278.0 and declared["o"] == 556.0 and "1" in declared
     (page,) = extract_pages(dst)
     assert [line.ligature_words for line in page.lines] == [("fled", "offce")]
     (clean,) = extract_pages(src)
