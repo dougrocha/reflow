@@ -80,6 +80,9 @@ export function ollamaPipeline(model: string): Pipeline | null {
   };
 }
 
+/** Whether `pipeline` is one of the fixed ones every document offers, not one made for an Ollama model. */
+export const isFixedPipeline = (pipeline: Pipeline) => PIPELINES.includes(pipeline);
+
 /** The pipeline of a variant name, or null when there is none. */
 export function pipelineOf(name: string): Pipeline | null {
   const fixed = PIPELINES.find((p) => p.name === name);

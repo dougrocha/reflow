@@ -38,6 +38,50 @@ export function crossSite(req: Request): string | null {
   return null;
 }
 
+// The checks of the routes that start or change something (/api/builds, /api/decisions;
+// docs/review-decisions.md, "Recording decisions from the web"). They stop a web page: a cross-site
+// page, a DNS-rebinding page, a page on another origin of the same machine. They do NOT stop a
+// program that can reach the port and sends `Host: localhost` with a matching `Origin`: a route
+// cannot see who connected. So the server is started on 127.0.0.1 (web/package.json,
+// docs/builds.md), and the docs never say that writes are limited to local processes.
+
+const LOOPBACK = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/i;
+
+/** Whether the request was made to a loopback name: `localhost`, `127.0.0.1` or `[::1]`, without
+ *  case, optionally followed by `:` and a port from 1 to 65535. Nothing else passes: no other
+ *  name, no trailing dot, no userinfo, no empty or missing `Host`. There is no setting that
+ *  widens the list. */
+export function loopbackHost(req: Request): boolean {
+  const host = req.headers.get("host");
+  if (host === null) return false;
+  const m = LOOPBACK.exec(host);
+  if (!m) return false;
+  if (m[1] === undefined) return true;
+  const port = Number(m[1]);
+  return port >= 1 && port <= 65535;
+}
+
+/** An error sentence when a write is not from this site, else null. `Origin` must be present and
+ *  its host must equal `Host` (compared without case); `Sec-Fetch-Site`, when present, must be
+ *  `same-origin`. Browsers send `Origin` on every POST. */
+export function sameOriginWrite(req: Request): string | null {
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin") return "Cross-site requests are refused.";
+  const origin = req.headers.get("origin");
+  const host = req.headers.get("host");
+  if (origin === null || host === null) return "Cross-origin requests are refused.";
+  return originIsHost(origin, host) ? null : "Cross-origin requests are refused.";
+}
+
+/** The refusal for a request to a route that only this machine's own pages may call, or null: the
+ *  loopback Host first (a DNS-rebinding page carries the attacker's name), then the same-site rules,
+ *  a stricter one for a write. The builds and decisions routes both start with this. */
+export function localOnly(req: Request): Response | null {
+  if (!loopbackHost(req)) return fail(403, "Only this machine's own pages may use this route.");
+  const refused = req.method === "GET" || req.method === "HEAD" ? crossSite(req) : sameOriginWrite(req);
+  return refused ? fail(403, refused) : null;
+}
+
 /** Make a route a per-request handler, so what it reads from the environment is read at request
  *  time and `next build` cannot bake an answer into the route. Outside a Next request (the unit
  *  tests) there is nothing to wait for. */
