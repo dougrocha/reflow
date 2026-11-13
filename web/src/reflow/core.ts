@@ -46,11 +46,35 @@ export type Manifest = Pick<PublishedManifest, "title" | "lang" | "dir" | "ltrLa
  * (the manifest's digest of the output) the URL gets "?v=<digest>": pages, figures, chunks and
  * assets are served as immutable only when versioned, so a reconverted document is fetched
  * again instead of coming from a cache that may hold it for a year.
+ *
+ * `base` is a path on the page's own origin ("/docs/resnet/"), or a document host's URL:
+ * absolute ("https://cdn.example/docs/resnet/") or protocol-relative ("//cdn.example/docs/resnet/",
+ * which takes the page's scheme). A path-only base gives a root-relative path ("/docs/resnet/…")
+ * and an absolute or protocol-relative one gives an absolute URL on its origin. Any other scheme
+ * ("javascript:", "data:", "file:") and any other way of naming a host (a backslash after the
+ * slashes, "https:/host") throws, since a base may come from a query parameter.
+ *
+ * `path` is relative to `base`. It cannot leave the base's origin: an absolute or "//host" path
+ * keeps only its path and query, on the base's origin. A fragment in `path` is dropped (the
+ * link rewriting in loadChunkPages expects a link to a chunk page not to carry one).
+ * A cross-origin base also needs the document host to send CORS headers for the viewer's fetches.
  */
 export function resolve(base: string, path: string, version?: string): string {
-  const url = new URL(path, new URL(base, "http://x"));
+  const root = new URL(base, "http://x");
+  let origin = "";
+  if (root.protocol !== "http:" && root.protocol !== "https:") {
+    throw new Error(`The document base must be an http(s) URL or a path, not "${root.protocol}": ${base}`);
+  } else if (/^https?:\/\/[^/\\\s]/i.test(base)) {
+    origin = root.origin;
+  } else if (/^\/\/[^/\\\s]/.test(base)) {
+    const page = globalThis.location?.protocol;
+    origin = `${page === "http:" || page === "https:" ? page : "https:"}//${root.host}`;
+  } else if (root.host !== "x") {
+    throw new Error(`The document base is not a path or an http(s) URL: ${base}`);
+  }
+  const url = new URL(path, root);
   if (version && !url.searchParams.has("v")) url.searchParams.set("v", version);
-  return url.pathname + url.search;
+  return origin + url.pathname + url.search;
 }
 
 /** A page image as the `src` and `srcSet` of an <img>. */
