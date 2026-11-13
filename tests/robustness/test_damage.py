@@ -6,7 +6,9 @@ converted whole, and scored against its clean conversion (tests/robustness/harne
 
 It is collected only with --robustness, so `-m pages` and the unit suite never see it. A cell
 fails pytest when its mutation is invalid (a harness bug), when a control is not the same as its
-base, or when an enforced cell misses its expectation. The real files of
+base or raises a fact some kind watches for (a false alarm), or when an enforced cell misses its
+expectation. A cell the kind can damage that is not enforced must say why (the kind's
+`unenforced`), or the session fails. The real files of
 samples/robustness/MANIFEST.tsv (real.py) run too: one that is not here is skipped, and one whose
 hash is not the manifest's fails. Every other miss is a scorecard entry:
 the session writes scorecard.md and run.json (input hashes, seeds and tool versions) to
@@ -20,7 +22,7 @@ import os
 from pathlib import Path
 
 import pytest
-from robustness.harness import CONTROL, REPO, Run, cells, update_doc
+from robustness.harness import CONTROL, REPO, Run, cells, unexplained, update_doc
 from robustness.oracle import Outcome
 from robustness.real import load
 
@@ -65,10 +67,16 @@ def test_cell(cell, run):
     if v.outcome is Outcome.INVALID:
         pytest.fail(f"invalid: {v.detail}")
     if c.kind == CONTROL:
-        assert v.outcome in (Outcome.PRESERVED, Outcome.FALSE_ALARM), f"{v.outcome.value}: {v.detail}"
+        assert v.outcome is Outcome.PRESERVED, f"{v.outcome.value}: {v.detail}"
         return
     if c.enforced:
         assert v.met, f"enforced cell missed: {v.outcome.value}: {v.detail}"
+
+
+def test_every_cell_that_is_not_enforced_says_why(run):
+    """The scorecard prints each open cell's reason; a kind that gains a base it can damage, or
+    loses an enforced bit, has to say why that cell is not held."""
+    assert unexplained(run.record()) == []
 
 
 @pytest.mark.parametrize("row", REAL, ids=[r.id for r in REAL])

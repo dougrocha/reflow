@@ -67,6 +67,15 @@ already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropp
 text witness of #308 added `tounicode-shifted` on every base. The words-missing check of #310
 added `text-in-annotation` on every base but fw9 (the scan has no text to move).
 
+#311 enforced every cell that passed two full runs (on 2026-11-12, at 600c4687 and again with
+the change): `tounicode-missing`, `outlines`, `rasterized`, `shuffled-objects`, `tags-deleted`,
+`tags-wrong` and `all-artifact` on every base they apply to. A cell the kind can damage that is
+not enforced must say why: the kind's `unenforced` holds the reason, the scorecard prints it
+under "Cells that are not enforced, and why", and the session fails on a cell that has neither.
+Three remain, and each needs a converter change: `tounicode-pua` on every base,
+`broken-ligature` on scan and `text-in-annotation` on fw9. A clean control must be preserved:
+a false alarm on one fails pytest, here and in the defect injection.
+
 ## Bases
 
 | Base | What it is |
@@ -125,6 +134,14 @@ converted Document records, not from the manifest.
 - A file that may not be redistributed is not committed. `scripts/fetch_robustness_corpus.py`
   fetches it into the main checkout. A row whose file is not here is skipped and counted as
   absent; a file whose hash is not the manifest's fails pytest.
+- The section names the families of `FAMILIES` (`tests/robustness/real.py`) that no row comes
+  from, and claims nothing about them.
+
+The manifest holds 18 rows from 12 families (#329). Two have a hand transcript and are scored,
+both veraPDF test files; the other 16 are inventory. 16 rows name a twin kind; the other two
+have a quirk no kind makes (an OCR layer that misreads words, and a font that is not embedded).
+#311 added no rows: every file in `samples/robustness/` and every file the fetch script takes
+already has one.
 
 ## Latest scorecard
 
@@ -132,15 +149,15 @@ converted Document records, not from the manifest.
 | Kind | Expect | prose | tagged | scan | fw9 | arxiv-p1-2 | i9 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `clean` | control | ok | ok | ok | ok | ok | ok |
-| `tounicode-missing` | same | n/a | n/a | n/a | n/a | ok | ok |
+| `tounicode-missing` | same | n/a | n/a | n/a | n/a | **ok** | **ok** |
 | `tounicode-shifted` | flagged(font-map) → repaired(font-map) | **caught** | **caught** | **caught** | **caught** | **caught** | **caught** |
 | `tounicode-pua` | flagged(unicode-errors) → repaired(unicode-errors) | LOSS | LOSS | LOSS | LOSS | LOSS | LOSS |
 | `dropped-spaces` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `broken-ligature` | flagged(dropped-ligature) → repaired(dropped-ligature) | **caught** | n/a | LOSS | n/a | n/a | n/a |
-| `outlines` | flagged(ocr-page) → repaired(ocr-page) | caught | ok | caught | caught | caught | caught |
-| `rasterized` | flagged(ocr-page) → repaired(ocr-page) | ok | ok | ok | caught | caught | caught |
+| `outlines` | flagged(ocr-page) → repaired(ocr-page) | **caught** | **ok** | **caught** | **caught** | **caught** | **caught** |
+| `rasterized` | flagged(ocr-page) → repaired(ocr-page) | **ok** | **ok** | **ok** | **caught** | **caught** | **caught** |
 | `one-glyph-per-tj` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
-| `shuffled-objects` | same | ok | ok | ok | n/a | n/a | n/a |
+| `shuffled-objects` | same | **ok** | **ok** | **ok** | n/a | n/a | n/a |
 | `rotated` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `offset-cropbox` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `white-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
@@ -148,9 +165,9 @@ converted Document records, not from the manifest.
 | `hidden-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `doubled-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `text-in-annotation` | flagged(words-missing) | **caught** | **caught** | n/a | LOSS | **caught** | **caught** |
-| `tags-deleted` | same | n/a | ok | n/a | ok | n/a | ok |
-| `tags-wrong` | same | n/a | ok | n/a | ok | n/a | ok |
-| `all-artifact` | same | ok | ok | ok | ok | ok | ok |
+| `tags-deleted` | same | n/a | **ok** | n/a | **ok** | n/a | **ok** |
+| `tags-wrong` | same | n/a | **ok** | n/a | **ok** | n/a | **ok** |
+| `all-artifact` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `wrong-lang` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `forms-flattened` | flagged(form-flattened) | n/a | n/a | n/a | **caught** | n/a | **caught** |
 
@@ -179,7 +196,7 @@ converted Document records, not from the manifest.
 | `wrong-lang` | 6 |  |  |  |  |  |  | 6/6 |
 | `forms-flattened` |  | 2 |  |  |  | 4 |  | 2/2 |
 
-Run 2026-11-12T17:04:25 to 2026-11-12T17:11:24, seed 305, reflow c8adc53333a13b1d7d2ea6709bf9956d61602e99; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-12T17:30:42 to 2026-11-12T17:36:54, seed 305, reflow 600c46878fd6aff16ad0570ca9df0e59b9d27add; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Why each cell that is not ok or n/a scored as it did:
 
@@ -217,6 +234,12 @@ Unsupported preconditions:
 - `broken-ligature` on i9: page 1 shows no fi or fl in a standard Helvetica or Times font
 - `shuffled-objects` on i9: no run of three text objects that can be moved without changing what they draw
 
+Cells that are not enforced, and why:
+
+- `tounicode-pua` on prose (LOSS), tagged (LOSS), scan (LOSS), fw9 (LOSS), arxiv-p1-2 (LOSS), i9 (LOSS): the font reads as Private Use Area characters, not letters. The font repair (#309) only decides a code by swapping one letter's reading for another's, so it has nothing to vote on, and the page's words leave the transcript with no unicode-errors fact. Needs a converter change (a follow-up to #309).
+- `broken-ligature` on scan (LOSS): the page shows two plain f's, and the width check that finds a dropped ligature (`_wide_f` in reflow.extract.text) learns a font's usual f from four or more, so it measures nothing on this page. Needs a converter change.
+- `text-in-annotation` on fw9 (LOSS): the text object it moves draws the title "Form W-9". "W" and "9" are shorter than any word the words-missing rule reports (three letters or digits, or a two-digit number: `_word` in reflow.ingest.text_trust), and "Form" is not reported either, so nothing flags the page. Needs a converter change.
+
 ### Real files by the tool that made them
 
 18 files from `samples/robustness/MANIFEST.tsv`, grouped by the family of the producer and creator that the converted Document records. They were picked because they are bad: the counts describe this manifest, not how common a quirk is. Only a file with a hand transcript is scored; the rest are inventory.
@@ -235,8 +258,11 @@ Unsupported preconditions:
 | dvips | 1 | 1 | 0 | 0 | 1/1 | 0 | 0/0 |
 | iText | 1 | 1 | 0 | 0 | 1/1 | 0 | 0/0 |
 | veraPDF Test Builder | 4 | 4 | 0 | 0 | 1/4 | 2 | 0/2 |
+| all | 18 | 18 | 0 | 0 | 12/18 | 2 | 0/2 |
 
-"flagged" counts the files that raised a fact some damage kind watches for (dropped-ligature, font-map, form-flattened, ocr-page, text-disputed, unicode-errors, words-missing).
+"flagged" counts the files that raised a fact some damage kind watches for (dropped-ligature, font-map, form-flattened, ocr-page, text-disputed, unicode-errors, words-missing). An absent file is counted only as absent.
+
+No file here comes from pdfTeX, Skia, cairo, Quartz, Acrobat Distiller, Microsoft Word, Microsoft Excel, Ghostscript, Adobe Designer: the scorecard makes no claim about those tools.
 
 | File | Family | Twin | Outcome | Facts raised | Quirk |
 | --- | --- | --- | --- | --- | --- |
@@ -322,6 +348,37 @@ heading, and a `table` that names each table's row count and the longest cell of
 holds on the control, and the page checks now catch every cell. Over ten other seeds (1000 to
 1009) they caught 230 of 230 cells. Every caught cell is enforced.
 
+### The first baseline, next to Iris
+
+The scorecard below is the first baseline of these catch rates (#311). Its conversions are this
+checkout's: the footer says where each came from, and a page-check cache entry is keyed by the
+converter source, the tool versions and the PDF. The same five documents' published copies were
+checked too: `bun run docs:check fw9 resnet uscis-i9 irs-w4-2026 cdc-antibiotics-trifold` said
+all five were stale (seeded from an older main), and after `docs:build --stale --stage-cache` of
+those five it said all five were current at 600c4687.
+
+Equalify Iris published one calibration of its fidelity verifier, a vision model that compares a
+page's HTML with the page image: [docs/verifier-calibration.md, "First measurement"](https://github.com/EqualifyEverything/equalify-iris/blob/eb7fff76b796f48985b69c74f454b161cffa0da2/docs/verifier-calibration.md#L63-L73)
+(2026-08-26, `sonnet-4-6`, 11 pages across 3 documents). Its numbers, beside reflow's first
+baseline (2026-11-12, seed 306, 5 documents):
+
+| Defect | reflow page checks | reflow review queue | Iris verifier |
+| --- | --- | --- | --- |
+| clean copy passed | 5 of 5 documents | 5 of 5 | 11 of 11 pages |
+| dropped table row | 3 of 3 | 0 of 3 | 100% |
+| demoted heading | 5 of 5 (to a paragraph) | 0 of 5 | 4 of 7, 57% (two levels down) |
+| swapped paragraphs | 5 of 5 | 1 of 5 | 3 of 5, 60% |
+| changed number | 5 of 5 (any digit) | 0 of 5 | 100% (in a table cell) |
+| dropped paragraph | 5 of 5 | 0 of 5 | not measured |
+| every defect | 23 of 23 | 1 of 23 | 25 of 30, 83% |
+
+Iris states "100% each" for its dropped row and changed number, without their own counts. The
+rows don't measure the same thing. Iris judges any page with one general check. reflow's page
+checks are assertions written for these pages, aimed at these defects (#330), so they catch only
+on a page that has a spec. The review queue is reflow's check for any document, and it is the
+closer match to Iris's verifier: it catches 1 of 23, a swap whose `order-disagreement` the page
+already carried.
+
 ### Latest defect scorecard
 
 <!-- defects: generated by tests/robustness (--robustness-doc) -->
@@ -362,5 +419,7 @@ holds on the control, and the page checks now catch every cell. Over ten other s
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0`, `contains_in_order#10`, `contains_in_order#11` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0`, `contains_in_order#6` | none |
 
-Run 2026-11-12T17:11:24 to 2026-11-12T17:11:59, seed 306, reflow c8adc53333a13b1d7d2ea6709bf9956d61602e99. Each document's source and PDF hash are in defects.json.
+Run 2026-11-12T17:36:54 to 2026-11-12T17:36:57, seed 306, reflow 600c46878fd6aff16ad0570ca9df0e59b9d27add. Each document's source and PDF hash are in defects.json.
+
+The conversions the cells read: cdc-antibiotics-trifold, fw9, irs-w4-2026, resnet, uscis-i9 from the page-check cache. A cache entry is keyed by the converter source by content, the tool versions and the PDF, so each one is what the source that ran makes of the PDF: current, in the sense of `bun run docs:check`.
 <!-- end of defects -->

@@ -18,6 +18,9 @@ reflow should publish from the result. Each one has
   enforced    the bases on which a miss fails pytest. Every other cell is a scorecard miss, so
               the suite lands while most cells are red, and a fix turns its cells on
   target      what the fixes of tracker #303 aim for, where that is more than `expect`
+  unenforced  why a base outside `enforced` is not in it: base (or "*" for every other base)
+              to the reason, which the scorecard prints beside the cell. A cell the kind can
+              damage that is neither enforced nor explained fails the robustness session
 
 Most transforms use pikepdf. Outlines and rasterizing use Ghostscript, deleting the tag tree and
 flattening forms use qpdf, as the issue (#305) names them.
@@ -102,9 +105,16 @@ class DamageKind:
     enforced: frozenset[str] = frozenset()
     target: Expect | None = None
     tool: str = "pikepdf"
+    unenforced: dict[str, str] = field(default_factory=dict, hash=False, compare=False)
 
     def enforced_on(self, base: str) -> bool:
         return "*" in self.enforced or base in self.enforced
+
+    def why_unenforced(self, base: str) -> str:
+        """The reason the kind is not enforced on `base`, or "" when none is written."""
+        if self.enforced_on(base):
+            return ""
+        return self.unenforced.get(base, self.unenforced.get("*", ""))
 
 
 # ---------------------------------------------------------------------------- pikepdf plumbing
@@ -884,7 +894,8 @@ def _has_text(pdf: pikepdf.Pdf) -> None:
 
 KINDS: list[DamageKind] = [
     DamageKind("tounicode-missing", "The /ToUnicode of page 1's main font removed",
-               _pike(_damage_font(_missing_tounicode)), Pixels.SAME, same()),
+               _pike(_damage_font(_missing_tounicode)), Pixels.SAME, same(),
+               enforced=frozenset({"arxiv-p1-2", "i9"})),
     # The font repair (#309) decodes most of the font's codes and raises font-map. A letter
     # seen in one word only (fw9's capitals, i9's 'g', 'j', 'M', 'z', arxiv's fi ligature, most
     # of the short synthetic pages) gets too few votes to decide, so it stays as the layer reads
@@ -896,26 +907,38 @@ KINDS: list[DamageKind] = [
                enforced=frozenset({"prose", "tagged", "scan", "fw9", "arxiv-p1-2", "i9"})),
     DamageKind("tounicode-pua", "Page 1's main font gets a /ToUnicode into the Private Use Area",
                _pike(_damage_font(_pua_tounicode)), Pixels.SAME, flagged("unicode-errors"),
-               target=repaired("unicode-errors")),
+               target=repaired("unicode-errors"),
+               unenforced={"*": "the font reads as Private Use Area characters, not letters. The "
+                           "font repair (#309) only decides a code by swapping one letter's "
+                           "reading for another's, so it has nothing to vote on, and the page's "
+                           "words leave the transcript with no unicode-errors fact. Needs a "
+                           "converter change (a follow-up to #309)"}),
     DamageKind("dropped-spaces", "Word spaces written as TJ kerning, as pdfTeX writes them",
                _pike(_drop_spaces), Pixels.SAME, same(), enforced=ALL),
     DamageKind("broken-ligature", "fi and fl drawn as one ligature glyph that the text layer "
                "reads as a bare f", _pike(_broken_ligature), Pixels.CHANGES, flagged("dropped-ligature"),
-               enforced=frozenset({"prose"}), target=repaired("dropped-ligature")),
+               enforced=frozenset({"prose"}), target=repaired("dropped-ligature"),
+               unenforced={"scan": "the page shows two plain f's, and the width check that finds "
+                           "a dropped ligature (`_wide_f` in reflow.extract.text) learns a font's "
+                           "usual f from four or more, so it measures nothing on this page. Needs "
+                           "a converter change"}),
     DamageKind("outlines", "Text drawn as outlines (gs -dNoOutputFonts), which drops the tags too",
                _external(lambda s, d: ["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE",
                                        "-sDEVICE=pdfwrite", "-dNoOutputFonts", f"-sOutputFile={d}",
                                        str(s)], _has_text),
-               Pixels.CHANGES, flagged("ocr-page"), target=repaired("ocr-page"), tool="gs"),
+               Pixels.CHANGES, flagged("ocr-page"), target=repaired("ocr-page"), tool="gs",
+               enforced=ALL),
     DamageKind("rasterized", "Every page replaced by a 150 dpi image of itself (gs pdfimage24)",
                _external(lambda s, d: ["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE",
                                        "-sDEVICE=pdfimage24", "-r150", f"-sOutputFile={d}",
                                        str(s)]),
-               Pixels.CHANGES, flagged("ocr-page"), target=repaired("ocr-page"), tool="gs"),
+               Pixels.CHANGES, flagged("ocr-page"), target=repaired("ocr-page"), tool="gs",
+               enforced=ALL),
     DamageKind("one-glyph-per-tj", "Every Tj and TJ split into one Tj per glyph",
                _pike(_one_glyph_per_tj), Pixels.SAME, same(), enforced=ALL),
     DamageKind("shuffled-objects", "The text objects (BT..ET) drawn in a shuffled order",
-               _pike(_shuffle_text), Pixels.SAME, same()),
+               _pike(_shuffle_text), Pixels.SAME, same(),
+               enforced=frozenset({"prose", "tagged", "scan"})),
     DamageKind("rotated", "/Rotate 90 on every page", _pike(_rotate), Pixels.CHANGES, same(),
                enforced=ALL),
     DamageKind("offset-cropbox", "MediaBox and CropBox moved off the origin, content with them",
@@ -932,14 +955,20 @@ KINDS: list[DamageKind] = [
     DamageKind("text-in-annotation", "Page 1's largest text object drawn by a stamp "
                "annotation's appearance instead of the page", _pike(_text_to_annotation),
                Pixels.SAME, flagged("words-missing"),
-               enforced=frozenset({"prose", "tagged", "arxiv-p1-2", "i9"})),
+               enforced=frozenset({"prose", "tagged", "arxiv-p1-2", "i9"}),
+               unenforced={"fw9": "the text object it moves draws the title \"Form W-9\". \"W\" "
+                           "and \"9\" are shorter than any word the words-missing rule reports "
+                           "(three letters or digits, or a two-digit number: `_word` in "
+                           "reflow.ingest.text_trust), and \"Form\" is not reported either, so "
+                           "nothing flags the page. Needs a converter change"}),
     DamageKind("tags-deleted", "The tag tree deleted (qpdf --remove-structure)",
                _external(lambda s, d: ["qpdf", "--remove-structure", str(s), str(d)], _has_tags),
-               Pixels.SAME, same(), tool="qpdf"),
+               Pixels.SAME, same(), enforced=frozenset({"tagged", "fw9", "i9"}), tool="qpdf"),
     DamageKind("tags-wrong", "The tag tree's order reversed and its paragraphs and headings "
-               "swapped", _pike(_wrong_tags), Pixels.SAME, same()),
+               "swapped", _pike(_wrong_tags), Pixels.SAME, same(),
+               enforced=frozenset({"tagged", "fw9", "i9"})),
     DamageKind("all-artifact", "Every page's content marked as an artifact",
-               _pike(_all_artifact), Pixels.SAME, same()),
+               _pike(_all_artifact), Pixels.SAME, same(), enforced=ALL),
     DamageKind("wrong-lang", "/Lang names a language the text is not in", _pike(_wrong_lang),
                Pixels.SAME, same(),
                enforced=frozenset({"prose", "tagged", "scan", "fw9", "arxiv-p1-2", "i9"})),

@@ -446,12 +446,28 @@ def scorecard(record: dict) -> str:
                              f"{_short(c['detail'], 90).replace('|', '/')} | | |")
     t = record["tools"]
     lines += ["", f"Run {record['started']} to {record['ended']}, seed {record['seed']}, reflow "
-              f"{t['reflow']}. Each document's source and PDF hash are in defects.json."]
+              f"{t['reflow']}. Each document's source and PDF hash are in defects.json.", "",
+              *_currency(record)]
     alarms = [f"- {c['doc']}: {c['detail']}" for c in record["cells"]
               if c["defect"] == CONTROL and c["outcome"] != "preserved"]
     if alarms:
         lines += ["", "Controls that are not clean:", "", *alarms]
     return "\n".join(lines) + "\n"
+
+
+def _currency(record: dict) -> list[str]:
+    """Where each document's conversion came from. Either way it is this checkout's: a
+    page-check cache entry is keyed by the converter source, the tool versions and the PDF
+    (corpus.Corpus._key), the same identity reflow.provenance checks."""
+    by: dict[str, list[str]] = {}
+    for slug, d in record["documents"].items():
+        where = ("from the page-check cache" if (d["from"] or "").startswith("page-check cache")
+                 else d["from"] or "not converted")
+        by.setdefault(where, []).append(slug)
+    said = "; ".join(f"{', '.join(slugs)} {where}" for where, slugs in by.items())
+    return [f"The conversions the cells read: {said}. A cache entry is keyed by the converter "
+            "source by content, the tool versions and the PDF, so each one is what the source "
+            "that ran makes of the PDF: current, in the sense of `bun run docs:check`."]
 
 
 def update_doc(doc: Path, record: dict) -> None:
