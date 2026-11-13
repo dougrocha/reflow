@@ -364,7 +364,7 @@ baseline (2026-11-12, seed 306, 5 documents):
 
 | Defect | reflow page checks | reflow review queue | Iris verifier |
 | --- | --- | --- | --- |
-| clean copy passed | 5 of 5 documents | 5 of 5 | 11 of 11 pages |
+| clean copy passed | 5 of 5 documents | not measured | 11 of 11 pages |
 | dropped table row | 3 of 3 | 0 of 3 | 100% |
 | demoted heading | 5 of 5 (to a paragraph) | 0 of 5 | 4 of 7, 57% (two levels down) |
 | swapped paragraphs | 5 of 5 | 1 of 5 | 3 of 5, 60% |
@@ -372,8 +372,10 @@ baseline (2026-11-12, seed 306, 5 documents):
 | dropped paragraph | 5 of 5 | 0 of 5 | not measured |
 | every defect | 23 of 23 | 1 of 23 | 25 of 30, 83% |
 
-Iris states "100% each" for its dropped row and changed number, without their own counts. The
-rows don't measure the same thing. Iris judges any page with one general check. reflow's page
+Iris states "100% each" for its dropped row and changed number, without their own counts. A
+clean control is scored by its spec assertions only, so the review queue has no false-positive
+rate here (the clean trifold already carries an `order-disagreement`). The rows don't measure
+the same thing. Iris judges any page with one general check. reflow's page
 checks are assertions written for these pages, aimed at these defects (#330), so they catch only
 on a page that has a spec. The review queue is reflow's check for any document, and it is the
 closer match to Iris's verifier: it catches 1 of 23, a swap whose `order-disagreement` the page
