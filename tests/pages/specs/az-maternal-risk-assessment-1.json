@@ -1,0 +1,9 @@
+{
+  "doc": "az-maternal-risk-assessment",
+  "page": 1,
+  "description": "Maternal health risk assessment form, page 1 (#291): the clinical information rows keep their reading order across the check boxes.",
+  "assertions": [
+    {"contains": ["Maternal Health Risk Assessment", "CLINICAL INFORMATION"]},
+    {"xfail": "#291: the row 'LMP: ( not known) EDD: (From LMP U/S)' is read out of order across its check boxes.", "contains_in_order": ["CLINICAL INFORMATION", "LMP:", "not known) EDD:", "(From", "U/S)"]}
+  ]
+}

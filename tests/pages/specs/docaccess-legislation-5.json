@@ -18,6 +18,7 @@
     {"ins_texts": {"includes": [", or the business court", ", or business court"]}, "xfail_without_ocr": "Without an OCR runner, the page is not read."},
     {"ins_count": 8, "xfail_without_ocr": "Without an OCR runner, the page is not read.", "why": "Read off the page image: court; a three times; , or the business court; the lone comma of line 19; , or business court twice."},
     {"unmarked": ["statutory probate court", "statutory county court"], "xfail_without_ocr": "Without an OCR runner, the page is not read."},
-    {"review_has": ["struck-word-unread"], "xfail_without_ocr": "Without an OCR runner, the page is not read."}
+    {"review_has": ["struck-word-unread"], "xfail_without_ocr": "Without an OCR runner, the page is not read."},
+    {"xfail": "#291: a struck word OCR cannot read is the placeholder '[]'.", "contains": ["a [or] statutory probate court"], "why": "#291: the struck 'or' is read (research/transcription-2026-11/truth/legislation-p5.printed.txt)."}
   ]
 }
