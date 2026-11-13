@@ -46,7 +46,7 @@ compliance claim.
 ## 3. Pipeline
 
 `reflow convert` runs one conversion as a fixed sequence of passes. The sequence is in
-`src/reflow/convert.py`. Each pass reads a frozen `Run`, which holds the options, the worker
+`src/reflow/pipeline.py`, and `src/reflow/convert.py` runs it. Each pass reads a frozen `Run`, which holds the options, the worker
 pool, the staging folder, and the `Document`. A pass changes only the `Document` and its fact
 ledger (§5). reflow writes nothing until the options, the model provider, and the output
 directory pass their checks. It builds the output in a staging folder, which replaces the output
@@ -56,14 +56,19 @@ was.
 ```
 prepare.prepare                   source: original.pdf, working.pdf, page info, OCR
 analyze.engine.build              engine: the node tree
+analyze.text_evidence             evidence: OCR word grades onto the tree
 analyze.evidence.witness          evidence: title, links, tag tree, bookmarks
 analyze.order_evidence.apply      evidence: reading order
 analyze.structure.finish          structure: tables, footnotes, sections, page labels, ids
 analyze.structure_assist          opt-in: --assist-structure
 analyze.label_assist              opt-in: --assist-labels, --assist-scan-fields
+analyze.page_vision               opt-in: --assist-page-vision
+analyze.form_repair               opt-in: --assist-form-repair
+analyze.polish                    opt-in: --polish
 analyze.assist.transcribe         opt-in: --assist local
 analyze.enrich.describe           figures: crops and alt text
 analyze.page_integrity            pages whose ink has no text
+analyze.decisions_apply           opt-in: --decisions
 analyze.review.queue              confidence from the facts, then the review items
 output.publish                    every derived file
 ```
@@ -90,6 +95,9 @@ output.publish                    every derived file
      it. Those pages have soft column gutters, ruled tables, vector figures, or many short
      blocks. A Docling table or figure replaces the heuristic one only when it keeps the text of
      the page.
+   - `direct`. A model reads the picture of each page and writes its transcript. It replaces the
+     analysis and layout. It is opt-in and runs on the Anthropic API or on a local Ollama model
+     (`--direct-model`, `docs/direct.md`).
 
    With `--scan-fields`, the rules in `analyze.scan_fields` read the image of each scanned page
    before layout, in a PDF that has no form fields of its own. They add the blanks, the boxes,
@@ -119,6 +127,15 @@ output.publish                    every derived file
      name. `--assist-scan-fields` asks the same question about the fields that it found on
      scanned pages.
    - `--assist local` transcribes hard scans and handwriting after OCR, with an on-device model.
+   - `--assist-page-vision` has a local vision model (Ollama) look at each page and propose
+     heading changes. A proposal changes nothing until `reflow review` accepts it, and the next
+     conversion applies it only if the text is unchanged.
+   - `--assist-form-repair` has a local vision model read a region of a form that OCR left
+     unread. A reading that the page confirms becomes a review item. The transcript does not
+     change.
+   - `--polish` has a Claude model see each page and propose structural edits (heading levels,
+     lists, table headers, reading order, form groups). An edit that would change the text is
+     rejected (`docs/polish.md`).
 
    The structure, label, and scan-field questions run on a local Ollama model (`gemma4:e4b`) by
    default. With `--assist-provider anthropic`, they run on the Anthropic API with the user's
@@ -126,15 +143,18 @@ output.publish                    every derived file
    per document. Each accepted answer becomes a fact with source `assist`, and the review lists
    that fact as a warning. `docs/assist.md` lists what leaves the machine.
 6. **Figures** (`analyze.enrich.describe`). This pass crops each figure to WebP. With
-   `--alt-text local` or `--assist local`, an on-device vision model (Qwen3-VL-8B) drafts alt
-   text from the crop, the caption, and the text near the figure. reflow caches the drafts in
+   `--alt-text local`, an on-device vision model (Qwen3-VL-8B) drafts alt
+   text from the crop, the caption, and the text near the figure. `--alt-text ollama` and
+   `--alt-text anthropic` ask a model server instead. reflow caches the drafts in
    `alt-text-cache.json` and still lists them for review. Then `analyze.page_integrity` flags
    the pages that have no text in the transcript. It also flags the scanned pages with ink that
    the text layer does not explain.
 7. **Review** (`analyze.review.queue`). `analyze.confidence.apply` scores every node from its
    facts. The score is the prior of the engine plus the weight of each fact. Each role has its own
    threshold. Every fact that has a severity becomes a review item, and so does every
-   node below the threshold of its role.
+   node below the threshold of its role. With `--decisions FILE`, `analyze.decisions_apply`
+   first applies a reviewer's saved decisions (`docs/review-decisions.md`). It applies only the
+   ones that still match the page, and writes `decisions.json`.
 8. **Publish** (`output.publish`). This pass writes these files into the staging folder:
    `document.json`, `review.json`, the per-page layout sidecars, the per-page trace of the
    heuristic engine, `passages.jsonl`, the page images, and the site. The site is `index.html`,
@@ -163,8 +183,8 @@ on the real code.
 
 `reflow convert-many` converts several documents at once, on threads that share one pool.
 `--max-docs` sets how many, and the default is 2. A document that fails does not stop the
-others. With `--engine docling` or `hybrid`, or with `--alt-text local`, `convert-many` converts
-one document at a time.
+others. With any engine but `heuristic`, with any `--alt-text` but `none`, or with
+`--assist local`, `convert-many` converts one document at a time.
 
 ### Not in the pipeline yet
 
@@ -172,20 +192,27 @@ These parts are not in the pipeline yet:
 
 - axe-core validation runs against the web viewer (`bun run a11y` in `web/`), not inside
   `reflow convert`. It does not block publishing.
-- The web app lists the review items, but it does not save the decisions as overrides keyed by
-  node id yet (Phase 4).
+- The converter never writes the decision store of a reviewer. The web app saves decisions in
+  it, and `reflow convert --decisions` or `reflow rerender` applies them
+  (`docs/review-decisions.md`). `reflow review` saves only the accept or reject of page-vision
+  proposals, in `proposal-decisions.json`.
+  The web app records decisions only on a development server, or with `REFLOW_BUILDS=1`, and has
+  no authentication.
 - reflow does not publish to object storage or a CDN. The output is a static folder.
-- No pass uses AI to repair headings and tables beyond the assist passes. No pass decides
-  whether a figure is decorative or informative.
+- Outside the opt-in AI passes (§3, item 5), no pass uses AI to repair headings and tables.
+- No pass decides for good whether a figure is decorative. The figure pass guesses from the
+  size, place, and repetition of a figure (`decorative-guessed`), and a model's alt-text draft
+  can say decorative. A reviewer checks both.
 
 ## 4. Phases
 
 Phase 0 is built. Phase 1 has `reflow audit`, with text or JSON output. The Markdown and HTML
 reports and the veraPDF merge of Phase 1 are not built. Phase 2 is built, except for axe-core
 inside the pipeline. axe-core runs on the web viewer instead. Phase 3 has OCR, local alt text,
-the opt-in assist, and confidence scoring, but no saved overrides. For Phase 4, the web app has
-a review list, an inspector, and conversion jobs, but no service, editing, or upload. Phase 5 is
-not started.
+the opt-in assist, confidence scoring, and a decision store of reviewer decisions, which the
+converter applies. For Phase 4, the web app has a review list, an inspector that records
+decisions, and conversion jobs, but no service, upload, or authentication. Phase 5 is not
+started.
 
 ### Phase 0: Ingest and inspect
 
@@ -209,13 +236,19 @@ not started.
 ### Phase 3: Scanned documents, AI enrichment, and confidence
 
 - OCR, confidence scoring, and an LLM that writes alt text and repairs headings and tables.
-- The review queue, saved in a sidecar file `file.reflow.json` as overrides keyed by node id.
+  OCR, confidence scoring, and AI alt text are built. The AI repair of headings and tables is
+  built only as the opt-in passes of §3.
+- The review decisions. They are not saved in a sidecar file `file.reflow.json` keyed by node
+  id, as first planned. They are saved in a JSONL decision store, and each decision is matched
+  to the page again by an anchor (`docs/review-decisions.md`).
 
 ### Phase 4: Review UI and service
 
 - A FastAPI service for upload, job status, the review queue, and publishing.
 - A reviewer UI built for the keyboard first. It shows the page image with overlaid boxes,
   reading-order numbers, and tag types. It lets the reviewer edit alt text and table headers.
+  The web app has the inspector and records the decisions about OCR words, alt text, and
+  warnings. It does not edit table headers or reading order.
 - An embeddable viewer, share links, and an API for CMS integrations.
 
 ### Phase 5: Tagged PDF/UA export
@@ -240,9 +273,9 @@ Page numbers start at 1.
 ```python
 class Node:
     role: Role              # doc, section, h1..h6, p, list, li, table, tr, th, td, figure,
-                            # caption, link, note, form, field, group, artifact
+                            # caption, link, note, form, field, group, box, artifact
     id: str                 # f"{page}:{sha1(rounded bbox, text)[:12]}": survives re-runs and
-                            # a change of role, so overrides can key on it
+                            # a change of role
     page: int | None
     bbox: tuple[float, float, float, float] | None
     text: str | None
@@ -252,6 +285,7 @@ class Node:
     source: Source          # heuristic | tags | docling | ocr | llm | assist | human
     facts: list[Fact]       # the evidence about this node
     spans: list[Span]       # inline links and note references, as offsets into text
+    marks: list[Mark]       # inline emphasis and OCR doubt, as offsets into text
 
 class Fact:                 # who found what, never what it is worth
     code: str               # "order-disagreement", "alt-missing", "label-assisted"...
@@ -259,7 +293,8 @@ class Fact:                 # who found what, never what it is worth
     detail: str             # the reason a reviewer reads
     data: dict              # measurements, JSON scalars only
 
-class PageInfo:             # number, size, rotation, kind, label, and the page's facts
+class PageInfo:             # number, size, rotation, kind, label, char_count, image_coverage,
+                            # and the page's facts
 class Document:             # root: Node, pages: list[PageInfo], meta: dict
 ```
 
@@ -298,6 +333,7 @@ the serialized `Document`.
     figures/            # figure crops, p0001-0.webp …
     assets/             # viewer.css, viewer.js
     review.json         # the review queue
+    decisions.json      # only with --decisions: what the reviewer's decisions did
     original.pdf        # the input, byte for byte, for download
   ```
   The output folder also keeps working files that are not for the reader. They are
@@ -314,16 +350,18 @@ the serialized `Document`.
 - **Page parity.** A marker wraps each page, such as
   `<div class="pg" id="p37" data-page="37"><p class="pg-label"><span>Page 37</span>…`. So a
   "see page 37" reference works, and so does a `#p37` deep link.
-- **Search, not built yet.** The plan is full-document search, with a prebuilt static index or
-  a backend endpoint. A Pagefind index works on a CDN with no server. Results will deep-link to
-  `#p37` or to heading anchors.
+- **Search, not built yet.** The static viewer has no search. The plan is full-document search,
+  with a prebuilt static index or a backend endpoint. A Pagefind index works on a CDN with no
+  server. Results will deep-link to `#p37` or to heading anchors. The web app has its own find
+  over the chunks it has loaded, and "Ask a question" (`docs/ask.md`).
 - **Images.** Each image has `loading="lazy"`, an explicit width and height so that the layout
-  does not shift, and alt text from the model.
+  does not shift. The alt text is the reviewer's, the author's, a model draft (only when
+  `--alt-text` is on, labelled as AI-drafted), or a plain description of where the figure is.
 - **Progressive enhancement.** Without JavaScript, the TOC links to the standalone chunk pages,
   because each chunk is also a full HTML page. JavaScript adds continuous scrolling.
 - **Accessibility of the shell.** The shell has landmarks and a skip link. When a chunk loads
   from the TOC or from search, focus moves to the target heading. The shell uses `aria-live`
-  only for status messages, reflows at 320 CSS px, and respects `prefers-reduced-motion`.
+  only for status messages, reflows at 320 CSS px, and uses no animation.
 
 ### "View original" (secondary)
 
@@ -350,6 +388,8 @@ rendering of complex pages. EmbedPDF is one option, and Nutrient and Apryse are 
 | Main-thread work per chunk append | < 50 ms |
 | Memory after scrolling the full document | < 300 MB |
 | Jump to any page from the TOC or search | < 1 s |
+
+Only the initial transfer is measured, by `bun run a11y`. No test measures the other rows yet.
 
 The first load of the viewer has a soft target of 200 KB. It counts the document, scripts,
 styles, manifest, and first chunk, compressed. `bun run a11y` warns above 200 KB, and gives an
@@ -396,18 +436,23 @@ These checks are meant to block publishing. None of them runs inside the pipelin
 
 ```
 src/reflow/
-  cli.py              # typer: inspect | convert | convert-many | audit | doctor
-  convert.py          # the order of the passes (§3), Summary, convert_many
+  cli.py              # typer: inspect | convert | rerender | review | convert-many | audit | doctor
+  convert.py          # convert and convert_many: prepare, the model passes, publish, Summary
+  pipeline.py         # the order of the model passes (§3): read_pages, finish, Model
+  saved.py rerender.py   # reuse of a saved model, and decisions applied without a full conversion
   run.py              # Options (validated once), Workers (the pool and the pdfium lock), Run
   prepare.py          # the source pass: original.pdf, working.pdf, OCR, the Run
   model.py            # Node tree, facts and spans (§5), and their (de)serialization
   geometry.py text_quality.py   # box arithmetic and the OCR text checks every stage shares
   providers.py        # the AI providers and their default models
-  output.py           # output names, the staging folder and swap, publish
-  stagecache.py       # opt-in cache of ingest, OCR and extraction, for the page-check suite
+  output.py           # the staging folder and swap, publish (names.py: every output name)
+  stagecache.py       # opt-in cache (--stage-cache) of ingest, OCR and extraction
+  steps.py            # the opt-in AI steps, declared once
+  provenance.py       # what a published document was converted from
   ingest/             # load, repair and linearize (qpdf), classify pages, OCR (OCRmyPDF)
   extract/            # text lines and drawings (pypdfium2), tables, form fields, tags,
-                      # links, the pool's page chunks (parallel.py), the witnesses' claims
+                      # links, figure crops (crops.py), the pool's page chunks (parallel.py),
+                      # the witnesses' claims
   analyze/
     engine.py         # the engine pass: heuristic, docling or hybrid
     layout.py         # the heuristics that build the Node tree: analyze runs the stages in order
@@ -422,20 +467,26 @@ src/reflow/
     table_evidence.py text_evidence.py   # checks that become facts
     scan_rules.py scan_fields.py   # fields on scanned forms
     structure_assist.py label_assist.py assist.py   # the opt-in assist passes
-    enrich.py         # figure crops and alt text (local vision model, or none)
+    page_vision.py form_repair.py polish.py   # more opt-in AI passes (--assist-page-vision,
+                                              # --assist-form-repair, --polish)
+    direct.py direct_html.py   # --engine direct: a model transcribes each page
+    decisions.py decisions_apply.py   # a reviewer's saved decisions (docs/review-decisions.md)
+    language.py       # the language of the document, its pages and its blocks
+    enrich.py         # figure alt text (local, Ollama or Anthropic model, or none)
     page_integrity.py # pages whose ink has no text in the transcript
     confidence.py review.py   # scoring from facts, the review queue
   checks/
     source.py         # Phase 1 PDF checks (SRC-*)
     doctor.py         # which optional tools this machine has
   render/
-    site.py           # render_html: the shell, the chunk pages, toc.json and the assets (Jinja2)
+    site.py           # render_html: writes the shell, the chunk pages, toc.json and the assets
+    shell.py          # the shell and the standalone chunk page, built as escaped f-strings
+                      # (markupsafe), with no template engine
     html.py           # Node tree to semantic HTML: inline text (links.py) and each block
     chunks.py toc.py manifest.py   # the chunks of whole pages, the contents, manifest.json
-    pages.py          # each page to WebP (pypdfium2) at each srcset width, figure crops
-    language.py sidecars.py
+    pages.py          # each page to WebP (pypdfium2) at each srcset width
+    sidecars.py
     passages.py       # passages.jsonl, for "Ask a question" in the web app
-    templates/        # index.html (shell), chunk.html (standalone chunk page)
   viewer/             # small vanilla JS and CSS, no framework: the chunk loader and contents
 tests/                # unit tests. pages/ holds the page checks on the sample PDFs
 web/                  # Next.js app (bun): document pages, viewer, inspector, review list,
@@ -444,14 +495,16 @@ web/                  # Next.js app (bun): document pages, viewer, inspector, re
 ```
 
 Each package and top-level module is a layer, and a module imports only its own layer and the
-ones before it: the base (model, geometry, text_quality, leaders, pdfobjects, names, cachedir,
-budget, providers), then ingest, stagecache, extract, checks, run, prepare, analyze, pipeline,
-viewer, render, output, provenance, saved, convert and cli. `tests/test_layers.py` holds the
-order, imports inside functions included, so a cycle between stages cannot come back.
+ones before it: the base (model, geometry, text_quality, leaders, patterns, pdfobjects, names,
+cachedir, pool, budget, providers, device, pageimages, identity, tessdata, fontcensus, checkout,
+progress_lines), then ingest, stagecache, extract, checks, run, steps, prepare, analyze,
+pipeline, viewer, render, output, provenance, saved, convert, rerender and cli.
+`tests/test_layers.py` holds the order, imports inside functions included, so a cycle between
+stages cannot come back.
 
 These parts are not built yet: a search index (`render/search.py`, Pagefind), the HTML output
-checks inside the pipeline (`checks/output/`), the review overrides and the service (`review/`,
-Phase 4), and PDF/UA export (`export/pdfua.py`, Phase 5).
+checks inside the pipeline (`checks/output/`), the service (`review/`, Phase 4), and PDF/UA
+export (`export/pdfua.py`, Phase 5).
 
 ## 9. Technology choices
 
@@ -463,15 +516,15 @@ Phase 4), and PDF/UA export (`export/pdfua.py`, Phase 5).
 | Page rasterization | pypdfium2 | Apache and BSD licenses. Fast. Avoids the AGPL of PyMuPDF |
 | Layout analysis | Heuristics by default. Docling is optional (`--engine docling`, `hybrid`) | Docling is MIT. It gives reading order, tables, and headings |
 | OCR | OCRmyPDF and Tesseract | System dependencies |
-| AI enrichment | Alt text: Qwen3-VL-8B on the machine (transformers). Assist passes: Ollama (`gemma4:e4b`) by default, or the Anthropic API with the user's own key | Optional and off by default. The default runs fully offline |
-| HTML templating | Jinja2 | |
+| AI enrichment | Alt text: Qwen3-VL-8B on the machine (transformers), or a model on Ollama or the Anthropic API (`--alt-text`). Assist passes: Ollama (`gemma4:e4b`) by default, or the Anthropic API with the user's own key | Optional and off by default. The default runs fully offline |
+| HTML generation | Escaped f-strings, with MarkupSafe | No template engine |
 | Search | Pagefind (not built yet) | A static index that a CDN can serve |
 | Questions in the web app | BM25 over `passages.jsonl`. Ollama (`gemma4:e4b`) by default, or the Anthropic API with the user's own key | The server checks the quote against the document before it shows the answer (`docs/ask.md`) |
 | Viewer | Vanilla JS and CSS with no framework, in every output. The Next.js app in `web/` | Small, fast, and easy to audit for accessibility |
 | "View original" | Page images in WebP. PDF.js is optional | Range requests, `disableAutoFetch` |
 | Validation | axe-core through Playwright (`bun run a11y`). veraPDF for Phase 1 and Phase 5, not used yet | |
-| Service (Phase 4) | FastAPI, a job queue such as arq or RQ, and S3-compatible storage | |
-| Tests | pytest and Hypothesis, page checks on the sample PDFs, a TLA+ model of parallel conversion, and a Playwright accessibility check | |
+| Service (Phase 4) | FastAPI, a job queue such as arq or RQ, and S3-compatible storage | Planned, not built. None of them is a dependency. The web app runs its own builds (`docs/builds.md`) |
+| Tests | pytest and Hypothesis, page checks on the sample PDFs, a TLA+ model of parallel conversion, `bun test` for the web app, and a Playwright accessibility check | No hosted CI. Every check runs on the developer's machine (`scripts/affected`) |
 
 ## 10. Key risks
 
@@ -486,8 +539,9 @@ Phase 4), and PDF/UA export (`export/pdfua.py`, Phase 5).
    no training on customer data, and retention controls.
 4. **Legal position of HTML alternates.** See the caveat in §1. The mitigations are a legal
    review and the PDF/UA export of Phase 5.
-5. **System dependencies.** These are Tesseract, Ghostscript, Java for veraPDF, and Chromium
-   for Playwright. The mitigations are `reflow doctor` and a Docker image.
+5. **System dependencies.** These are Tesseract, Ghostscript, Java for veraPDF (not used yet),
+   and Chromium for Playwright. The mitigation is `reflow doctor`. A Docker image is planned and
+   does not exist yet.
 
 ## 11. Success metrics
 
@@ -495,10 +549,11 @@ Phase 4), and PDF/UA export (`export/pdfua.py`, Phase 5).
   spot checks judge the HTML faithful to the source.
 - For Phase 3, at least 85% of the nodes are accepted automatically because they score above
   the threshold. The median review time is under 5 minutes per document.
-- The viewer meets the §6 budgets on the synthetic 1,000-page fixture, measured by a Playwright
-  performance test in CI.
+- The viewer meets the §6 budgets on a 1,000-page document. This is a target. No performance
+  test exists, and the repository has no CI. `bun run a11y` measures the initial transfer on the
+  converted sample documents, run by hand.
 - Screen-reader smoke tests pass for every release, with NVDA on Chrome and with VoiceOver on
-  Safari.
+  Safari. This is a target. No such tests exist yet.
 
 ## 12. Scope and assumptions of the proof of concept
 
@@ -508,8 +563,9 @@ reflow is a proof of concept (POC). These defaults hold until a decision changes
   disk or from `python -m http.server`.
 - Born-digital PDFs come first. OCR, local alt text, and the opt-in assist are built as well.
   OCR uses OCRmyPDF by default when it is installed.
-- There is no review editing, service, authentication, or storage. `review.json` and the Review
-  page of the web app list the review items.
+- There is no service, authentication, or storage. `review.json` and the Review page of the web
+  app list the review items. The web app records reviewer decisions in a local decision store,
+  and the converter applies them (§3).
 - WCAG 2.1 AA is the target. The legal position is deferred.
 - Success means that a 1,000-page PDF converts to HTML that passes axe-core and meets the §6
   budgets.
