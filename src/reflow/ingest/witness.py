@@ -117,18 +117,28 @@ def read_page(working: Path, number: int, langs: tuple[str, ...], scale: float =
             page.close()
     finally:
         pdf.close()
+    return WitnessPage(number, read_image(image, langs, scale))
+
+
+def read_image(image, langs: tuple[str, ...], scale: float = SCALE, sparse: bool = False
+               ) -> tuple[WitnessWord, ...]:
+    """The words Tesseract reads in `image` (a greyscale PIL image of a page rendered at
+    `scale`): read_page's reading, and text_trust.flag_missing's of a page it rendered and
+    masked itself, which reads it as sparse text (`sparse`: --psm 11, scattered words in no
+    order). Raises on any failure."""
     with tempfile.TemporaryDirectory(prefix="reflow-witness-") as tmp:
         png = Path(tmp) / "page.png"
         image.save(png)
         env = {**os.environ, "OMP_THREAD_LIMIT": "1"}
         done = subprocess.run(["tesseract", str(png), "stdout", "-l", "+".join(langs),
-                               "--dpi", str(round(72 * scale)), "tsv"],
+                               "--dpi", str(round(72 * scale)),
+                               *(("--psm", "11") if sparse else ()), "tsv"],
                               capture_output=True, text=True, env=env, timeout=TIMEOUT,
                               check=False)
     if done.returncode != 0:
         tail = " | ".join((done.stderr or "").strip().splitlines()[-2:])
         raise RuntimeError(f"tesseract exited {done.returncode}: {tail}")
-    return WitnessPage(number, parse_tsv(done.stdout, scale))
+    return parse_tsv(done.stdout, scale)
 
 
 def witness_page(working: Path, number: int, langs: tuple[str, ...],

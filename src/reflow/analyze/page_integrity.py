@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 
 import pypdfium2 as pdfium
 
-from reflow.model import FACT_SCAN_NOISY, Document, Fact, Role, Source
+from reflow.analyze.evidence import useful_alt
+from reflow.model import FACT_SCAN_NOISY, Document, Fact, Node, Role, Source
+from reflow.text_quality import fold
 
 if TYPE_CHECKING:
     from reflow.extract.pages import PageContent
@@ -40,6 +42,28 @@ def flag_empty(doc: Document, working: Path) -> None:
                                        {"ink_pixels": ink}))
     finally:
         pdf.close()
+
+
+# The findings that already send a reviewer to what a figure shows: its words are theirs, as an
+# unread figure's error covers the OCR words omitted in it (text_evidence.flag_ocr_marks).
+UNDER_REVIEW = frozenset({"alt-missing", "decorative-guessed", "unread-handwriting",
+                          "unread-text", "unread-signature", "suggested-alt",
+                          "suggested-description", "suggested-alt-uncertain"})
+
+
+def covers_words(figure: Node) -> bool:
+    """Whether the words printed in a figure's box are accounted for, so text_trust.flag_missing
+    does not report them: the figure carries a finding UNDER_REVIEW, or its alt describes it.
+    An alt describes it when it says something (evidence.useful_alt) and render.alt.figure_alt
+    shows it: not decorative, and not only a repeat of the caption (shown as the figure's kind).
+    A fallback, a generic word or a decorative "" never hides a missing paragraph."""
+    if any(f.code in UNDER_REVIEW for f in figure.facts) or figure.attrs.get("unread"):
+        return True
+    if figure.attrs.get("decorative"):
+        return False
+    alt = useful_alt(figure.attrs.get("alt"))
+    caption = next((c.text or "" for c in figure.children if c.role == Role.CAPTION), "")
+    return alt is not None and not (caption and fold(alt) == fold(caption))
 
 
 def flag_scan_noisy(doc: Document, contents: list[PageContent] | None) -> None:

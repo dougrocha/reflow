@@ -86,6 +86,9 @@ CODES: dict[str, CodeSpec] = {
                          "it", 0.0, "warning", "doc"),
     "font-ambiguous": CodeSpec("A font's text layer looks wrong and was not decoded", 0.0,
                                "warning", "doc"),
+    # words OCR reads on a born-digital page that its transcript lacks (text_trust.flag_missing)
+    "words-missing": CodeSpec("Words printed on the page are missing from the transcript", 0.0,
+                              "error", "page"),
     # the page scan
     "scan-noisy": CodeSpec("Page image is too grainy to find pictures; check for missing figures",
                            0.0, "warning", "page"),

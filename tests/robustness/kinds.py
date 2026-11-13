@@ -580,6 +580,113 @@ def _doubled_text(pdf: pikepdf.Pdf, rng: random.Random, src: Path) -> Damage:
     return Damage(frozenset(changed))
 
 
+# Operators whose effect outlives a text object: the graphics state a moved text object needs,
+# and what its removal must leave in place for the content after it.
+_STATE_OPS = {"cm", "w", "J", "j", "M", "d", "ri", "i", "gs", "CS", "cs", "SC", "SCN", "sc", "scn",
+              "G", "g", "RG", "rg", "K", "k", "Tc", "Tw", "Tz", "TL", "Tf", "Tr", "Ts"}
+_MARKED = {"BDC", "BMC", "EMC"}
+
+
+def _scale(m) -> float:
+    a, b, c, d = (float(v) for v in m[:4])
+    return abs(a * d - b * c) ** 0.5
+
+
+def _text_to_annotation(pdf: pikepdf.Pdf, rng: random.Random, src: Path) -> Damage:
+    """Page 1's largest visible upright text object (outside an artifact) taken out of the page's content
+    and drawn by a stamp annotation's appearance over the page instead, with the graphics state
+    it was drawn in: the page draws the same, and no reader of the page's text sees those words,
+    as with a title or stamp some tools leave in an annotation."""
+    import numpy as np
+    import pypdfium2 as pdfium
+
+    page = pdf.pages[0]
+    if int(_inherited(page, "/Rotate") or 0) % 360:
+        raise Unsupported("page 1 is rotated")
+    ops = list(pikepdf.parse_content_stream(page))
+    names = [str(i.operator) for i in ops]
+    state: list = []
+    ctm, tr, size = 1.0, 0, 0.0
+    stack: list = []
+    marked: list[bool] = []          # per open marked-content sequence: is it an artifact
+    best: tuple[float, int, int, list] | None = None   # (size, start, end, state before it)
+    i = 0
+    while i < len(ops):
+        op = names[i]
+        if op == "q":
+            stack.append((list(state), ctm, tr, size))
+        elif op == "Q" and stack:
+            state, ctm, tr, size = stack.pop()
+        elif op in ("BDC", "BMC"):
+            marked.append(str(ops[i].operands[0]) == "/Artifact" or any(marked))
+        elif op == "EMC" and marked:
+            marked.pop()
+        elif op == "BT" and "ET" in names[i:]:
+            j = names.index("ET", i)
+            before, shown, tm, upright = list(state), 0, 1.0, True
+            for k in range(i + 1, j):
+                o = names[k]
+                if o == "Tf":
+                    size = float(ops[k].operands[1])
+                elif o == "Tr":
+                    tr = int(ops[k].operands[0])
+                elif o == "Tm":
+                    tm = _scale(ops[k].operands)
+                    upright = not (float(ops[k].operands[1]) or float(ops[k].operands[2]))
+                elif o in SHOWS and tr not in (3, 7):
+                    items = ops[k].operands[-1]
+                    items = items if isinstance(items, Array) else [items]
+                    shown += sum(len(bytes(s)) for s in items if isinstance(s, String))
+                if o in _STATE_OPS:
+                    state.append(ops[k])
+            effective = size * tm * ctm
+            if (shown >= 8 and upright and not any(marked)
+                    and (best is None or effective > best[0])):
+                best = (effective, i, j, before)
+            i = j + 1
+            continue
+        if op in _STATE_OPS:
+            state.append(ops[i])
+            if op == "cm":
+                ctm *= _scale(ops[i].operands)
+            elif op == "Tf":
+                size = float(ops[i].operands[1])
+            elif op == "Tr":
+                tr = int(ops[i].operands[0])
+        i += 1
+    if best is None:
+        raise Unsupported("page 1 shows no visible upright text object of eight characters "
+                          "or more")
+    _, start, end, before = best
+    block = [o for o in ops[start:end + 1] if str(o.operator) not in _MARKED]
+    box = Array([float(v) for v in _inherited(page, "/MediaBox")])
+    appearance = pdf.make_stream(
+        pikepdf.unparse_content_stream([_ins("q"), *before, *block, _ins("Q")]),
+        Type=Name.XObject, Subtype=Name.Form, BBox=box,
+        Resources=Dictionary({k: v for k, v in _resources(page).items()}))
+    annot = pdf.make_indirect(Dictionary(Type=Name.Annot, Subtype=Name.Stamp, Rect=box, F=4,
+                                         AP=Dictionary(N=appearance)))
+    page.obj.Annots = Array([*page.obj.get("/Annots", []), annot])
+    kept = [o for o in ops[start + 1:end] if str(o.operator) in _STATE_OPS]
+    _write_contents(pdf, page, ops[:start] + kept + ops[end + 1:])
+    # The region: what page 1 draws with its annotations and not without them.
+    buf = BytesIO()
+    pdf.save(buf, deterministic_id=True)
+    doc = pdfium.PdfDocument(buf.getvalue())
+    try:
+        with_annots, without = (
+            np.asarray(doc[0].render(scale=1, draw_annots=a).to_pil().convert("L"), dtype=int)
+            for a in (True, False))
+    finally:
+        doc.close()
+    ys, xs = np.nonzero(np.abs(with_annots - without) > 32)
+    if not len(xs):
+        raise Unsupported("page 1's largest text object draws nothing")
+    return Damage(frozenset({1}), {1: (float(xs.min()), float(ys.min()), float(xs.max() + 1),
+                                       float(ys.max() + 1))},
+                  "the largest text object of page 1 drawn by a stamp annotation")
+
+
 # ------------------------------------------------------------------- page geometry
 
 def _rotate(pdf: pikepdf.Pdf, rng: random.Random, src: Path) -> Damage:
@@ -822,6 +929,10 @@ KINDS: list[DamageKind] = [
                _pike(_inject("hidden")), Pixels.SAME, same(), enforced=ALL),
     DamageKind("doubled-text", "Every text object drawn twice in place",
                _pike(_doubled_text), Pixels.CHANGES, same(), enforced=ALL),
+    DamageKind("text-in-annotation", "Page 1's largest text object drawn by a stamp "
+               "annotation's appearance instead of the page", _pike(_text_to_annotation),
+               Pixels.SAME, flagged("words-missing"),
+               enforced=frozenset({"prose", "tagged", "arxiv-p1-2", "i9"})),
     DamageKind("tags-deleted", "The tag tree deleted (qpdf --remove-structure)",
                _external(lambda s, d: ["qpdf", "--remove-structure", str(s), str(d)], _has_tags),
                Pixels.SAME, same(), tool="qpdf"),

@@ -126,3 +126,24 @@ def axis_gap(a: BBox, b: BBox) -> float:
     dx = max(0.0, max(a[0], b[0]) - min(a[2], b[2]))
     dy = max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
     return max(dx, dy)
+
+
+def group_boxes(found: Iterable[BBox], gap: float) -> list[BBox]:
+    """The word boxes `found`, those within `gap` of each other grouped into one box, top to
+    bottom (the crops of "ocr-words-omitted" and "words-missing"). A word that
+    reaches two groups joins them."""
+    def near(a: list[float] | BBox, b: list[float] | BBox) -> bool:
+        return (b[0] - gap <= a[2] and a[0] - gap <= b[2]
+                and b[1] - gap <= a[3] and a[1] - gap <= b[3])
+
+    boxes: list[list[float]] = []
+    for b in sorted(found, key=lambda b: (b[1], b[0])):
+        merged = list(b)
+        while reached := [box for box in boxes if near(box, merged)]:
+            for box in reached:
+                boxes.remove(box)
+                merged = [min(box[0], merged[0]), min(box[1], merged[1]),
+                          max(box[2], merged[2]), max(box[3], merged[3])]
+        boxes.append(merged)
+    boxes.sort(key=lambda b: (b[1], b[0]))
+    return [tuple(round(v, 2) for v in b) for b in boxes]
