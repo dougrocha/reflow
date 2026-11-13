@@ -2,8 +2,8 @@
 lines: underlines, blank ruled cells, comb digit boxes and checkbox squares.
 
 Pure: a grayscale image and the page's lines in, candidates out. No model, no Run, no pdfium
-(except `detect`, the worker entry, which renders the page). PIL only; numpy is not a
-dependency. Coordinates are points, top-left origin, like Line.bbox and Widget.bbox.
+(except `detect`, the worker entry, which renders the page). PIL only: the
+rules stay pure Python although numpy is a dependency. Coordinates are points, top-left origin, like Line.bbox and Widget.bbox.
 
 A candidate is certain exactly when it has no doubts. Doubts are the only route to "asked":
 the scan-field assist (analyze.scan_fields) asks the model about candidates with doubts, and
