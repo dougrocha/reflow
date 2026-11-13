@@ -56,7 +56,8 @@ export type Manifest = Pick<PublishedManifest, "title" | "lang" | "dir" | "ltrLa
  *
  * `path` is relative to `base`. It cannot leave the base's origin: an absolute or "//host" path
  * keeps only its path and query, on the base's origin. A fragment in `path` is dropped (the
- * link rewriting in loadChunkPages expects a link to a chunk page not to carry one).
+ * link rewriting in loadChunkPages expects a link to a chunk page not to carry one). A path with
+ * a scheme other than http(s) throws.
  * A cross-origin base also needs the document host to send CORS headers for the viewer's fetches.
  */
 export function resolve(base: string, path: string, version?: string): string {
@@ -68,10 +69,12 @@ export function resolve(base: string, path: string, version?: string): string {
     throw new Error(`The document base must be an http(s) URL or a path, not "${root.protocol}": ${base}`);
   } else if (relative || /^https?:\/\/[^/\\\s]/i.test(base)) {
     origin = root.origin;
-  } else if (/[\\\x00-\x1f]/.test(base) || /^[a-z][a-z0-9+.-]*:/i.test(base) || root.host !== "x") {
+  } else if (/^[\x00-\x20]|^\/\/|[\\\x00-\x1f]|^[a-z][a-z0-9+.-]*:/i.test(base) || root.host !== "x") {
     throw new Error(`The document base is not a path or an http(s) URL: ${base}`);
   }
   const url = new URL(path, root);
+  // A "data:/\\host/x" path would keep its backslashes and name a host in the result.
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(`Not a relative path: ${path}`);
   if (version && !url.searchParams.has("v")) url.searchParams.set("v", version);
   // "/.//host/x" parses to the path "//host/x", which a page would read as a host.
   return origin + (origin ? url.pathname : url.pathname.replace(/^\/{2,}/, "/")) + url.search;
