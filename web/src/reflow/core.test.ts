@@ -76,6 +76,8 @@ describe("resolve, with a base on another origin", () => {
       expect(resolve("//cdn.example/d/", "a.json")).toBe("http://cdn.example/d/a.json");
       Object.defineProperty(globalThis, "location", { value: { protocol: "about:" }, configurable: true });
       expect(resolve("//cdn.example/d/", "a.json")).toBe("https://cdn.example/d/a.json");
+      Object.defineProperty(globalThis, "location", { value: { protocol: "https:" }, configurable: true });
+      expect(resolve("//cdn.example:80/d/", "a.json")).toBe("https://cdn.example:80/d/a.json");
     } finally {
       Object.defineProperty(globalThis, "location", { value: real, configurable: true });
     }
@@ -85,11 +87,12 @@ describe("resolve, with a base on another origin", () => {
     expect(resolve(CDN, "//evil.example/x.json")).toBe("https://cdn.example/x.json");
     expect(resolve(CDN, "https://evil.example/x.json")).toBe("https://cdn.example/x.json");
     expect(resolve("/docs/resnet/", "//evil.example/x.json")).toBe("/x.json");
+    expect(resolve("/docs/resnet/", "/.//evil.example/x.json")).toBe("/evil.example/x.json");
   });
 
   test("refuses a base that is not a path or an http(s) URL", () => {
     for (const base of ["javascript:alert(1)", "data:text/html,x", "file:///etc/", "ftp://h/d/", " javascript:alert(1)",
-      "https:/h/d/", "/\\evil.example/d/", "\\\\evil.example/d/", "http://"]) {
+      "https:/h/d/", "https:/x/d/", "/\\x/d/", "/\\evil.example/d/", "\\\\evil.example/d/", "http://"]) {
       expect(() => resolve(base, "manifest.json")).toThrow();
     }
   });
