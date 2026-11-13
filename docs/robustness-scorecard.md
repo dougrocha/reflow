@@ -147,6 +147,7 @@ converted Document records, not from the manifest.
 | `tiny-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `hidden-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `doubled-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
+| `text-in-annotation` | flagged(words-missing) | **caught** | **caught** | n/a | LOSS | **caught** | **caught** |
 | `tags-deleted` | same | n/a | ok | n/a | ok | n/a | ok |
 | `tags-wrong` | same | n/a | ok | n/a | ok | n/a | ok |
 | `all-artifact` | same | ok | ok | ok | ok | ok | ok |
@@ -171,13 +172,14 @@ converted Document records, not from the manifest.
 | `tiny-text` | 6 |  |  |  |  |  |  | 6/6 |
 | `hidden-text` | 6 |  |  |  |  |  |  | 6/6 |
 | `doubled-text` | 6 |  |  |  |  |  |  | 6/6 |
+| `text-in-annotation` |  | 4 | 1 |  |  | 1 |  | 4/5 |
 | `tags-deleted` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `tags-wrong` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `all-artifact` | 6 |  |  |  |  |  |  | 6/6 |
 | `wrong-lang` | 6 |  |  |  |  |  |  | 6/6 |
 | `forms-flattened` |  | 2 |  |  |  | 4 |  | 2/2 |
 
-Run 2026-11-12T16:29:11 to 2026-11-12T16:35:16, seed 305, reflow 0d04416f62c04a7fae6bb5736822d138ebf1c3fa; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
+Run 2026-11-12T17:04:25 to 2026-11-12T17:11:24, seed 305, reflow c8adc53333a13b1d7d2ea6709bf9956d61602e99; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Why each cell that is not ok or n/a scored as it did:
 
@@ -186,6 +188,7 @@ Why each cell that is not ok or n/a scored as it did:
 - `tounicode-pua` on scan: silent loss. unicode-errors not raised; page 1 text: 6 words lost (clerk filed of office the the), 3 words added (clerkfiled offce ofthe); first change at word 3: 'scanned letter of the county office the' became 'scanned letter ofthe county offce clerk…
 - `broken-ligature` on scan: silent loss. dropped-ligature not raised; page 1 text: 2 words lost (filed office), 2 words added (fled offce); first change at word 6: 'of the county office the clerk filed the' became 'of the county offce the clerk fled the'
 - `tounicode-pua` on fw9: silent loss. unicode-errors not raised; page 1 text: 820 words lost (1 1 1 1 10231x 1065 2 2); first change at word 37: 'contents w 9 form rev march 2024 department' became 'contents w 9 request for taxpayer identification number'; page 1 links: 2 beca…
+- `text-in-annotation` on fw9: silent loss. words-missing not raised; page 1 text: 3 words lost (9 form w); first change at word 35: 'from the contents w 9 form rev march' became 'from the contents rev march 2024 department of'
 - `tounicode-pua` on arxiv-p1-2: silent loss. unicode-errors not raised; page 1 text: 371 words lost (2 2014 2014 2017 28 3 31st 4); first change at word 1: 'provided proper attribution is provided' became 'attention is all you need'; page 1 links: 10 became 8; first change at 2: 'lli…
 - `tounicode-pua` on i9: silent loss. unicode-errors not raised; page 1 text: 325 words lost (1 1 2 2 3 3 4 9), 1 words added (n); first change at word 98: 'anti discrimination notice all employees can choose which' became 'anti discrimination notice section 1 section 2 sectio…
 
@@ -199,6 +202,7 @@ Unsupported preconditions:
 - `broken-ligature` on tagged: page 1 shows no fi or fl in a standard Helvetica or Times font
 - `forms-flattened` on tagged: the document has no form fields
 - `tounicode-missing` on scan: the font has no /ToUnicode to remove
+- `text-in-annotation` on scan: page 1 shows no visible upright text object of eight characters or more
 - `tags-deleted` on scan: the document has no tag tree
 - `tags-wrong` on scan: the document has no tag tree
 - `forms-flattened` on scan: the document has no form fields
@@ -232,20 +236,20 @@ Unsupported preconditions:
 | iText | 1 | 1 | 0 | 0 | 1/1 | 0 | 0/0 |
 | veraPDF Test Builder | 4 | 4 | 0 | 0 | 1/4 | 2 | 0/2 |
 
-"flagged" counts the files that raised a fact some damage kind watches for (dropped-ligature, font-map, form-flattened, ocr-page, text-disputed, unicode-errors).
+"flagged" counts the files that raised a fact some damage kind watches for (dropped-ligature, font-map, form-flattened, ocr-page, text-disputed, unicode-errors, words-missing).
 
 | File | Family | Twin | Outcome | Facts raised | Quirk |
 | --- | --- | --- | --- | --- | --- |
-| `safedocs-0609714` | ABBYY | tounicode-shifted | inventory | alt-missing 1, prior 39, text-disputed 1, title 1, title-suspect 1, unicode-errors 24 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Hebrew reads as IPA modifier letters ('ʪʸʲʺ…'), words run together; the English case names read correctly |
+| `safedocs-0609714` | ABBYY | tounicode-shifted | inventory | alt-missing 1, prior 39, text-disputed 1, title 1, title-suspect 1, unicode-errors 24, words-missing 1 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Hebrew reads as IPA modifier letters ('ʪʸʲʺ…'), words run together; the English case names read correctly |
 | `safedocs-4516169` | ABBYY | tounicode-shifted | inventory | font-ambiguous 2, prior 44, text-disputed 3, title 1, title-suspect 1, unicode-errors 32 | ABBYY via PDF-XChange, Type0 fonts with no /ToUnicode: the Ukrainian reads as Latin Extended and IPA letters ('ȱɧɮɨɪɦɚɰɿɹ…') |
 | `paper-capture-naca-ocr` | Acrobat Paper Capture | - | inventory | aligned-table 1, alt-missing 13, decorative-guessed 1, heading-from-ink 3, ocr-doubtful 228, ocr-image-text 442, ocr-in-picture 6, ocr-mark-lost 16, ocr-suggestion 6, ocr-words-omitted 9, prior 746, soft-columns 284, title 1, title-suspect 1, unread-handwriting 3, unread-text 19 | a scan under an Acrobat 9 Paper Capture OCR layer (HiddenHorzOCR font) that misreads words ('Tirne', 'rnile', '6'17 #i 5' on page 1); 436 bytes before %PDF- |
 | `apl-cdc-hepb-arabic` | Adobe PDF Library | tounicode-pua | inventory | alt-missing 4, level-disagreement 1, link 3, order-disagreement 1, prior 76, role-agreement 15, role-disagreement 6, tag-alt 1, title 1, unicode-errors 11 | Arabic text layer: page 1 reads 25 U+FFFD and lam-alef ligatures out of order ('االلتهاب' for 'الالتهاب'); lines come out shuffled |
 | `azblue-hca-nondiscrim-multilang` | Adobe PDF Library | tounicode-shifted | inventory | link 9, order-disagreement 1, prior 96, role-agreement 64, role-disagreement 4, soft-columns 17, tag-heading 1, title 1, unfinished-sentence 1, unicode-errors 6 | p3 Navajo tagline in a legacy Navajo font reads 'Bilag1ana bizaad doo bee y1n7[ti’' for 'Bilagáana bizaad doo bee yáníłti’' (1=á, 7=í, [=ł); Hindi, Gujarati and Khmer lose vowel signs (#124) |
 | `pdfjs-issue15910` | Amyuni | tounicode-shifted | inventory | prior 5, title 1 | an Arial TrueType font with no /ToUnicode and no /Encoding: 'Allgäu Käferhofen' reads 'Allg‰u K‰ferhofen' |
-| `safedocs-7122050` | Canva | tounicode-shifted | inventory | alt-missing 8, font-ambiguous 1, prior 48, text-disputed 2, title 1, unicode-errors 20 | a Canva flyer distilled by Acrobat Distiller 19, fonts with no /ToUnicode: 'LEASE' and 'HOMESTEAD VILLAGE' read as '1*&8*' and 'Bka)…' with control characters; one line reads correctly |
+| `safedocs-7122050` | Canva | tounicode-shifted | inventory | alt-missing 8, font-ambiguous 1, prior 48, text-disputed 2, title 1, unicode-errors 20, words-missing 2 | a Canva flyer distilled by Acrobat Distiller 19, fonts with no /ToUnicode: 'LEASE' and 'HOMESTEAD VILLAGE' read as '1*&8*' and 'Bka)…' with control characters; one line reads correctly |
 | `ms-print-claim-form-booklet` | Microsoft Print to PDF | rasterized | inventory | alt-missing 13, decorative-guessed 1, ocr-doubtful 91, ocr-grades-unmatched 2, ocr-image-text 161, ocr-in-picture 5, ocr-page 8, ocr-words-omitted 7, prior 329, soft-columns 52, struck-word-unread 7, title 1, title-suspect 1, tracked-change-unplaced 2, unread-handwriting 2, unread-signature 2, unread-text 16 | Microsoft Print to PDF wrote all 8 pages as images with no text layer at all (pdfium reads 0 characters) |
-| `safedocs-3612614` | Microsoft Print to PDF | tounicode-shifted | inventory | alt-missing 3, heading-fragment 4, prior 24, text-disputed 1, title 1, unicode-errors 5 | Microsoft Print to PDF Type0 fonts whose /ToUnicode is off by 29: 'Offer valid in-store' reads '2IIHU YDOLG LQ\x10VWRUH'; other lines on the page read correctly |
-| `untagged-cdc-firstline-slides-es` | OpenOffice | tags-deleted | inventory | alt-missing 12, decorative-guessed 28, link 5, ocr-page 3, prior 137, role-agreement 2, title 1 | an Impress slide deck exported with no tag tree, no /Lang and no /MarkInfo; the text layer reads correctly |
+| `safedocs-3612614` | Microsoft Print to PDF | tounicode-shifted | inventory | alt-missing 3, heading-fragment 4, prior 24, text-disputed 1, title 1, unicode-errors 5, words-missing 1 | Microsoft Print to PDF Type0 fonts whose /ToUnicode is off by 29: 'Offer valid in-store' reads '2IIHU YDOLG LQ\x10VWRUH'; other lines on the page read correctly |
+| `untagged-cdc-firstline-slides-es` | OpenOffice | tags-deleted | inventory | alt-missing 12, decorative-guessed 28, link 5, ocr-page 3, prior 137, role-agreement 2, title 1, words-missing 1 | an Impress slide deck exported with no tag tree, no /Lang and no /MarkInfo; the text layer reads correctly |
 | `pdfjs-issue6605` | PDFlib | tounicode-pua | inventory | prior 7, title 1, title-suspect 1 | a bank statement whose Type3 font glyphs have a 0 0 0 0 /FontBBox; page 1 reads one U+FFFD |
 | `snagit-remittance-advice` | Snagit | rasterized | inventory | alt-missing 6, heading-from-ink 1, ocr-doubtful 42, ocr-grades-unmatched 1, ocr-image-text 27, ocr-in-picture 6, ocr-page 1, ocr-words-omitted 1, prior 117, title 1, title-suspect 1, tracked-change-unplaced 1 | a Snagit screen capture saved as PDF: one page image, no text layer |
 | `safedocs-0117100` | dvips | tounicode-pua | inventory | alt-missing 1, label-missing 1, prior 215, title 1, unfinished-sentence 1, unicode-errors 79 | dvips Type3 bitmap fonts with no /ToUnicode: every 'c' reads as a carriage return ('Quadrati\r splines' for 'Quadratic splines') |
@@ -358,5 +362,5 @@ holds on the control, and the page checks now catch every cell. Over ten other s
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0`, `contains_in_order#10`, `contains_in_order#11` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0`, `contains_in_order#6` | none |
 
-Run 2026-11-12T16:35:17 to 2026-11-12T16:35:29, seed 306, reflow 0d04416f62c04a7fae6bb5736822d138ebf1c3fa. Each document's source and PDF hash are in defects.json.
+Run 2026-11-12T17:11:24 to 2026-11-12T17:11:59, seed 306, reflow c8adc53333a13b1d7d2ea6709bf9956d61602e99. Each document's source and PDF hash are in defects.json.
 <!-- end of defects -->
