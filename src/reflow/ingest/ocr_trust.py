@@ -1074,6 +1074,40 @@ def _mode(options) -> Mode:
     return "redo" if getattr(options, "redo_ocr", False) else "force"
 
 
+def in_page_order(pages: list) -> list:
+    """`pages` sorted by their `pageno`: the order OCRmyPDF's fpdf2 renderer must draw them in
+    for two runs to write the same bytes. OCRmyPDF collects the pages for the renderer as each
+    page's OCR finishes (`task_finished`, in `as_completed` order), so with --jobs above 1 the
+    list is in whatever order the workers finished, which load decides. The renderer draws all
+    pages with one shared font, and gives each glyph its ID the first time it draws it, so the
+    render order sets every page's glyph IDs, its text layer's bytes, and the font's /W and
+    /CIDToGIDMap. Each page still lands on its own page of the output (it is grafted by
+    `pageno`), so the order changes nothing but the bytes."""
+    return sorted(pages, key=lambda page: page.pageno)
+
+
+def _graft_in_page_order() -> None:
+    """Make OCRmyPDF's grafter render the fpdf2 text layers in page order (`in_page_order`),
+    whatever order the pages finished in. A no-op on an OCRmyPDF without this renderer."""
+    try:
+        from ocrmypdf._graft import OcrGrafter
+    except ImportError:
+        return
+    finalize = getattr(OcrGrafter, "finalize", None)
+    if finalize is None or getattr(finalize, "_reflow_page_order", False):
+        return
+
+    def ordered_finalize(self, *args, **kwargs):
+        for name in ("fpdf2_hocr_pages", "fpdf2_parsed_pages"):
+            pages = getattr(self, name, None)
+            if isinstance(pages, list):
+                pages[:] = in_page_order(pages)
+        return finalize(self, *args, **kwargs)
+
+    ordered_finalize._reflow_page_order = True
+    OcrGrafter.finalize = ordered_finalize
+
+
 if importlib.util.find_spec("ocrmypdf") is not None:   # loaded by OCRmyPDF, not by the venv
     from ocrmypdf import hookimpl
     from ocrmypdf.builtin_plugins.tesseract_ocr import TesseractOcrEngine
@@ -1098,3 +1132,5 @@ if importlib.util.find_spec("ocrmypdf") is not None:   # loaded by OCRmyPDF, not
     @hookimpl
     def get_ocr_engine(options):
         return GradingEngine()
+
+    _graft_in_page_order()
