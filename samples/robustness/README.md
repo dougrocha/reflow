@@ -29,9 +29,12 @@ One row per file, tab-separated. Lines that start with `#` are comments.
 | `damage_id` | The id of its synthetic twin in `KINDS` (`tests/robustness/kinds.py`), or empty |
 | `transcript` | A hand transcript in `transcripts/`, or empty |
 
-`tests/test_robustness_manifest.py` checks the rows: every `damage_id` is a kind, each family is
-the one its producer and creator give, no file that may not be redistributed is committed, and
-each committed file has the hash the row records.
+`tests/test_robustness_manifest.py` checks the rows: every `damage_id` is a kind (so removing or
+renaming a kind that a row names fails it), each family is the one its producer and creator
+give, no file that may not be redistributed is committed, and each committed file has the hash
+the row records. A row leaves `damage_id` empty only when no kind makes its quirk: the Paper
+Capture OCR layer that misreads words, and the veraPDF file whose only fault is a font that is
+not embedded.
 
 A row with a hand transcript is scored: the words reflow publishes must be the transcript's, in
 its order, or the twin kind's fact must flag the document. A transcript is plain UTF-8 text with

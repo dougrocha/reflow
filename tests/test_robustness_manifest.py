@@ -29,6 +29,14 @@ def test_a_made_up_damage_id_is_a_problem():
         f"{made_up.id}: damage_id 'tounicode-sideways' is not a kind in KINDS"]
 
 
+@pytest.mark.parametrize("damage_id", sorted({r.damage_id for r in ROWS if r.damage_id}))
+def test_removing_a_kind_a_row_names_is_a_problem(damage_id):
+    """A twin kind can't be renamed or dropped while a manifest row still names it."""
+    named = [r.id for r in ROWS if r.damage_id == damage_id]
+    assert problems(ROWS, KIND_IDS - {damage_id}) == [
+        f"{row}: damage_id {damage_id!r} is not a kind in KINDS" for row in named]
+
+
 def test_the_first_rows_are_the_samples_the_issue_names():
     by_path = {r.path: r for r in ROWS}
     assert "samples/azblue/site/hca-nondiscrim-multilang.pdf" in by_path   # the Navajo file (#124)
@@ -145,5 +153,9 @@ def test_the_scorecard_groups_real_files_by_family_with_denominators():
     assert "| Canva | 1 | 1 | 0 | 0 | 0/1 | 1 | 0/1 |" in text
     assert f"| {ROWS[2].family} | 1 | 0 | 0 | 1 | 0/0 | 0 | 0/0 |" in text
     assert "not how common a quirk is" in text
+    assert "| all | 3 | 2 | 0 | 1 | 1/2 | 1 | 0/1 |" in text
+    # a family with no file is named as unmeasured, never given a count
+    assert "No file here comes from " in text and "Skia" in text.split("No file here comes from ")[1]
+    assert "| Skia |" not in text
     # The Document's family wins over the manifest's, and the difference is shown.
     assert f"Microsoft Print to PDF (manifest: {ROWS[0].family})" in text

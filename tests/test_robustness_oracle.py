@@ -61,14 +61,65 @@ def test_a_flattened_form_is_flagged_on_the_bases_that_have_a_form():
     assert kind.enforced == frozenset({"fw9", "i9"})
 
 
-def test_the_first_enforced_kinds_are_ones_reflow_survives():
-    enforced = {k.id for k in KINDS if k.enforced}
-    assert enforced == {"one-glyph-per-tj", "dropped-spaces", "rotated", "offset-cropbox",
-                        "broken-ligature", "tounicode-shifted", "wrong-lang", "white-text",
-                        "tiny-text", "hidden-text", "doubled-text",
-                        "forms-flattened", "text-in-annotation"}
+def test_every_kind_is_enforced_where_it_passes():
+    # #311: every cell that passed two full runs is enforced. Only tounicode-pua passes nowhere.
+    assert {k.id for k in KINDS if not k.enforced} == {"tounicode-pua"}
+    assert {k.id for k in KINDS if k.enforced == ALL} >= {"outlines", "rasterized", "all-artifact"}
+    assert KIND["tounicode-missing"].enforced == frozenset({"arxiv-p1-2", "i9"})
+    assert KIND["shuffled-objects"].enforced == frozenset({"prose", "tagged", "scan"})
+    for kind in ("tags-deleted", "tags-wrong"):
+        assert KIND[kind].enforced == frozenset({"tagged", "fw9", "i9"})
     bases = set(harness.BASE_BY_NAME)
     assert all(k.enforced - ALL <= bases for k in KINDS)   # ALL: every base
+
+
+def test_the_cells_that_still_miss_say_why():
+    misses = {("tounicode-pua", b) for b in harness.BASE_BY_NAME} | {
+        ("broken-ligature", "scan"), ("text-in-annotation", "fw9")}
+    for kind, base in misses:
+        assert not KIND[kind].enforced_on(base)
+        assert "converter change" in KIND[kind].why_unenforced(base), (kind, base)
+
+
+def test_a_reason_names_a_base_the_kind_does_not_enforce():
+    bases = set(harness.BASE_BY_NAME)
+    for k in KINDS:
+        assert set(k.unenforced) <= bases | {"*"}, k.id
+        assert not any(k.enforced_on(b) for b in k.unenforced if b != "*"), k.id
+        assert all(why and not why.endswith(".") for why in k.unenforced.values()), k.id
+    assert KIND["broken-ligature"].why_unenforced("prose") == ""   # enforced: no reason
+    assert KIND["broken-ligature"].why_unenforced("tagged") == ""  # no reason written for it
+
+
+def _record(cells: list[dict]) -> dict:
+    """A run.json with only what the scorecard reads."""
+    tools = dict.fromkeys(("reflow", "pikepdf", "qpdf", "pypdfium2", "pdfplumber", "qpdf-cli",
+                           "gs", "ocr"), "x")
+    return {"started": "s", "ended": "e", "seed": 1, "tools": tools,
+            "bases": {"prose": {}, "scan": {}},
+            "kinds": {k.id: {"expect": str(k.expect), "target": None} for k in KINDS},
+            "cells": [{"met": c["outcome"] in ("preserved", "caught"), "detail": "",
+                       "why_unenforced": "", **c} for c in cells]}
+
+
+def test_the_scorecard_says_why_each_open_cell_is_not_enforced():
+    record = _record([
+        {"base": "prose", "kind": "clean", "outcome": "preserved", "enforced": False},
+        {"base": "prose", "kind": "tounicode-pua", "outcome": "silent loss", "enforced": False,
+         "why_unenforced": "no letters to vote on"},
+        {"base": "scan", "kind": "tounicode-pua", "outcome": "silent loss", "enforced": False,
+         "why_unenforced": "no letters to vote on"},
+        {"base": "scan", "kind": "tags-wrong", "outcome": "unsupported", "enforced": False},
+        {"base": "prose", "kind": "rotated", "outcome": "preserved", "enforced": True},
+        {"base": "scan", "kind": "rotated", "outcome": "preserved", "enforced": False},
+    ])
+    assert harness.unexplained(record) == ["rotated on scan"]
+    text = harness.scorecard(record)
+    assert ("- `tounicode-pua` on prose (LOSS), scan (LOSS): no letters to vote on." in text)
+    assert "- `rotated` on scan (ok): no reason written" in text
+    assert "clean on" not in text and "`tags-wrong` on scan (n/a)" not in text
+    record["cells"][-1]["why_unenforced"] = "flaky under load"
+    assert harness.unexplained(record) == []
 
 
 def test_every_expected_code_is_reflows_or_planned():
