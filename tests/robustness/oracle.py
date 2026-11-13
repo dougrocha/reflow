@@ -203,5 +203,6 @@ def judge(expect: Expect, diffs: list[str], flagged: bool) -> Verdict:
         met = flagged
     detail = "; ".join(diffs[:3]) + (f" (+{len(diffs) - 3} more)" if len(diffs) > 3 else "")
     if expect.code is not None:
-        detail = f"{expect.code} {'raised' if flagged else 'not raised'}" + (f"; {detail}" if detail else "")
+        detail = (f"{' or '.join(expect.codes)} {'raised' if flagged else 'not raised'}"
+                  + (f"; {detail}" if detail else ""))
     return Verdict(outcome, met, detail, tuple(diffs))

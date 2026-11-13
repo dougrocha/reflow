@@ -13,8 +13,9 @@ so confidence and the review queue treat it like any other doubt:
   * "empty-header-row": a table whose first row has no text in any cell, so the headers were
     lost or the table's real first row was taken for rules;
   * "dropped-ligature": a word in which the PDF draws an "f" as wide as a fi or fl ligature but
-    the text layer kept only the "f" (reflow.extract measures this per font and size). The
-    word and its repairs go in the message. Reported once per page, on the first block affected.
+    the text layer kept only the "f" (reflow.extract measures this per font and size, or
+    against the width the font declares). The word and its repairs go in the message. Reported
+    once per page, on the first block affected, on every page but those reflow's own OCR wrote.
 """
 
 from __future__ import annotations
@@ -181,21 +182,31 @@ def flag_text(doc: Document, pages: Sequence | None = None) -> dict[str, int]:
                                    "The table's first row has no text in any cell"))
             counts["empty-header-row"] += 1
     blocks = [n for n in doc.root.walk() if n.role in BLOCKS and n.text and n.text.strip()
-              and n.source != Source.OCR and not n.attrs.get("figure_label")]
-    seen_pages: set[int | None] = set()
-    for i, node in enumerate(blocks):
+              and not n.attrs.get("figure_label")]
+    prose = [n for n in blocks if n.source != Source.OCR]
+    for i, node in enumerate(prose):
         have = {f.code for f in node.facts}
-        following = blocks[i + 1] if i + 1 < len(blocks) else None
+        following = prose[i + 1] if i + 1 < len(prose) else None
         if following and "unfinished-sentence" not in have and _follows_below(node, following):
             reason = unfinished_reason(node.text or "", following.text or "")
             if reason:
                 node.facts.append(Fact("unfinished-sentence", Source.HEURISTIC,
                                        f"The sentence may continue in the next block: {reason}"))
                 counts["unfinished-sentence"] += 1
-        if "dropped-ligature" in have:
+    if not pages:
+        return counts
+    # The ligature check measures the glyph widths of the file's text layer. An invisible layer
+    # someone else's OCR left, which reflow kept, has them too; the layer reflow's own OCR wrote
+    # (ocr-page) sets its words in a glyphless font, whose widths measure nothing.
+    written = {p.number for p in doc.pages if any(f.code == FACT_OCR_PAGE for f in p.facts)}
+    seen_pages: set[int | None] = set()
+    for node in blocks:
+        if node.page in written:
+            continue
+        if any(f.code == "dropped-ligature" for f in node.facts):
             seen_pages.add(node.page)
             continue
-        words = _suspects(node, pages) if pages else []
+        words = _suspects(node, pages)
         if words and node.page not in seen_pages:
             seen_pages.add(node.page)
             shown = "; ".join(f"{w} (for {' or '.join(ligature_repairs(w))})" for w in words[:3])

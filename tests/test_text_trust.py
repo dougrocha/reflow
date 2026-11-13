@@ -116,6 +116,19 @@ def test_a_line_the_witness_reads_otherwise_is_disputed_and_one_it_skipped_is_no
     assert bad == len("gpsnw9sfrvftugpsubyqbzfs") and seen == bad + len("requestfortaxpayer")
 
 
+def test_a_line_of_private_use_characters_is_disputed():
+    # A /ToUnicode into the Private Use Area (#342) leaves the layer no letter: its private-use
+    # characters stand in for them, so the witness's letters can dispute the line.
+    pua = "".join(chr(0xE000 + ord(c)) if c.isalpha() else c for c in "Request for Taxpayer")
+    lines = [_line(pua, 72), _line("Request for Taxpayer", 100)]
+    words = [WitnessWord(w, (80 + 40 * i, top + 1, 110 + 40 * i, top + 10), 90)
+             for top in (72, 100) for i, w in enumerate("Request for Taxpayer".split())]
+    disputed, bad, seen = compare(lines, words)
+    assert disputed == [lines[0].box]
+    assert bad == len("requestfortaxpayer") and seen == 2 * bad
+    assert judge_page(chars(pua)).verdict == "gibberish"
+
+
 # --------------------------------------------------------------------------- whole conversions
 
 def _doc(out: Path) -> dict:

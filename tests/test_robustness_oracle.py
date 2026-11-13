@@ -62,23 +62,21 @@ def test_a_flattened_form_is_flagged_on_the_bases_that_have_a_form():
 
 
 def test_every_kind_is_enforced_where_it_passes():
-    # #311: every cell that passed two full runs is enforced. Only tounicode-pua passes nowhere.
-    assert {k.id for k in KINDS if not k.enforced} == {"tounicode-pua"}
-    assert {k.id for k in KINDS if k.enforced == ALL} >= {"outlines", "rasterized", "all-artifact"}
+    # #311: every cell that passed two full runs is enforced; #342 enforced the last three.
+    assert {k.id for k in KINDS if not k.enforced} == set()
+    assert {k.id for k in KINDS if k.enforced == ALL} >= {"outlines", "rasterized", "all-artifact",
+                                                         "tounicode-pua"}
+    assert KIND["tounicode-pua"].expect == flagged("unicode-errors", "ocr-page")
+    assert str(KIND["tounicode-pua"].expect) == "flagged(unicode-errors or ocr-page)"
+    assert KIND["broken-ligature"].enforced == frozenset({"prose", "scan"})
+    assert "fw9" in KIND["text-in-annotation"].enforced
+    assert not any(k.unenforced for k in KINDS)
     assert KIND["tounicode-missing"].enforced == frozenset({"arxiv-p1-2", "i9"})
     assert KIND["shuffled-objects"].enforced == frozenset({"prose", "tagged", "scan"})
     for kind in ("tags-deleted", "tags-wrong"):
         assert KIND[kind].enforced == frozenset({"tagged", "fw9", "i9"})
     bases = set(harness.BASE_BY_NAME)
     assert all(k.enforced - ALL <= bases for k in KINDS)   # ALL: every base
-
-
-def test_the_cells_that_still_miss_say_why():
-    misses = {("tounicode-pua", b) for b in harness.BASE_BY_NAME} | {
-        ("broken-ligature", "scan"), ("text-in-annotation", "fw9")}
-    for kind, base in misses:
-        assert not KIND[kind].enforced_on(base)
-        assert "converter change" in KIND[kind].why_unenforced(base), (kind, base)
 
 
 def test_a_reason_names_a_base_the_kind_does_not_enforce():
@@ -129,8 +127,8 @@ def test_every_expected_code_is_reflows_or_planned():
 
     for kind in KINDS:
         for expect in (kind.expect, kind.target):
-            if expect is not None and expect.code is not None:
-                assert expect.code in CODES or expect.code in PLANNED_CODES, kind.id
+            for code in (expect.codes if expect is not None else ()):
+                assert code in CODES or code in PLANNED_CODES, kind.id
     assert not set(PLANNED_CODES) & set(CODES), "a planned code has landed: drop it from PLANNED_CODES"
 
 
