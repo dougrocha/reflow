@@ -17,6 +17,7 @@ uses the whole-page text.
 
     scripts/bench_transcription.py run ROUTE [--work DIR] [--host URL]
     scripts/bench_transcription.py score [--work DIR] [--truth DIR] [--json PATH]
+    scripts/bench_transcription.py compare [--work DIR] [--json PATH]
 
 Run one route per process, so the in-process model is freed when the process ends. nvidia-smi
 memory.used is sampled through the run; the video memory is the peak above the idle reading
@@ -27,6 +28,10 @@ taken before the model loads. The harness stops only the Ollama model it loaded.
 `<page>.notes.txt`, which the score does not read). It reports the character error rate on the
 printed lines, and the words that match nothing on the page, which are the junk or made-up
 text a reader would see. Handwriting is graded by hand from the same outputs.
+
+`compare` grades the pages of #291 by their page-check specs instead: for each reading (reflow's
+transcript as a reader gets it, each route's whole-page text, DocAccess's view and the site's
+Haiku prompt-only build, where they exist), the #291 words found and the known junk left.
 """
 
 from __future__ import annotations
@@ -61,18 +66,47 @@ from reflow import checkout  # noqa: E402
 from reflow.names import DOCUMENT_JSON  # noqa: E402
 
 MAIN = checkout.main_checkout(REPO)   # the gitignored samples and research live there
-SAMPLES = MAIN / "samples" / "docaccess"
+SAMPLES = MAIN / "samples"
+RESEARCH = MAIN / "research" / "transcription-2026-11"
+SPECS = REPO / "tests" / "pages" / "specs"
 
-# page id -> (sample, 1-based page). The hard pages named in docaccess-comparison.md.
+# page id -> (sample under samples/, 1-based page). The hard pages named in
+# docaccess-comparison.md, then the other pages #291 names.
 PAGES = {
-    "chem-math-p1": ("01-chem-math.pdf", 1),
-    "permit-p1": ("02-building-permit-applications.pdf", 1),
-    "permit-p3": ("02-building-permit-applications.pdf", 3),
-    "legislation-p5": ("05-legislation-tracked-changes.pdf", 5),
-    "budget-p4": ("09-scanned-budget-handwriting.pdf", 4),
-    "budget-p5": ("09-scanned-budget-handwriting.pdf", 5),
-    "carmel-p4": ("11-timelines-difficult-graphics.pdf", 4),
-    "brochure-p2": ("08-multi-column-brochure.pdf", 2),
+    "chem-math-p1": ("docaccess/01-chem-math.pdf", 1),
+    "permit-p1": ("docaccess/02-building-permit-applications.pdf", 1),
+    "permit-p3": ("docaccess/02-building-permit-applications.pdf", 3),
+    "legislation-p5": ("docaccess/05-legislation-tracked-changes.pdf", 5),
+    "budget-p4": ("docaccess/09-scanned-budget-handwriting.pdf", 4),
+    "budget-p5": ("docaccess/09-scanned-budget-handwriting.pdf", 5),
+    "carmel-p4": ("docaccess/11-timelines-difficult-graphics.pdf", 4),
+    "brochure-p2": ("docaccess/08-multi-column-brochure.pdf", 2),
+    "legislation-p1": ("docaccess/05-legislation-tracked-changes.pdf", 1),
+    "brochure-p1": ("docaccess/08-multi-column-brochure.pdf", 1),
+    "remit-p1": ("azblue/site/remittance-advice-medical.pdf", 1),
+    "claim-p1": ("azblue/site/claim-form-instruction-booklet.pdf", 1),
+    "claim-p4": ("azblue/site/claim-form-instruction-booklet.pdf", 4),
+    "maternal-p1": ("azblue/site/maternal-risk-assessment.pdf", 1),
+}
+
+# page id -> (page-check spec, DocAccess transcript in RESEARCH/docaccess or None, site slug).
+# `compare` grades each reading with the spec's #291 words.
+COMPARED = {
+    "chem-math-p1": ("docaccess-chem-math-1", "chem-math", "da-chem-math"),
+    "permit-p1": ("docaccess-permit-1", "building-permit-applications-1987",
+                  "da-building-permit-applications"),
+    "legislation-p1": ("docaccess-legislation-1", "legislation-tracked-changes",
+                       "da-legislation-tracked-changes"),
+    "legislation-p5": ("docaccess-legislation-5", "legislation-tracked-changes",
+                       "da-legislation-tracked-changes"),
+    "budget-p4": ("docaccess-budget-4", "scanned-budget-with-handwriting",
+                  "da-scanned-budget-handwriting"),
+    "brochure-p1": ("docaccess-brochure-1", "multi-column-brochure-and-scanned-map",
+                    "da-multi-column-brochure"),
+    "remit-p1": ("az-remittance-advice-scan-1", None, "az-remittance-advice-medical"),
+    "claim-p1": ("az-claim-form-instruction-booklet-1", None, "az-claim-form-instruction-booklet"),
+    "claim-p4": ("az-claim-form-instruction-booklet-4", None, "az-claim-form-instruction-booklet"),
+    "maternal-p1": ("az-maternal-risk-assessment-1", None, "az-maternal-risk-assessment"),
 }
 
 
@@ -134,7 +168,11 @@ def make_transcriber(route: str, host: str):
     if kind == "local" and not tag:
         return make_provider("local")
     if kind in ("ollama", "ocr") and tag:
-        return OllamaTranscriber(tag, host=host, ocr_prompt=kind == "ocr")
+        transcriber = OllamaTranscriber(tag, host=host, ocr_prompt=kind == "ocr")
+        # The conversion closes its transcriber after the assist step; the harness unloads
+        # the Ollama model itself, once every page is read.
+        transcriber.close = lambda: None
+        return transcriber
     raise SystemExit("ROUTE is none, local, ollama:TAG or ocr:TAG")
 
 
@@ -396,6 +434,98 @@ def score(work: Path, truth: Path, out_json: Path | None) -> None:
         out_json.write_text(json.dumps(results, indent=1, ensure_ascii=False))
 
 
+# -- compare (#291) ----------------------------------------------------------------------------
+
+
+def issue_words(spec_id: str) -> tuple[list[str], list[str]]:
+    """The words a page's spec asks for under #291 (`contains`, and the name an `alt_has`
+    pattern ends with) and the junk it forbids (`no_text`), from the assertions whose xfail or
+    why names #291."""
+    data = json.loads((SPECS / f"{spec_id}.json").read_text(encoding="utf-8"))
+    want, junk = [], []
+    for a in data["assertions"]:
+        if "#291" not in f"{a.get('xfail', '')} {a.get('why', '')}":
+            continue
+        want += a.get("contains", [])
+        want += [p.rsplit(".*", 1)[-1] for p in a.get("alt_has", [])]
+        junk += a.get("no_text", [])
+    return want, junk
+
+
+def docaccess_page(name: str, page: int) -> str | None:
+    """DocAccess's text of one page: its transcript, cut at its page breaks."""
+    import html as html_lib
+
+    path = RESEARCH / "docaccess" / f"{name}.transcript.html"
+    if not path.exists():
+        return None
+    raw = path.read_text(encoding="utf-8")
+    raw = re.sub(r"<(script|style)\b.*?</\1>", " ", raw, flags=re.S)
+    parts = re.split(r"<hr[^>]*data-page-number='(\d+)'[^>]*>", raw)
+    # parts: [page 1, "2", page 2, "3", page 3, ...]
+    pages = {1: parts[0]} | {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+    if page not in pages:
+        return None
+    return html_lib.unescape(re.sub(r"<[^>]+>", " ", pages[page]))
+
+
+def transcript_page(out: Path, page: int) -> str | None:
+    """A converted document's page as the page checks read it (tests/pages), then the alt
+    of each picture on it, which a reader hears too."""
+    sys.path.insert(0, str(REPO / "tests" / "pages"))
+    from checks import page_text
+    from corpus import DocOutput
+
+    if not (out / "manifest.json").exists():
+        return None
+    pg = DocOutput(out.name, out).page(page)
+    return "\n".join([page_text(pg)] + [img.attrs.get("alt", "") for img in pg.find_all("img")])
+
+
+def compare(work: Path, out_json: Path | None) -> None:
+    """Grade every reading of each #291 page with its spec's words: the correct words found
+    and the known junk left. The readings are each route's (reflow today is the transcript a
+    reader gets), DocAccess's view and the Haiku prompt-only pipeline (`direct-haiku`) where the
+    site has built it; the harness calls no API model."""
+    runs = [json.loads(p.read_text()) for p in sorted(work.glob("*/run.json"))]
+    table: dict[str, dict[str, dict]] = {}
+    for page, (spec_id, da_name, site) in COMPARED.items():
+        want, junk = issue_words(spec_id)
+        number = PAGES[page][1]
+        texts: dict[str, str | None] = {}
+        for rec in runs:
+            entry = rec.get("pages", {}).get(page)
+            if entry is None:
+                continue
+            if rec["route"] == "none":
+                texts["reflow today"] = transcript_page(work / "none" / page, 1)
+            elif entry.get("whole"):
+                texts[f"{rec['route']} (whole page)"] = entry["whole"].get("text") or ""
+        texts["DocAccess"] = docaccess_page(da_name, number) if da_name else None
+        texts["Haiku, direct"] = transcript_page(
+            MAIN / "web" / "public" / "docs" / f"{site}~direct-haiku", number)
+        for source, text in texts.items():
+            if text is None:
+                continue
+            # Case and markup apart. A one-word item is found whatever the spacing inside it
+            # ("CuSO_4", "CuSO 4"); a phrase keeps its spaces, so "ERAsinthe" is not
+            # "ERAs in the", and "HOWTO" is junk where "HOW TO" is right.
+            found = [w for w in want if (normalize(w) in normalize(text)) or
+                     (" " not in w and squeeze(w) in squeeze(text))]
+            left = [j for j in junk if normalize(j) in normalize(text)]
+            table.setdefault(page, {})[source] = {"found": len(found), "want": len(want),
+                                                  "missed": [w for w in want if w not in found],
+                                                  "junk": left}
+    for page, sources in table.items():
+        print(f"{page} ({COMPARED[page][0]})")
+        for source, r in sources.items():
+            print(f"  {source:40} words {r['found']:2}/{r['want']:<2}  junk {len(r['junk'])}"
+                  f"  missed: {', '.join(r['missed']) or '-'}"
+                  f"{'  junk: ' + ', '.join(r['junk']) if r['junk'] else ''}")
+    if out_json:
+        out_json.write_text(json.dumps(table, indent=1, ensure_ascii=False))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -407,9 +537,14 @@ def main() -> None:
     s.add_argument("--work", type=Path, default=Path("/tmp/bench209"))
     s.add_argument("--truth", type=Path, default=MAIN / "research" / "transcription-2026-11" / "truth")
     s.add_argument("--json", type=Path)
+    c = sub.add_parser("compare")
+    c.add_argument("--work", type=Path, default=Path("/tmp/bench209"))
+    c.add_argument("--json", type=Path)
     args = parser.parse_args()
     if args.cmd == "run":
         run(args.route, args.work, ollama_host(args.host))
+    elif args.cmd == "compare":
+        compare(args.work, args.json)
     else:
         score(args.work, args.truth, args.json)
 

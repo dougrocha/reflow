@@ -37,6 +37,7 @@
       "heading": {
         "text": "The key items on the form that MUST be completed are:"
       }
-    }
+    },
+    {"xfail": "#291: the callouts on the annotated form picture are dumped as OCR text, split into letters.", "no_text": ["J. LI N E", "Ino LI N E"]}
   ]
 }
