@@ -85,7 +85,7 @@ def test_a_link_to_a_page_the_document_has_is_kept():
 def test_render_wraps_the_span_and_escapes_the_rest():
     para = _para("a < b, see chapter 4 or www.irs.gov.")
     para.spans = [Span(11, 20, "link", "#p12")]
-    assert str(inline(para)) == ('a &lt; b, see <a href="\x00p12\x00">chapter 4</a> or '
+    assert str(inline(para)) == ('a &lt; b, see <a href="<p12>">chapter 4</a> or '
                                  '<a href="https://www.irs.gov">www.irs.gov</a>.')
 
 
