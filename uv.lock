@@ -2665,8 +2665,10 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "markupsafe" },
+    { name = "numpy" },
     { name = "pdfplumber" },
     { name = "pikepdf" },
+    { name = "pillow" },
     { name = "pypdfium2" },
     { name = "rich" },
     { name = "typer" },
@@ -2697,8 +2699,10 @@ requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=2.4.0" },
     { name = "docling", marker = "extra == 'docling'", specifier = ">=2.134.0" },
     { name = "markupsafe", specifier = ">=3.0.2" },
+    { name = "numpy", specifier = ">=2.0.0" },
     { name = "pdfplumber", specifier = ">=0.11.10" },
     { name = "pikepdf", specifier = ">=10.16.0" },
+    { name = "pillow", specifier = ">=11.0.0" },
     { name = "pypdfium2", specifier = ">=5.14.0" },
     { name = "rich", specifier = ">=15.0.0" },
     { name = "typer", specifier = ">=0.12.5" },
