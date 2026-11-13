@@ -78,12 +78,14 @@ SAFE_LINK = re.compile(r"^(https?://|mailto:|tel:|ftp://|#)", re.I)
 
 # A link to a page, or to an element on it, is written as a placeholder until the chunks exist:
 # the chunk a page lands in is only known after rendering (chunks.resolve_links fills them in).
-# "\x00p12\x00" points at page 12; "\x00p12:n-ab\x00" at the element n-ab, which is on page 12.
-PAGE_LINK = re.compile("\x00p(\\d+)(?::([^\x00]*))?\x00")
+# "<p12>" points at page 12; "<p12:n-ab>" at the element n-ab, which is on page 12. It is
+# markup, and every string from the PDF is escaped on its way into the HTML, so no text can
+# spell one (a NUL-delimited form could be: PDF strings keep NUL, and squash does not strip it).
+PAGE_LINK = re.compile(r"<p(\d+)(?::([^<>]*))?>")
 
 
-def page_link(page: int | str, fragment: str | None = None) -> str:
-    return f"\x00p{page}" + (f":{fragment}" if fragment else "") + "\x00"
+def page_link(page: int | str, fragment: str | None = None) -> Markup:
+    return Markup(f"<p{page}" + (f":{escape(fragment)}" if fragment else "") + ">")
 
 
 def anchor(node: Node) -> str:

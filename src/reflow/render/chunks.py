@@ -225,7 +225,9 @@ def resolve_links(html: str, chunk_of_page: dict[int, Chunk]) -> str:
             # placeholder here is a bug; an href="#" would jump a reader to the top.
             raise ValueError(f"page link to page {page}, which no chunk holds")
         return f"{chunk.href}#{match.group(2) or f'p{page}'}"
-    return PAGE_LINK.sub(link, html)
+    # A NUL from the PDF (a tooltip, alt text) is not valid in HTML: the parser reports it and
+    # shows U+FFFD, so it is dropped here, where the placeholders no longer need it apart.
+    return PAGE_LINK.sub(link, html).replace("\x00", "")
 
 
 def opens_top_section(items: list[Node | Slice]) -> bool:
