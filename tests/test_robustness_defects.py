@@ -172,3 +172,14 @@ def test_a_review_code_points_at_its_own_targets_then_its_nodes_then_the_page():
     clean = signals(_Out([], nodes))
     swap = DEFECT["swap-paragraphs"]
     assert review_catches(swap, clean, list(got), between) == ["scan-noisy"]
+
+
+def test_the_defect_scorecard_says_where_each_conversion_came_from():
+    from robustness.inject import _currency
+    record = {"documents": {"fw9": {"from": "page-check cache fw9/0123456789abcdef"},
+                            "resnet": {"from": "converted in this run"},
+                            "uscis-i9": {"from": "page-check cache uscis-i9/fedcba9876543210"}}}
+    (line,) = _currency(record)
+    assert line.startswith("The conversions the cells read: fw9, uscis-i9 from the page-check "
+                           "cache; resnet converted in this run.")
+    assert "docs:check" in line
