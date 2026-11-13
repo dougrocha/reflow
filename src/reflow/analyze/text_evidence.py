@@ -436,18 +436,7 @@ def _omitted(words: PageWords) -> list[GradedWord]:
 def _omitted_boxes(words: PageWords, omitted: Sequence[GradedWord]) -> list[BBox]:
     """The dropped words `omitted`, those within one read-line height of each other grouped into
     one box, top to bottom."""
-    gap = words.read_height or 0.0
-    boxes: list[list[float]] = []
-    for w in sorted(omitted, key=lambda w: (w.bbox[1], w.bbox[0])):
-        for box in boxes:
-            if (w.bbox[0] - gap <= box[2] and box[0] - gap <= w.bbox[2]
-                    and w.bbox[1] - gap <= box[3] and box[1] - gap <= w.bbox[3]):
-                box[:] = [min(box[0], w.bbox[0]), min(box[1], w.bbox[1]),
-                          max(box[2], w.bbox[2]), max(box[3], w.bbox[3])]
-                break
-        else:
-            boxes.append(list(w.bbox))
-    return [tuple(round(v, 2) for v in b) for b in boxes]
+    return geometry.group_boxes([w.bbox for w in omitted], words.read_height or 0.0)
 
 
 # -- tracked changes ----------------------------------------------------------------------

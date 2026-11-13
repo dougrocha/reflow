@@ -31,7 +31,8 @@ import ctypes
 import difflib
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -40,10 +41,11 @@ import pikepdf
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from reflow import geometry
 from reflow.fontcensus import FontCensus, font_census
 from reflow.ingest import witness
 from reflow.ingest.ocr import MIN_LETTER_SHARE, letter_share
-from reflow.model import BBox, Document, Fact, PageKind, Source
+from reflow.model import BBox, Document, Fact, Node, PageKind, Role, Source
 from reflow.pdfobjects import INVISIBLE, SOFT_BREAK, to_top_left
 
 __all__ = ["CODES", "POLICY", "TrustReport", "Judgment", "judge_page", "preflight", "identity"]
@@ -489,7 +491,271 @@ def recheck(doc: Document, working: Path, report: TrustReport, pages: Sequence[i
                                     "region_boxes": [round(v, 2) for b in boxes for v in b]}))
 
 
-def failed(report: TrustReport) -> list[int]:
-    """The pages whose witness failed to run (not those it has no model for): a saved model
-    must not keep them (reflow.saved)."""
+def failed(report: TrustReport | MissingReport) -> list[int]:
+    """The pages whose witness (or flag_missing's OCR) failed to run (not those it has no model
+    for): a saved model must not keep them (reflow.saved)."""
     return sorted(n for n, why in report.unavailable.items() if why.startswith("OCR failed"))
+
+
+# --- words printed on the page that the transcript lacks (#310) --------------------------
+#
+#   words-missing  OCR reads confident words in ink that the page's text layer does not draw
+#                  and no figure covers (analyze.page_integrity.covers_words), more of them
+#                  than the transcript holds beyond the layer's own words: text an
+#                  annotation's appearance, a pattern or outlines draw. An error of weight 0, with the boxes of the words, grouped
+#                  into crops. A page without it makes no claim unless it was assessed
+#                  (MissingReport.assessed): coverage holds only there.
+
+FACT_MISSING = "words-missing"
+MISSING_CONF = 80.0       # Tesseract confidence a word needs before it is missing
+MASK_PAD = 0.25           # a layer run's box grows by this share of its height in the mask
+DARK = 160                # grey under which a pixel of the masked render is ink
+MIN_INK = 24              # pixels at 72 dpi of ink that could be a word (_ink) before OCR
+                          # runs
+RULE = 24                 # points of unbroken ink, across or down, that make a rule (_ink)
+SMEAR = 3                 # points along x that join a word's letters (_ink)
+WORD = 9                  # points along x a smeared word runs at least: two 8 pt digits
+RUNNING = 6               # points a word may move between pages and still be one mark (_running)
+_WORD = re.compile(r"[^\W_]+")
+
+
+@dataclass
+class MissingReport:
+    """What flag_missing assessed: the pages it compared, and per page the figures that covered
+    their area (its `covers`), recorded apart from the words the transcript covers: the OCR never
+    reads inside them, so they cover what they show whatever it is."""
+    assessed: list[int] = field(default_factory=list)
+    figures: dict[int, int] = field(default_factory=dict)
+    unavailable: dict[int, str] = field(default_factory=dict)   # page -> why not assessed
+
+
+def _tokens(text: str) -> list[str]:
+    return _WORD.findall(unicodedata.normalize("NFKC", text).casefold())
+
+
+def _word(text: str) -> bool:
+    """A word that can be reported missing: a run of three letters or digits, or a number of
+    two digits ("100", "12"). Shorter pieces are what OCR makes of rules, boxes and marks, and
+    of the edge of a word the mask cut ("ol", "SS")."""
+    return any(len(t) >= 3 or (len(t) == 2 and t.isdigit())
+               for t in _WORD.findall(text.casefold()))
+
+
+def _running(missing: dict[int, list[witness.WitnessWord]]) -> set[tuple[int, int]]:
+    """(page, index) of each missing word that another page misses too, the same word within
+    RUNNING points of the same place: a letterhead or running mark, which reflow leaves out of
+    a transcript as it does a running header."""
+    def key(w: witness.WitnessWord) -> tuple[str, float, float]:
+        return (w.text.casefold(), (w.box[0] + w.box[2]) / 2, (w.box[1] + w.box[3]) / 2)
+
+    places: dict[str, list[tuple[int, float, float]]] = {}
+    for n, words in missing.items():
+        for w in words:
+            text, x, y = key(w)
+            places.setdefault(text, []).append((n, x, y))
+    out = set()
+    for n, words in missing.items():
+        for i, w in enumerate(words):
+            text, x, y = key(w)
+            if any(m != n and abs(mx - x) <= RUNNING and abs(my - y) <= RUNNING
+                   for m, mx, my in places[text]):
+                out.add((n, i))
+    return out
+
+
+def _grown(box: BBox, share: float) -> BBox:
+    pad = share * (box[3] - box[1])
+    return (box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad)
+
+
+def _run(ink, length: int, op, step: int):
+    """`op` (ImageChops.darker or lighter) of `ink` and its copies shifted by `step` x 0 ..
+    length-1 pixels along x, by doubling: a min over a window ahead (step -1) or a max over a
+    window behind (step 1). The image carries a blank border, so the wrap-around of
+    ImageChops.offset brings in nothing."""
+    from PIL import ImageChops
+
+    out, k = ink, 1
+    while 2 * k <= length:
+        out = op(out, ImageChops.offset(out, step * k, 0))
+        k *= 2
+    return op(out, ImageChops.offset(out, step * (length - k), 0)) if k < length else out
+
+
+def _runs(ink, length: int):
+    """The pixels of `ink` (L: 255 is ink) in a run of `length` or more along x."""
+    from PIL import ImageChops
+
+    return _run(_run(ink, length, ImageChops.darker, -1), length, ImageChops.lighter, 1)
+
+
+def _layer(page: pdfium.PdfPage) -> tuple[list[BBox], Counter[str]]:
+    """The boxes of the page's text layer, as pdfium joins its characters into runs on a line
+    (top-left points, grown by MASK_PAD), and the words of its text, counted. Invisible and
+    white text are in both: a word no reader sees is no missing word."""
+    textpage = page.get_textpage()
+    try:
+        boxes = [_grown(to_top_left(page, textpage.get_rect(i)), MASK_PAD)
+                 for i in range(textpage.count_rects())]
+        return boxes, Counter(_tokens(textpage.get_text_range()))
+    finally:
+        textpage.close()
+
+
+def _render(page: pdfium.PdfPage, scale: float, boxes: Sequence[BBox]):
+    """The page rendered at `scale` in grey, with `boxes` (top-left points) painted white."""
+    from PIL import ImageDraw
+
+    bitmap = page.render(scale=scale)
+    try:
+        image = bitmap.to_pil().convert("L")
+    finally:
+        bitmap.close()
+    draw = ImageDraw.Draw(image)
+    for b in boxes:
+        draw.rectangle((b[0] * scale, b[1] * scale, b[2] * scale, b[3] * scale), fill=255)
+    return image
+
+
+def _ink(page: pdfium.PdfPage, boxes: Sequence[BBox]) -> tuple[int, BBox | None]:
+    """The pixels of the page at 72 dpi, outside `boxes`, of ink that could be a word, and their
+    bounding box (top-left points, grown by RULE): rules and filled boxes taken out (ink in a
+    run of RULE points or more, across or down), the rest smeared by SMEAR points along x so a
+    word's letters join, and only what then runs WORD points or more along x kept: a lone
+    glyph, a checkmark or an icon is no word. PIL only."""
+    from PIL import Image, ImageChops, ImageOps
+
+    grey = _render(page, 1.0, boxes)
+    ink = ImageOps.expand(grey.point(lambda v: 255 if v < DARK else 0), border=RULE + WORD,
+                          fill=0)
+    turn = Image.Transpose.TRANSPOSE
+    across, down = _runs(ink, RULE), _runs(ink.transpose(turn), RULE).transpose(turn)
+    ink = ImageChops.subtract(ink, ImageChops.lighter(across, down))
+    words = _runs(_run(ink, SMEAR + 1, ImageChops.lighter, 1), WORD)
+    found, pad = words.getbbox(), RULE + WORD
+    if found is None:
+        return 0, None
+    return words.histogram()[255], (max(0.0, found[0] - pad - RULE), max(0.0, found[1] - pad - RULE),
+                                    min(grey.width, found[2] - pad + RULE),
+                                    min(grey.height, found[3] - pad + RULE))
+
+
+def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, lock,
+                 covers: Callable[[Node], bool] = lambda figure: False,
+                 skip: frozenset[int] | set[int] = frozenset(), enabled: bool = True
+                 ) -> MissingReport:
+    """Flag the words printed on a BORN_DIGITAL page that its transcript lacks: "words-missing"
+    (above) with the boxes of the missing words. Runs after the alt text exists (pipeline.finish),
+    so a figure counts as covered only when `covers` says so (the pipeline passes
+    analyze.page_integrity.covers_words: its alt describes it, or a finding already sends a
+    reviewer to it). Pages in `skip` (the ones reflow OCR'd: their unread words are
+    "ocr-words-omitted") and pages without transcript text ("empty-transcript" is theirs) are
+    not assessed.
+
+    The words compared: on a page the preflight witnessed (trust.witnessed), the witness's
+    words outside the text layer's runs and the covering figures; on another page, OCR of the
+    ink the layer's runs and the covering figures leave, in this process and only when ink
+    other than rules is left (`_ink`, MIN_INK). Those words are counted against the
+    transcript's words beyond the layer's own, one occurrence each: one surviving "100" covers
+    one missing "100", not three. A word another page misses at the same place is a running
+    mark (`_running`), not reported. `lock` is the pdfium lock, held while this reads the
+    working copy and released while Tesseract reads. Running again replaces this pass's
+    facts."""
+    report = MissingReport()
+    for info in doc.pages:
+        info.facts = [f for f in info.facts if f.code != FACT_MISSING]
+    said: dict[int, Counter[str]] = {}
+    covered: dict[int, list[BBox]] = {}
+    for node in doc.root.walk():
+        if node.page is None:
+            continue
+        if node.role == Role.FIGURE and node.bbox is not None and covers(node):
+            covered.setdefault(node.page, []).append(node.bbox)
+        if node.role not in (Role.ARTIFACT, Role.TR) and node.text and node.text.strip():
+            said.setdefault(node.page, Counter()).update(_tokens(node.text))
+    numbers = [p.number for p in doc.pages if p.kind is PageKind.BORN_DIGITAL
+               and p.number in said and p.number not in skip]
+    if not numbers:
+        return report
+    lang = str(doc.meta.get("lang") or "")
+    langs = witness.languages(lang)
+    why = ("OCR is off (--ocr none)" if not enabled else
+           "Tesseract is not installed" if not witness.available() else
+           f"no OCR model here for the document's language ({lang})" if langs is None else "")
+    if why:
+        report.unavailable = dict.fromkeys(numbers, why)
+        return report
+    witnessed = trust.witnessed if trust is not None else {}
+    layer: dict[int, tuple[list[BBox], Counter[str]]] = {}
+    images = {}
+    missing: dict[int, list[witness.WitnessWord]] = {}
+    with lock:
+        pdf = pdfium.PdfDocument(working)
+        try:
+            for n in numbers:
+                page = pdf[n - 1]
+                try:
+                    boxes, drawn = _layer(page)
+                    layer[n] = boxes, drawn
+                    masked = boxes + covered.get(n, [])
+                    if n in witnessed:
+                        continue
+                    ink, area = _ink(page, masked)
+                    if ink >= MIN_INK and area is not None:   # read only around that ink
+                        s = witness.SCALE
+                        images[n] = area, _render(page, s, masked).crop(
+                            tuple(round(v * s) for v in area))
+                finally:
+                    page.close()
+        finally:
+            pdf.close()
+    for n in numbers:
+        boxes, drawn = layer[n]
+        if n in witnessed:
+            read = [w for w in witnessed[n] if not any(geometry.intersects(w.box, b) for b in boxes)]
+        elif n in images:
+            (x, y, _, _), image = images[n]
+            try:
+                read = [witness.WitnessWord(w.text, (round(w.box[0] + x, 2), round(w.box[1] + y, 2),
+                                                     round(w.box[2] + x, 2), round(w.box[3] + y, 2)),
+                                            w.conf)
+                        for w in witness.read_image(image, langs, sparse=True)]
+            except Exception as error:  # noqa: BLE001 - an unread page is unassessed, never fatal
+                report.unavailable[n] = f"OCR failed: {type(error).__name__}: {error}"
+                continue
+        else:
+            read = []
+        report.assessed.append(n)
+        if covered.get(n):
+            report.figures[n] = len(covered[n])
+        pool = said[n] - drawn   # what the transcript holds beyond the layer's own words
+        missing[n] = []
+        for w in sorted(read, key=lambda w: (w.box[1], w.box[0])):
+            if w.conf < MISSING_CONF or not _word(w.text):
+                continue
+            if any(geometry.centre_in(w.box, f) for f in covered.get(n, ())):
+                continue
+            lost = False
+            for t in _tokens(w.text):
+                if pool[t] > 0:
+                    pool[t] -= 1
+                else:
+                    lost = True
+            if lost:
+                missing[n].append(w)
+    running = _running(missing)
+    by_number = {p.number: p for p in doc.pages}
+    for n, words in missing.items():
+        lost = [w for i, w in enumerate(words) if (n, i) not in running]
+        if not lost:
+            continue
+        gap = sorted(w.box[3] - w.box[1] for w in lost)[len(lost) // 2]
+        crops = geometry.group_boxes([w.box for w in lost], gap)
+        data: dict[str, object] = {"count": len(lost), "words": [w.text for w in lost[:10]],
+                                   "region_boxes": [v for b in crops for v in b]}
+        if report.figures.get(n):
+            data["figures_covered"] = report.figures[n]
+        by_number[n].facts.append(Fact(FACT_MISSING, Source.OCR,
+                                       f"{len(lost)} word(s) printed on the page are not in "
+                                       "the transcript; see the original page", data))
+    return report

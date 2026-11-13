@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from reflow.extract.pagecontent import PageReader
     from reflow.extract.tags import TagPage, Walked
     from reflow.ingest.font_map import Repair
-    from reflow.ingest.text_trust import TrustReport
+    from reflow.ingest.text_trust import MissingReport, TrustReport
     from reflow.render.pages import PageImages
 
 # on_progress(stage, done, total); total is None when unknown.
@@ -525,6 +525,7 @@ class RunState:
     parse: threading.Thread | None = None       # analyze.prefetch: the pages they ask the reader for
     page_images: PageImages | None = None       # output.start_page_images; publish collects them
     pages_carried: bool = False                 # saved.Reuse.restore: the stage holds the previous output's page images
+    missing: MissingReport | None = None        # ingest.text_trust.flag_missing; saved.Reuse.close reads its failed pages
 
 
 @dataclass(frozen=True)

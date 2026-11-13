@@ -315,7 +315,9 @@ class Reuse:
                 self.identity, model=None, render=None,
                 unprovable=(f"OCR failed on pages {sorted(model.facts.ocr.failed)}",))
             return
-        if run.trust is not None and (lost := text_trust.failed(run.trust)):   # likewise the witness
+        lost = sorted({n for report in (run.trust, run.state.missing) if report is not None
+                       for n in text_trust.failed(report)})
+        if lost:   # likewise the witness, and flag_missing's OCR
             self.identity = dataclasses.replace(
                 self.identity, model=None, render=None,
                 unprovable=(f"the text witness failed on pages {lost}",))
