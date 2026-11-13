@@ -72,9 +72,10 @@ the change): `tounicode-missing`, `outlines`, `rasterized`, `shuffled-objects`, 
 `tags-wrong` and `all-artifact` on every base they apply to. A cell the kind can damage that is
 not enforced must say why: the kind's `unenforced` holds the reason, the scorecard prints it
 under "Cells that are not enforced, and why", and the session fails on a cell that has neither.
-Three remain, and each needs a converter change: `tounicode-pua` on every base,
-`broken-ligature` on scan and `text-in-annotation` on fw9. A clean control must be preserved:
-a false alarm on one fails pytest, here and in the defect injection.
+#342 enforced the last three, each with a converter change: `tounicode-pua` on every base,
+`broken-ligature` on scan and `text-in-annotation` on fw9 (the notes below say how). Every kind
+is now enforced on every base it can damage. A clean control must be preserved: a false alarm
+on one fails pytest, here and in the defect injection.
 
 ## Bases
 
@@ -99,6 +100,22 @@ a false alarm on one fails pytest, here and in the defect injection.
   letter that appears in one word of the page (i9's g, j, M and z; capitals on fw9) keeps its
   shifted reading, and the `font-map` fact lists it as undecided. arxiv's fi ligature reads as two
   letters, which a one-letter swap can't decide.
+- `tounicode-pua` reads the font into the Private Use Area, so the layer has no letters at all.
+  On a born-digital page each private-use character counts as a unicode error of its block
+  (`reflow.extract.text`, outside the symbol fonts that draw bullets from the PUA), the witness
+  disputes the lines (a private-use character stands for a letter in `text_trust.compare`), and
+  the font repair decides a private-use reading like an unknown letter, so the codes with enough
+  votes decode and the rest keep raising `unicode-errors`. The scan base's layer is read again
+  instead (`ingest.ocr` unreadable-text: no letter is left in it), so there `ocr-page` is the
+  fact that catches it, and the kind expects either. Its target, `repaired(unicode-errors)`, is
+  not met on any base, for the reasons `tounicode-shifted` gives, and because a digit is never
+  decided.
+- `broken-ligature` on scan: the page shows two plain f's, too few to learn the font's usual
+  "f" from (`_wide_f` learns it from four or more), so the ligature glyph is measured against
+  the width the font declares for its "f" (`/Widths`, or the standard 14 fonts' metrics:
+  `GlyphNames.f_width`), with a wider margin (an upright f's hook can overhang its advance by a
+  quarter; a fi is two thirds wider) and never for an italic. The scan's layer is invisible text
+  reflow kept, so the ligature check now runs on every page but those reflow's own OCR wrote.
 - `outlines` uses `gs -dNoOutputFonts`, which drops the tag tree too, so it is a compound kind:
   outlines and no tags.
 - `shuffled-objects` moves only runs of three or more adjacent text objects that each set the text
@@ -108,8 +125,11 @@ a false alarm on one fails pytest, here and in the defect injection.
   stamp annotation's appearance instead of the page, so the page looks the same and no text
   reader sees those words. It expects `words-missing`, which `text_trust.flag_missing` (#310)
   raises over words OCR reads in ink the text layer does not draw. The scan base has no visible
-  text object to move. Words no reader can see (`white-text`, `tiny-text`, `hidden-text`) are
-  no loss: they stay `same`, and raise no `words-missing`.
+  text object to move. On fw9 the object moved is the title "Form W-9": OCR reads the large
+  "W-9" as one token of two characters, which the word rule (three letters or digits) would not
+  report, and the small "Form" too poorly to count, so a short token set tall (14 pt of box,
+  `text_trust._tall`) is a word too. Words no reader can see (`white-text`, `tiny-text`,
+  `hidden-text`) are no loss: they stay `same`, and raise no `words-missing`.
 - `tiny-text` and `forms-flattened` declare their pixels changed: a 0.5 pt line is within the
   render comparison's slack, and `qpdf --generate-appearances` redraws the fields.
 - `forms-flattened` expects `form-flattened`. Flattening takes the field names and values out of
@@ -151,9 +171,9 @@ already has one.
 | `clean` | control | ok | ok | ok | ok | ok | ok |
 | `tounicode-missing` | same | n/a | n/a | n/a | n/a | **ok** | **ok** |
 | `tounicode-shifted` | flagged(font-map) → repaired(font-map) | **caught** | **caught** | **caught** | **caught** | **caught** | **caught** |
-| `tounicode-pua` | flagged(unicode-errors) → repaired(unicode-errors) | LOSS | LOSS | LOSS | LOSS | LOSS | LOSS |
+| `tounicode-pua` | flagged(unicode-errors or ocr-page) → repaired(unicode-errors) | **caught** | **caught** | **caught** | **caught** | **caught** | **caught** |
 | `dropped-spaces` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
-| `broken-ligature` | flagged(dropped-ligature) → repaired(dropped-ligature) | **caught** | n/a | LOSS | n/a | n/a | n/a |
+| `broken-ligature` | flagged(dropped-ligature) → repaired(dropped-ligature) | **caught** | n/a | **caught** | n/a | n/a | n/a |
 | `outlines` | flagged(ocr-page) → repaired(ocr-page) | **caught** | **ok** | **caught** | **caught** | **caught** | **caught** |
 | `rasterized` | flagged(ocr-page) → repaired(ocr-page) | **ok** | **ok** | **ok** | **caught** | **caught** | **caught** |
 | `one-glyph-per-tj` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
@@ -164,7 +184,7 @@ already has one.
 | `tiny-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `hidden-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
 | `doubled-text` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
-| `text-in-annotation` | flagged(words-missing) | **caught** | **caught** | n/a | LOSS | **caught** | **caught** |
+| `text-in-annotation` | flagged(words-missing) | **caught** | **caught** | n/a | **caught** | **caught** | **caught** |
 | `tags-deleted` | same | n/a | **ok** | n/a | **ok** | n/a | **ok** |
 | `tags-wrong` | same | n/a | **ok** | n/a | **ok** | n/a | **ok** |
 | `all-artifact` | same | **ok** | **ok** | **ok** | **ok** | **ok** | **ok** |
@@ -176,9 +196,9 @@ already has one.
 | `clean` | 6 |  |  |  |  |  |  | 6/6 |
 | `tounicode-missing` | 2 |  |  |  |  | 4 |  | 2/2 |
 | `tounicode-shifted` |  | 6 |  |  |  |  |  | 6/6 |
-| `tounicode-pua` |  |  | 6 |  |  |  |  | 0/6 |
+| `tounicode-pua` |  | 6 |  |  |  |  |  | 6/6 |
 | `dropped-spaces` | 6 |  |  |  |  |  |  | 6/6 |
-| `broken-ligature` |  | 1 | 1 |  |  | 4 |  | 1/2 |
+| `broken-ligature` |  | 2 |  |  |  | 4 |  | 2/2 |
 | `outlines` | 1 | 5 |  |  |  |  |  | 6/6 |
 | `rasterized` | 3 | 3 |  |  |  |  |  | 6/6 |
 | `one-glyph-per-tj` | 6 |  |  |  |  |  |  | 6/6 |
@@ -189,25 +209,14 @@ already has one.
 | `tiny-text` | 6 |  |  |  |  |  |  | 6/6 |
 | `hidden-text` | 6 |  |  |  |  |  |  | 6/6 |
 | `doubled-text` | 6 |  |  |  |  |  |  | 6/6 |
-| `text-in-annotation` |  | 4 | 1 |  |  | 1 |  | 4/5 |
+| `text-in-annotation` |  | 5 |  |  |  | 1 |  | 5/5 |
 | `tags-deleted` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `tags-wrong` | 3 |  |  |  |  | 3 |  | 3/3 |
 | `all-artifact` | 6 |  |  |  |  |  |  | 6/6 |
 | `wrong-lang` | 6 |  |  |  |  |  |  | 6/6 |
 | `forms-flattened` |  | 2 |  |  |  | 4 |  | 2/2 |
 
-Run 2026-11-12T17:30:42 to 2026-11-12T17:36:54, seed 305, reflow 600c46878fd6aff16ad0570ca9df0e59b9d27add; pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
-
-Why each cell that is not ok or n/a scored as it did:
-
-- `tounicode-pua` on prose: silent loss. unicode-errors not raised; page 1 text: 59 words lost (a after and as brief check clear does); first change at word 4: 'annual office report the staff filed five official' became 'annual office report second section'
-- `tounicode-pua` on tagged: silent loss. unicode-errors not raised; page 1 text: 7 words lost (a chapter first one paragraph paragraph that); first change at word 1: 'chapter one first paragraph a' became '(end)'
-- `tounicode-pua` on scan: silent loss. unicode-errors not raised; page 1 text: 6 words lost (clerk filed of office the the), 3 words added (clerkfiled offce ofthe); first change at word 3: 'scanned letter of the county office the' became 'scanned letter ofthe county offce clerk…
-- `broken-ligature` on scan: silent loss. dropped-ligature not raised; page 1 text: 2 words lost (filed office), 2 words added (fled offce); first change at word 6: 'of the county office the clerk filed the' became 'of the county offce the clerk fled the'
-- `tounicode-pua` on fw9: silent loss. unicode-errors not raised; page 1 text: 820 words lost (1 1 1 1 10231x 1065 2 2); first change at word 37: 'contents w 9 form rev march 2024 department' became 'contents w 9 request for taxpayer identification number'; page 1 links: 2 beca…
-- `text-in-annotation` on fw9: silent loss. words-missing not raised; page 1 text: 3 words lost (9 form w); first change at word 35: 'from the contents w 9 form rev march' became 'from the contents rev march 2024 department of'
-- `tounicode-pua` on arxiv-p1-2: silent loss. unicode-errors not raised; page 1 text: 371 words lost (2 2014 2014 2017 28 3 31st 4); first change at word 1: 'provided proper attribution is provided' became 'attention is all you need'; page 1 links: 10 became 8; first change at 2: 'lli…
-- `tounicode-pua` on i9: silent loss. unicode-errors not raised; page 1 text: 325 words lost (1 1 2 2 3 3 4 9), 1 words added (n); first change at word 98: 'anti discrimination notice all employees can choose which' became 'anti discrimination notice section 1 section 2 sectio…
+Run 2026-11-12T20:37:54 to 2026-11-12T20:48:07, seed 305, reflow f283d42cb47def4426cc69c9050aee1a98f6841f (src edited); pikepdf 10.17.0 (qpdf 12.4.2), pypdfium2 5.14.0, pdfplumber 0.11.10, qpdf version 12.4.2, Ghostscript 10.08.0, OCR OcrmypdfRunner. The input hashes are in run.json.
 
 Unsupported preconditions:
 
@@ -233,12 +242,6 @@ Unsupported preconditions:
 - `forms-flattened` on arxiv-p1-2: the document has no form fields
 - `broken-ligature` on i9: page 1 shows no fi or fl in a standard Helvetica or Times font
 - `shuffled-objects` on i9: no run of three text objects that can be moved without changing what they draw
-
-Cells that are not enforced, and why:
-
-- `tounicode-pua` on prose (LOSS), tagged (LOSS), scan (LOSS), fw9 (LOSS), arxiv-p1-2 (LOSS), i9 (LOSS): the font reads as Private Use Area characters, not letters. The font repair (#309) only decides a code by swapping one letter's reading for another's, so it has nothing to vote on, and the page's words leave the transcript with no unicode-errors fact. Needs a converter change (a follow-up to #309).
-- `broken-ligature` on scan (LOSS): the page shows two plain f's, and the width check that finds a dropped ligature (`_wide_f` in reflow.extract.text) learns a font's usual f from four or more, so it measures nothing on this page. Needs a converter change.
-- `text-in-annotation` on fw9 (LOSS): the text object it moves draws the title "Form W-9". "W" and "9" are shorter than any word the words-missing rule reports (three letters or digits, or a two-digit number: `_word` in reflow.ingest.text_trust), and "Form" is not reported either, so nothing flags the page. Needs a converter change.
 
 ### Real files by the tool that made them
 
@@ -421,7 +424,7 @@ already carried.
 | `drop-paragraph` | irs-w4-2026 | 1 | dropped 'For Privacy Act and Paperwork Reduction Act Notice, see pag…' | `min_recall#0`, `contains_in_order#10`, `contains_in_order#11` | none |
 | `drop-paragraph` | cdc-antibiotics-trifold | 1 | dropped 'Talk with your doctor if you have any questions about your …' | `min_recall#0`, `contains_in_order#6` | none |
 
-Run 2026-11-12T17:36:54 to 2026-11-12T17:36:57, seed 306, reflow 600c46878fd6aff16ad0570ca9df0e59b9d27add. Each document's source and PDF hash are in defects.json.
+Run 2026-11-12T20:48:07 to 2026-11-12T20:48:10, seed 306, reflow f283d42cb47def4426cc69c9050aee1a98f6841f (src edited). Each document's source and PDF hash are in defects.json.
 
 The conversions the cells read: cdc-antibiotics-trifold, fw9, irs-w4-2026, resnet, uscis-i9 from the page-check cache. A cache entry is keyed by the converter source by content, the tool versions and the PDF, so each one is what the source that ran makes of the PDF: current, in the sense of `bun run docs:check`.
 <!-- end of defects -->
