@@ -459,7 +459,12 @@ class NodeRenderer:
                 span = "".join(f" {attribute(k, int(c.attrs[k]))}" for k in ("colspan", "rowspan")
                                if c.attrs.get(k))
                 tag = "th" if c.role == Role.TH else "td"
-                scope = f" {attribute('scope', c.attrs.get('scope', 'col'))}" if tag == "th" else ""
+                # A tagged /Scope /Both is a header of its row and its column, which the HTML
+                # attribute cannot say (row, col, rowgroup, colgroup): with none, a browser
+                # infers the role from the cell's place, so neither axis is lost.
+                scope_value = c.attrs.get("scope", "col")
+                scope = (f" {attribute('scope', scope_value)}"
+                         if tag == "th" and scope_value != "both" else "")
                 cell_id = f" {attribute('id', c.attrs['id'])}" if c.attrs.get("id") else ""
                 headers = (f" {attribute('headers', ' '.join(c.attrs['headers']))}"
                            if c.attrs.get("headers") else "")
