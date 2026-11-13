@@ -837,13 +837,20 @@ def test_a_replacement_leader_is_not_a_unicode_error():
     assert _errors_of("Housing ���� 1�2") == 1
 
 
-def test_a_private_use_reading_counts_as_a_unicode_error_outside_a_symbol_font():
+def test_a_private_use_reading_in_a_word_counts_as_a_unicode_error_outside_an_icon_font():
     # A /ToUnicode into the Private Use Area maps the text font's letters to nothing (#342).
     assert _errors_of(" W-9") == 4
     assert _errors_of("", flagged=(0,)) == 4   # flagged once, not twice
-    # Symbol and Wingdings draw their bullets from it: a picture, not a lost letter.
-    assert _errors_of("", font="ABCDEF+Symbol") == 0
-    assert _errors_of("", font="Wingdings-Regular") == 0
+    assert _errors_of("a") == 1                                  # a letter beside it
+    # A lone private-use glyph between words is an icon or a bullet, whatever its font.
+    assert _errors_of("Click  to save") == 0
+    assert _errors_of(" First item") == 0
+    # Symbol, Wingdings and the icon fonts draw pictures from it by design.
+    assert _errors_of("", font="ABCDEF+Symbol") == 0
+    assert _errors_of("", font="Wingdings-Regular") == 0
+    assert _errors_of("", font="MaterialSymbolsOutlined") == 0
+    assert _errors_of("", font="FontAwesome6Free-Solid") == 0
+    assert _errors_of("") == 2                             # the same in Arial
 
 
 def test_a_flagged_replacement_character_counts_once():
