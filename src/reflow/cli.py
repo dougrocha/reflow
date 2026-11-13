@@ -32,9 +32,9 @@ from reflow.ingest.ocr import OcrUnavailable
 from reflow.ingest.pages import ingest
 from reflow.model import Document
 from reflow.names import PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON
-from reflow.prepare import RestrictedPdf
+from reflow.prepare import RestrictedPdf, SourceUnreadable
 from reflow.render.pagenames import page_count_text
-from reflow.run import FLAG, Options
+from reflow.run import FLAG, Options, OptionsError
 from reflow.steps import STEPS
 
 app = typer.Typer(no_args_is_help=True, help="Turn PDFs into accessible HTML.")
@@ -76,18 +76,24 @@ PasswordOpt = Annotated[str, typer.Option(
          "An explicit value is visible in the process list.")]
 
 
+def _unreadable(pdf: Path, error: BaseException | None) -> typer.Exit:
+    """The message and exit code for the error of opening `pdf`: 2 for a password it needs, 1
+    for a file that is not a PDF or cannot be repaired."""
+    if isinstance(error, pikepdf.PasswordError):
+        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
+        return typer.Exit(2)
+    err.print(f"[red]Could not open {pdf}: {error}[/red]")
+    return typer.Exit(1)
+
+
 @contextmanager
 def _pdf_errors(pdf: Path) -> Iterator[None]:
-    """Turn the errors of opening `pdf` into a message and an exit code: 2 for a password it
-    needs, 1 for a file that is not a PDF or cannot be repaired."""
+    """Turn the errors of opening `pdf` into a message and an exit code (`_unreadable`). Wrap
+    only the step that opens the file: a PDF library error later in a run is a bug."""
     try:
         yield
-    except pikepdf.PasswordError:
-        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
-        raise typer.Exit(2)
-    except pikepdf.PdfError as e:
-        err.print(f"[red]Could not open {pdf}: {e}[/red]")
-        raise typer.Exit(1)
+    except (pikepdf.PasswordError, pikepdf.PdfError) as e:
+        raise _unreadable(pdf, e) from None
 
 
 class JsonProgress:
@@ -354,25 +360,27 @@ def convert(
     **options,
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
-    with _pdf_errors(pdf):
-        try:
-            with Progress(console=err, transient=True) as progress, budget.lease() as lease:
-                jobs = lease.pool(jobs)   # within the machine's worker budget
-                tasks: dict[str, int] = {}
+    try:
+        with Progress(console=err, transient=True) as progress, budget.lease() as lease:
+            jobs = lease.pool(jobs)   # within the machine's worker budget
+            tasks: dict[str, int] = {}
 
-                def update(stage: str, done: int, total: int | None) -> None:
-                    if stage not in tasks:
-                        tasks[stage] = progress.add_task(stage, total=total)
-                    progress.update(tasks[stage], completed=done, total=total)
+            def update(stage: str, done: int, total: int | None) -> None:
+                if stage not in tasks:
+                    tasks[stage] = progress.add_task(stage, total=total)
+                progress.update(tasks[stage], completed=done, total=total)
 
-                summary = run_convert(pdf, output, password=password, jobs=jobs, on_progress=update,
-                                      **_convert_options(options))
-        except RestrictedPdf as e:
-            err.print(f"[red]{e}[/red]")
-            raise typer.Exit(3)
-        except (ProviderUnavailable, OcrUnavailable, ValueError) as e:
-            err.print(f"[red]{e}[/red]")
-            raise typer.Exit(2)
+            summary = run_convert(pdf, output, password=password, jobs=jobs, on_progress=update,
+                                  **_convert_options(options))
+    except SourceUnreadable as e:
+        raise _unreadable(pdf, e.__cause__) from None
+    except RestrictedPdf as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(3)
+    except (ProviderUnavailable, OcrUnavailable, OptionsError) as e:   # what the caller asked for
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(2)
+    # Anything else is a bug in the run: it surfaces with its traceback and a non-zero exit.
     report(summary, output, Console(), err)
 
 
@@ -544,6 +552,8 @@ def convert_many_cmd(
             say(progress_lines.OK, str(r.out_dir), _ok_detail(r.summary))
         else:
             say(progress_lines.FAILED, str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
+            with lock:   # stderr: stdout holds only the protocol lines
+                print(r.traceback_text, file=sys.stderr, end="", flush=True)
 
     with budget.lease() as lease:   # the shared pool, within the machine's worker budget
         results = convert_many(docs, jobs=lease.pool(jobs), max_docs=max_docs,

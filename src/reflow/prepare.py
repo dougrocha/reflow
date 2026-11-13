@@ -9,6 +9,7 @@ import time
 from functools import partial
 from pathlib import Path
 
+import pikepdf
 import pypdfium2 as pdfium
 
 from reflow.identity import file_sha256
@@ -22,11 +23,17 @@ from reflow.model import Document, Fact, Source
 from reflow.names import ORIGINAL_PDF, WORKING_PDF
 from reflow.run import Options, Progress, Run, Workers
 
-__all__ = ["RestrictedPdf", "prepare"]
+__all__ = ["RestrictedPdf", "SourceUnreadable", "prepare"]
 
 
 class RestrictedPdf(PermissionError):
     """The owner forbids text extraction and allow_restricted is off. CLI → exit 3."""
+
+
+class SourceUnreadable(Exception):
+    """Opening the source PDF failed: `__cause__` is the pikepdf.PasswordError (it needs a
+    password) or the pikepdf.PdfError (not a PDF, or too damaged to repair). CLI → exit 2 or 1.
+    A pikepdf error from any later step is a bug in the run, not a bad file."""
 
 
 def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
@@ -78,12 +85,15 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     read = partial(read_source, pdf, working, options.password,
                    on_page=lambda d, n: report("Reading pages", d, n),
                    executor=workers.pool, jobs=workers.jobs, lock=workers.pdfium)
-    if root is None:
-        doc = read()
-    else:
-        doc, hit = stagecache.cached_ingest(root, pdf, working, read)
-        if hit:
-            report("Reading pages", len(doc.pages), len(doc.pages))
+    try:
+        if root is None:
+            doc = read()
+        else:
+            doc, hit = stagecache.cached_ingest(root, pdf, working, read)
+            if hit:
+                report("Reading pages", len(doc.pages), len(doc.pages))
+    except (pikepdf.PasswordError, pikepdf.PdfError) as e:
+        raise SourceUnreadable(str(e)) from e
 
     action = restricted_action(bool(doc.meta.get("allows_extract", True)),
                                options.allow_restricted)

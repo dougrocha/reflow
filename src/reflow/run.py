@@ -115,6 +115,13 @@ def option(default: Any, *, help: str, render: bool = False, pair: bool = False,
                  **kwargs)
 
 
+class OptionsError(ValueError):
+    """An option is bad: an unknown name, a value out of range, a combination that cannot run, or
+    an output folder that is not a conversion's. The command line reports it as exit 2. Any other
+    ValueError is a bug in the run, not in what the caller asked for. It is a ValueError, so
+    callers that catch that keep working."""
+
+
 @dataclass(frozen=True)
 class Options:
     """Every keyword `convert` accepts about the document. Validated here, once; nowhere else.
@@ -124,7 +131,7 @@ class Options:
     (reflow.saved); an unmarked field is a model option, the safe side: changing it builds the
     model again. A field with `compare=False` is in neither key nor the options record.
     `jobs`, `executor` and `on_progress` are not options: they describe the run (Workers)."""
-    password: str = ""   # reflow.cli reads it from REFLOW_PDF_PASSWORD or a prompt
+    password: str = field(default="", repr=False)   # from REFLOW_PDF_PASSWORD or a prompt (reflow.cli); never in a repr
     page_images: bool = option(
         True,
         help='Render page images for "view original".',
@@ -391,72 +398,75 @@ class Options:
 
     def __post_init__(self) -> None:
         if self.alt_text not in ALT_TEXT_PROVIDERS:
-            raise ValueError(f"unknown alt-text provider: {self.alt_text!r} "
+            raise OptionsError(f"unknown alt-text provider: {self.alt_text!r} "
                              f"(use {', '.join(ALT_TEXT_PROVIDERS)})")
         if self.alt_text_model is not None and not self.alt_text_model.strip():
-            raise ValueError("alt_text_model must not be blank")
+            raise OptionsError("alt_text_model must not be blank")
         if self.alt_text_model is not None and self.alt_text == "none":
-            raise ValueError("--alt-text-model needs --alt-text local, ollama or anthropic")
+            raise OptionsError("--alt-text-model needs --alt-text local, ollama or anthropic")
         if self.decisions is not None:
             path = Path(self.decisions)
             if path.exists() and not path.is_file():
-                raise ValueError(f"the decisions path {path} is not a file")
+                raise OptionsError(f"the decisions path {path} is not a file")
             object.__setattr__(self, "decisions", path)
         if self.assist not in ("none", "local"):
-            raise ValueError(f"unknown assist provider: {self.assist!r} (use none or local)")
+            raise OptionsError(f"unknown assist provider: {self.assist!r} (use none or local)")
         if self.assist_labels_max_calls < 0:
-            raise ValueError("assist_labels_max_calls must be >= 0")
+            raise OptionsError("assist_labels_max_calls must be >= 0")
         if self.assist_provider not in ASSIST_PROVIDERS:
-            raise ValueError(f"unknown assist provider: {self.assist_provider!r} "
+            raise OptionsError(f"unknown assist provider: {self.assist_provider!r} "
                              f"(use {' or '.join(ASSIST_PROVIDERS)})")
         if self.assist_model is not None and not self.assist_model.strip():
-            raise ValueError("assist_model must not be blank")
+            raise OptionsError("assist_model must not be blank")
         if self.assist_structure_max_calls < 0:
-            raise ValueError("assist_structure_max_calls must be >= 0")
+            raise OptionsError("assist_structure_max_calls must be >= 0")
         if self.assist_scan_fields_max_calls < 0:
-            raise ValueError("assist_scan_fields_max_calls must be >= 0")
+            raise OptionsError("assist_scan_fields_max_calls must be >= 0")
         if self.assist_page_vision_max_pages < 0:
-            raise ValueError("assist_page_vision_max_pages must be >= 0")
+            raise OptionsError("assist_page_vision_max_pages must be >= 0")
         if not self.assist_page_vision_model.strip():
-            raise ValueError("assist_page_vision_model must not be blank")
+            raise OptionsError("assist_page_vision_model must not be blank")
         if self.assist_form_repair_max_calls < 0:
-            raise ValueError("assist_form_repair_max_calls must be >= 0")
+            raise OptionsError("assist_form_repair_max_calls must be >= 0")
         if not self.assist_form_repair_model.strip():
-            raise ValueError("assist_form_repair_model must not be blank")
+            raise OptionsError("assist_form_repair_model must not be blank")
         if self.engine not in ENGINES:
-            raise ValueError(f"unknown engine: {self.engine!r} (use {', '.join(ENGINES)})")
+            raise OptionsError(f"unknown engine: {self.engine!r} (use {', '.join(ENGINES)})")
         if self.detect_scan_fields and not self.engine_info.has_lines:
-            raise ValueError("--scan-fields and --assist-scan-fields need page text and "
+            raise OptionsError("--scan-fields and --assist-scan-fields need page text and "
                              f"lines, which --engine {self.engine} does not produce; use "
                              "heuristic or hybrid.")
         if not self.direct_model.strip():
-            raise ValueError("direct_model must not be blank")
+            raise OptionsError("direct_model must not be blank")
         if self.direct_prompt not in DIRECT_PROMPTS:
-            raise ValueError(f"unknown direct prompt: {self.direct_prompt!r} "
+            raise OptionsError(f"unknown direct prompt: {self.direct_prompt!r} "
                              f"(use {', '.join(DIRECT_PROMPTS)})")
         if self.direct_max_dollars < 0:
-            raise ValueError("direct_max_dollars must be >= 0")
+            raise OptionsError("direct_max_dollars must be >= 0")
         if provider_of(self.polish_model) != "anthropic":
-            raise ValueError("--polish-model must be a Claude model (claude-haiku-5-5, ...)")
+            raise OptionsError("--polish-model must be a Claude model (claude-haiku-5-5, ...)")
         if self.polish_max_dollars < 0:
-            raise ValueError("polish_max_dollars must be >= 0")
+            raise OptionsError("polish_max_dollars must be >= 0")
         if self.polish and self.engine == "direct":
-            raise ValueError("--polish edits the nodes reflow's rules make; --engine direct has "
+            raise OptionsError("--polish edits the nodes reflow's rules make; --engine direct has "
                              "a model write them")
         if self.direct_jobs < 1:
-            raise ValueError("direct_jobs must be >= 1")
+            raise OptionsError("direct_jobs must be >= 1")
         if self.device not in DEVICES:
-            raise ValueError(f"unknown device: {self.device!r} (use {', '.join(DEVICES)})")
+            raise OptionsError(f"unknown device: {self.device!r} (use {', '.join(DEVICES)})")
         if self.ocr not in OCR_MODES:
-            raise ValueError(f"unknown OCR mode: {self.ocr!r} (use {', '.join(OCR_MODES)})")
+            raise OptionsError(f"unknown OCR mode: {self.ocr!r} (use {', '.join(OCR_MODES)})")
         widths = tuple(self.page_widths)
         if not widths or list(widths) != sorted(set(widths)) or min(widths) <= 0:
-            raise ValueError(f"page widths must be distinct, ascending and positive: {widths!r}")
+            raise OptionsError(f"page widths must be distinct, ascending and positive: {widths!r}")
         object.__setattr__(self, "page_widths", widths)
         # torch is imported only when a model will run; the heuristic path never pays for it.
         object.__setattr__(self, "device_requested", self.device)
         if self.uses_model:
-            object.__setattr__(self, "device", resolve_device(self.device))
+            try:
+                object.__setattr__(self, "device", resolve_device(self.device))
+            except ValueError as e:   # a named GPU that is not there
+                raise OptionsError(str(e)) from None
 
     def written_widths(self, page_count: int) -> tuple[int, ...]:
         """The page image widths a document of `page_count` pages gets: `page_widths`, less the
