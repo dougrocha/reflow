@@ -6,7 +6,6 @@ import { crossSite, fail, json, notFound, perRequest } from "@/lib/http";
 import { docsRoot } from "@/lib/paths";
 import { isKeyOf } from "@/pipelines";
 import { builtKeys } from "./built";
-import { ollamaModels } from "./ollama";
 import { staleKeys } from "./stale";
 import { variantViews, type VariantsAnswer } from "./view";
 
@@ -29,7 +28,7 @@ export async function getVariants(req: Request, slug: string): Promise<Response>
     await b.runner.pump();
     const { active, recent } = await b.store.snapshot(200);
     jobs = [...active, ...recent].filter((j) => isKeyOf(slug, j.slug));
-    models = await ollamaModels();
+    models = await b.models();
   }
   const variants = variantViews(slug, built, jobs, builds, models);
   if (new URL(req.url).searchParams.get("fresh") === "1") {
