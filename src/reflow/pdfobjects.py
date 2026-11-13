@@ -17,6 +17,14 @@ import pypdfium2.raw as pdfium_c
 INVISIBLE = 3   # PDF text render mode 3: an OCR text layer
 SOFT_BREAK = "\x02"   # pdfium's mark of a word hyphenated over a line end
 
+
+def private_use(ch: str) -> bool:
+    """Whether `ch` is a Private Use Area code point (U+E000-F8FF, or planes 15 and 16): a
+    reading no font gives a meaning, which a /ToUnicode of a symbol font or a broken one
+    hands out in place of text."""
+    o = ord(ch)
+    return 0xE000 <= o <= 0xF8FF or 0xF0000 <= o <= 0x10FFFD
+
 # (x0, bottom, x1, top) in PDF page space: bottom-left origin, not yet cropped.
 type RawBox = tuple[float, float, float, float]
 

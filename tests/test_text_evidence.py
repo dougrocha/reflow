@@ -5,7 +5,7 @@ from reflow.extract.chars import Char
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.text import _dropped_ligature_words, _wide_f
-from reflow.model import Document, Node, PageInfo, Role, Source
+from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 
 
 def _doc(*blocks: Node) -> Document:
@@ -103,6 +103,59 @@ def test_an_intact_fl_ligature_is_not_a_dropped_one():
     assert len(wide) == 2
     assert _dropped_ligature_words(chars[len(usual):len(usual) + len(intact)], wide) == ()
     assert _dropped_ligature_words(chars[len(usual) + len(intact):], wide) == ("flled",)
+
+
+def test_a_font_with_too_few_fs_is_measured_against_the_width_it_declares():
+    # Two plain f's and two ligature glyphs read as "f": no usual width to learn (#342). The
+    # font declares 278 per 1000 em for "f" (Helvetica); at 9 pt that is 2.5 pt.
+    chars = _chars("of ", {"f": 2.5}) + _chars("offce ", {"f": 2.5}) + _chars("fled", {"f": 4.5})
+    chars[2 + 2].x0, chars[2 + 2].x1 = chars[2 + 1].x1, chars[2 + 1].x1 + 4.5   # the fi of "offce"
+    assert _wide_f(chars) == set()                                     # nothing declared
+    wide = _wide_f(chars, lambda font: 278.0 if font == "Serif" else None)
+    assert [c.ch for c in chars if id(c) in wide] == ["f", "f"]
+    assert all(c.x1 - c.x0 == 4.5 for c in chars if id(c) in wide)
+    assert _wide_f(chars, lambda font: None) == set()
+    # An f a quarter wider than declared is an overhang, not a ligature (fw9's italic f).
+    assert _wide_f(_chars("of", {"f": 3.2}), lambda font: 278.0) == set()
+    # An italic f's hook overhangs its advance: italics are never measured against it.
+    for c in chars:
+        c.italic = True
+    assert _wide_f(chars, lambda font: 278.0) == set()
+
+
+def test_a_kept_ocr_layer_is_checked_for_ligatures_and_the_layer_reflow_wrote_is_not():
+    kept = _p("The clerk fled the deed", source=Source.OCR, bbox=(50, 100, 300, 112))
+    written = _p("The clerk fled the deed", page=2, source=Source.OCR, bbox=(50, 100, 300, 112))
+    doc = _doc(kept, written)
+    doc.pages[1].facts.append(Fact("ocr-page", Source.OCR, "text recognized by ocrmypdf",
+                                   {"reason": "no-text", "mode": "redo"}))
+    line = Line(1, (50, 100, 300, 112), "", 9.0, False, False, "Helvetica", ocr=True,
+                ligature_words=("fled",))
+    pages = [PageContent(1, 612, 792, [line], []),
+             PageContent(2, 612, 792, [Line(2, (50, 100, 300, 112), "", 9.0, False, False,
+                                            "GlyphLessFont", ocr=True, ligature_words=("fled",))], [])]
+    assert flag_text(doc, pages)["dropped-ligature"] == 1
+    assert [f.code for f in kept.facts] == ["dropped-ligature"] and written.facts == []
+
+
+def test_a_ligature_glyph_on_a_page_of_two_fs_is_found_from_the_fonts_metrics(tmp_path):
+    import random
+
+    from conftest import make_text_pdf
+    from robustness.kinds import KINDS
+
+    from reflow.extract.fonts import GlyphNames
+    from reflow.extract.pages import extract_pages
+
+    src = make_text_pdf(tmp_path / "clean.pdf",
+                        [[(72, 72, 12, "The clerk filed the deed of the office in March")]])
+    dst = tmp_path / "ligatures.pdf"
+    next(k for k in KINDS if k.id == "broken-ligature").transform(src, dst, random.Random(1))
+    assert GlyphNames(src).f_width(1, "Helvetica") == 278.0
+    (page,) = extract_pages(dst)
+    assert [line.ligature_words for line in page.lines] == [("fled", "offce")]
+    (clean,) = extract_pages(src)
+    assert [line.ligature_words for line in clean.lines] == [()]
 
 
 def test_ordinary_words_with_an_f_pair_are_never_suspects():

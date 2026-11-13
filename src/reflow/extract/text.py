@@ -17,6 +17,7 @@ from reflow.extract.fonts import GlyphNames, font_family
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.rtl import logical_order
 from reflow.leaders import REPLACEMENT, normalize_text
+from reflow.pdfobjects import private_use
 
 # Characters further apart than this many font sizes start a new segment, so text
 # side by side in columns or table cells isn't glued into one line.
@@ -383,14 +384,18 @@ LEGACY_FONT = re.compile(r"navajo", re.IGNORECASE)
 def _unicode_errors(text: str, chars: list[Char]) -> int:
     """How many characters of a line cannot be trusted. pdfium flags the glyphs it could not
     map (`unicode_error`), but it also hands back a bare U+FFFD for a lost vowel sign or mark
-    without flagging it, so a U+FFFD that is not part of a dot leader counts too. Every
+    without flagging it, so a U+FFFD that is not part of a dot leader counts too. So does a
+    Private Use Area reading outside a symbol font: Symbol and Wingdings draw their bullets
+    from it, but a text font whose /ToUnicode reads into it maps its letters to nothing. Every
     character set in a legacy-encoded font (one named for Navajo: its letters sit on digits and
     brackets) counts: its text layer is wrong by construction."""
     flagged = sum(c.unicode_error for c in chars if c.ch != REPLACEMENT)
     lost = max(sum(c.unicode_error for c in chars if c.ch == REPLACEMENT),
                normalize_text(text)[2])
+    private = sum(1 for c in chars if private_use(c.ch) and not c.unicode_error
+                  and not _symbol_font(c.font))
     legacy = sum(1 for c in chars if LEGACY_FONT.search(c.font) and not c.ch.isspace())
-    return flagged + lost + legacy
+    return flagged + lost + private + legacy
 
 
 def _make_line(page: int, chars: list[Char]) -> Line:
@@ -583,20 +588,41 @@ WIDE_F = 1.25
 WIDE_F_MIN_USUAL = 4
 
 
-def _wide_f(chars: list[Char | None]) -> set[int]:
-    """ids of the "f" characters drawn wider than their font's usual "f" at that size."""
+# An "f" at least this much wider than the advance its font declares for "f" is a ligature
+# glyph, on a page with too few f's to learn the usual width from. Wider than WIDE_F: pdfium's
+# box takes in a glyph's overhang, and an upright f's hook can overhang its advance by a
+# quarter (fw9's HelveticaNeue Italic: 375 against 296); a fi or fl is two thirds wider or
+# more (Helvetica 500 against 278, Times 556 against 333).
+WIDE_F_DECLARED = 1.5
+
+
+def _wide_f(chars: list[Char | None],
+            f_width: Callable[[str], float | None] | None = None) -> set[int]:
+    """ids of the "f" characters drawn wider than their font's usual "f" at that size. The
+    usual width is learned from the page: the one that WIDE_F_MIN_USUAL or more of the font's
+    f's share. A font with too few f's to learn from is measured against the width it declares
+    for its "f" (`f_width(font)`, per 1000 em: GlyphNames.f_width), when it declares one: a
+    page of two f's and two ligature glyphs read as "f" has no usual width to learn. An italic
+    f's hook overhangs its advance, so italics are only ever measured against each other."""
     widths: dict[tuple[str, float], Counter] = {}
     for c in chars:
         if c is not None and c.ch == "f" and not c.rotated:
             widths.setdefault((c.font, round(c.size, 1)), Counter())[round(c.x1 - c.x0, 1)] += 1
-    usual = {}
+    usual: dict[tuple[str, float], tuple[float, float]] = {}   # key -> (width, the ratio over it)
     for key, seen in widths.items():
         width, count = seen.most_common(1)[0]
         if count >= WIDE_F_MIN_USUAL and count >= 0.5 * sum(seen.values()):
-            usual[key] = width
-    return {id(c) for c in chars
-            if c is not None and c.ch == "f" and (c.font, round(c.size, 1)) in usual
-            and c.x1 - c.x0 >= WIDE_F * usual[(c.font, round(c.size, 1))]}
+            usual[key] = width, WIDE_F
+        elif f_width is not None and (declared := f_width(key[0])) is not None:
+            usual[key] = declared * key[1] / 1000, WIDE_F_DECLARED
+    wide = set()
+    for c in chars:
+        if c is None or c.ch != "f" or (c.font, round(c.size, 1)) not in usual:
+            continue
+        width, ratio = usual[(c.font, round(c.size, 1))]
+        if c.x1 - c.x0 >= ratio * width and not (c.italic and ratio == WIDE_F_DECLARED):
+            wide.add(id(c))
+    return wide
 
 
 def _dropped_ligature_words(line: list[Char], wide: set[int]) -> tuple[str, ...]:
@@ -637,12 +663,15 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: GlyphNames | None = No
     if omit:
         chars = [c for c in chars if c is None or c.index not in omit]
     logical_order(chars)
-    return lines_from_chars(chars, number)
+    f_width = (lambda font: glyphs.f_width(number, font)) if glyphs is not None else None
+    return lines_from_chars(chars, number, f_width)
 
 
-def lines_from_chars(chars: list[Char | None], number: int) -> list[Line]:
+def lines_from_chars(chars: list[Char | None], number: int,
+                     f_width: Callable[[str], float | None] | None = None) -> list[Line]:
     """The lines of a page's characters, in logical order, `None` marking where pdfium inserted
-    a line break: the part of page_lines that reads no PDF."""
+    a line break: the part of page_lines that reads no PDF. `f_width` is the width a font
+    declares for its "f", for the ligature check (`_wide_f`)."""
     made: list[list[Char]] = []  # the characters of each line, in order
     cur: list[Char] = []
     top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it
@@ -655,7 +684,7 @@ def lines_from_chars(chars: list[Char | None], number: int) -> list[Line]:
             made.append(cur)
             cur = []
 
-    wide = _wide_f(chars)
+    wide = _wide_f(chars, f_width)
     for i, c in enumerate(chars):
         if c is None:
             broke = True
