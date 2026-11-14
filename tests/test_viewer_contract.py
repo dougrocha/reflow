@@ -8,7 +8,9 @@ element that has one. schema/viewer-contract/ holds the published pages of the s
 (index.html and chunks/), so the viewer's tests read real markup, not markup written by hand to
 look like it. web/src/reflow/contract.test.ts reads them through the viewer's own code
 (normalizeManifest, transcriptAnchor, loadChunkPages, ...) and must reach the same pages and
-anchors.
+anchors. schema/viewer-contract/hostile/ is the exception: a chunk page written by hand, with
+what a hostile PDF's page could hold and the markup the viewer must keep (web/src/reflow/
+sanitize.test.ts). Nothing here renders or checks it.
 
 After a change to what the renderer writes: REFLOW_WRITE_CONTRACT=1 and run this file, then
 `cd web && bun test src/reflow`.
