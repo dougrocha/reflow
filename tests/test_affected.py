@@ -145,7 +145,7 @@ def test_a_spec_change_checks_only_its_page():
 def test_converter_code_needs_the_quick_suite_and_no_filter():
     ch = affected.Change("main", None, {"src/reflow/analyze/headings.py": "M"})
     p = affected.plan(ch)
-    assert set(p.checks) == {"unit", "pages"} and p.pages_k == {} and p.regime == "warm"
+    assert set(p.checks) == {"unit", "pages", "lint"} and p.pages_k == {} and p.regime == "warm"
 
 
 def test_the_stage_cache_sets_the_time_of_the_quick_suite():
@@ -157,7 +157,14 @@ def test_the_stage_cache_sets_the_time_of_the_quick_suite():
 
 def test_opt_in_code_needs_no_page_checks():
     ch = affected.Change("main", None, {"src/reflow/analyze/structure_assist.py": "M"})
-    assert set(affected.plan(ch).checks) == {"unit", "eval-structure"}
+    assert set(affected.plan(ch).checks) == {"unit", "eval-structure", "lint"}
+
+
+def test_python_and_its_settings_get_ruff_and_mypy_and_nothing_else_does():
+    ch = affected.Change("main", None, {"tests/test_cli.py": "M", "uv.lock": "M",
+                                        "scripts/lint": "M", "web/src/docs.ts": "M",
+                                        "docs/ask.md": "M"})
+    assert affected.plan(ch).checks["lint"] == {"tests/test_cli.py", "uv.lock", "scripts/lint"}
 
 
 def test_a_test_helper_runs_the_tests_that_import_it():
@@ -175,4 +182,4 @@ def test_a_helper_reaches_the_tests_of_the_helpers_that_import_it():
 
 def test_a_helper_no_test_imports_runs_the_unit_suite():
     ch = affected.Change("main", None, {"tests/ocr/capture_plugin.py": "M"})
-    assert set(affected.plan(ch).checks) == {"unit"}
+    assert set(affected.plan(ch).checks) == {"unit", "lint"}
