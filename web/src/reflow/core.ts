@@ -3,6 +3,7 @@
 // this file as is.
 
 import { MANIFEST_SCHEMA, type ManifestChunk, type PublishedManifest, type TocItem } from "./manifest.gen";
+import { isInsideBase, sanitizeChunk } from "./sanitize";
 import { validate } from "./schema";
 import { pageImagePath } from "@/lib/pages";
 
@@ -116,6 +117,10 @@ export function normalizeManifest(raw: unknown): Manifest {
     throw new Error(`manifest.json does not match its schema: ${errors.slice(0, 3).join("; ")}${more}`);
   }
   const m = raw as PublishedManifest;
+  // A chunk's href is fetched from the document's base: it names a file of the document.
+  m.chunks.forEach((c, i) => {
+    if (!isInsideBase(c.href)) throw new Error(`chunks[${i}].href: not a path inside the document: ${c.href}`);
+  });
   const chunkFor = new Map<number, string>();
   for (const chunk of m.chunks) {
     for (let p = chunk.first; p <= chunk.last; p++) chunkFor.set(p, chunk.href);
@@ -157,9 +162,11 @@ export function normalizeManifest(raw: unknown): Manifest {
 }
 
 /**
- * Fetch a chunk page and split it into per-page HTML. Relative URLs (figures, page
- * images) are rewritten against `base` (versioned, see `resolve`), and our static "Page N"
- * label is dropped: the viewer draws its own page separators.
+ * Fetch a chunk page and split it into per-page HTML. The markup is sanitized first
+ * (sanitizeChunk): the HTML is the converter's rendering of an untrusted PDF, and the viewer
+ * puts it on the page as it is. Relative URLs (figures, page images) are then rewritten against
+ * `base` (versioned, see `resolve`), and our static "Page N" label is dropped: the viewer
+ * draws its own page separators.
  */
 export async function loadChunkPages(base: string, href: string,
                                      signal?: AbortSignal, version?: string): Promise<Map<number, string>> {
@@ -168,8 +175,12 @@ export async function loadChunkPages(base: string, href: string,
   const doc = new DOMParser().parseFromString(await res.text(), "text/html");
   const pages = new Map<number, string>();
   for (const pg of doc.querySelectorAll<HTMLElement>(".chunk-content .pg")) {
+    // A page is the renderer's <div>. Any other element (a <script> or <textarea> with the class)
+    // holds raw text, which sanitizeChunk cannot see and which becomes markup when it is inserted.
+    if (!(pg instanceof HTMLDivElement)) continue;
     pg.querySelector(".pg-label")?.remove();
-    for (const el of pg.querySelectorAll<HTMLElement>("[src], [href]")) {
+    sanitizeChunk(pg);
+    for (const el of pg.querySelectorAll<HTMLElement>("[src], [href], [srcset]")) {
       // A link into a chunk ("0002.html#p5", or a note's "0002.html#n-3" and its backlink
       // "#r-3") would be resolved to a file URL, which opens the raw chunk and leaves the viewer.
       // Keep only the fragment; the viewer jumps to that page or element.
@@ -178,6 +189,14 @@ export async function loadChunkPages(base: string, href: string,
       for (const attr of ["src", "href"]) {
         const v = el.getAttribute(attr);
         if (v && !/^([a-z]+:|\/|#)/i.test(v)) el.setAttribute(attr, resolve(base, v, version));
+      }
+      // Every candidate of a srcset is a path in the document (sanitizeChunk allows no other).
+      const srcset = el.getAttribute("srcset");
+      if (srcset) {
+        el.setAttribute("srcset", srcset.split(",").map((c) => {
+          const [url, ...descriptor] = c.trim().split(/\s+/);
+          return [resolve(base, url, version), ...descriptor].join(" ");
+        }).join(", "));
       }
     }
     pages.set(Number(pg.dataset.page), pg.innerHTML);
