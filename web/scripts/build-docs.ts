@@ -64,9 +64,10 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, cp, mkdir, rename, rm } from "node:fs/promises";
+import { copyFile, cp, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
+import { recover, swapIn } from "./lib/swap";
 import { variantKey } from "../src/pipelines";
 import { CANNOT_RERENDER, parseLine } from "../src/lib/builds/lines";
 import { processHelper } from "../src/lib/builds/lock";
@@ -150,19 +151,19 @@ async function publicNames(): Promise<string[]> {
 }
 
 // Replace public/docs/<slug> with only the public names of the conversion, swapping the folder
-// in at the end so the site never sees a half-copied document. Recorded as a publication of the
+// in at the end so the site never sees a half-copied document, nor a missing one (scripts/lib/swap.ts). Recorded as a publication of the
 // document (store.publish), so the web app expires its cached reads as soon as the swap is done,
 // whatever happens to the rest of the build.
 async function publish(slug: string, from: string, to: string, names: string[]) {
   await published(slug, async () => {
     const staging = `${to}.new`;
+    await recover(to);
     await rm(staging, { recursive: true, force: true });
     await mkdir(staging, { recursive: true });
     for (const name of names) {
       if (existsSync(join(from, name))) await cp(join(from, name), join(staging, name), { recursive: true });
     }
-    await rm(to, { recursive: true, force: true });
-    await rename(staging, to);
+    await swapIn(staging, to);
   });
 }
 
