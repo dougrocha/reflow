@@ -72,7 +72,8 @@ describe("the protocol's helpers", () => {
   test("exactOrigin takes only an origin as URL writes it", () => {
     expect(exactOrigin("https://example.org")).toBe("https://example.org");
     expect(exactOrigin("http://localhost:3201")).toBe("http://localhost:3201");
-    for (const v of ["https://example.org/", "https://Example.org", "*", "null", "file:///x", "https://example.org:443", 3, null]) {
+    for (const v of ["https://example.org/", "https://Example.org", "*", "null", "file:///x", "https://example.org:443", 3, null,
+      "https://*", "https://*.example.org"]) {
       expect(exactOrigin(v)).toBeNull();
     }
   });

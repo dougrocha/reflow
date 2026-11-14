@@ -75,7 +75,10 @@ export function exactOrigin(value: unknown): string | null {
   if (typeof value !== "string") return null;
   try {
     const url = new URL(value);
-    return (url.protocol === "http:" || url.protocol === "https:") && url.origin === value ? value : null;
+    // A wildcard host ("https://*.example.org") survives URL parsing, and in frame-ancestors it
+    // would let every matching site frame the viewer.
+    return (url.protocol === "http:" || url.protocol === "https:") && url.origin === value && !value.includes("*")
+      ? value : null;
   } catch {
     return null;
   }

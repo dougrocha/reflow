@@ -71,6 +71,18 @@ describe("document pages", () => {
   });
 });
 
+describe("a document's published files", () => {
+  test("pass at their own names, at both paths", () => {
+    for (const path of ["/docs/fw9/index.html", "/docs/fw9/chunks/0001.html", "/docs/fw9/manifest.json", "/docs/fw9/compare",
+      "/api/files/docs/fw9/index.html"]) expect(passes(path)).toBe(true);
+  });
+
+  test("an escaped name is a 404: it would be served decoded but miss the sandbox CSP", () => {
+    for (const path of ["/docs/fw9/index.%68tml", "/docs/fw9/chunks/0001.%68tml", "/docs/fw9/figures/a.%73vg",
+      "/api/files/docs/fw9/index.%68tml", "/docs/fw9/%69ndex.html"]) expect(rewritten(path)).toBe(true);
+  });
+});
+
 describe("variant pages", () => {
   test("the viewer and the inspector take a variant's key; the overview is one per document", () => {
     expect(passes("/view/fw9~haiku")).toBe(true);
