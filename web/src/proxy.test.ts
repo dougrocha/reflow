@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { removeDir, tempDir } from "@/lib/builds/testkit";
 import { NextRequest, type NextResponse } from "next/server";
 import { SAMPLE_DOCS } from "@/docs";
-import { proxy } from "./proxy";
+import { lookupPath, proxy } from "./proxy";
 
 const SAVED = { ...process.env };
 afterEach(() => {
@@ -75,6 +75,8 @@ describe("a document's published files", () => {
   test("pass at their own names, at both paths", () => {
     for (const path of ["/docs/fw9/index.html", "/docs/fw9/chunks/0001.html", "/docs/fw9/manifest.json", "/docs/fw9/compare",
       "/api/files/docs/fw9/index.html"]) expect(passes(path)).toBe(true);
+    // The URL parser resolves a dot segment, "%2e%2e" too, before Next or its header rules see the path.
+    for (const path of ["/x/../docs/fw9/index.html", "/x/%2e%2e/docs/fw9/index.html", "/docs/fw9/./index.html"]) expect(passes(path)).toBe(true);
   });
 
   test("an escaped name is a 404: it would be served decoded but miss the sandbox CSP", () => {
@@ -88,8 +90,25 @@ describe("a document's published files", () => {
       "/docs//fw9/index.html", "/docs/fw9//index.html", "/docs/fw9/%E0%A4%A.html"]) expect(rewritten(path)).toBe(true);
   });
 
+  test("so is a dot segment, a route of Next's own, a backslash, another case or a double escape on the way", () => {
+    for (const path of ["/foo%2f..%2fdocs/fw9/index.%68tml", "/foo%2F..%2Fdocs/fw9/index.html",
+      "/_next/static/..%2f..%2fdocs/fw9/index.%68tml", "/_next/image%2f..%2f..%2fdocs/fw9/index.%68tml",
+      "/docs%5cfw9%5cindex.html", "/DOCS/fw9/index.%68tml", "/DOCS/fw9/index.html", "/Docs/fw9/index.html",
+      "/API/files/docs/fw9/index.html", "/%2564ocs/fw9/index.html"]) expect(rewritten(path)).toBe(true);
+  });
+
+  test("lookupPath decodes, then resolves separators and dot segments", () => {
+    expect(lookupPath("/foo%2f..%2fdocs/fw9/index.%68tml")).toBe("/docs/fw9/index.html");
+    expect(lookupPath("/_next/static/..%2f..%2fdocs/x")).toBe("/docs/x");
+    expect(lookupPath("/a%5cb//c/./d/")).toBe("/a/b/c/d/");
+    expect(lookupPath("/%2564ocs")).toBe("/docs");
+    expect(lookupPath("/%E0%A4%A")).toBe("/%E0%A4%A");
+    expect(lookupPath("/")).toBe("/");
+  });
+
   test("other paths with an escape are not refused for it", () => {
-    for (const path of ["/docs/%66w9", "/view/fw9%7Ehaiku", "/", "/api/source?slug=fw9"]) expect(passes(path)).toBe(true);
+    for (const path of ["/docs/%66w9", "/view/fw9%7Ehaiku", "/", "/api/source/fw9/1", "/api/ask/fw9%7Ehaiku", "/_next/static/chunks/a.js",
+      "/DOCS/fw9", "/docs/fw9/", "/favicon.ico"]) expect(passes(path)).toBe(true);
   });
 });
 

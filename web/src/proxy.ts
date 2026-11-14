@@ -24,8 +24,8 @@ import { frameAncestor, NO_FRAMING } from "@/lib/resolver/embed";
 //    one may frame either.
 //
 //  - A published file (/docs/<slug>/<file>, and /api/files/docs/... for files built after boot)
-//    asked for by any spelling but its own (an escape anywhere, "//") is a 404: see escapedRawFile.
-//    So the matcher takes every path but Next's own assets.
+//    asked for by any spelling but its own is a 404: see misspeltRawFile. So the matcher takes
+//    every path, Next's own assets too, since "/_next/static/..%2f..%2fdocs/..." reaches a file.
 //
 // The API routes check their own input (/api/builds the gate, /api/source and /api/ask the slug).
 
@@ -35,20 +35,38 @@ const EMBED = /^\/embed\/([^/]+)\/?$/;
 // A file of a published document, at its public path or at the route that serves files built
 // after boot.
 const RAW_FILE = /^\/(?:api\/files\/)?docs\/[^/]+\/./;
+const RAW_FILE_ANY_CASE = new RegExp(RAW_FILE.source, "i");
 
-/** Whether `pathname` is a published file spelled some other way than its own name. Next looks a
- *  file up by its decoded path, but next.config.ts matches the sandbox CSP on the raw one, so
- *  "/docs/fw9/index.%68tml", "/%64ocs/fw9/index.html" or "/docs%2ffw9/index.html" would be served
- *  without it. No published file name has a "%" in it, so nothing real is refused. */
-function escapedRawFile(pathname: string): boolean {
-  if (!pathname.includes("%") && !pathname.includes("//")) return false;
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return RAW_FILE.test(pathname);
+/** The path Next looks a file up by: decoded (until it stops changing), with "\\" as "/", runs of "/"
+ *  made one, and "." and ".." segments resolved. */
+export function lookupPath(pathname: string): string {
+  let path = pathname;
+  for (let i = 0; i < 4 && path.includes("%"); i++) {
+    try {
+      const next = decodeURIComponent(path);
+      if (next === path) break;
+      path = next;
+    } catch {
+      break;
+    }
   }
-  return RAW_FILE.test(decoded.replace(/\/+/g, "/"));
+  const out: string[] = [];
+  for (const seg of path.replaceAll("\\", "/").split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") out.pop();
+    else out.push(seg);
+  }
+  return "/" + out.join("/") + (/[/\\]\.{0,2}$/.test(path) && out.length ? "/" : "");
+}
+
+/** Whether the request names a published file by any spelling but its own: an escape, a "\\", a
+ *  doubled "/", a dot segment or another case. Next would serve the file, but next.config.ts matches
+ *  the sandbox CSP on the raw path, so it would miss it ("/docs/fw9/index.%68tml",
+ *  "/foo%2f..%2fdocs/fw9/index.html", "/_next/static/..%2f..%2fdocs/...", "/DOCS/fw9/index.html").
+ *  A published file's own name has no escape, so nothing real is refused. */
+function misspeltRawFile(pathname: string): boolean {
+  const lookup = lookupPath(pathname);
+  return RAW_FILE_ANY_CASE.test(lookup) && (lookup !== pathname || lookup.includes("%") || !RAW_FILE.test(pathname));
 }
 
 /** Whether a document page's path names a document (or, in the workspace, a variant of one);
@@ -95,7 +113,7 @@ async function embed(request: NextRequest, encoded: string): Promise<NextRespons
 
 export function proxy(request: NextRequest): NextResponse | Promise<NextResponse> {
   const { pathname } = request.nextUrl;
-  if (escapedRawFile(pathname)) return notFound(request);
+  if (misspeltRawFile(pathname)) return notFound(request);
   const embedded = EMBED.exec(pathname);
   if (embedded) return embed(request, embedded[1]);
   const known = documentExists(pathname);
@@ -104,5 +122,5 @@ export function proxy(request: NextRequest): NextResponse | Promise<NextResponse
 }
 
 export const config = {
-  matcher: ["/((?!_next/static/|_next/image).*)"],
+  matcher: ["/:path*"],
 };
