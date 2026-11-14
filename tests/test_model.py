@@ -1,10 +1,25 @@
+import copy
 import json
+import pickle
 
 import pytest
 
-from reflow.model import (Document, Mark, Node, PageInfo, PageKind, Role, Source, Span,
-                          make_id)
+from reflow.model import (Document, Mark, Node, PageInfo, PageKind, Role, Source, Span, Why,
+                          code_of, make_id)
 from testkit import mark_at
+
+
+def test_a_why_is_its_prose_to_everything_but_code_of():
+    why = Why("a grid of names", "row-twin")
+    node = Node(Role.P, page=1, bbox=(0, 0, 10, 10), text="x", attrs={"why": [why, "plain"]})
+    assert why == "a grid of names" and f"({why})" == "(a grid of names)"
+    assert json.loads(json.dumps(node.to_dict()))["attrs"]["why"] == ["a grid of names", "plain"]
+    assert "row-twin" not in json.dumps(node.to_dict())
+    assert [code_of(w) for w in node.attrs["why"]] == ["row-twin", None]
+    for same in (pickle.loads(pickle.dumps(why)), copy.deepcopy(why), copy.copy(why)):
+        assert code_of(same) == "row-twin" and same == why
+    back = Node.from_dict(json.loads(json.dumps(node.to_dict())))
+    assert [code_of(w) for w in back.attrs["why"]] == [None, None]   # JSON keeps the words only
 
 
 def test_id_is_stable_across_float_noise():

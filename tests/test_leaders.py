@@ -7,7 +7,7 @@ from reflow.analyze.layout import analyze
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.leaders import normalize_document, normalize_text, parse_contents_entry
-from reflow.model import Document, Node, PageInfo, Role
+from reflow.model import Document, Node, PageInfo, Role, Why, code_of
 from reflow.render.site import render_html
 
 FFFD = "�"
@@ -64,6 +64,15 @@ def test_normalize_document_counts_every_repair():
     assert totals == {"leaders": 5, "stray": 1}
     assert entry.text == "Legislative Branch ....."
     assert lines.attrs["lines"] == ["Suite ", "Room 4"]
+
+
+def test_normalize_document_keeps_the_code_of_a_why_over_its_repaired_words():
+    why = [Why(f"new block: a stray {FFFD}", "stray"), "plain"]
+    node = Node(Role.P, page=1, text="x", attrs={"why": why})
+    normalize_document(Document(root=Node(Role.DOC, children=[node]),
+                                pages=[PageInfo(number=1, width=612, height=792)]))
+    assert node.attrs["why"] == ["new block: a stray ", "plain"]
+    assert [code_of(w) for w in node.attrs["why"]] == ["stray", None]
 
 
 # --- breaks and lists ----------------------------------------------------------------------

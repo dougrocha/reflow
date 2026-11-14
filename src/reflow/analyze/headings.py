@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 
 from reflow.patterns import CAPTION_BLOCK, CAPTION_TITLE
 from reflow import geometry
@@ -29,12 +30,30 @@ from reflow.text_quality import ocr_gate
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.leaders import is_contents_entry
-from reflow.model import BBox, HEADING_BY_LEVEL, HEADING_LEVEL, HEADING_ROLES, Node, Role
+from reflow.model import BBox, HEADING_BY_LEVEL, HEADING_LEVEL, HEADING_ROLES, Node, Role, Why, code_of
+
+
+class HeadingWhy(StrEnum):
+    """The reasons of the heading rule that a later step branches on, as the code of a Why. Any
+    other reason is prose alone."""
+    SECTION_TITLE = "section-title"   # a section number with its title in capitals: ranks nothing
+    ROW_TWIN = "row-twin"             # a grid of names or labels: demoted_by_twin reads it back
+    INK = "ink"                       # a heavy stroke or an underline on the page image (ink_cue)
+
+
+# The words of each reason that does not depend on the block. INK's name what the cue saw.
+HEADING_WHY_TEXT: dict[HeadingWhy, str] = {
+    HeadingWhy.SECTION_TITLE: "a section number with its title in capitals (#223)",
+    HeadingWhy.ROW_TWIN: "same style beside it on the row (a grid of names or labels)",
+}
+
+
+def heading_why(code: HeadingWhy, text: str | None = None) -> Why:
+    """The heading rule's reason `code`: its words, from HEADING_WHY_TEXT unless `text` says."""
+    return Why(HEADING_WHY_TEXT[code] if text is None else text, code)
 
 
 TWIN_GAP = 3.0  # see _has_row_twin
-# Why a block _has_row_twin refused is not a heading (read back by demoted_by_twin).
-ROW_TWIN = "same style beside it on the row (a grid of names or labels)"
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
 
@@ -138,7 +157,6 @@ SECTION_LABEL = re.compile(r"^section\s+\d{1,2}\.?$", re.I)
 # amended to read:", "Sec. 25A.021. ACTIONS COMMENCED BEFORE SEPTEMBER 1, 2024."
 SECTION_NUMBER_LINE = re.compile(r"^(?:section|sec\.)\s+\d+[a-z]?(?:\.\d+[a-z]?)*\.\s+(?P<rest>\S.*)$", re.I)
 SECTION_TITLE_ROWS = 2  # a section's title wraps onto one more printed row at most
-SECTION_TITLE_WHY = "a section number with its title in capitals (#223)"
 
 
 def _rows(block: Block) -> int:
@@ -220,7 +238,8 @@ def demoted_by_twin(blocks: Sequence[Block], nodes: Sequence[Node], body: float,
 
     found = []
     for block, node in zip(blocks, nodes):
-        if node.role != Role.P or not any(ROW_TWIN in w for w in node.attrs.get("why", [])):
+        if node.role != Role.P or not any(code_of(w) == HeadingWhy.ROW_TWIN
+                                          for w in node.attrs.get("why", [])):
             continue
         twins = _row_twins(block, blocks)
         if not any(heading(t) for t in twins) or CONTINUED.search(block.text):
@@ -568,7 +587,7 @@ class InkCue:
     """Why a scanned line looks like a heading on the page image when its text cannot say."""
     stroke: float | None    # Line.stroke of the one line
     underlined: bool        # an underline runs under the whole line
-    why: str
+    why: Why                # HeadingWhy.INK, with what the cue saw
 
 
 # A sentence of SENTENCE_WORDS words or more, set larger than the body text but below
@@ -635,15 +654,15 @@ def ink_cue(block: Block, body: float, gate: bool = True) -> InkCue | None:
         return None
     seen = [f"strokes {stroke:.2f}× as heavy as the page's text"] if heavy else []
     seen += ["underlined"] if under else []
-    return InkCue(stroke, under, f"{' and '.join(seen)} on the page image")
+    return InkCue(stroke, under,
+                  heading_why(HeadingWhy.INK, f"{' and '.join(seen)} on the page image"))
 
 
 def from_ink(block: Block, body: float, why: str) -> InkCue | None:
     """The cue that made the block a heading, given the heading rule's reason; None when a rule
     that reads the text did. Its style is not ranked and its node goes to review, so a heading
     the text already shows keeps its level and its confidence."""
-    cue = ink_cue(block, body)
-    return cue if cue is not None and cue.why == why else None
+    return ink_cue(block, body) if code_of(why) == HeadingWhy.INK else None
 
 
 def refused_ink(block: Block, body: float) -> InkCue | None:
@@ -677,7 +696,7 @@ def ranks(block: Block, body: float, why: str) -> bool:
     text alone (a section number with its title) makes does not: its type says nothing of its
     rank, and OCR may read its size short, so it takes the level of the ranked style closest in
     size (style_level)."""
-    return why != SECTION_TITLE_WHY and from_ink(block, body, why) is None
+    return code_of(why) not in (HeadingWhy.SECTION_TITLE, HeadingWhy.INK)
 
 
 def ranked_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox] = (),
@@ -713,7 +732,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
     if _is_section_title(block, body):
-        return (block.size, block.bold), SECTION_TITLE_WHY
+        return (block.size, block.bold), heading_why(HeadingWhy.SECTION_TITLE)
     if (len(block.lines) > 3 and not _is_form_step_label(block, blocks)
             and not _is_stacked_title(block, body)):
         return None, "more than 3 lines"
@@ -755,7 +774,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     if is_label_value(text):
         return None, "an address, a fee or a label with its value: form data, not a heading"
     if _has_row_twin(block, blocks):
-        return None, ROW_TWIN
+        return None, heading_why(HeadingWhy.ROW_TWIN)
     if _is_form_label(block, body, ruled, blocks):
         return None, "a short label inside a ruled form area"
     if _is_column_label(block, blocks):
