@@ -234,3 +234,11 @@ def test_a_kept_layers_unread_word_is_not_read_and_a_layer_its_grades_miss_is_un
     assert page.words.status == "misaligned" and all(l.grades is None for l in page.lines)
     with pdfium.PdfDocument(str(pdf)) as doc:
         assert bind_words(read_sidecar(pdf).pages[1], doc[0], None).status == "misaligned"
+
+
+def test_same_place_takes_a_word_whose_font_box_sits_below_it_and_still_refuses_a_line_off():
+    from reflow.extract.ocrwords import same_place
+    # SHELL on a handwritten line of docaccess-permit page 6: OCRmyPDF 17.14 sets the line's
+    # boxes 14 pt lower than 17.13 did, so the word's own box meets only the top of its font box.
+    assert same_place((267.12, 462.96, 308.52, 473.4), (267.09, 470.53, 308.74, 488.22))
+    assert not same_place((267.12, 462.96, 308.52, 473.4), (267.09, 473.5, 308.74, 488.22))

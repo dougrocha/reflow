@@ -76,16 +76,18 @@ class PageWords:
 
 def same_place(word: BBox, layer: BBox) -> bool:
     """Whether a graded word and a text-layer word are one word on the page: their horizontal
-    extents overlap by MATCH_IOU (intersection over union), and their vertical extents by half
-    the shorter of the two. The layer's boxes are the font's, set from the line's height
-    (OCRmyPDF sizes each line's font to fit it), so a short word's box is shorter than its layer
-    box, or sits above it, and a full IoU would refuse it; a shifted or turned sidecar fails
-    either test."""
+    extents overlap by MATCH_IOU (intersection over union), and their vertical extents at all.
+    The layer's boxes are the font's, set from the line's height (OCRmyPDF sizes each line's
+    font to fit it, and which part of the line a short word's box covers differs between
+    OCRmyPDF versions: 17.14 sets a handwritten line's boxes 14 pt lower than 17.13 did), so a
+    short word's box is shorter than its layer box, or sits above or below its middle, and a
+    full IoU or a half overlap would refuse it. A shifted or turned sidecar still fails the
+    horizontal test, or the vertical one once it is off by a box's height, and the page is
+    misaligned when under MIN_MATCHED of its words match."""
     inter = min(word[2], layer[2]) - max(word[0], layer[0])
     union = max(word[2], layer[2]) - min(word[0], layer[0])
     across = min(word[3], layer[3]) - max(word[1], layer[1])
-    shorter = min(word[3] - word[1], layer[3] - layer[1])
-    return union > 0 and inter / union >= MATCH_IOU and across >= 0.5 * shorter > 0
+    return union > 0 and inter / union >= MATCH_IOU and across > 0
 
 
 def invisible_boxes(page: pdfium.PdfPage) -> list[BBox]:
