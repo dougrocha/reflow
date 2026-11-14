@@ -6,6 +6,7 @@ import { COMMON_HEADERS, embedCsp } from "@/lib/csp";
 import { dataRoot, resolverFile } from "@/lib/paths";
 import { fileStore, type ResolverStore } from "@/lib/resolver";
 import { frameAncestor, NO_FRAMING } from "@/lib/resolver/embed";
+import { LOADER_PATH } from "@/embed/loader-rules";
 
 // What must happen before anything renders. Two checks a page cannot make: under Cache Components a
 // page streams from inside a Suspense boundary (the layouts' loading.tsx are some), so by the time its
@@ -22,6 +23,9 @@ import { frameAncestor, NO_FRAMING } from "@/lib/resolver/embed";
 //    (@/lib/resolver/embed); next.config.ts leaves this path out of its own security headers. Only
 //    a catalogue document's slug is an id (no variant, no path); anything else is a 404 that no
 //    one may frame either.
+//
+//  - /embed/loader.js is the loader script, a static file (public/embed/loader.js), not a document
+//    id: it passes through, and next.config.ts gives it its own headers.
 //
 //  - A published file (/docs/<slug>/<file>, and /api/files/docs/... for files built after boot)
 //    asked for by any spelling but its own is a 404: see misspeltRawFile. So the matcher takes
@@ -114,6 +118,7 @@ async function embed(request: NextRequest, encoded: string): Promise<NextRespons
 export function proxy(request: NextRequest): NextResponse | Promise<NextResponse> {
   const { pathname } = request.nextUrl;
   if (misspeltRawFile(pathname)) return notFound(request);
+  if (pathname === LOADER_PATH) return NextResponse.next();
   const embedded = EMBED.exec(pathname);
   if (embedded) return embed(request, embedded[1]);
   const known = documentExists(pathname);
