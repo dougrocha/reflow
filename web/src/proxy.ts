@@ -14,8 +14,7 @@ import { frameAncestor, NO_FRAMING } from "@/lib/resolver/embed";
 //
 //  - /builds exists only when builds are on (@/lib/builds/gate).
 //  - /docs/<slug>, /docs/<slug>/compare, /view/<slug> and /inspect/<slug> exist only for the sample documents. A lookup in
-//    sampleDoc (a map built once): no file is read per request, and nothing else is matched, so
-//    /docs/<slug>/<file> (the published files) never comes through here. /view and /inspect also
+//    sampleDoc (a map built once): no file is read per request. /view and /inspect also
 //    take a variant's key (<slug>~<pipeline>, src/pipelines.ts), which is parsed, not read.
 //
 //  - /embed/<id> is the one page another site may frame (docs/embed.md). Its headers are set here,
@@ -24,11 +23,17 @@ import { frameAncestor, NO_FRAMING } from "@/lib/resolver/embed";
 //    a catalogue document's slug is an id (no variant, no path); anything else is a 404 that no
 //    one may frame either.
 //
+//  - A published file (/docs/<slug>/<file>, and /api/files/docs/... for files built after boot)
+//    whose path has a "%" is a 404: see RAW_FILE.
+//
 // The API routes check their own input (/api/builds the gate, /api/source and /api/ask the slug).
 
 const DOCUMENT_PAGE = /^\/(docs|view|inspect)\/([^/]+)(\/compare)?\/?$/;
 const GATED = /^\/builds(?:\/|$)/;
 const EMBED = /^\/embed\/([^/]+)\/?$/;
+// A file of a published document, at its public path or at the route that serves files built
+// after boot.
+const RAW_FILE = /^\/(?:api\/files\/)?docs\/[^/]+\/./;
 
 /** Whether a document page's path names a document (or, in the workspace, a variant of one);
  *  null when it is not a document page. */
@@ -74,6 +79,9 @@ async function embed(request: NextRequest, encoded: string): Promise<NextRespons
 
 export function proxy(request: NextRequest): NextResponse | Promise<NextResponse> {
   const { pathname } = request.nextUrl;
+  // No published file name has a "%" in it. An escaped name ("index.%68tml") is served decoded,
+  // but next.config.ts matches the sandbox CSP on the raw path, so it would miss it: a 404.
+  if (RAW_FILE.test(pathname) && pathname.includes("%")) return notFound(request);
   const embedded = EMBED.exec(pathname);
   if (embedded) return embed(request, embedded[1]);
   const known = documentExists(pathname);
@@ -81,4 +89,7 @@ export function proxy(request: NextRequest): NextResponse | Promise<NextResponse
   return exists ? NextResponse.next() : notFound(request);
 }
 
-export const config = { matcher: ["/builds", "/builds/:path*", "/docs/:slug", "/docs/:slug/compare", "/view/:slug", "/inspect/:slug", "/embed/:slug"] };
+export const config = {
+  matcher: ["/builds", "/builds/:path*", "/docs/:slug", "/docs/:slug/:path+", "/view/:slug", "/inspect/:slug", "/embed/:slug",
+    "/api/files/docs/:path+"],
+};
