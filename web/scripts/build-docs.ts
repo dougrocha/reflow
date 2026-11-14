@@ -499,7 +499,7 @@ async function convert() {
  *  rerender --source` checks only the engine and the alt text, and replays the rest as recorded. */
 function optionsMoved(j: (typeof jobs)[number]): boolean {
   const script = "import json, sys\n"
-    + "from reflow.provenance import options_record\n"
+    + "from reflow.steps import options_record\n"
     + "from reflow.run import Options\n"
     + "want = options_record(Options(**json.loads(sys.argv[1])))\n"
     + "got = json.load(open(sys.argv[2], encoding='utf-8'))['options']\n"

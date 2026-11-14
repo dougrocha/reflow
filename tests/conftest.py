@@ -10,6 +10,8 @@ import pikepdf
 import pytest
 from pikepdf import Dictionary, Name
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))   # checkout.py, benchlib.py
+
 LETTER = (612, 792)
 
 

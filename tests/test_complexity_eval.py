@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from reflow import checkout
+import checkout
 from reflow.providers import PAGE_VISION_MODEL
 from reflow.analyze import page_vision as pv
 from reflow.analyze.vision import ProviderError

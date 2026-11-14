@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 // Where the main checkout is, for the scripts that run in any git worktree of the repository.
-// src/reflow/checkout.py is the same helper for the Python tools.
+// scripts/checkout.py is the same helper for the Python tools.
 
 /** git's common dir as seen from `cwd`, or null outside git. */
 export function gitCommonDir(cwd: string, env: Record<string, string | undefined> = process.env): string | null {

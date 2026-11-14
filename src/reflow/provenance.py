@@ -31,7 +31,7 @@ Python's Pillow under the grading plugin, TESSDATA_PREFIX, OMP_THREAD_LIMIT), ot
 libraries and fonts, and an edit made and undone while a build ran. "Current" means the same
 inputs, not the same bytes: OCR is not reproducible run to run. A conversion that asks a model for
 figure descriptions or assist answers is never current: the answers, and the caches carried over
-from the previous output, are not inputs a record can pin down (`uncovered`).
+from the previous output, are not inputs a record can pin down (`reflow.steps.uncovered`).
 
 `build_info` is the public part of a build, for the reader ("How this transcript was made"): the
 engine, the OCR, each AI step with its provider, resolved model and answers, the alt text, the
@@ -43,7 +43,6 @@ Run as `python -m reflow.provenance check|snapshot|record SPEC`; see `main`.
 
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import json
 import os
@@ -58,7 +57,7 @@ from typing import TYPE_CHECKING, Any
 from reflow import identity
 from reflow.names import DECISIONS_LEDGER, DOCUMENT_JSON, MANIFEST_JSON, MODEL_JSON, WORKING_PDF
 from reflow.providers import ALT_TEXT_MODELS
-from reflow.steps import STEPS
+from reflow.steps import STEPS, options_record, read_json, uncovered
 
 if TYPE_CHECKING:
     from reflow.run import Options
@@ -97,44 +96,6 @@ def git_state(package: Path = PACKAGE_DIR) -> dict | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return {"commit": commit, "uncommitted": [line[3:] for line in status.splitlines()]}
-
-
-def options_record(options: Options) -> dict[str, Any]:
-    """Every field of `options` that Options compares: the ones that can change the output. The
-    password is kept only as whether one was given; the stage-cache folder and the device as
-    asked for are not compared (the resolved device is)."""
-    out: dict[str, Any] = {}
-    for f in dataclasses.fields(options):
-        if not f.compare:
-            continue
-        value = getattr(options, f.name)
-        if f.name == "password":
-            value = bool(value)
-        elif isinstance(value, tuple):
-            value = list(value)
-        out[f.name] = value
-    return out
-
-
-def uncovered(options: Options) -> list[str]:
-    """What a conversion with `options` reads that no record can pin down: a model's answers,
-    and the caches of them carried over from the previous output."""
-    record = options_record(options)
-    out = []
-    if options.alt_text != "none":
-        out.append(f"figure descriptions drafted by {options.alt_text} "
-                   f"({options.alt_text_model or 'its default model'}), and the alt-text cache "
-                   "carried over from the previous output")
-    asked = [step.asks for step in STEPS if step.asks and step.on(record)]
-    for step in STEPS:
-        if step.asks and asked:
-            out.append(f"{', '.join(asked)} chosen by {options.assist_provider} "
-                       f"({options.assist_model or 'its default model'}), and the assist cache "
-                       "carried over from the previous output")
-            asked = []
-        elif step.uncovered and step.on(record):
-            out.append(step.uncovered(record))
-    return out
 
 
 def environment(package: Path = PACKAGE_DIR) -> dict[str, Any]:
@@ -195,14 +156,6 @@ def write_record(path: Path, record: dict[str, Any]) -> None:
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
-
-
-def read_json(path: Path) -> Any:
-    """The JSON in `path`, or None when it is missing or unreadable."""
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
 
 
 def output_version(out_dir: Path) -> str | None:

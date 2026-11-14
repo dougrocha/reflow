@@ -368,7 +368,7 @@ def test_direct_options_are_checked():
 
 
 def test_the_cap_jobs_and_cache_are_in_no_key():
-    from reflow.provenance import options_record
+    from reflow.steps import options_record
     a = options_record(Options(engine="direct", direct_max_dollars=1, direct_jobs=2))
     b = options_record(Options(engine="direct"))
     assert a == b and a["direct_model"] == "claude-haiku-5-5"
@@ -480,7 +480,7 @@ def test_each_prompt_variant_has_its_own_id_and_the_base_keeps_its_cached_answer
 
 
 def test_the_prompt_variant_is_an_option_in_the_record():
-    from reflow.provenance import options_record, uncovered
+    from reflow.steps import options_record, uncovered
     assert options_record(Options(engine="direct", direct_prompt="complete"))["direct_prompt"] == "complete"
     assert any("prompt forms" in why for why in uncovered(Options(engine="direct", direct_prompt="forms")))
     with pytest.raises(ValueError):

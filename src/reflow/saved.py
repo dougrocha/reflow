@@ -42,9 +42,9 @@ from reflow.ingest import font_map, text_trust
 from reflow.ingest.ocr import LANGS_DEFAULT, make_runner
 from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, PAGES_DIR, WORKING_PDF
 from reflow.pipeline import Model
-from reflow.provenance import read_json
 from reflow.render.pages import page_filename
 from reflow.run import RENDER, Options, Progress, Run, RunState, Workers
+from reflow.steps import options_record, read_json, uncovered
 
 SCHEMA = 1                        # of BUILD_JSON
 KIND = "model"                    # the stage root's folder of saved models
@@ -55,7 +55,6 @@ type Origin = Literal["", "built", "previous output", "stage cache"]
 
 def unprovable(opts: Options) -> list[str]:
     """Why a model built with `opts` can't be pinned down by a key, or [] when it can."""
-    from reflow.provenance import uncovered
     out = list(uncovered(opts))   # a model's answers, direct and polish among them
     if not opts.engine_info.provable:
         out.append(f"--engine {opts.engine}: Docling's model weights are in no key")
@@ -67,7 +66,6 @@ def unprovable(opts: Options) -> list[str]:
 def options_part(opts: Options, *, render: bool) -> dict:
     """The fields Options compares, split by their RENDER mark: the render settings, or every
     other field (a new option is a model option until it is marked)."""
-    from reflow.provenance import options_record
     marked = {f.name for f in dataclasses.fields(opts) if f.metadata.get(RENDER)}
     return {k: v for k, v in options_record(opts).items() if (k in marked) == render}
 
@@ -139,7 +137,6 @@ def digest(folder: Path) -> str:
 def _record(identity: Identity, model_digest: str, opts: Options) -> str:
     """BUILD_JSON. `inputs` and `options` are for reflow rerender: what the model key hashed,
     and the conversion's options (a record without them can't be rerendered)."""
-    from reflow.provenance import options_record
     return json.dumps({"schema": SCHEMA,
                        "source": {"name": identity.source[0], "sha256": identity.source[1]},
                        "model": {"key": identity.model, "digest": model_digest,
