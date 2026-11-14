@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from reflow.model import Why
+
 
 # Headings: at least this much larger than body text, or bold and short.
 HEADING_SCALE = 1.15
@@ -113,13 +115,15 @@ SPLIT_NAMES = {SPLIT_NONE: "single reading order", SPLIT_COLUMNS: "columns (clea
                SPLIT_SOFT: "columns (soft gutter, crossed by a few lines)"}
 
 
-def reading_order_why(split: int) -> str:
-    """The reason a node of a page with this reading-order split records (attrs["why"])."""
-    return f"reading order: {SPLIT_NAMES[split]}"
+def reading_order_why(split: int) -> Why:
+    """The reason a node of a page with this reading-order split records (attrs["why"]). The soft
+    split's carries the code of its Fact, "soft-columns" (confidence.legacy_facts)."""
+    return Why(f"reading order: {SPLIT_NAMES[split]}", "soft-columns" if split == SPLIT_SOFT else None)
 
 
-# The reason a line a table's cells did not hold is kept in the text (attrs["why"] of its block).
-UNHELD_WHY = "kept in the text: the table's cells did not hold this line"
+# The reason a line a table's cells did not hold is kept in the text (attrs["why"] of its block),
+# with the code of its Fact (confidence.legacy_facts).
+UNHELD_WHY = Why("kept in the text: the table's cells did not hold this line", "unheld-lines")
 
 # A form's numbered section title: "3. PROPERTY IDENTIFICATION INFORMATION", "Section 1. Applicant".
 NUMBERED_TITLE = re.compile(r"^(?:section\s+)?\d{1,2}\.\s+[A-Z]", re.I)

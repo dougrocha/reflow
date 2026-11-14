@@ -24,7 +24,7 @@ from typing import Literal
 from reflow import geometry
 from reflow.analyze.constants import SPLIT_SOFT, UNHELD_WHY, reading_order_why
 from reflow.extract.tables.cells import TableMethod
-from reflow.model import Document, Fact, Node, Role, Source
+from reflow.model import Document, Fact, Node, Role, Source, code_of
 
 Severity = Literal["error", "warning"]
 
@@ -324,8 +324,8 @@ NEEDS_CODES = {"alt": "alt-missing", "label": "label-missing"}
 
 def legacy_facts(node: Node) -> list[Fact]:
     """Facts for what engines record only in attrs: attrs["needs"], attrs["warn"] and the
-    known attrs["why"] markers (UNHELD_WHY, the soft reading order). Codes the node's ledger
-    already holds are not repeated."""
+    attrs["why"] entries that carry a Fact's code (UNHELD_WHY, the soft reading order: see
+    model.Why). Codes the node's ledger already holds are not repeated."""
     attrs, source = node.attrs, node.source
     have = {f.code for f in node.facts}
     why = [w for w in attrs.get("why", []) if isinstance(w, str)]
@@ -351,10 +351,11 @@ def legacy_facts(node: Node) -> list[Fact]:
             add("aligned-table", why[0] if why else "")
         if source == Source.HEURISTIC and attrs.get("header_rows"):
             add("header-guess", f"{attrs['header_rows']} header row(s) guessed")
-    if UNHELD_WHY in why:
+    marked = {code_of(w) for w in why}   # the layout rules that wrote a code beside their words
+    if "unheld-lines" in marked:
         add("unheld-lines", UNHELD_WHY)
-    if (soft := reading_order_why(SPLIT_SOFT)) in why:
-        add("soft-columns", soft)
+    if "soft-columns" in marked:
+        add("soft-columns", reading_order_why(SPLIT_SOFT))
     errors = attrs.get("unicode_errors", 0)
     if errors and errors > 0:
         add("unicode-errors", f"{errors} characters the font could not map", count=errors)
