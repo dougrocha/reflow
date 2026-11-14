@@ -19,9 +19,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "scripts"))
 
-from reflow.checkout import main_checkout  # noqa: E402
+from checkout import main_checkout  # noqa: E402
 
 MANIFEST = REPO / "samples/heldout/MANIFEST.tsv"
 COLUMNS = ["id", "url", "sha256", "licence", "added"]
