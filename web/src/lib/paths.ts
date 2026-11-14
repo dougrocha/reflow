@@ -41,3 +41,6 @@ export function storePath(root: string, slug: string): string {
   assertSlug(slug);
   return join(decisionsDir(root), `${slug}.jsonl`);
 }
+
+/** The resolver's index (src/lib/resolver): the owner's file of sites and their documents, inside DATA_ROOT. */
+export const resolverFile = (root: string): string => join(root, "resolver.json");
