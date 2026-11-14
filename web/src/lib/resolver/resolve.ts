@@ -64,10 +64,11 @@ export async function resolveRequest(req: Request, deps: ResolverDeps): Promise<
   const origin = req.headers.get("origin");
   if (origin !== null && !site.origins.includes(origin)) return unknown();
 
-  const id = site.documents.get(source);
-  if (id === undefined || !(await deps.isReady(id))) return unknown();
+  // From here the origin is one the site lists, so it may read the answer, "unknown" included.
   const headers = new Headers(CACHE);
   if (origin !== null) headers.set("Access-Control-Allow-Origin", origin);
+  const id = site.documents.get(source);
+  if (id === undefined || !(await deps.isReady(id))) return Response.json({ status: "unknown" }, { headers });
   const viewer = new URL(viewerUrl({ slug: id }), req.url).href;
   return Response.json({ status: "ready", viewer }, { headers });
 }
