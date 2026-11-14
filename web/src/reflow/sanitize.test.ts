@@ -151,7 +151,8 @@ describe("what counts as a safe URL", () => {
   test("a manifest href stays inside the document", () => {
     expect(isInsideBase("chunks/0002.html")).toBe(true);
     for (const url of ["/etc/passwd", "../other/chunks/0001.html", "chunks/../../x", "https://evil.example/c.html", "javascript:x", "chunks\\..\\x",
-      "%2e%2e/%2e%2e/api/builds", "%2E./x", ".%2e/x", "chunks/%2e%2e/%2e%2e/x"]) {
+      "%2e%2e/%2e%2e/api/builds", "%2E./x", ".%2e/x", "chunks/%2e%2e/%2e%2e/x",
+      " %2e%2e/api/builds", " ../x", "//evil.example/c.html"]) {
       expect(isInsideBase(url)).toBe(false);
     }
   });

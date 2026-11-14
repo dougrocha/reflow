@@ -96,9 +96,15 @@ export function isSafeImage(url: string): boolean {
 
 /** A manifest href to a file of the document: a relative path that stays inside the base. */
 export function isInsideBase(path: string): boolean {
-  // A browser reads "%2e" as "." in a path segment, so "%2e%2e/" climbs like "../".
-  const dots = path.replace(/%2e/gi, ".");
-  return isSafeImage(path) && !/[\x00-\x1f\\]/.test(path) && !/(^|\/)\.\.(\/|$|[?#])/.test(dots);
+  if (!isSafeImage(path) || /[\x00-\x1f\\]/.test(path)) return false;
+  // Ask the URL parser where the path lands, rather than guess what it climbs with: it trims
+  // spaces and reads "%2e%2e" as "..", as the browser will.
+  try {
+    const url = new URL(path, "http://base.invalid/doc/");
+    return url.origin === "http://base.invalid" && url.pathname.startsWith("/doc/");
+  } catch {
+    return false;
+  }
 }
 
 const candidates = (srcset: string) =>
