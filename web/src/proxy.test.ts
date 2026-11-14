@@ -1,5 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { NextRequest } from "next/server";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { removeDir, tempDir } from "@/lib/builds/testkit";
+import { NextRequest, type NextResponse } from "next/server";
 import { SAMPLE_DOCS } from "@/docs";
 import { proxy } from "./proxy";
 
@@ -7,7 +10,12 @@ const SAVED = { ...process.env };
 afterEach(() => {
   process.env = { ...SAVED };
 });
-const call = (path: string) => proxy(new NextRequest(`http://localhost:3447${path}`));
+/** The proxy's answer for a path it answers at once (every path but /embed/<id>). */
+const call = (path: string): NextResponse => {
+  const r = proxy(new NextRequest(`http://localhost:3447${path}`));
+  if (r instanceof Promise) throw new Error(`${path} was answered later`);
+  return r;
+};
 const rewritten = (path: string) => call(path).headers.get("x-middleware-rewrite") === "http://localhost:3447/not-found-by-proxy";
 const passes = (path: string) => call(path).headers.get("x-middleware-next") === "1";
 
@@ -78,5 +86,60 @@ describe("variant pages", () => {
     expect(passes("/docs/fw9/compare")).toBe(true);
     expect(rewritten("/docs/nope/compare")).toBe(true);
     expect(rewritten("/docs/fw9~haiku/compare")).toBe(true);
+  });
+});
+
+describe("the embeddable viewer, /embed/<id>", () => {
+  const PARENT = "https://example.org";
+  const INSTANCE = "0123456789abcdef0123456789abcdef";
+  let dataRoot: string;
+  beforeAll(async () => {
+    dataRoot = await tempDir();
+    await writeFile(join(dataRoot, "resolver.json"), JSON.stringify({
+      sites: { acme: { origins: [PARENT], documents: { [`${PARENT}/w9.pdf`]: "fw9" } } },
+    }));
+  });
+  afterAll(() => removeDir(dataRoot));
+
+  const embed = async (path: string) => {
+    process.env.REFLOW_DATA_ROOT = dataRoot;
+    const r = proxy(new NextRequest(`http://localhost:3447${path}`));
+    if (!(r instanceof Promise)) throw new Error("an /embed answer reads the index");
+    return r;
+  };
+  const query = (q: Record<string, string>) => `?${new URLSearchParams(q)}`;
+
+  test("framed for a parent the site lists: frame-ancestors is that one origin, and no X-Frame-Options", async () => {
+    const r = await embed(`/embed/fw9${query({ site: "acme", parent: PARENT, instance: INSTANCE })}`);
+    expect(r.headers.get("x-middleware-next")).toBe("1");
+    const csp = r.headers.get("content-security-policy")!;
+    expect(csp).toEndWith(`; frame-ancestors ${PARENT}`);
+    expect(csp).toContain("default-src 'self'");
+    expect(r.headers.get("x-frame-options")).toBeNull();
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(r.headers.get("cache-control")).toBe("no-store");
+  });
+
+  test("for any other parent, or none, nobody may frame it", async () => {
+    const others: Record<string, string>[] = [
+      {}, { site: "acme" }, { site: "acme", parent: "https://evil.test", instance: INSTANCE },
+      { site: "nobody", parent: PARENT, instance: INSTANCE }, { site: "acme", parent: PARENT },
+    ];
+    for (const q of others) {
+      const r = await embed(`/embed/fw9${query(q)}`);
+      expect(r.headers.get("x-middleware-next")).toBe("1"); // the shareable page still opens
+      expect(r.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
+    }
+    // A registered document of the catalogue that this site did not register.
+    const other = await embed(`/embed/resnet${query({ site: "acme", parent: PARENT, instance: INSTANCE })}`);
+    expect(other.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
+  });
+
+  test("only a catalogue document is an id: a variant, a path or an unknown name is a 404 no one may frame", async () => {
+    for (const id of ["nope", "fw9~haiku", "fw9%2F..%2Fx", "%E0%A4%A", "..%2Fview%2Ffw9"]) {
+      const r = await embed(`/embed/${id}${query({ site: "acme", parent: PARENT, instance: INSTANCE })}`);
+      expect(r.headers.get("x-middleware-rewrite")).toBe("http://localhost:3447/not-found-by-proxy");
+      expect(r.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
+    }
   });
 });

@@ -1,13 +1,13 @@
 import { docsRoot } from "@/lib/paths";
 import { readManifest } from "@/lib/published";
 import { normalizeManifest } from "@/reflow/core";
-import { viewerUrl } from "@/lib/urls";
+import { embedUrl } from "@/lib/urls";
 import { MAX_URL_CHARS, normalizeSourceUrl } from "./url";
 import { SITE_KEY, type ResolverStore } from "./index";
 
 // GET /v1/resolve?site=<key>&url=<pdf url>: does this PDF link of this site have a conversion that
 // is ready? A loader on the customer's page asks at click time, so the answer has two parts only:
-//   {status: "ready", viewer: <absolute URL of the hosted viewer>}
+//   {status: "ready", viewer: <absolute URL of the embeddable viewer, /embed/<id>?site=<key>>}
 //   {status: "unknown"}
 // "unknown" is the one answer for everything that is not ready: an unknown site, an origin the
 // site does not list, a URL the site has no document for, a document with no published manifest.
@@ -69,6 +69,6 @@ export async function resolveRequest(req: Request, deps: ResolverDeps): Promise<
   if (origin !== null) headers.set("Access-Control-Allow-Origin", origin);
   const id = site.documents.get(source);
   if (id === undefined || !(await deps.isReady(id))) return Response.json({ status: "unknown" }, { headers });
-  const viewer = new URL(viewerUrl({ slug: id }), req.url).href;
+  const viewer = new URL(embedUrl(id, site.key), req.url).href;
   return Response.json({ status: "ready", viewer }, { headers });
 }

@@ -15,6 +15,11 @@ export function viewerUrl({ slug, page }: { slug: string; page?: number | null }
   return page ? `/view/${slug}?page=${page}` : `/view/${slug}`;
 }
 
+/** The embeddable viewer of a registered document for one site of the resolver's index
+ *  (src/lib/resolver/embed.ts). The loader adds `parent` and `instance` (src/embed/protocol.ts). */
+export const embedUrl = (id: string, site: string): string =>
+  `/embed/${encodeURIComponent(id)}?site=${encodeURIComponent(site)}`;
+
 /** The inspector's deep link: a page of one document, optionally with one item selected. */
 export function inspectUrl({ slug, page, item }: { slug: string; page?: number | null; item?: string }): string {
   const query = new URLSearchParams();
