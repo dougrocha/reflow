@@ -1,5 +1,5 @@
 import { connectViewer } from "./parent";
-import { isPlainClick, pdfLink, readyDocument, resolveUrl, SITE_KEY, viewerUrl } from "./loader-rules";
+import { isPlainClick, type LinkLike, pdfLink, readyDocument, resolveUrl, SITE_KEY, viewerUrl } from "./loader-rules";
 import { embedSrc, exactOrigin, newInstanceId } from "./protocol";
 
 // The loader: the one script a site adds to its pages (#355 D4, docs/embed.md).
@@ -84,21 +84,59 @@ function styleOverlay(dialog: HTMLDialogElement, frame: HTMLIFrameElement) {
   }
 }
 
-type Overlay = { close: () => void };
+/** The page's `<base target>`: what a link without a `target` of its own opens in. */
+const baseTarget = () => document.querySelector("base[target]")?.getAttribute("target") ?? "";
 
-/** Open the viewer for `src` over the page. `onClosed` runs once, whatever closed it. */
-function openOverlay(link: HTMLElement, src: string, instance: string, onClosed: () => void, onFailed: () => void): Overlay {
+/** The link a click activated, as the loader reads it: the innermost `<a>` with an href on the
+ *  click's composed path, so a link inside a shadow root, or one wrapping a component's shadow
+ *  content, is found, and an SVG `<a>` too. Null when the click was on no link. */
+export function clickedLink(event: Event): { element: HTMLElement | SVGElement; link: LinkLike } | null {
+  for (const node of event.composedPath()) {
+    if (node instanceof HTMLAnchorElement) {
+      if (node.hasAttribute("href")) return { element: node, link: node };
+    } else if (node instanceof SVGElement && node.localName === "a") {
+      const raw = node.getAttribute("href") ?? node.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+      if (!raw) continue;
+      let href: string;
+      try {
+        href = new URL(raw, node.baseURI).href;
+      } catch {
+        return null;
+      }
+      return { element: node, link: { href, getAttribute: (name) => node.getAttribute(name) } };
+    }
+  }
+  return null;
+}
+
+/** Open the viewer for `src` over the page. Exactly one of `onClosed` and `onFailed` runs, once:
+ *  `onFailed` when the viewer did not say it was ready in time, after the overlay and its history
+ *  entry are gone, so the page can go to the PDF from where it was. Throws, having changed
+ *  nothing, when the browser has no modal dialog. */
+function openOverlay(link: HTMLElement | SVGElement, src: string, instance: string, onClosed: () => void, onFailed: () => void) {
   const dialog = document.createElement("dialog");
+  if (typeof dialog.showModal !== "function") throw new Error("no modal dialog");
   dialog.setAttribute("data-reflow-embed", "");
   dialog.setAttribute("aria-label", "Accessible document viewer");
   const frame = document.createElement("iframe");
   frame.title = "Accessible document viewer";
   dialog.append(frame);
   styleOverlay(dialog, frame);
+  // Focus the dialog, not the frame the browser would pick: until the viewer has loaded, Escape in
+  // a frame that has no handler yet would do nothing, and on the dialog it closes it.
+  dialog.tabIndex = -1;
+  document.body.append(dialog);
+  try {
+    dialog.showModal();
+  } catch (error) {
+    dialog.remove();
+    throw error;
+  }
 
   const savedOverflow = document.documentElement.style.overflow;
   let closed = false;
   let ready = false;
+  let failed = false;
 
   // Closing goes through the history entry this overlay added, so Back and every other way out
   // leave the history as it was: the entry is popped, and popstate does the closing.
@@ -108,9 +146,13 @@ function openOverlay(link: HTMLElement, src: string, instance: string, onClosed:
     clearTimeout(readyTimer);
     removeEventListener("popstate", onPop);
     connection.disconnect();
-    dialog.close();
+    if (dialog.open) dialog.close();
     dialog.remove();
     document.documentElement.style.overflow = savedOverflow;
+    if (failed) {
+      onFailed();
+      return;
+    }
     if (link.isConnected) link.focus();
     onClosed();
   };
@@ -142,64 +184,64 @@ function openOverlay(link: HTMLElement, src: string, instance: string, onClosed:
     event.preventDefault();
     close();
   });
+  // No ready in time: close as Back would, so the history entry goes too, then the PDF.
   const readyTimer = setTimeout(() => {
     if (ready || closed) return;
-    onFailed();
-    finish();
+    failed = true;
+    close();
   }, READY_TIMEOUT_MS);
 
   const state = history.state;
   history.pushState({ ...(typeof state === "object" && state !== null ? state : {}), [HISTORY_KEY]: instance }, "");
   addEventListener("popstate", onPop);
-  document.body.append(dialog);
   document.documentElement.style.overflow = "hidden";
-  // Focus the dialog, not the frame the browser would pick: until the viewer has loaded, Escape in
-  // a frame that has no handler yet would do nothing, and on the dialog it closes it.
-  dialog.tabIndex = -1;
-  dialog.showModal();
   dialog.focus();
   frame.src = src;
-  return { close };
 }
 
-function start(script: HTMLScriptElement | null) {
+/** Install the click listener for the site `script` names. Returns a function that removes it
+ *  (for tests), or null when the loader cannot work here or is already installed. */
+export function start(script: HTMLScriptElement | null, navigate = (url: string) => location.assign(url)): (() => void) | null {
   const config = configure(script);
-  if (config === null) return;
+  if (config === null) return null;
   const registry = Symbol.for("reflow.embed.loader");
   const flagged = window as unknown as Record<symbol, boolean>;
-  if (flagged[registry]) return;
+  if (flagged[registry]) return null;
   flagged[registry] = true;
 
   let busy = false;
-  document.addEventListener("click", (event) => {
+  const onClick = (event: MouseEvent) => {
     if (!isPlainClick(event)) return;
-    const origin = event.composedPath()[0] ?? event.target;
-    const link = origin instanceof Element ? origin.closest("a[href]") : null;
-    if (!(link instanceof HTMLAnchorElement)) return;
-    const pdf = pdfLink(link);
+    const clicked = clickedLink(event);
+    if (clicked === null) return;
+    const pdf = pdfLink(clicked.link, baseTarget());
     if (pdf === null) return;
     // The resolver answers later than the click, so the click is held now and goes to the PDF
     // below when there is nothing to open. A second click in the meantime waits for the first.
     event.preventDefault();
     if (busy) return;
     busy = true;
-    const toPdf = () => location.assign(link.href);
+    const href = clicked.link.href;
+    const toPdf = () => {
+      busy = false;
+      navigate(href);
+    };
     void resolve(config, pdf).then((id) => {
-      if (id === null) {
-        busy = false;
-        toPdf();
-        return;
-      }
+      if (id === null) return toPdf();
       const instance = newInstanceId();
       const src = embedSrc(viewerUrl(config.origin, id, config.site), { parent: config.parent, instance });
       try {
-        openOverlay(link, src, instance, () => (busy = false), toPdf);
+        openOverlay(clicked.element, src, instance, () => (busy = false), toPdf);
       } catch {
-        busy = false;
         toPdf();
       }
     });
-  });
+  };
+  document.addEventListener("click", onClick);
+  return () => {
+    document.removeEventListener("click", onClick);
+    flagged[registry] = false;
+  };
 }
 
 start(document.currentScript as HTMLScriptElement | null);

@@ -89,9 +89,14 @@ cannot be named (`file:`, a sandboxed frame), does nothing, and every link stays
 - **A link is a PDF link** when its URL path ends in `.pdf` (any case, the query and the fragment
   ignored), it has `type="application/pdf"`, or it carries `data-reflow` (any value but `off`; this
   is how a link such as `/download?id=3` is named, and the resolver decides). `data-reflow="off"`
-  opts a link out, whatever else it has. `download` links, links whose `target` the page set (any
-  but `_self`) and links that are not http or https are left to the browser. The rules are
-  `pdfLink` in `web/src/embed/loader-rules.ts`.
+  opts a link out, whatever else it has. `download` links, links that open anywhere but `_self`
+  and links that are not http or https are left to the browser. Where a link opens is its own
+  `target`, or else the page's `<base target>`, as the browser decides it. The rules are `pdfLink`
+  in `web/src/embed/loader-rules.ts`.
+- **Which link was clicked** is the innermost `<a>` with an href on the click's composed path
+  (`clickedLink` in `loader.ts`). So an SVG `<a>`, a link inside an open shadow root and a link
+  around a component's shadow content all count. A link inside a closed shadow root is out of
+  reach, and it goes to its PDF as before.
 - **One delegated click listener** on the document, so links added later work. It takes the main
   button with no modifier that the page has not already handled (`isPlainClick`). Ctrl, Cmd, Shift
   or Alt, a middle click and a right click are never intercepted. Enter on a focused link is a
@@ -122,7 +127,10 @@ cannot be named (`file:`, a sandboxed frame), does nothing, and every link stays
   - focus returns to the link, the page's scroll is restored, and the dialog and the frame are
     removed;
   - if the viewer has not said `ready` in 10 s (a frame the browser refused, a dead network), the
-    overlay closes and the page goes to the PDF.
+    overlay closes the way Back would, so its history entry goes first, and then the page goes to
+    the PDF, once;
+  - in a browser with no modal `<dialog>` the click goes straight to the PDF. Nothing is added to
+    the history and the scroll is not locked first.
 - **The link is never changed.** Its `href`, its accessible name and its attributes are not
   touched, so without the script, or when it fails, every link works as it did.
 

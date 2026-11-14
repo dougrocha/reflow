@@ -28,13 +28,14 @@ export type LinkLike = {
  *  A link is a PDF link when its URL path ends in `.pdf` (any case, query and fragment ignored), it
  *  has `type="application/pdf"`, or it carries `data-reflow` (so a link such as `/download?id=3` can
  *  be named, and the resolver decides). `data-reflow="off"` opts a link out whatever else it has.
- *  A `download` link, a link with a `target` the page chose on purpose (anything but `_self`), and
- *  a URL that is not http or https are left to the browser. */
-export function pdfLink(link: LinkLike): string | null {
+ *  A `download` link, a link whose target is not `_self`, and a URL that is not http or https are
+ *  left to the browser. The target is the link's own `target`, or else `baseTarget`, the page's
+ *  `<base target>`, as the browser decides it. */
+export function pdfLink(link: LinkLike, baseTarget = ""): string | null {
   const flag = link.getAttribute("data-reflow");
   if (flag !== null && flag.trim().toLowerCase() === "off") return null;
   if (link.getAttribute("download") !== null) return null;
-  const target = (link.getAttribute("target") ?? "").trim().toLowerCase();
+  const target = (link.getAttribute("target") ?? baseTarget).trim().toLowerCase();
   if (target !== "" && target !== "_self") return null;
   let url: URL;
   try {
