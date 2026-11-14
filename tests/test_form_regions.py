@@ -3,11 +3,11 @@ again, found from the page's rules and unread ink, never from fixed coordinates.
 
 from pathlib import Path
 
+import checkout
 import pypdfium2 as pdfium
 import pytest
 from PIL import Image, ImageDraw
 
-from reflow import checkout
 from reflow.analyze import form_regions as fr
 from reflow.analyze import scan_rules as sr
 from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source

@@ -2,7 +2,7 @@
 
 A row whose file is not committed (it may not be redistributed, or it is large) keeps its hash and
 its retrieval URL in the manifest. This script downloads each such file into the main checkout,
-where every worktree reads it (reflow.checkout.sample), and keeps it only when its SHA-256 is the
+where every worktree reads it (checkout.sample), and keeps it only when its SHA-256 is the
 manifest's.
 
     .venv/bin/python scripts/fetch_robustness_corpus.py           # every missing file
@@ -27,7 +27,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "src"), str(REPO / "tests")]
 
-from reflow.checkout import main_checkout, sample  # noqa: E402
+from checkout import main_checkout, sample  # noqa: E402
 from robustness.real import MANIFEST, Row, load  # noqa: E402
 
 AGENT = "reflow-robustness-corpus/1 (test corpus fetch)"

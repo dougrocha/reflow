@@ -1,6 +1,8 @@
-"""Caches on disk that several processes and threads share: the page-check harness's
-conversions (tests/pages/corpus.py) and the stage cache (reflow.stagecache), both in the main
-checkout's .pytest_cache and used by every worktree at once.
+"""Caches and output folders on disk that several processes and threads share: the stage cache
+(reflow.stagecache), the saved models (reflow.saved), the staging and swap of an output folder
+(reflow.output) and the model's answer caches. A folder is shared across processes by a lock
+beside each entry; the page-check harness (tests/pages/corpus.py) keeps its conversions and its
+stage cache this way too, in the main checkout's .pytest_cache, used by every worktree at once.
 
   * `temp_path` names one writer's work in progress beside its entry. The name is unique per
     process, thread and call, and its leading dot keeps it out of the entries.

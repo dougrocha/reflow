@@ -37,14 +37,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pikepdf
+from checkout import sample
 from conftest import make_scan_pdf, make_tagged_pdf, make_text_pdf
 from robustness import oracle, real
 from robustness.kinds import KINDS, WATCHED_CODES, Damage, Pixels, Unsupported, save
 from robustness.oracle import Outcome, Verdict
 from robustness.real import RealResult, Row
 from stage_equivalence import ConversionFailed, convert_in_child
-
-from reflow.checkout import sample
 
 REPO = Path(__file__).resolve().parents[2]
 SAMPLES = REPO / "samples"

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from reflow import checkout
+import checkout
 from reflow.providers import ASSIST_MODELS
 from reflow.analyze import structure_assist as sa
 from reflow.analyze.vision import Reply

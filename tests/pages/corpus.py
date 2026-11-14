@@ -28,17 +28,17 @@ from pathlib import Path
 
 import pikepdf
 import pypdfium2 as pdfium
-
-from reflow import budget, cachedir, checkout
-from reflow.ingest.ocr import make_runner
-from reflow.provenance import source_identity
-from reflow.identity import tool_key
-from reflow.names import DOCUMENT_JSON, INDEX_HTML, MANIFEST_JSON, REVIEW_JSON
-
 from checks import Node, parse_html
 
-REPO = Path(__file__).resolve().parents[2]
+from reflow import budget, cachedir
+from reflow.identity import tool_key
+from reflow.ingest.ocr import make_runner
+from reflow.names import DOCUMENT_JSON, INDEX_HTML, MANIFEST_JSON, REVIEW_JSON
+from reflow.provenance import source_identity
 
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))   # checkout.py: the report and capture tools import this outside pytest
+import checkout  # noqa: E402
 
 MAIN = checkout.main_checkout(REPO)
 
