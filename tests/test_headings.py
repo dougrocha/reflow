@@ -1,11 +1,13 @@
 """Which blocks are headings: fragments, bullets, index entries, single characters, folios."""
 
 from reflow.analyze.blocks import Block
-from reflow.analyze.headings import ROW_TWIN, demoted_by_twin, heading_decision, join_wrapped_headings
+from reflow.analyze.headings import (
+    HeadingWhy, demoted_by_twin, from_ink, heading_decision, heading_why, join_wrapped_headings, ranks,
+)
 from reflow.analyze.layout import analyze
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
-from reflow.model import Node, Role
+from reflow.model import Node, Role, Why, code_of
 import pytest
 from dataclasses import replace
 
@@ -989,8 +991,42 @@ def _entry(x, top, text, *, size=11.0, lines=1, bold=True, width=150):
 
 
 def _node(block, role):
-    why = [f"paragraph: not a heading ({ROW_TWIN})"] if role == Role.P else []
+    refusal = heading_why(HeadingWhy.ROW_TWIN)
+    why = [Why(f"paragraph: not a heading ({refusal})", refusal.code)] if role == Role.P else []
     return Node(role, page=1, bbox=block.bbox, text=block.text, attrs={"why": why})
+
+
+def test_the_twin_rule_is_read_back_by_its_code_not_by_its_words():
+    reddy, reddymasu = _entry(220.8, 69.6, "Reddy, Sudhakar A, MD"), _entry(220.8, 148.0, "Reddymasu, Savio C, MD")
+    sachdev = _entry(400.0, 145.4, "Sachdev, Mankanwal S, MD", lines=2)
+    blocks = [reddy, reddymasu, sachdev]
+    nodes = [_node(reddy, Role.H5), _node(reddymasu, Role.P), _node(sachdev, Role.H5)]
+    nodes[1].attrs["why"] = [Why("reworded: a grid of names", HeadingWhy.ROW_TWIN)]
+    assert demoted_by_twin(blocks, nodes, 11.0) == [nodes[1]]
+    nodes[1].attrs["why"] = [f"paragraph: not a heading ({heading_why(HeadingWhy.ROW_TWIN)})"]
+    assert demoted_by_twin(blocks, nodes, 11.0) == []
+
+
+def test_the_heading_rule_names_the_reasons_that_later_steps_branch_on():
+    title = Block([line(745, "Sec. 25A.00111.", size=11.0, x0=124, width=80),
+                   line(745, "JUDGE'S EXPENSES; OFFICIAL DUTIES.", size=11.0, x0=215, width=270)])
+    body = Block([line(745, "(a) A business court judge", size=11.0, x0=495, width=50)])
+    style, why = heading_decision(title, 11.0, [title, body])
+    assert style is not None and code_of(why) == HeadingWhy.SECTION_TITLE
+    assert not ranks(title, 11.0, why)
+    assert not ranks(title, 11.0, Why("worded another way", HeadingWhy.SECTION_TITLE))
+    big = Block([line(100, "Overview", size=16.0)])
+    style, why = heading_decision(big, 10.0, [big])
+    assert style is not None and code_of(why) is None and ranks(big, 10.0, why)
+
+
+def test_a_heading_made_by_ink_is_known_by_its_code_not_by_its_words():
+    head = Block([underlined_line([(w, True) for w in CHALLENGES])])
+    blocks = [head, Block(PARAGRAPH)]
+    style, why = heading_decision(head, 10.0, blocks)
+    assert style is not None and code_of(why) == HeadingWhy.INK
+    assert from_ink(head, 10.0, why) is not None and not ranks(head, 10.0, why)
+    assert from_ink(head, 10.0, "underlined on the page image") is None   # the words alone are not it
 
 
 def test_a_name_level_with_a_heading_in_the_next_column_is_flagged():

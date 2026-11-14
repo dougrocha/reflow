@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from reflow.model import Document, Node
+from reflow.model import Document, Node, Why
 
 REPLACEMENT = "�"
 FILL = "�.·…_"
@@ -77,7 +77,9 @@ def normalize_document(doc: Document) -> dict[str, int]:
             if isinstance(value, str):
                 node.attrs[key] = fix(value)
             elif isinstance(value, list) and all(isinstance(v, str) for v in value):
-                node.attrs[key] = [fix(v) for v in value]
+                # a `why` entry keeps its code (model.Why) over the repaired words
+                node.attrs[key] = [Why(fix(v), v.code) if isinstance(v, Why) else fix(v)
+                                   for v in value]
         for child in node.children:
             walk(child)
 
