@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pikepdf
 import pytest
+from checkout import sample
 from pikepdf import Array, Dictionary, Name
 
 from reflow.analyze.confidence import CODES
-from reflow.checkout import sample
 from reflow.convert import convert
 from reflow.extract.forms import read_widgets
 from reflow.ingest import flattened

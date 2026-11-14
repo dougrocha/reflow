@@ -62,7 +62,7 @@ from benchlib import (  # noqa: E402
     track_usage,
 )
 
-from reflow import checkout  # noqa: E402
+import checkout  # noqa: E402
 from reflow.names import DOCUMENT_JSON  # noqa: E402
 
 MAIN = checkout.main_checkout(REPO)   # the gitignored samples and research live there

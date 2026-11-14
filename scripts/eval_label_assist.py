@@ -26,7 +26,8 @@ sys.path.insert(0, str(REPO / "src"))
 from reflow.analyze import ask, label_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402
-from reflow import checkout, providers  # noqa: E402
+import checkout  # noqa: E402
+from reflow import providers  # noqa: E402
 from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
 from reflow.text_quality import squash  # noqa: E402
 

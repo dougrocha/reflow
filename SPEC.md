@@ -447,7 +447,7 @@ src/reflow/
   providers.py        # the AI providers and their default models
   output.py           # the staging folder and swap, publish (names.py: every output name)
   stagecache.py       # opt-in cache (--stage-cache) of ingest, OCR and extraction
-  steps.py            # the opt-in AI steps, declared once
+  steps.py            # the opt-in AI steps, declared once; the options as a record, `uncovered`
   provenance.py       # what a published document was converted from
   ingest/             # load, repair and linearize (qpdf), classify pages, OCR (OCRmyPDF)
   extract/            # text lines and drawings (pypdfium2), tables, form fields, tags,
@@ -496,7 +496,7 @@ web/                  # Next.js app (bun): document pages, viewer, inspector, re
 
 Each package and top-level module is a layer, and a module imports only its own layer and the
 ones before it: the base (model, geometry, text_quality, leaders, patterns, pdfobjects, names,
-cachedir, pool, budget, providers, device, pageimages, identity, tessdata, fontcensus, checkout,
+cachedir, pool, budget, providers, device, pageimages, identity, tessdata, fontcensus,
 progress_lines), then ingest, stagecache, extract, checks, run, steps, prepare, analyze,
 pipeline, viewer, render, output, provenance, saved, convert, rerender and cli.
 `tests/test_layers.py` holds the order, imports inside functions included, so a cycle between

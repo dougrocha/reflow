@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 
 import decisions_kit as kit
 from conftest import make_text_pdf
-from reflow import provenance, saved
+from reflow import saved, steps
 from reflow.analyze import proposals as pr
 from reflow.analyze.decisions import Verdict
 from reflow.cli import app
@@ -71,7 +71,7 @@ def test_the_decisions_file_is_not_part_of_the_options_that_name_the_output(tmp_
 def test_a_decisions_file_does_not_make_a_conversion_unprovable(tmp_path):
     """A saved model is a base: the store is replayed on it (tests/test_rerender.py)."""
     opts = Options(decisions=tmp_path / "a.jsonl")
-    assert not provenance.uncovered(opts) and not saved.unprovable(opts)
+    assert not steps.uncovered(opts) and not saved.unprovable(opts)
 
 
 def test_a_bad_path_fails_the_command_before_any_work(tmp_path):

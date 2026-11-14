@@ -163,7 +163,6 @@
   "tests/pages/checks.py UP035": 1,
   "tests/pages/checks.py UP037": 2,
   "tests/pages/corpus.py B905": 1,
-  "tests/pages/corpus.py I001": 1,
   "tests/pages/report.py B905": 1,
   "tests/pages/report.py I001": 1,
   "tests/pages/specs.py I001": 1,

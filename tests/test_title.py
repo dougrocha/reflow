@@ -2,7 +2,7 @@
 
 import pytest
 
-from reflow import checkout
+import checkout
 from reflow.analyze.title import Candidate, candidates, choose_title, score
 from reflow.model import Node, Role, Source
 from testkit import heading

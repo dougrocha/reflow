@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from reflow import identity, output, provenance
+from reflow import identity, output, provenance, steps
 from reflow.provenance import Published, check, environment, inputs, make_record
 from reflow.pageimages import LARGE_WIDTH_MAX_PAGES
 from reflow.run import Options
@@ -96,8 +96,8 @@ def test_the_source_identity_sees_edits_additions_and_removals_but_not_bytecode(
 
 
 def test_the_options_record_holds_what_changes_the_output_and_never_the_password(tmp_path):
-    record = provenance.options_record(Options(password="hunter2", stage_cache=tmp_path,
-                                               engine="heuristic"))
+    record = steps.options_record(Options(password="hunter2", stage_cache=tmp_path,
+                                          engine="heuristic"))
     assert record["password"] is True
     assert "stage_cache" not in record and "device_requested" not in record
     assert record["engine"] == "heuristic"
@@ -106,9 +106,9 @@ def test_the_options_record_holds_what_changes_the_output_and_never_the_password
 
 
 def test_model_answers_are_inputs_no_record_covers():
-    assert provenance.uncovered(Options()) == []
-    assert "ollama" in provenance.uncovered(Options(alt_text="ollama"))[0]
-    assert provenance.uncovered(Options(assist_labels=True))
+    assert steps.uncovered(Options()) == []
+    assert "ollama" in steps.uncovered(Options(alt_text="ollama"))[0]
+    assert steps.uncovered(Options(assist_labels=True))
 
 
 def test_a_document_built_from_these_inputs_is_current(tmp_path):
@@ -330,7 +330,7 @@ def test_build_info_is_the_public_part_of_a_build(tmp_path):
             "producer": "Adobe PDF Library 17.0", "creator": "Adobe InDesign 18.1 (Macintosh)"}
     (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
     (data / "decisions.json").write_text(json.dumps({"applied": [{"id": "a"}, {"id": "b"}]}))
-    opts = provenance.options_record(Options(
+    opts = steps.options_record(Options(
         alt_text="anthropic", assist_labels=True, assist_structure=True, assist_provider="anthropic"))
     record = {"options": opts, "source": {"git": {"commit": "8d36858b7fb8aaaa", "uncommitted": ["x"]}}}
     info = provenance.build_info(record, data, built=datetime(2026, 11, 4, 20, 14, tzinfo=UTC))
@@ -356,7 +356,7 @@ def test_build_info_lists_every_step_that_ran_in_registry_order_form_repair_incl
     meta = {"form_repair": {"model": "qwen3-vl:8b", "proposed": 3, "unresolved": 1, "calls": 5,
                             "skipped": 2}}
     (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
-    opts = provenance.options_record(Options(
+    opts = steps.options_record(Options(
         assist_page_vision=True, assist_form_repair=True, assist_scan_fields=True,
         assist_provider="anthropic", assist_form_repair_max_calls=9))
     info = provenance.build_info({"options": opts, "source": {}}, data)
@@ -377,7 +377,7 @@ def test_a_direct_build_records_what_its_transcript_cost(tmp_path):
                        "tokens_out": 12, "usd": 0.005, "seconds": 3.5, "spent": 0.003,
                        "stopped": True}}
     (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
-    record = {"options": provenance.options_record(Options(engine="direct")), "source": {"git": None}}
+    record = {"options": steps.options_record(Options(engine="direct")), "source": {"git": None}}
     direct = provenance.build_info(record, data)["direct"]
     assert direct == {
         "model": "claude-haiku-5-5", "provider": "anthropic", "prompt": None, "pages": 2, "cached": 1, "unread": [3],
@@ -388,11 +388,11 @@ def test_a_direct_build_records_what_its_transcript_cost(tmp_path):
                     {"page": 2, "tokensIn": 10, "tokensOut": 5, "dollars": 0.002, "seconds": 1.5,
                      "cached": True}]}
     assert "direct" not in provenance.build_info(record, tmp_path)
-    assert any("claude-haiku-5-5" in why for why in provenance.uncovered(Options(engine="direct")))
+    assert any("claude-haiku-5-5" in why for why in steps.uncovered(Options(engine="direct")))
 
 
 def test_build_info_of_a_build_with_no_ai_says_so(tmp_path):
-    record = {"options": provenance.options_record(Options()), "source": {"git": None}}
+    record = {"options": steps.options_record(Options()), "source": {"git": None}}
     info = provenance.build_info(record, tmp_path)   # no model.json, document.json or ledger
     assert info["ai"] == [] and info["altText"] is None
     assert info["ocr"]["pages"] == [] and info["decisionsApplied"] == 0 and info["converter"] is None
