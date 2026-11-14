@@ -206,8 +206,8 @@ These parts are not in the pipeline yet:
 
 ## 4. Phases
 
-Phase 0 is built. Phase 1 has `reflow audit`, with text or JSON output. The Markdown and HTML
-reports and the veraPDF merge of Phase 1 are not built. Phase 2 is built, except for axe-core
+Phase 0 and Phase 1 are built. `reflow audit` reports as text, JSON, Markdown or HTML, and
+`--verapdf` merges veraPDF's PDF/UA-1 result. Phase 2 is built, except for axe-core
 inside the pipeline. axe-core runs on the web viewer instead. Phase 3 has OCR, local alt text,
 the opt-in assist, confidence scoring, and a decision store of reviewer decisions, which the
 converter applies. For Phase 4, the web app has a review list, an inspector that records
@@ -522,7 +522,7 @@ export (`export/pdfua.py`, Phase 5).
 | Questions in the web app | BM25 over `passages.jsonl`. Ollama (`gemma4:e4b`) by default, or the Anthropic API with the user's own key | The server checks the quote against the document before it shows the answer (`docs/ask.md`) |
 | Viewer | Vanilla JS and CSS with no framework, in every output. The Next.js app in `web/` | Small, fast, and easy to audit for accessibility |
 | "View original" | Page images in WebP. PDF.js is optional | Range requests, `disableAutoFetch` |
-| Validation | axe-core through Playwright (`bun run a11y`). veraPDF for Phase 1 and Phase 5, not used yet | |
+| Validation | axe-core through Playwright (`bun run a11y`). veraPDF for Phase 1 (`reflow audit --verapdf`, optional) and Phase 5 | |
 | Service (Phase 4) | FastAPI, a job queue such as arq or RQ, and S3-compatible storage | Planned, not built. None of them is a dependency. The web app runs its own builds (`docs/builds.md`) |
 | Tests | pytest and Hypothesis, page checks on the sample PDFs, a TLA+ model of parallel conversion, `bun test` for the web app, and a Playwright accessibility check | No hosted CI. Every check runs on the developer's machine (`scripts/affected`) |
 
@@ -539,7 +539,7 @@ export (`export/pdfua.py`, Phase 5).
    no training on customer data, and retention controls.
 4. **Legal position of HTML alternates.** See the caveat in §1. The mitigations are a legal
    review and the PDF/UA export of Phase 5.
-5. **System dependencies.** These are Tesseract, Ghostscript, Java for veraPDF (not used yet),
+5. **System dependencies.** These are Tesseract, Ghostscript, Java for veraPDF (optional, `audit --verapdf`),
    and Chromium for Playwright. The mitigation is `reflow doctor`. A Docker image is planned and
    does not exist yet.
 

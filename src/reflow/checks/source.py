@@ -1,10 +1,11 @@
 """`reflow audit`: the SRC-* checks on the original PDF (SPEC §7).
 
 Each check reads what ingest already collects (read_meta, page classification) plus tag
-coverage, link annotations and widget tooltips. The report is JSON or a
-table; the exit code is 1 when any check fails, so a CI job can gate a document library.
+coverage, link annotations and widget tooltips. The report is a table, JSON, Markdown or
+HTML (checks.report); the exit code is 1 when any check fails, or when veraPDF (opt-in,
+checks.verapdf) finds the file not PDF/UA-1 compliant, so a CI job can gate a document library.
 
-    reflow audit file.pdf [--json] [--password ...]
+    reflow audit file.pdf [--format text|json|markdown|html] [--verapdf] [--password ...]
 
 The audit reads the file the user gave, never a normalized copy, so it describes the
 document as it will be published. The review queue's "not converted" rows link to this
@@ -19,6 +20,7 @@ from typing import Literal
 
 import pikepdf
 
+from reflow.checks.verapdf import VeraResult, run_verapdf
 from reflow.fontcensus import font_census
 from reflow.ingest.pages import ingest
 from reflow.model import PageKind
@@ -67,18 +69,23 @@ class Finding:
 class AuditReport:
     filename: str
     findings: list[Finding]
+    verapdf: VeraResult | None = None   # set only when the audit ran veraPDF
 
     @property
     def failed(self) -> bool:
-        return any(f.status == "fail" for f in self.findings)
+        return (any(f.status == "fail" for f in self.findings)
+                or (self.verapdf is not None and self.verapdf.status == "fail"))
 
     @property
     def by_id(self) -> dict[str, Finding]:
         return {f.check.id: f for f in self.findings}
 
     def to_dict(self) -> dict:
-        return {"filename": self.filename, "passed": not self.failed,
-                "findings": [f.to_dict() for f in self.findings]}
+        out = {"filename": self.filename, "passed": not self.failed,
+               "findings": [f.to_dict() for f in self.findings]}
+        if self.verapdf is not None:
+            out["verapdf"] = self.verapdf.to_dict()
+        return out
 
 
 def _pages_text(pages: list[int], limit: int = 20) -> str:
@@ -263,12 +270,20 @@ def _guard_many(ids: tuple[str, ...], fn, *args) -> list[Finding]:
         return _skipped(f"could not check: {type(e).__name__}: {e}", ids)
 
 
-def audit(pdf: Path, password: str = "", *, jobs: int = 1) -> AuditReport:
+def audit(pdf: Path, password: str = "", *, jobs: int = 1, verapdf: bool = False) -> AuditReport:
     """Run every check on the original file. Never raises for a bad document: an unreadable
     PDF is one failing report, SRC-TXT-001 `fail` with the error and every other check
     `skip`, so the exit code still gates it. `jobs` caps the worker processes that parse the
-    pages of the tag tree (1: this process only); the report is the same for any count."""
+    pages of the tag tree (1: this process only); the report is the same for any count.
+    `verapdf` adds veraPDF's PDF/UA-1 result to the report."""
     pdf = Path(pdf)
+    report = _audit(pdf, password, jobs)
+    if verapdf:
+        report.verapdf = run_verapdf(pdf, password=password)
+    return report
+
+
+def _audit(pdf: Path, password: str, jobs: int) -> AuditReport:
     try:
         doc = ingest(pdf, password)
     except pikepdf.PasswordError:

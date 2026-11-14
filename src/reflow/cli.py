@@ -12,12 +12,14 @@ import typing
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from enum import Enum
 from pathlib import Path
 from typing import Annotated
 
 import pikepdf
 import typer
 from rich.console import Console
+from rich.markup import escape as escape_markup
 from rich.progress import Progress
 from rich.table import Table
 from typer.core import TyperCommand
@@ -25,6 +27,8 @@ from typer.core import TyperCommand
 from reflow import budget, progress_lines
 from reflow.analyze.vision import ProviderUnavailable
 from reflow.checks.doctor import probes
+from reflow.checks.report import to_html as audit_html
+from reflow.checks.report import to_markdown as audit_markdown
 from reflow.checks.source import audit as run_audit
 from reflow.convert import DocResult, Summary, convert_many
 from reflow.convert import convert as run_convert
@@ -600,17 +604,36 @@ def _print_summary(doc: Document) -> None:
 _STATUS_STYLE = {"pass": "green", "fail": "red", "warn": "yellow", "skip": "dim"}
 
 
+class AuditFormat(str, Enum):
+    text = "text"
+    json = "json"
+    markdown = "markdown"
+    html = "html"
+
+
 @app.command(cls=PasswordCommand)
 def audit(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     password: PasswordOpt = "",
-    as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Same as --format json.")] = False,
+    fmt: Annotated[AuditFormat, typer.Option(
+        "--format", help="How to print the report.")] = AuditFormat.text,
+    verapdf: Annotated[bool, typer.Option(
+        "--verapdf", help="Also validate against PDF/UA-1 with veraPDF (on PATH) and merge its "
+                          "result into the report.")] = False,
     jobs: AuditJobsOpt = budget.cpu_slots(),
 ) -> None:
-    """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails."""
-    report = run_audit(pdf, password, jobs=jobs)   # within the machine's worker budget
+    """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails, or
+    when --verapdf finds the file not PDF/UA-1 compliant."""
+    report = run_audit(pdf, password, jobs=jobs, verapdf=verapdf)   # within the worker budget
     if as_json:
+        fmt = AuditFormat.json
+    if fmt is AuditFormat.json:
         print(json.dumps(report.to_dict(), indent=2))
+    elif fmt is AuditFormat.markdown:
+        print(audit_markdown(report), end="")
+    elif fmt is AuditFormat.html:
+        print(audit_html(report), end="")
     else:
         console = Console()
         table = Table(title=report.filename, title_justify="left")
@@ -629,6 +652,13 @@ def audit(
             console.print(f"[red]{failed} of {len(report.findings)} checks failed.[/red]")
         else:
             console.print(f"[green]No check failed[/green] ({len(report.findings)} checks).")
+        if (vera := report.verapdf) is not None:
+            style = _STATUS_STYLE[vera.status]
+            console.print(f"veraPDF (PDF/UA-1): [{style}]{vera.status}[/{style}], "
+                          f"{escape_markup(vera.detail)}")
+            for r in vera.rules:
+                console.print(f"  {r.clause}-{r.test} ({r.failed_checks} checks): "
+                              f"{escape_markup(r.description)}")
     if report.failed:
         raise typer.Exit(1)
 

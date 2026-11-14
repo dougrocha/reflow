@@ -70,6 +70,12 @@ def _chromium() -> Outcome:
     return "missing", "no chromium or google-chrome on PATH"
 
 
+def _verapdf() -> Outcome:
+    if path := shutil.which("verapdf"):
+        return "ok", path
+    return "missing", "no verapdf on PATH"
+
+
 PROBES: tuple[tuple[str, str, Callable[[], Outcome]], ...] = (
     ("qpdf", "repairing and normalizing the working copy", _qpdf),
     ("tesseract", "OCR of scanned pages (--ocr)", _tesseract),
@@ -77,6 +83,7 @@ PROBES: tuple[tuple[str, str, Callable[[], Outcome]], ...] = (
     ("docling", "ML layout (--engine docling|hybrid) and local alt text", _docling),
     ("cuda", "optional GPU to speed up docling and local alt text (they run on the CPU without one)", _cuda),
     ("chromium", "the web a11y checks", _chromium),
+    ("verapdf", "PDF/UA-1 validation in the audit (audit --verapdf)", _verapdf),
 )
 
 
