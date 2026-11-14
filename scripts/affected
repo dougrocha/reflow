@@ -68,6 +68,9 @@ CHECKS = {
     "web-test": Check("web unit tests", "cd web && bun test src", 62),
     "crossing-test": Check("crossing tests", "cd web && bun test scripts/crossing", 10),
     "parallel": Check("verify-parallel", "mise run verify-parallel", 26),
+    "lint": Check("ruff and mypy", "{py} scripts/lint", 27,
+                  "fails on a problem lint-baseline.json does not count; under 1 s once mypy's "
+                  "cache in .worktree/ is warm"),
     "eval-label": Check("label-assist eval", "{py} scripts/eval_label_assist.py", 2.8,
                         "compare the accuracy it prints with main's"),
     "eval-structure": Check("structure-assist eval", "{py} scripts/eval_structure_assist.py", 3.5,
@@ -180,6 +183,7 @@ AREAS = [
     Area("Direct-transcription eval", ("scripts/eval_direct.py",),
          files=("tests/test_direct_eval.py",)),
     Area("Other test helpers", ("tests/**",), how="test-helper"),
+    Area("Lint and its baseline", ("scripts/lint", "lint-baseline.json"), ("lint",)),
     Area("Long-run jobs", ("scripts/long-run",), files=("tests/test_long_run.py",
                                                         "tests/test_nightly.py",
                                                         "tests/test_gate.py")),
@@ -483,6 +487,15 @@ class Plan:
     unknown: list[str] = field(default_factory=list)
 
 
+# Files that ruff and mypy read (scripts/lint), whatever their row: the Python under src/ and
+# tests/, and what decides the tools' settings and the packages they type-check against.
+LINTED = ("pyproject.toml", "uv.lock")
+
+
+def is_linted(path: str) -> bool:
+    return path in LINTED or (path.endswith(".py") and path.startswith(("src/", "tests/")))
+
+
 def plan(ch: Change) -> Plan:
     p = Plan()
     covered = set(coverage_files())
@@ -496,6 +509,8 @@ def plan(ch: Change) -> Plan:
     for path, status in sorted(ch.files.items()):
         if path in covered:
             p.checks.setdefault("parallel", set()).add(path)
+        if is_linted(path):
+            p.checks.setdefault("lint", set()).add(path)
         area = area_of(path)
         if area is None:
             p.unknown.append(path)
@@ -682,6 +697,9 @@ def table() -> str:
             checks.append(how[a.how])
         files = ", ".join(f"`{g}`" for g in a.globs)
         lines.append(f"| {a.label} | {files} | {', '.join(checks) or 'none'} |")
+    lines.append(f"| Python in `src/` and `tests/`, and {', '.join(f'`{f}`' for f in LINTED)} "
+                 f"(in addition to its row above) | `src/**/*.py`, `tests/**/*.py`, "
+                 f"{', '.join(f'`{f}`' for f in LINTED)} | {CHECKS['lint'].name} |")
     cov = ", ".join(f"`{f.removeprefix('src/reflow/')}`" for f in coverage_files())
     lines.append(f"| The coverage record of verify-parallel-conversion, in `src/reflow/` "
                  f"(in addition to its row above) | {cov} | {CHECKS['parallel'].name} |")
