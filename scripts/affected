@@ -224,7 +224,10 @@ FEATURES = [
     Feature("footnotes", ("src/reflow/analyze/notes.py",), ("footnotes", "noterefs", "superscripts"), seconds=3.4),
     Feature("calendars", ("src/reflow/analyze/calendar.py",), ("calendar_month",),
             ("test_calendar_page",), seconds=3.0),
-    Feature("form fields", ("src/reflow/analyze/forms.py", "src/reflow/extract/forms.py"),
+    Feature("form fields", (*(f"src/reflow/analyze/{m}.py" for m in
+                             ("forms", "form_common", "form_cuts", "form_options", "form_labels",
+                              "form_groups", "form_plan", "form_place")),
+                            "src/reflow/extract/forms.py"),
             ("fields", "field_labels", "field_group", "labelled_once", "control_names",
              "no_control_names", "field_rows", "no_empty_field_cells"), seconds=6.4),
     Feature("ruled boxes", ("src/reflow/analyze/boxes.py",), ("ruled_box", "box_on_page"), seconds=3.4),
