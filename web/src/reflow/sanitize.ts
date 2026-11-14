@@ -68,7 +68,8 @@ const CLASSES = new Set([
 
 // `type` of an <input>: the others (image, file, submit, ...) are not page content. A type that
 // is not here is removed, and the control is a text field.
-const INPUT_TYPES = new Set(["text", "checkbox", "radio", "tel", "email", "number", "date", "url", "search"]);
+const INPUT_TYPES = new Set(["text", "checkbox", "radio", "tel", "email", "number", "date", "url", "search",
+  "password"]);
 
 // The renderer's only style: `--w:<n>pt`, the width of a control or a figure.
 const WIDTH = /^--w:\d+(\.\d+)?pt;?$/;
@@ -95,7 +96,9 @@ export function isSafeImage(url: string): boolean {
 
 /** A manifest href to a file of the document: a relative path that stays inside the base. */
 export function isInsideBase(path: string): boolean {
-  return isSafeImage(path) && !/[\x00-\x1f\\]/.test(path) && !/(^|\/)\.\.(\/|$|[?#])/.test(path);
+  // A browser reads "%2e" as "." in a path segment, so "%2e%2e/" climbs like "../".
+  const dots = path.replace(/%2e/gi, ".");
+  return isSafeImage(path) && !/[\x00-\x1f\\]/.test(path) && !/(^|\/)\.\.(\/|$|[?#])/.test(dots);
 }
 
 const candidates = (srcset: string) =>

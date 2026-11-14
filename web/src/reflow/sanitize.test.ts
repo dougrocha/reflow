@@ -57,8 +57,20 @@ describe("loadChunkPages, on a hostile chunk page", () => {
     expect(root.querySelector(".fixed, .inset-0, .z-50, .bg-white")).toBeNull();
     expect(root.querySelector(".caps")?.textContent).toBe("CLASSTEXT");
     for (const input of root.querySelectorAll("input")) {
-      expect(["text", "checkbox", "radio", "tel", "email", "number", "date", "url", "search"]).toContain((input.getAttribute("type") ?? "text").toLowerCase());
+      expect(["text", "checkbox", "radio", "tel", "email", "number", "date", "url", "search", "password"]).toContain((input.getAttribute("type") ?? "text").toLowerCase());
     }
+  });
+});
+
+describe("loadChunkPages, on a page root that is not a <div>", () => {
+  test("drops the page: its raw text would become markup in the viewer", async () => {
+    const html = '<div class="chunk-content"><script class="pg" data-page="1"><img src="x" onerror="globalThis.__pgXss=1"></script>'
+      + '<textarea class="pg" data-page="2"><img src="x" onerror="globalThis.__pgXss=1"></textarea>'
+      + '<div class="pg" data-page="3"><p>kept</p></div></div>';
+    globalThis.fetch = (async () => new Response(html)) as unknown as typeof fetch;
+    const pages = await loadChunkPages(BASE, "chunks/0001.html");
+    expect([...pages.keys()]).toEqual([3]);
+    expect(pages.get(3)).toContain("kept");
   });
 });
 
@@ -80,6 +92,8 @@ describe("loadChunkPages, on the markup a real chunk page holds", () => {
     expect(root.querySelector("#f1-4 option[selected]")?.getAttribute("value")).toBe("AZ");
     expect(root.querySelector("#f1-5")?.tagName).toBe("TEXTAREA");
     expect(root.querySelector("fieldset.fields > legend.sr-only")?.textContent).toBe("KEEP legend");
+    // A password field stays one, so the transcript and the filled PDF keep leaving its value out.
+    expect(root.querySelector("#f-pw")?.getAttribute("type")).toBe("password");
   });
 
   test("keeps ids, fragment links, ARIA, lang and dir, data-node and the casing span", async () => {
@@ -136,7 +150,8 @@ describe("what counts as a safe URL", () => {
 
   test("a manifest href stays inside the document", () => {
     expect(isInsideBase("chunks/0002.html")).toBe(true);
-    for (const url of ["/etc/passwd", "../other/chunks/0001.html", "chunks/../../x", "https://evil.example/c.html", "javascript:x", "chunks\\..\\x"]) {
+    for (const url of ["/etc/passwd", "../other/chunks/0001.html", "chunks/../../x", "https://evil.example/c.html", "javascript:x", "chunks\\..\\x",
+      "%2e%2e/%2e%2e/api/builds", "%2E./x", ".%2e/x", "chunks/%2e%2e/%2e%2e/x"]) {
       expect(isInsideBase(url)).toBe(false);
     }
   });

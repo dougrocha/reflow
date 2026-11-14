@@ -175,6 +175,9 @@ export async function loadChunkPages(base: string, href: string,
   const doc = new DOMParser().parseFromString(await res.text(), "text/html");
   const pages = new Map<number, string>();
   for (const pg of doc.querySelectorAll<HTMLElement>(".chunk-content .pg")) {
+    // A page is the renderer's <div>. Any other element (a <script> or <textarea> with the class)
+    // holds raw text, which sanitizeChunk cannot see and which becomes markup when it is inserted.
+    if (!(pg instanceof HTMLDivElement)) continue;
     pg.querySelector(".pg-label")?.remove();
     sanitizeChunk(pg);
     for (const el of pg.querySelectorAll<HTMLElement>("[src], [href], [srcset]")) {
