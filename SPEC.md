@@ -460,6 +460,9 @@ src/reflow/
     artifacts.py columns.py blocks.py breaks.py lists.py worksheets.py headings.py
     figures.py forms.py
                       # the layout stages. constants.py holds the tunables they share
+    form_cuts.py form_options.py form_labels.py form_groups.py form_plan.py form_place.py
+    form_common.py    # forms.py's parts: line cutting, option labels, label search, groups and
+                      # legends, node building and the plan, placing in the flow; what they share
     docling_layout.py hybrid.py   # the Docling and hybrid engines
     evidence.py order_evidence.py title.py prefetch.py   # the evidence pass
     structure.py      # the structure pass: row headers, notes, sections, labels, ids
