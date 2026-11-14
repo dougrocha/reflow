@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { LOADER_PATH } from "./src/embed/loader-rules";
 import { appCsp, COMMON_HEADERS, rawFileCsp } from "./src/lib/csp";
 
 // The policies are in src/lib/csp.ts, which src/proxy.ts and src/lib/public-files.ts read too.
@@ -54,6 +55,18 @@ const nextConfig: NextConfig = {
       {
         source: "/docs/:slug/:file(manifest|toc|review)\\.json",
         headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
+      },
+      // The loader script (docs/embed.md) is included by other sites, so it is public JavaScript with
+      // nothing in it that varies. Its path is not versioned, so a copy is kept for an hour. The
+      // rule below leaves /embed/* out, so it gets only these headers.
+      {
+        source: LOADER_PATH,
+        headers: [
+          ...COMMON_HEADERS,
+          { key: "Cache-Control", value: "public, max-age=3600" },
+          // For a page that includes it with crossorigin=anonymous.
+          { key: "Access-Control-Allow-Origin", value: "*" },
+        ],
       },
       // Every path but /embed/<id>, whose headers src/proxy.ts sets per request: it is the one page
       // another site may frame, so it has frame-ancestors from the resolver's index and no
