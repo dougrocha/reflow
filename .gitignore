@@ -15,6 +15,7 @@ web/.reflow/
 /samples/azblue/site/
 /samples/docaccess/
 /samples/robustness/fetched/
+/samples/heldout/files/
 
 # Local secrets and settings. .worktreeinclude copies them into new worktrees.
 .env
