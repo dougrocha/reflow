@@ -24,7 +24,8 @@ import { frameAncestor, NO_FRAMING } from "@/lib/resolver/embed";
 //    one may frame either.
 //
 //  - A published file (/docs/<slug>/<file>, and /api/files/docs/... for files built after boot)
-//    whose path has a "%" is a 404: see RAW_FILE.
+//    asked for by any spelling but its own (an escape anywhere, "//") is a 404: see escapedRawFile.
+//    So the matcher takes every path but Next's own assets.
 //
 // The API routes check their own input (/api/builds the gate, /api/source and /api/ask the slug).
 
@@ -34,6 +35,21 @@ const EMBED = /^\/embed\/([^/]+)\/?$/;
 // A file of a published document, at its public path or at the route that serves files built
 // after boot.
 const RAW_FILE = /^\/(?:api\/files\/)?docs\/[^/]+\/./;
+
+/** Whether `pathname` is a published file spelled some other way than its own name. Next looks a
+ *  file up by its decoded path, but next.config.ts matches the sandbox CSP on the raw one, so
+ *  "/docs/fw9/index.%68tml", "/%64ocs/fw9/index.html" or "/docs%2ffw9/index.html" would be served
+ *  without it. No published file name has a "%" in it, so nothing real is refused. */
+function escapedRawFile(pathname: string): boolean {
+  if (!pathname.includes("%") && !pathname.includes("//")) return false;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return RAW_FILE.test(pathname);
+  }
+  return RAW_FILE.test(decoded.replace(/\/+/g, "/"));
+}
 
 /** Whether a document page's path names a document (or, in the workspace, a variant of one);
  *  null when it is not a document page. */
@@ -79,9 +95,7 @@ async function embed(request: NextRequest, encoded: string): Promise<NextRespons
 
 export function proxy(request: NextRequest): NextResponse | Promise<NextResponse> {
   const { pathname } = request.nextUrl;
-  // No published file name has a "%" in it. An escaped name ("index.%68tml") is served decoded,
-  // but next.config.ts matches the sandbox CSP on the raw path, so it would miss it: a 404.
-  if (RAW_FILE.test(pathname) && pathname.includes("%")) return notFound(request);
+  if (escapedRawFile(pathname)) return notFound(request);
   const embedded = EMBED.exec(pathname);
   if (embedded) return embed(request, embedded[1]);
   const known = documentExists(pathname);
@@ -90,6 +104,5 @@ export function proxy(request: NextRequest): NextResponse | Promise<NextResponse
 }
 
 export const config = {
-  matcher: ["/builds", "/builds/:path*", "/docs/:slug", "/docs/:slug/:path+", "/view/:slug", "/inspect/:slug", "/embed/:slug",
-    "/api/files/docs/:path+"],
+  matcher: ["/((?!_next/static/|_next/image).*)"],
 };
