@@ -48,6 +48,14 @@ describe("a manifest that does not match the schema", () => {
     expect(validate(MANIFEST_SCHEMA, { ...copy(), constructor: 1 })).toEqual(['(root): unexpected "constructor"']);
   });
 
+  test("rejects a chunk href that leaves the document", () => {
+    for (const href of ["/api/builds", "../other/chunks/0001.html", "https://evil.example/c.html", "javascript:alert(1)"]) {
+      const m = copy();
+      m.chunks[0].href = href;
+      expect(() => normalizeManifest(m)).toThrow(`chunks[0].href: not a path inside the document: ${href}`);
+    }
+  });
+
   test("rejects a page key that is not a page number and a size that is not a pair", () => {
     const m = copy();
     m.pages.first = {};
