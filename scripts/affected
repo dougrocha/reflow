@@ -96,7 +96,7 @@ FILE_SECONDS = {"tests/pages/test_calendar_page.py": 0.5, "tests/pages/test_cali
                 "tests/test_scan_eval.py": 0.7, "tests/test_build_process.py": 1.3,
                 "tests/test_long_run.py": 2.5, "tests/pages/test_stage_equivalence.py": 59,
                 "tests/test_nightly.py": 9, "tests/test_complexity_eval.py": 1.7,
-                "tests/test_direct_eval.py": 0.3}
+                "tests/test_direct_eval.py": 0.3, "tests/test_gate.py": 0.4}
 # Page-check files whose tests quick mode skips, wholly or in part.
 QUICK_SKIPS = {"tests/pages/test_link_retention.py": "quick mode skips it; the full suite on main runs it",
                "tests/pages/test_calibration.py": "quick mode runs only its queue check; the full "
@@ -122,7 +122,7 @@ class Area:
 # what main converts.
 AREAS = [
     Area("This script and its table", ("scripts/affected", "AGENTS.md"),
-         files=("tests/test_affected.py",)),
+         files=("tests/test_affected.py", "tests/test_gate.py")),
     Area("verify-parallel skill", (".claude/skills/verify-parallel-conversion/**", "mise.toml",
                                    "mise.lock"), ("parallel",)),
     Area("Other skills", (".claude/**", "web/.agents/**")),
@@ -181,7 +181,9 @@ AREAS = [
          files=("tests/test_direct_eval.py",)),
     Area("Other test helpers", ("tests/**",), how="test-helper"),
     Area("Long-run jobs", ("scripts/long-run",), files=("tests/test_long_run.py",
-                                                        "tests/test_nightly.py")),
+                                                        "tests/test_nightly.py",
+                                                        "tests/test_gate.py")),
+    Area("Local gate", ("scripts/gate",), files=("tests/test_gate.py",)),
     Area("Nightly runner", ("scripts/nightly",), files=("tests/test_nightly.py",)),
     Area("Systemd units", ("ops/**",)),
     Area("Web build helper", ("web/scripts/build-process.py",),
@@ -583,8 +585,9 @@ def shown(files: set[str]) -> str:
     return ", ".join(fs[:4]) + (f" and {len(fs) - 4} more" if len(fs) > 4 else "")
 
 
-def report(ch: Change, p: Plan, py: str) -> str:
-    rows: list[tuple[float, str, str, str]] = []   # seconds, name, command, why
+def rows(ch: Change, p: Plan, py: str) -> list[tuple[float, str, str, str]]:
+    """The checks to run: seconds, name, command (run from the repository root), why."""
+    rows: list[tuple[float, str, str, str]] = []
     for key in CHECKS:
         if key not in p.checks:
             continue
@@ -612,14 +615,18 @@ def report(ch: Change, p: Plan, py: str) -> str:
                      f"{len(p.pages_k)} spec page(s) of {len(docs)} document(s), named by "
                      f"{shown(set().union(*p.pages_k.values()))}. Time: by the documents, "
                      + ", ".join(f"{duration(v)} for {k}" for k, v in K_SECONDS.items())))
+    return rows
 
+
+def report(ch: Change, p: Plan, py: str) -> str:
+    checks = rows(ch, p, py)
     side = f"{ch.old}..{ch.new}" if ch.new else f"main ({ch.old[:9]})..the working tree"
     out = [f"scripts/affected: {len(ch.files)} file(s) changed, {side}"]
-    if rows:
-        total = sum(r[0] for r in rows)
+    if checks:
+        total = sum(r[0] for r in checks)
         out.append(f"\nRun these, about {duration(total)} in all as measured here under other "
                    "agents' load (2 to 7); yours moves with the load:")
-        for seconds, name, command, why in rows:
+        for seconds, name, command, why in checks:
             out += [f"\n  {name}: {duration(seconds)}", f"    {command}", f"    why: {why}"]
     else:
         out.append("\nNo check needed.")
