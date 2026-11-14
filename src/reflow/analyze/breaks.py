@@ -76,7 +76,7 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return "the line above sits wholly to the right of this one (a column label)"
     if ends_hyphenated(prev.text) and not shares_column(prev, line):
         # "afford-" at the end of a column is not "afford" + the next column's "rural".
-        return "a hyphenated line ends and the next line is in another column"
+        return Break.HYPHEN_COLUMN
     if abs(prev.size - line.size) > 0.5:
         return f"font size changes from {prev.size:g} to {line.size:g} pt"
     # An inserted passage of a tracked change is underlined too, and it carries its sentence on

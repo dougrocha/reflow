@@ -29,7 +29,7 @@ from reflow.analyze import title
 from reflow.analyze.marks import drop_emphasis
 from reflow.analyze.headings import fix_heading_levels, is_section_heading, is_sentence
 from reflow.text_quality import fold, node_gate, squash
-from reflow.extract.claims import Claim, PageClaims, Witness
+from reflow.extract.claims import Claim, PageClaims, Witness, WitnessKind
 from reflow.extract.links import attach_links, read_links
 from reflow.extract.pagecontent import reader_for
 from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
@@ -560,7 +560,7 @@ def fuse(doc: Document, witnesses: Iterable[Witness], *,
             matched = {id(m.node) for m in matches}
             for match in matches:
                 found.append((match.node, match, claims))
-            if claims.trusted and witness.name == "tag tree":
+            if claims.trusted and witness.kind is WitnessKind.TAG_TREE:
                 for node in nodes:
                     if id(node) not in matched and node.role in KIND:
                         _note(report, node, Fact("untagged", witness.source,
@@ -572,7 +572,7 @@ def fuse(doc: Document, witnesses: Iterable[Witness], *,
             # The two outlines are built on different schemes: say so once, not per heading.
             doc.root.facts.append(Fact(
                 "levels-unreliable", witness.source,
-                f"the {witness.name} and this outline disagree on {len(conflicts)} of "
+                f"the {witness.kind} and this outline disagree on {len(conflicts)} of "
                 f"{compared} heading levels; levels were not compared one by one",
                 {"disagree": len(conflicts), "compared": compared}))
             report.facts["levels-unreliable"] = report.facts.get("levels-unreliable", 0) + 1
@@ -639,7 +639,7 @@ def _compare(report: FusionReport, witness: Witness, node: Node, match: Match,
     ours, theirs = KIND.get(node.role), KIND.get(claim.role)
     if ours is None or theirs is None:
         return
-    if witness.name == "bookmarks" and ours not in ("heading", "text"):
+    if witness.kind is WitnessKind.BOOKMARKS and ours not in ("heading", "text"):
         return                      # a bookmark's band can lie over a table or a figure
     if ours != theirs:
         if ours in ("list", "table") and (match.share < MATCH_SHARE or theirs == "text"):
@@ -647,26 +647,26 @@ def _compare(report: FusionReport, witness: Witness, node: Node, match: Match,
         if theirs in ("list", "table", "figure") and match.share < MATCH_SHARE:
             return                  # our block lies inside a tagged list, table or figure (a chart's labels)
         _note(report, node, Fact("role-disagreement", witness.source,
-                                 f"the {witness.name} says {claim.role.value}, not {node.role.value}",
+                                 f"the {witness.kind} says {claim.role.value}, not {node.role.value}",
                                  {"ours": node.role.value, "theirs": claim.role.value}))
         return
     level, said = _level(node.role), claim.attrs.get("level")
     if level is None or said is None:
         _note(report, node, Fact("role-agreement", witness.source,
-                                 f"the {witness.name} agrees it is {claim.role.value}"))
+                                 f"the {witness.kind} agrees it is {claim.role.value}"))
         return
     data = {"ours": level, "theirs": said, "offset": offset}
     if level - said == offset:
-        code = "bookmark-level" if witness.name == "bookmarks" else "role-agreement"
+        code = "bookmark-level" if witness.kind is WitnessKind.BOOKMARKS else "role-agreement"
         _note(report, node, Fact(code, witness.source,
-                                 f"the {witness.name} give level {said}", data))
+                                 f"the {witness.kind} give level {said}", data))
     elif id(node) in conflicts:
         _note(report, node, Fact("level-disagreement", witness.source,
-                                 f"the {witness.name} give level {said}, this is level {level}",
+                                 f"the {witness.kind} give level {said}, this is level {level}",
                                  data))
     else:       # off the usual offset, but nested the way the witness nests it
         _note(report, node, Fact("role-agreement", witness.source,
-                                 f"the {witness.name} agrees it is {claim.role.value}"))
+                                 f"the {witness.kind} agrees it is {claim.role.value}"))
 
 
 JUNK_ALT = frozenset({"image", "picture", "figure", "graphic", "photo", "photograph", "img",

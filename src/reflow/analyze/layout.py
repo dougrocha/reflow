@@ -93,6 +93,8 @@ from reflow.model import (
     Node,
     Role,
     Source,
+    Why,
+    code_of,
 )
 
 
@@ -371,7 +373,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     why: list[str] = []
     facts: list[Fact] = []
     if block.why:
-        why.append(f"new block: {block.why}")
+        why.append(Why(f"new block: {block.why}",
+                       block.why if isinstance(block.why, Break) else None))
     if columns:
         why.append(reading_order_why(columns))
     source = Source.OCR if any(line.ocr for line in block.lines) else Source.HEURISTIC
@@ -420,7 +423,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         why.append("callout: a label such as TIP or CAUTION opens a note")
     else:
         role, conf = Role.P, CONF_PARAGRAPH
-        why.append(f"paragraph: not a heading ({heading_why})")
+        why.append(Why(f"paragraph: not a heading ({heading_why})", code_of(heading_why)))
         if (cue := refused_ink(block, body)) is not None:   # a heading by its ink, not its text
             facts.append(Fact("heading-from-ink", Source.OCR,
                               f"{cue.why}, but its OCR text may not be a heading: a paragraph",

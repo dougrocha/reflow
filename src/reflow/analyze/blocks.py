@@ -125,6 +125,7 @@ class Break(StrEnum):
     BOLD_CHANGES = "bold changes"
     FIRST_LINE_INDENT = "first-line indent"
     LIST_MARKER = "starts with a list marker"
+    HYPHEN_COLUMN = "a hyphenated line ends and the next line is in another column"
 
 
 @dataclass

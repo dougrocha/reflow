@@ -30,7 +30,7 @@ from pathlib import Path
 import pikepdf
 
 from reflow import geometry
-from reflow.extract.claims import Claim, PageClaims
+from reflow.extract.claims import Claim, PageClaims, WitnessKind
 from reflow.extract.pagecontent import PlumberPage, PageReader, reader_for
 from reflow.extract.pdfnav import Destinations, displayed_width, page_numbers
 from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, Role, Source
@@ -372,7 +372,7 @@ class TagWitness:
     only when it holds text itself and no ancestor was claimed, so a /Span inside a /P adds
     nothing but a bare /Div paragraph or a /Formula still counts."""
     source = Source.TAGS
-    name = "tag tree"
+    kind = WitnessKind.TAG_TREE
 
     def __init__(self, tags: dict[int, TagPage]):
         self._tags = tags
@@ -436,7 +436,7 @@ class BookmarkWitness:
     A claim needs a box: the page's full width (Bookmark.width, 612 when unknown) and the
     band [top - 2, top + 14]. A bookmark without a destination y is skipped."""
     source = Source.TAGS
-    name = "bookmarks"
+    kind = WitnessKind.BOOKMARKS
     MIN_BOOKMARKS = 3
     RESOLVED_SHARE = 0.8
 

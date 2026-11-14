@@ -8,6 +8,8 @@ from reflow.analyze.headings import heading_decision
 from reflow.analyze.layout import analyze
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
+from reflow.leaders import normalize_document
+from reflow.model import Document, Node, PageInfo, Role, code_of
 
 
 def line(top, text="Some words here", *, x0=72.0, size=10.0, bold=False, italic=False,
@@ -43,6 +45,19 @@ def test_a_bold_word_split_by_its_hyphen_does_not_end_the_paragraph_on_the_weigh
     assert break_reason(line(100, "Standard deduction", bold=True),
                         line(112, "amounts for 2025")) == Break.BOLD_CHANGES
     assert break_reason(bold_split, line(112, "Tion amounts for 2025")) == Break.BOLD_CHANGES
+
+
+def test_a_block_that_starts_after_a_hyphenated_column_end_carries_the_break_code():
+    prev = line(100, "to afford-", width=100)
+    beside = line(100, "rural families", x0=330, width=100)
+    assert break_reason(prev, beside) == Break.HYPHEN_COLUMN
+    page = PageContent(1, 612, 792, [prev, beside], [])
+    found = analyze([page])
+    # the engine normalizes the text of the tree before any later pass reads a why
+    normalize_document(Document(Node(Role.DOC, children=found), [PageInfo(1, 612, 792)]))
+    nodes = [n for n in found if n.role.value != "artifact" and n.text.startswith("rural")]
+    [why] = [w for n in nodes for w in n.attrs["why"] if w.startswith("new block")]
+    assert code_of(why) == Break.HYPHEN_COLUMN and why == f"new block: {Break.HYPHEN_COLUMN}"
 
 
 # --- heading_decision: the style and the reason ---------------------------------------------

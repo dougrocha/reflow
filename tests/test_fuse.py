@@ -1,7 +1,7 @@
 """Evidence fusion: tag-tree and bookmark claims matched to nodes, as facts and fills."""
 
 from reflow.analyze.evidence import fuse, match_claims
-from reflow.extract.claims import Claim, PageClaims
+from reflow.extract.claims import Claim, PageClaims, WitnessKind
 from reflow.model import Document, Node, PageInfo, Role, Source
 
 
@@ -9,8 +9,8 @@ class Fake:
     """A witness with canned claims."""
     source = Source.TAGS
 
-    def __init__(self, pages: dict[int, PageClaims], name="tag tree"):
-        self.name = name
+    def __init__(self, pages: dict[int, PageClaims], kind=WitnessKind.TAG_TREE):
+        self.kind = kind
         self._pages = pages
 
     def pages(self):
@@ -90,7 +90,7 @@ def test_a_bookmark_that_names_the_level_is_recorded():
     head = block(Role.H2, "Chapter", 100)
     para = block(Role.P, "Body text that is really a heading", 200)
     report = fuse(doc(head, para), [Fake(page(claim(Role.H2, 100, level=2),
-                                              claim(Role.H2, 200, level=2)), name="bookmarks")])
+                                              claim(Role.H2, 200, level=2)), kind=WitnessKind.BOOKMARKS)])
     assert codes(head) == ["bookmark-level"]
     assert codes(para) == ["role-disagreement"]
     assert report.facts["bookmark-level"] == 1
@@ -98,7 +98,7 @@ def test_a_bookmark_that_names_the_level_is_recorded():
 
 def test_a_bookmark_band_over_a_table_is_ignored():
     table = Node(Role.TABLE, page=1, bbox=(50, 90, 550, 300))
-    fuse(doc(table), [Fake(page(claim(Role.H2, 100, level=2)), name="bookmarks")])
+    fuse(doc(table), [Fake(page(claim(Role.H2, 100, level=2)), kind=WitnessKind.BOOKMARKS)])
     assert codes(table) == []
 
 
@@ -109,6 +109,17 @@ def test_blocks_no_trusted_tag_covers_are_untagged():
     other = block(Role.P, "z", 400)
     fuse(doc(other), [Fake(page(claim(Role.P, 100), trusted=False))])
     assert codes(other) == []
+
+
+def test_the_witness_is_known_by_its_kind_and_its_facts_name_it_by_the_kind():
+    bare = block(Role.P, "y", 400)
+    odd = block(Role.P, "z", 100)
+    fuse(doc(bare, odd), [Fake(page(claim(Role.H2, 100)))])
+    assert codes(bare) == ["untagged"]
+    assert odd.facts[0].detail == "the tag tree says h2, not p"
+    other = block(Role.P, "w", 400)
+    fuse(doc(other), [Fake(page(claim(Role.P, 100)), kind=WitnessKind.BOOKMARKS)])
+    assert codes(other) == []    # only a tag tree says which blocks no tag covers
 
 
 def test_a_figure_takes_the_tags_alt_text():
