@@ -134,6 +134,15 @@ describe("GET /v1/resolve", () => {
     }
   });
 
+  test("CORS: the site's own origin can read an unknown answer too", async () => {
+    for (const url of ["https://example.org/other.pdf", "https://example.org/files/resnet.pdf"]) {
+      const res = await ask({ site: "acme", url }, { Origin: ORIGIN });
+      expect(await body(res)).toEqual({ status: "unknown" });
+      expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+      expect(res.headers.get("vary")).toBe("Origin");
+    }
+  });
+
   test("answers are cached for a minute, shared; a bad request is not cached", async () => {
     expect((await ask({ site: "acme", url: W9 })).headers.get("cache-control")).toBe("public, max-age=60");
     const res = await ask({ site: "acme" });
