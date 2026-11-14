@@ -81,6 +81,16 @@ describe("a document's published files", () => {
     for (const path of ["/docs/fw9/index.%68tml", "/docs/fw9/chunks/0001.%68tml", "/docs/fw9/figures/a.%73vg",
       "/api/files/docs/fw9/index.%68tml", "/docs/fw9/%69ndex.html"]) expect(rewritten(path)).toBe(true);
   });
+
+  test("so is an escaped or doubled prefix or separator, which Next decodes before it looks the file up", () => {
+    for (const path of ["/%64ocs/fw9/index.%68tml", "/%64ocs/fw9/index.html", "/docs%2ffw9/index.html", "/docs%2Ffw9/index.html",
+      "/docs/fw9%2findex.html", "/api%2ffiles/docs/fw9/index.html", "/%61pi/files/docs/fw9/index.html", "//docs/fw9/index.html",
+      "/docs//fw9/index.html", "/docs/fw9//index.html", "/docs/fw9/%E0%A4%A.html"]) expect(rewritten(path)).toBe(true);
+  });
+
+  test("other paths with an escape are not refused for it", () => {
+    for (const path of ["/docs/%66w9", "/view/fw9%7Ehaiku", "/", "/api/source?slug=fw9"]) expect(passes(path)).toBe(true);
+  });
 });
 
 describe("variant pages", () => {
