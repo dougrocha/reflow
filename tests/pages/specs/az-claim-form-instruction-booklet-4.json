@@ -5,6 +5,7 @@
   "assertions": [
     {
       "not_heading": [
+        "J. LI N E 24a",
         "LI N E 24a",
         "LINE 24f",
         "LINE33",
@@ -15,6 +16,7 @@
     },
     {
       "toc_lacks": [
+        "J. LI N E 24a",
         "LI N E 24a",
         "LINE 24f",
         "LINE33",
