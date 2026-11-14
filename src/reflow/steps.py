@@ -3,21 +3,30 @@ where its pass leaves its stats, and what it says about itself to a build record
 check of freshness.
 
 `convert.Summary` takes each step's stats from `doc.meta`, `cli.report` prints them,
-`provenance.uncovered` names what no record can pin down about them and `provenance.build_info`
+`uncovered` names what no record can pin down about them and `provenance.build_info`
 publishes them. Adding a step is an entry here, a report line in `cli.REPORTS` and the pass.
 
-A step reads the options as a record (`provenance.options_record`: the Options fields by name),
-which is what a published build keeps. A record from an older build may lack a newer field, so
-every read is a `.get`.
+A step reads the options as a record (`options_record`: the Options fields by name), which is
+what a published build keeps. A record from an older build may lack a newer field, so every read
+is a `.get`.
+
+The converter reads these (`saved` keys a model on the options record and on what `uncovered`
+names), and the docs:build record (`reflow.provenance`) reads them from here.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from reflow.providers import ALT_TEXT_MODELS, resolve_model
+
+if TYPE_CHECKING:
+    from reflow.run import Options
 
 type Record = Mapping[str, Any]
 
@@ -70,7 +79,7 @@ def _page_vision_uncovered(opts: Record) -> str:
             "output")
 
 
-# In this order: the sentences of `provenance.uncovered` and the entries of build_info's "ai".
+# In this order: the sentences of `uncovered` and the entries of build_info's "ai".
 STEPS = (
     AiStep("assist", "ai_assist", lambda o: o.get("assist", "none") != "none",
            uncovered=lambda o: f"transcriptions by the {o['assist']} assist model",
@@ -96,3 +105,49 @@ STEPS = (
                                 "cache carried over from the previous output"),
            info=_form_repair),
 )
+
+
+def options_record(options: Options) -> dict[str, Any]:
+    """Every field of `options` that Options compares: the ones that can change the output. The
+    password is kept only as whether one was given; the stage-cache folder and the device as
+    asked for are not compared (the resolved device is)."""
+    out: dict[str, Any] = {}
+    for f in dataclasses.fields(options):
+        if not f.compare:
+            continue
+        value = getattr(options, f.name)
+        if f.name == "password":
+            value = bool(value)
+        elif isinstance(value, tuple):
+            value = list(value)
+        out[f.name] = value
+    return out
+
+
+def uncovered(options: Options) -> list[str]:
+    """What a conversion with `options` reads that no record can pin down: a model's answers,
+    and the caches of them carried over from the previous output."""
+    record = options_record(options)
+    out = []
+    if options.alt_text != "none":
+        out.append(f"figure descriptions drafted by {options.alt_text} "
+                   f"({options.alt_text_model or 'its default model'}), and the alt-text cache "
+                   "carried over from the previous output")
+    asked = [step.asks for step in STEPS if step.asks and step.on(record)]
+    for step in STEPS:
+        if step.asks and asked:
+            out.append(f"{', '.join(asked)} chosen by {options.assist_provider} "
+                       f"({options.assist_model or 'its default model'}), and the assist cache "
+                       "carried over from the previous output")
+            asked = []
+        elif step.uncovered and step.on(record):
+            out.append(step.uncovered(record))
+    return out
+
+
+def read_json(path: Path) -> Any:
+    """The JSON in `path`, or None when it is missing or unreadable."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None

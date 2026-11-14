@@ -22,7 +22,7 @@ offered as a first run while you iterate.
 The time of the quick suite depends on what the page-check harness's stage cache can reuse. Each
 stage is keyed by its code's import closure (reflow.stagecache.closure), which this script reads
 from the working tree.
-Standard library only (reflow.stagecache, reflow.checkout), so any python3 runs it.
+Standard library only (reflow.stagecache, checkout), so any python3 runs it.
 """
 
 from __future__ import annotations
@@ -36,11 +36,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts"))   # checkout.py
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "tests/pages"))
 
 from reflow import stagecache   # noqa: E402  (standard library, reflow.cachedir and reflow.names only)
-from reflow.checkout import main_checkout   # noqa: E402
+from checkout import main_checkout   # noqa: E402
 from checks import assertion_kind   # noqa: E402  (tests/pages/checks.py: the standard library only)
 
 SKILL = ".claude/skills/verify-parallel-conversion/SKILL.md"
@@ -150,9 +151,9 @@ AREAS = [
         "src/reflow/analyze/polish.py"), ("unit",)),
     Area("Progress-line protocol (read by the web build)", ("src/reflow/progress_lines.py",),
          ("unit", "web", "web-test")),
-    Area("CLI, audit, worker budget, caches, provenance, checkout lookup", (
+    Area("CLI, audit, worker budget, caches, provenance", (
         "src/reflow/cli.py", "src/reflow/checks/**", "src/reflow/budget.py",
-        "src/reflow/cachedir.py", "src/reflow/provenance.py", "src/reflow/checkout.py"), ("unit",)),
+        "src/reflow/cachedir.py", "src/reflow/provenance.py"), ("unit",)),
     # A warm page-check run reads no stage-cache entry, so only this check proves that a cached
     # stage publishes what an uncached conversion does.
     Area("Stage cache", ("src/reflow/stagecache.py", "tests/stage_equivalence.py"), ("unit",),
@@ -200,6 +201,8 @@ AREAS = [
     Area("Web app and scripts", ("web/**",), ("web", "web-test")),
     Area("Python dependencies", ("pyproject.toml", "uv.lock", ".python-version"), ("unit", "pages"),
          how="cold"),
+    Area("Checkout lookup, for the scripts and tests", ("scripts/checkout.py",),
+         files=("tests/test_checkout.py",)),
     Area("Benchmarks and other scripts", ("scripts/**",)),
     Area("A sample PDF", ("samples/**",), how="sample"),
 ]

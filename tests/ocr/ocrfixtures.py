@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from PIL import Image
 
-from reflow import checkout
 from reflow.ingest.ocr_trust import Word, grade_words, parse_hocr
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "scripts"))   # checkout.py: tests/ocr/capture.py runs outside pytest
+import checkout  # noqa: E402
+
 COMMITTED = HERE / "fixtures"
 
 

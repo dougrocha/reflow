@@ -30,7 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from reflow.analyze import ask, structure_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import HEADING_ROLES, Document, Node, Role  # noqa: E402
-from reflow import checkout, providers  # noqa: E402
+import checkout  # noqa: E402
+from reflow import providers  # noqa: E402
 from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
 from reflow.text_quality import squash  # noqa: E402
 

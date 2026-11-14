@@ -52,7 +52,8 @@ from reflow.analyze import ask, label_assist, scan_rules  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
-from reflow import checkout, providers  # noqa: E402
+import checkout  # noqa: E402
+from reflow import providers  # noqa: E402
 from reflow.geometry import iou  # noqa: E402
 from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
 

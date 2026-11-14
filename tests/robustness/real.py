@@ -12,7 +12,7 @@ because they are bad, so the counts describe this manifest, never how common a q
 
 A file that may not be redistributed is never committed. Its row keeps the hash and the retrieval
 URL, and scripts/fetch_robustness_corpus.py downloads it into the main checkout, where every
-worktree reads it (reflow.checkout.sample), as for samples/docaccess.
+worktree reads it (scripts/checkout.py sample), as for samples/docaccess.
 """
 
 from __future__ import annotations

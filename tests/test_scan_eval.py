@@ -7,10 +7,10 @@ import json
 import sys
 from pathlib import Path
 
+import checkout
 import pypdfium2 as pdfium
 import pytest
 
-from reflow import checkout
 from reflow.analyze.vision import Reply
 from reflow.extract.forms import read_widgets
 from reflow.model import Document, Node, PageInfo, Role

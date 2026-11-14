@@ -1,10 +1,10 @@
-"""reflow.checkout: the main checkout, from the main checkout, from a worktree and outside git."""
+"""checkout: the main checkout, from the main checkout, from a worktree and outside git."""
 
 from __future__ import annotations
 
 import subprocess
 
-from reflow import checkout
+import checkout
 
 
 def git(cwd, *args):
