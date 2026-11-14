@@ -3,8 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "bun scripts/build-loader.ts",
     "dev": "next dev -H 127.0.0.1",
+    "prebuild": "bun scripts/build-loader.ts",
     "build": "next build --webpack",
+    "loader:build": "bun scripts/build-loader.ts",
     "start": "next start",
     "lint": "oxlint",
     "docs:build": "bun scripts/build-docs.ts",
