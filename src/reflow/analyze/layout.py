@@ -373,7 +373,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     why: list[str] = []
     facts: list[Fact] = []
     if block.why:
-        why.append(f"new block: {block.why}")
+        why.append(Why(f"new block: {block.why}",
+                       block.why if isinstance(block.why, Break) else None))
     if columns:
         why.append(reading_order_why(columns))
     source = Source.OCR if any(line.ocr for line in block.lines) else Source.HEURISTIC
