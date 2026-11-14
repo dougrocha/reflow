@@ -44,6 +44,9 @@ next-env.d.ts
 /public/docs/
 /public/pdfs/
 
+# the embed loader, built by scripts/build-loader.ts
+/public/embed/
+
 # screenshots from scripts/capture.ts
 /.captures/
 

@@ -2,7 +2,7 @@
 
 `/embed/<id>` is the viewer that another site opens in a frame when a visitor activates a link to
 a PDF that reflow has converted (#355 D3b). The resolver (`docs/resolver.md`) gives its URL; the
-loader (#355 D4, not built yet) opens it. The same URL, opened directly, is the document's
+loader (below, #355 D4) opens it. The same URL, opened directly, is the document's
 shareable hosted page.
 
 ```
@@ -62,6 +62,85 @@ ignored without a reply. Both sides post to the exact origin of the other, never
   `embedSrc` and `newInstanceId` from the protocol module it is everything the loader needs, and
   it imports nothing else.
 
+## The loader
+
+`web/src/embed/loader.ts` is the one script a site adds to its pages. It has no dependencies, and
+the bundle is about 6 KB (`web/src/embed/loader-build.test.ts` holds it under 8 KB).
+
+```html
+<script src="https://<reflow origin>/embed/loader.js" data-site="KEY" defer></script>
+```
+
+`data-site` is the site key of the resolver's index (`docs/resolver.md`). The script reads which
+origin it came from (`document.currentScript.src`) and talks only to that origin: the resolver,
+and the viewer in the frame. A script with no `data-site` or a bad one, or on a page whose origin
+cannot be named (`file:`, a sandboxed frame), does nothing, and every link stays what it was.
+
+- **What the page's CSP needs.** Three entries, all for reflow's origin: `script-src` for
+  `/embed/loader.js`, `connect-src` for the resolver call (`GET /v1/resolve`), and `frame-src` for
+  the viewer. (#355 listed two. The resolver is a `fetch`, so a page with `connect-src` or
+  `default-src` that does not name reflow blocks it, and then every link goes to its PDF.)
+  **No `style-src` entry.** The loader never writes a `style` attribute, never adds a `<style>`
+  element and never uses eval. It sizes the dialog and the frame through the CSSOM
+  (`element.style.setProperty`) and tints the backdrop with a constructable stylesheet
+  (`adoptedStyleSheets`), which a CSP does not govern. In a browser without constructable
+  stylesheets the backdrop is the browser's own. The proof for #355 D4 ran a page with
+  `default-src 'none'; script-src <loader>; connect-src <reflow>; frame-src <reflow>`.
+- **A link is a PDF link** when its URL path ends in `.pdf` (any case, the query and the fragment
+  ignored), it has `type="application/pdf"`, or it carries `data-reflow` (any value but `off`; this
+  is how a link such as `/download?id=3` is named, and the resolver decides). `data-reflow="off"`
+  opts a link out, whatever else it has. `download` links, links whose `target` the page set (any
+  but `_self`) and links that are not http or https are left to the browser. The rules are
+  `pdfLink` in `web/src/embed/loader-rules.ts`.
+- **One delegated click listener** on the document, so links added later work. It takes the main
+  button with no modifier that the page has not already handled (`isPlainClick`). Ctrl, Cmd, Shift
+  or Alt, a middle click and a right click are never intercepted. Enter on a focused link is a
+  click event, so the keyboard works the same way.
+- **On a click** the loader holds the navigation (`preventDefault`: the resolver answers later than
+  the click) and asks `GET /v1/resolve?site=<key>&url=<the link's URL, without its fragment>` with
+  no cookies and a 1.5 s limit. `ready` opens the viewer. Anything else, a timeout, an error, a
+  status that is not 200 or an answer that fails the check below, ends in
+  `location.assign(link.href)`: the page goes to the PDF the link names. A second click while the
+  first waits is held too and does nothing more.
+- **The resolver's answer is untrusted.** `readyDocument` takes `{status: "ready", viewer}` only
+  when `viewer` is `/embed/<id>?site=<this site>` on the origin the script came from, with no
+  other parameter, fragment or credential, and `<id>` is `[A-Za-z0-9_-]{1,128}`. The loader keeps
+  the document id and builds the frame's URL itself (`viewerUrl`, then `embedSrc` adding `parent`
+  and `instance`). Nothing else in the answer is read. An answer that names another origin, scheme,
+  port or path is a click that goes to the PDF.
+- **The overlay** is a modal `<dialog>` that holds the viewer's `<iframe>`:
+  - it is named from the viewer's `title` message (until then "Accessible document viewer"), and so
+    is the frame ("<title>: accessible version");
+  - Escape closes it: natively when focus is on the dialog, and through the viewer's `close`
+    message when focus is inside the frame. The viewer's Close button sends the same message. The
+    loader moves focus into the frame once the viewer says `ready`, so its shortcuts work, and
+    holds it on the dialog until then. A frame that has not loaded yet has no Escape handler, so
+    in that moment Escape may do nothing: Back always works;
+  - it adds one history entry (`history.pushState`, keeping any state the page had, under the
+    key `reflowEmbed`), so Back closes it. Every other way to close pops that entry first, so the
+    history is as it was. A page's own `popstate` handler sees these two events;
+  - focus returns to the link, the page's scroll is restored, and the dialog and the frame are
+    removed;
+  - if the viewer has not said `ready` in 10 s (a frame the browser refused, a dead network), the
+    overlay closes and the page goes to the PDF.
+- **The link is never changed.** Its `href`, its accessible name and its attributes are not
+  touched, so without the script, or when it fails, every link works as it did.
+
+### Building and serving
+
+`bun run loader:build` (`web/scripts/build-loader.ts`) bundles `loader.ts` with `parent.ts` and
+`protocol.ts` (`Bun.build`, minified, one IIFE that defines no global) into
+`web/public/embed/loader.js`. The file is generated and not committed, like `public/docs`; the
+`predev` and `prebuild` scripts run the build, so `bun run dev` and `bun run build` always serve
+the current source. After a change to the loader under a running dev server, run
+`bun run loader:build`.
+
+The app serves it at `/embed/loader.js` (`LOADER_PATH`). `src/proxy.ts` lets that path through
+(every other `/embed/<x>` is a document id), and `next.config.ts` gives it `Cache-Control: public,
+max-age=3600`, `Access-Control-Allow-Origin: *` (for a page that includes it with `crossorigin`)
+and the usual `nosniff`. The path is not versioned and the file changes with releases, so a page
+should not pin it with `integrity=`.
+
 ## The raw published files
 
 A document's own pages (`/docs/<slug>/index.html`, `/docs/<slug>/chunks/*.html` and any SVG) are
@@ -93,3 +172,4 @@ that frames the viewer on other sites must:
 - Keep the `no-store` of `/embed` responses in any CDN in front of it, or key the cache by the
   full URL and accept that an edit of the index shows only after the cached copy expires.
 - Not turn Ask on in the embed until a per-site budget exists.
+- Serve `/embed/loader.js` from the viewer origin too: the loader talks to the origin it came from.

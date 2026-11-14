@@ -35,6 +35,12 @@ describe("the /builds gate", () => {
   });
 });
 
+describe("the loader script, /embed/loader.js", () => {
+  test("is a static file, so it passes through and is not taken for a document id", () => {
+    expect(passes("/embed/loader.js")).toBe(true);
+  });
+});
+
 describe("document pages", () => {
   test("every sample slug passes on all three routes, with or without a trailing slash", () => {
     for (const { slug } of SAMPLE_DOCS) {
