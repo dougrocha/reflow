@@ -135,11 +135,19 @@ uv run reflow inspect samples/resnet.pdf --json   # the document model as JSON
 
 To check the source PDF against the SRC-* checks in SPEC §7, run `reflow audit`. The command
 exits 1 when a check fails. A long tag tree is read on a pool of workers (`-j`, within the
-machine's worker budget); the report is the same either way.
+machine's worker budget); the report is the same either way. `--format` prints the report as
+a table (the default), `json`, `markdown` or a standalone `html` page.
+
+`--verapdf` also validates the file against PDF/UA-1 with [veraPDF](https://verapdf.org)
+(`paru -S verapdf`, which needs Java) and adds its failed rules to the report. A
+non-compliant file then exits 1 too. Without `verapdf` on PATH, or for a file opened with a
+password (veraPDF takes a password only on its command line), the veraPDF section says
+`skip` and does not change the exit code.
 
 ```sh
 uv run reflow audit samples/fw9.pdf
 uv run reflow audit samples/fw9.pdf --json
+uv run reflow audit samples/fw9.pdf --verapdf --format html > fw9-audit.html
 ```
 
 ### Convert several PDFs
