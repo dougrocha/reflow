@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { extname, join, sep } from "node:path";
 import { Readable } from "node:stream";
+import { rawFileCsp } from "./csp";
 
 // Serves the files a build publishes (public/docs/<slug>/..., public/pdfs/<slug>.pdf) from disk on
 // every request. `next start` indexes `public/` once, at boot, and answers 404 for a file added
@@ -82,6 +83,17 @@ export async function resolvePublicFile(
   }
 }
 
+/** The headers a document's own file gets besides its type and caching, as next.config.ts gives
+ *  them: its pages (HTML, SVG) run sandboxed (src/lib/csp.ts), and the chunk pages and toc.json,
+ *  which the sandboxed standalone viewer fetches from its opaque origin, are readable across origins. */
+export function rawFileHeaders(kind: "docs" | "pdfs", rest: string[]): Record<string, string> {
+  if (kind !== "docs") return {};
+  const headers: Record<string, string> = {};
+  if (/\.(?:html|svg)$/i.test(rest[rest.length - 1])) headers["Content-Security-Policy"] = rawFileCsp();
+  if (rest[0] === "chunks" || (rest.length === 1 && rest[0] === "toc.json")) headers["Access-Control-Allow-Origin"] = "*";
+  return headers;
+}
+
 const NOT_FOUND = () => new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
 
 /** The response for a file of a build: 200 with a stream, 304 when the browser's copy is current, or 404. */
@@ -98,6 +110,7 @@ export async function servePublicFile(
     ETag: etag,
     "Last-Modified": info.mtime.toUTCString(),
     "X-Content-Type-Options": "nosniff",
+    ...rawFileHeaders(kind, found.rest),
   });
   if (req.headers.get("if-none-match")?.split(",").map((t) => t.trim()).includes(etag)) {
     return new Response(null, { status: 304, headers });

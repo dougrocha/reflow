@@ -1,13 +1,21 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { NextRequest } from "next/server";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { removeDir, tempDir } from "@/lib/builds/testkit";
+import { NextRequest, type NextResponse } from "next/server";
 import { SAMPLE_DOCS } from "@/docs";
-import { proxy } from "./proxy";
+import { lookupPath, proxy } from "./proxy";
 
 const SAVED = { ...process.env };
 afterEach(() => {
   process.env = { ...SAVED };
 });
-const call = (path: string) => proxy(new NextRequest(`http://localhost:3447${path}`));
+/** The proxy's answer for a path it answers at once (every path but /embed/<id>). */
+const call = (path: string): NextResponse => {
+  const r = proxy(new NextRequest(`http://localhost:3447${path}`));
+  if (r instanceof Promise) throw new Error(`${path} was answered later`);
+  return r;
+};
 const rewritten = (path: string) => call(path).headers.get("x-middleware-rewrite") === "http://localhost:3447/not-found-by-proxy";
 const passes = (path: string) => call(path).headers.get("x-middleware-next") === "1";
 
@@ -63,6 +71,47 @@ describe("document pages", () => {
   });
 });
 
+describe("a document's published files", () => {
+  test("pass at their own names, at both paths", () => {
+    for (const path of ["/docs/fw9/index.html", "/docs/fw9/chunks/0001.html", "/docs/fw9/manifest.json", "/docs/fw9/compare",
+      "/api/files/docs/fw9/index.html"]) expect(passes(path)).toBe(true);
+    // The URL parser resolves a dot segment, "%2e%2e" too, before Next or its header rules see the path.
+    for (const path of ["/x/../docs/fw9/index.html", "/x/%2e%2e/docs/fw9/index.html", "/docs/fw9/./index.html"]) expect(passes(path)).toBe(true);
+  });
+
+  test("an escaped name is a 404: it would be served decoded but miss the sandbox CSP", () => {
+    for (const path of ["/docs/fw9/index.%68tml", "/docs/fw9/chunks/0001.%68tml", "/docs/fw9/figures/a.%73vg",
+      "/api/files/docs/fw9/index.%68tml", "/docs/fw9/%69ndex.html"]) expect(rewritten(path)).toBe(true);
+  });
+
+  test("so is an escaped or doubled prefix or separator, which Next decodes before it looks the file up", () => {
+    for (const path of ["/%64ocs/fw9/index.%68tml", "/%64ocs/fw9/index.html", "/docs%2ffw9/index.html", "/docs%2Ffw9/index.html",
+      "/docs/fw9%2findex.html", "/api%2ffiles/docs/fw9/index.html", "/%61pi/files/docs/fw9/index.html", "//docs/fw9/index.html",
+      "/docs//fw9/index.html", "/docs/fw9//index.html", "/docs/fw9/%E0%A4%A.html"]) expect(rewritten(path)).toBe(true);
+  });
+
+  test("so is a dot segment, a route of Next's own, a backslash, another case or a double escape on the way", () => {
+    for (const path of ["/foo%2f..%2fdocs/fw9/index.%68tml", "/foo%2F..%2Fdocs/fw9/index.html",
+      "/_next/static/..%2f..%2fdocs/fw9/index.%68tml", "/_next/image%2f..%2f..%2fdocs/fw9/index.%68tml",
+      "/docs%5cfw9%5cindex.html", "/DOCS/fw9/index.%68tml", "/DOCS/fw9/index.html", "/Docs/fw9/index.html",
+      "/API/files/docs/fw9/index.html", "/%2564ocs/fw9/index.html"]) expect(rewritten(path)).toBe(true);
+  });
+
+  test("lookupPath decodes, then resolves separators and dot segments", () => {
+    expect(lookupPath("/foo%2f..%2fdocs/fw9/index.%68tml")).toBe("/docs/fw9/index.html");
+    expect(lookupPath("/_next/static/..%2f..%2fdocs/x")).toBe("/docs/x");
+    expect(lookupPath("/a%5cb//c/./d/")).toBe("/a/b/c/d/");
+    expect(lookupPath("/%2564ocs")).toBe("/docs");
+    expect(lookupPath("/%E0%A4%A")).toBe("/%E0%A4%A");
+    expect(lookupPath("/")).toBe("/");
+  });
+
+  test("other paths with an escape are not refused for it", () => {
+    for (const path of ["/docs/%66w9", "/view/fw9%7Ehaiku", "/", "/api/source/fw9/1", "/api/ask/fw9%7Ehaiku", "/_next/static/chunks/a.js",
+      "/DOCS/fw9", "/docs/fw9/", "/favicon.ico"]) expect(passes(path)).toBe(true);
+  });
+});
+
 describe("variant pages", () => {
   test("the viewer and the inspector take a variant's key; the overview is one per document", () => {
     expect(passes("/view/fw9~haiku")).toBe(true);
@@ -78,5 +127,60 @@ describe("variant pages", () => {
     expect(passes("/docs/fw9/compare")).toBe(true);
     expect(rewritten("/docs/nope/compare")).toBe(true);
     expect(rewritten("/docs/fw9~haiku/compare")).toBe(true);
+  });
+});
+
+describe("the embeddable viewer, /embed/<id>", () => {
+  const PARENT = "https://example.org";
+  const INSTANCE = "0123456789abcdef0123456789abcdef";
+  let dataRoot: string;
+  beforeAll(async () => {
+    dataRoot = await tempDir();
+    await writeFile(join(dataRoot, "resolver.json"), JSON.stringify({
+      sites: { acme: { origins: [PARENT], documents: { [`${PARENT}/w9.pdf`]: "fw9" } } },
+    }));
+  });
+  afterAll(() => removeDir(dataRoot));
+
+  const embed = async (path: string) => {
+    process.env.REFLOW_DATA_ROOT = dataRoot;
+    const r = proxy(new NextRequest(`http://localhost:3447${path}`));
+    if (!(r instanceof Promise)) throw new Error("an /embed answer reads the index");
+    return r;
+  };
+  const query = (q: Record<string, string>) => `?${new URLSearchParams(q)}`;
+
+  test("framed for a parent the site lists: frame-ancestors is that one origin, and no X-Frame-Options", async () => {
+    const r = await embed(`/embed/fw9${query({ site: "acme", parent: PARENT, instance: INSTANCE })}`);
+    expect(r.headers.get("x-middleware-next")).toBe("1");
+    const csp = r.headers.get("content-security-policy")!;
+    expect(csp).toEndWith(`; frame-ancestors ${PARENT}`);
+    expect(csp).toContain("default-src 'self'");
+    expect(r.headers.get("x-frame-options")).toBeNull();
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(r.headers.get("cache-control")).toBe("no-store");
+  });
+
+  test("for any other parent, or none, nobody may frame it", async () => {
+    const others: Record<string, string>[] = [
+      {}, { site: "acme" }, { site: "acme", parent: "https://evil.test", instance: INSTANCE },
+      { site: "nobody", parent: PARENT, instance: INSTANCE }, { site: "acme", parent: PARENT },
+    ];
+    for (const q of others) {
+      const r = await embed(`/embed/fw9${query(q)}`);
+      expect(r.headers.get("x-middleware-next")).toBe("1"); // the shareable page still opens
+      expect(r.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
+    }
+    // A registered document of the catalogue that this site did not register.
+    const other = await embed(`/embed/resnet${query({ site: "acme", parent: PARENT, instance: INSTANCE })}`);
+    expect(other.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
+  });
+
+  test("only a catalogue document is an id: a variant, a path or an unknown name is a 404 no one may frame", async () => {
+    for (const id of ["nope", "fw9~haiku", "fw9%2F..%2Fx", "%E0%A4%A", "..%2Fview%2Ffw9"]) {
+      const r = await embed(`/embed/${id}${query({ site: "acme", parent: PARENT, instance: INSTANCE })}`);
+      expect(r.headers.get("x-middleware-rewrite")).toBe("http://localhost:3447/not-found-by-proxy");
+      expect(r.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
+    }
   });
 });

@@ -5,7 +5,7 @@ ready. The loader of wave 3 (#355) calls it when a visitor activates a link. It 
 is already converted; it never starts a conversion.
 
 ```
-{"status": "ready", "viewer": "https://<reflow origin>/view/<document id>"}
+{"status": "ready", "viewer": "https://<reflow origin>/embed/<document id>?site=<key>"}
 {"status": "unknown"}
 ```
 
@@ -20,6 +20,8 @@ see another site's documents. A missing or malformed `site` or `url` is a 400.
 - **CORS.** `Access-Control-Allow-Origin` is the request's `Origin` when the site lists it, and
   absent otherwise, so a browser cannot read an answer across origins for a site that did not
   list the page. A request with no `Origin` (curl, the same origin) is answered. Never `*`.
+- **The viewer URL** is the embeddable viewer for that site (`docs/embed.md`). The loader adds
+  `parent` and `instance` before it opens it in a frame.
 - **Caching.** `public, max-age=60`, varying by `Origin`. The viewer URL is not versioned yet, so
   the answer is kept short.
 - **No rate limit here.** The endpoint is read-only and cheap, and a URL is capped at 2048
@@ -37,7 +39,8 @@ again when its size or modification time changes. Without it every link is `unkn
 ```
 
 - A site key is `[A-Za-z0-9_-]{1,64}`. `origins` are exact origins (scheme, host and port, no
-  path, no wildcard).
+  path, no wildcard): the site's pages, which may read the answer and frame the viewer. They are
+  not the domains PDFs may be fetched from, which is a different list (later, #355).
 - A document is a registered one: the slug of a catalogue document (`web/src/docs.ts`), not a
   variant and not a path. Entries that are not right are dropped and logged, never repaired.
 - Source URLs are matched by their normal form: lower-case scheme and host, no default port, no
