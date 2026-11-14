@@ -312,6 +312,28 @@ def is_ocr(node: Node) -> bool:
     return "ocr" in node.attrs or node.source == Source.OCR
 
 
+class Why(str):
+    """One entry of `attrs["why"]`: the prose a reviewer reads, and the `code` of the rule that
+    wrote it when a later pass branches on the reason (a pass branches on the code, never on the
+    words). Everywhere else it is its prose: it compares, joins and serializes as the str, so
+    document.json holds the words only. A node read back from JSON has the words without the
+    code; the passes that read codes run on the tree the converter has just built."""
+    code: str | None
+
+    def __new__(cls, text: str, code: str | None = None) -> Why:
+        self = super().__new__(cls, text)
+        self.code = code
+        return self
+
+    def __reduce__(self) -> tuple:
+        return Why, (str(self), self.code)
+
+
+def code_of(reason: str) -> str | None:
+    """The code of a `why` entry, None for plain prose."""
+    return reason.code if isinstance(reason, Why) else None
+
+
 NodeAttrs = TypedDict("NodeAttrs", {
     "alt": str,
     "alt-source": str,

@@ -217,7 +217,8 @@ def test_pages_reflow_ocrd_and_runs_without_ocr_are_not_assessed(tmp_path, monke
     report = flag_missing(document(paragraph()), pdf, None, lock=LOCK, skip={1})
     assert not report.assessed and not report.unavailable
     report = flag_missing(document(paragraph()), pdf, None, lock=LOCK, enabled=False)
-    assert not report.assessed and "--ocr none" in report.unavailable[1]
+    assert not report.assessed and report.unavailable[1].code == "ocr-off"
+    assert "--ocr none" in str(report.unavailable[1])
 
 
 @needs_tesseract

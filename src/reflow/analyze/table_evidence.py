@@ -17,7 +17,8 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from reflow.model import HEADING_ROLES, Node, Role
+from reflow.analyze.blocks import Break
+from reflow.model import HEADING_ROLES, Node, Role, code_of
 from reflow.text_quality import squash
 
 # Punctuation around a value that isn't part of it: "(12.5)," → "12.5". Signs, decimal
@@ -218,8 +219,7 @@ def _callout_label(heading: Node, siblings: Sequence[Node]) -> bool:
     """A TIP/CAUTION heading should sit beside the indented text it labels."""
     if not heading.bbox:
         return False
-    reasons = " ".join(heading.attrs.get("why", []))
-    if "hyphenated line ends" in reasons:
+    if any(code_of(why) == Break.HYPHEN_COLUMN for why in heading.attrs.get("why", [])):
         return False
     try:
         index = next(i for i, node in enumerate(siblings) if node is heading)

@@ -18,7 +18,17 @@ from reflow.analyze.confidence import CODES
 from reflow.convert import convert
 from reflow.fontcensus import FontCensus, font_census
 from reflow.ingest import font_map, text_trust, witness
-from reflow.ingest.text_trust import CensusChar, LayerLine, compare, judge_page
+from reflow.ingest.text_trust import (
+    CensusChar,
+    LayerLine,
+    MissingReport,
+    TrustReport,
+    Unavailable,
+    WhyNot,
+    compare,
+    failed,
+    judge_page,
+)
 from reflow.ingest.witness import WitnessWord
 from reflow.names import DOCUMENT_JSON, OCR_WORDS
 
@@ -212,6 +222,21 @@ def test_a_failed_witness_is_unavailable_and_its_model_is_not_kept(tmp_path, mon
     [fact] = _page_facts(out, "text-witness-unavailable")
     assert "OCR failed" in fact["detail"]
     assert summary.model.startswith("built, not kept: the text witness failed on pages [1]")
+
+
+def test_a_page_is_failed_by_the_code_of_its_reason_not_by_its_words():
+    # the prose each code says, which the facts print
+    assert str(Unavailable(WhyNot.OCR_OFF)) == "OCR is off (--ocr none)"
+    assert str(Unavailable(WhyNot.NO_TESSERACT)) == "Tesseract is not installed"
+    assert str(Unavailable(WhyNot.NO_MODEL, "ja")) == "no OCR model here for the document's language (ja)"
+    assert str(Unavailable(WhyNot.OCR_FAILED, "RuntimeError: x")) == "OCR failed: RuntimeError: x"
+    assert str(Unavailable(WhyNot.UNREAD)) == text_trust.UNREAD
+    for report in (TrustReport(), MissingReport()):
+        report.unavailable = {1: Unavailable(WhyNot.OCR_FAILED, "no words in this one"),
+                              2: Unavailable(WhyNot.UNREAD), 3: Unavailable(WhyNot.OCR_OFF),
+                              4: Unavailable(WhyNot.NO_MODEL, "OCR failed"),
+                              5: Unavailable(WhyNot.OCR_FAILED, "OCR failed: again")}
+        assert failed(report) == [1, 5]
 
 
 def test_a_witness_that_reads_none_of_the_lines_is_unavailable_and_its_model_is_kept(

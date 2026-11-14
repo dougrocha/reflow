@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from reflow.analyze.confidence import CODES, apply, legacy_facts, prior_fact, score
-from reflow.analyze.constants import UNHELD_WHY
-from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+from reflow.analyze.constants import SPLIT_COLUMNS, SPLIT_SOFT, UNHELD_WHY, reading_order_why
+from reflow.model import Document, Fact, Node, PageInfo, Role, Source, Why
 
 
 def doc_of(*nodes: Node, pages: list[PageInfo] | None = None) -> Document:
@@ -145,9 +145,15 @@ def test_unheld_lines_marker():
 
 
 def test_soft_columns_marker_lands_on_the_node():
-    why = ["reading order: columns (soft gutter, crossed by a few lines)"]
-    assert codes(bridged(why=why)) == ["soft-columns"]
-    assert bridged(why=["reading order: columns (clean gutters)"]) == []
+    assert codes(bridged(why=[reading_order_why(SPLIT_SOFT)])) == ["soft-columns"]
+    assert bridged(why=[reading_order_why(SPLIT_COLUMNS)]) == []
+
+
+def test_a_why_becomes_a_fact_by_its_code_not_by_its_words():
+    reworded = [Why("a table left this line out", "unheld-lines"),
+                Why("two columns, not sure", "soft-columns")]
+    assert codes(bridged(Role.TABLE, why=reworded)) == ["unheld-lines", "soft-columns"]
+    assert bridged(why=[str(UNHELD_WHY), str(reading_order_why(SPLIT_SOFT))]) == []
 
 
 def test_unicode_errors():

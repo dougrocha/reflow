@@ -34,6 +34,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
@@ -117,7 +118,7 @@ class TrustReport:
     page it read, and the witness's words of each page it witnessed."""
     judged: dict[int, Judgment] = field(default_factory=dict)
     witnessed: dict[int, tuple[witness.WitnessWord, ...]] = field(default_factory=dict)
-    unavailable: dict[int, str] = field(default_factory=dict)   # page -> why
+    unavailable: dict[int, Unavailable] = field(default_factory=dict)   # page -> why
 
 
 def census(page: pdfium.PdfPage, invisible: bool = False) -> list[CensusChar]:
@@ -254,6 +255,36 @@ PAGE_DISPUTED = 0.1       # share of the witnessed letters in disputed lines a p
 # WITNESSED of its letters read back (faint or tiny print, or sideways text Tesseract reads as
 # noise). Not a failure: the same image reads the same way again, so a saved model keeps it.
 UNREAD = "the OCR read none of the text layer's lines"
+
+
+class WhyNot(StrEnum):
+    """Why no witness read a page: the code of an Unavailable. reflow.saved asks for OCR_FAILED
+    (a later run must OCR again); the others it keeps, as the same image reads the same way."""
+    OCR_OFF = "ocr-off"
+    NO_TESSERACT = "no-tesseract"
+    NO_MODEL = "no-model"        # detail: the document's language
+    OCR_FAILED = "ocr-failed"    # detail: the error
+    UNREAD = "unread"
+
+
+@dataclass(frozen=True)
+class Unavailable:
+    """Why a page was not read, as a code with its detail; `str()` is the words a fact says."""
+    code: WhyNot
+    detail: str = ""
+
+    def __str__(self) -> str:
+        match self.code:
+            case WhyNot.OCR_OFF:
+                return "OCR is off (--ocr none)"
+            case WhyNot.NO_TESSERACT:
+                return "Tesseract is not installed"
+            case WhyNot.NO_MODEL:
+                return f"no OCR model here for the document's language ({self.detail})"
+            case WhyNot.OCR_FAILED:
+                return f"OCR failed: {self.detail}"
+            case WhyNot.UNREAD:
+                return UNREAD
 
 
 @dataclass(frozen=True)
@@ -406,15 +437,15 @@ def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: boo
         return report
     langs = witness.languages(lang)
     if not enabled:
-        why = "OCR is off (--ocr none)"
+        why = Unavailable(WhyNot.OCR_OFF)
     elif not witness.available():
-        why = "Tesseract is not installed"
+        why = Unavailable(WhyNot.NO_TESSERACT)
     elif langs is None:
-        why = f"no OCR model here for the document's language ({lang})"
+        why = Unavailable(WhyNot.NO_MODEL, lang)
     else:
-        why = ""
+        why = None
     got_pages: dict[int, witness.WitnessPage] = {}
-    if not why:
+    if why is None:
         got_pages = witness.read_pages(working, {n: langs for n in lines},
                                        executor=executor, lock=lock,
                                        read=reader() if reader is not None else None)
@@ -424,7 +455,7 @@ def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: boo
         page = by_number[n]
         got = got_pages.get(n)
         if got is None or got.error:
-            reason = why or f"OCR failed: {got.error if got else 'not read'}"
+            reason = why or Unavailable(WhyNot.OCR_FAILED, got.error if got else "not read")
             report.unavailable[n] = reason
             page.facts.append(Fact(FACT_UNAVAILABLE, Source.HEURISTIC,
                                    "The text layer looks wrong and could not be checked against "
@@ -433,7 +464,7 @@ def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: boo
             continue
         boxes, bad, seen = compare(lines[n], got.words)
         if not seen:   # unassessed never means agrees: no line the witness could testify on
-            reason = UNREAD
+            reason = Unavailable(WhyNot.UNREAD)
             report.unavailable[n] = reason
             page.facts.append(Fact(FACT_UNAVAILABLE, Source.HEURISTIC,
                                    "The text layer looks wrong and could not be checked against "
@@ -498,7 +529,7 @@ def recheck(doc: Document, working: Path, report: TrustReport, pages: Sequence[i
 def failed(report: TrustReport | MissingReport) -> list[int]:
     """The pages whose witness (or flag_missing's OCR) failed to run (not those it has no model
     for): a saved model must not keep them (reflow.saved)."""
-    return sorted(n for n, why in report.unavailable.items() if why.startswith("OCR failed"))
+    return sorted(n for n, why in report.unavailable.items() if why.code is WhyNot.OCR_FAILED)
 
 
 # --- words printed on the page that the transcript lacks (#310) --------------------------
@@ -532,7 +563,7 @@ class MissingReport:
     reads inside them, so they cover what they show whatever it is."""
     assessed: list[int] = field(default_factory=list)
     figures: dict[int, int] = field(default_factory=dict)
-    unavailable: dict[int, str] = field(default_factory=dict)   # page -> why not assessed
+    unavailable: dict[int, Unavailable] = field(default_factory=dict)   # page -> why not assessed
 
 
 def _tokens(text: str) -> list[str]:
@@ -694,10 +725,10 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
         return report
     lang = str(doc.meta.get("lang") or "")
     langs = witness.languages(lang)
-    why = ("OCR is off (--ocr none)" if not enabled else
-           "Tesseract is not installed" if not witness.available() else
-           f"no OCR model here for the document's language ({lang})" if langs is None else "")
-    if why:
+    why = (Unavailable(WhyNot.OCR_OFF) if not enabled else
+           Unavailable(WhyNot.NO_TESSERACT) if not witness.available() else
+           Unavailable(WhyNot.NO_MODEL, lang) if langs is None else None)
+    if why is not None:
         report.unavailable = dict.fromkeys(numbers, why)
         return report
     witnessed = trust.witnessed if trust is not None else {}
@@ -736,7 +767,8 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
                                             w.conf)
                         for w in witness.read_image(image, langs, sparse=True)]
             except Exception as error:  # noqa: BLE001 - an unread page is unassessed, never fatal
-                report.unavailable[n] = f"OCR failed: {type(error).__name__}: {error}"
+                report.unavailable[n] = Unavailable(WhyNot.OCR_FAILED,
+                                                    f"{type(error).__name__}: {error}")
                 continue
         else:
             read = []

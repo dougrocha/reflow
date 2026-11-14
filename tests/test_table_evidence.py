@@ -10,7 +10,8 @@ from reflow.analyze.table_evidence import (
     table_warning,
 )
 from reflow.analyze.review import queue
-from reflow.model import Document, Node, PageInfo, Role
+from reflow.analyze.blocks import Break
+from reflow.model import Document, Node, PageInfo, Role, Why
 
 
 def value_table(value):
@@ -127,10 +128,15 @@ def test_heading_fragments_flag_bare_numbers_and_adjacent_label_parts():
     assert heading_warning(tip, [tip, tip_text]) == "heading-fragment"
     assert heading_warning(misplaced_tip, [misplaced_tip, body]) is None
     wrapped_tip = Node(Role.H4, text="TIP", page=1, bbox=(46, 420, 63, 429),
-                       attrs={"why": ["new block: a hyphenated line ends at a column break"]})
+                       attrs={"why": [Why(f"new block: {Break.HYPHEN_COLUMN}", Break.HYPHEN_COLUMN)]})
     adjacent_text = Node(Role.P, text="Text after the column break.", page=1,
                          bbox=(71, 407, 210, 428))
     assert heading_warning(wrapped_tip, [adjacent_text, wrapped_tip]) is None
+    # the code is what says it, not the words
+    wrapped_tip.attrs["why"] = [Why("reworded", Break.HYPHEN_COLUMN)]
+    assert heading_warning(wrapped_tip, [adjacent_text, wrapped_tip]) is None
+    wrapped_tip.attrs["why"] = [f"new block: {Break.HYPHEN_COLUMN}"]
+    assert heading_warning(wrapped_tip, [adjacent_text, wrapped_tip]) == "heading-fragment"
     preceding_text = Node(Role.P, text="A callout begins.", page=1, bbox=(252, 351, 390, 372))
     inline_tip = Node(Role.H4, text="TIP", page=1, bbox=(226, 364, 243, 373))
     following_text = Node(Role.P, text="The callout continues.", page=1, bbox=(222, 371, 390, 391))
