@@ -1,25 +1,12 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { appCsp, COMMON_HEADERS, rawFileCsp } from "./src/lib/csp";
 
-// Content Security Policy, one constant for every route. Next injects inline scripts for the
-// RSC payload, so script-src keeps 'unsafe-inline' in both modes; 'unsafe-eval' is only needed
-// by the dev server (React's debugging tools) and is left out of production builds.
-const isDev = process.env.NODE_ENV === "development";
-const CSP = [
-  "default-src 'self'",
-  "img-src 'self' data: blob:",
-  // The transcript prints from a hidden frame holding a blob: copy of the document.
-  "frame-src 'self' blob:",
-  "style-src 'self' 'unsafe-inline'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-].join("; ");
-
+// The policies are in src/lib/csp.ts, which src/proxy.ts and src/lib/public-files.ts read too.
 const SECURITY_HEADERS = [
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  ...COMMON_HEADERS,
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-  { key: "Content-Security-Policy", value: CSP },
+  { key: "Content-Security-Policy", value: appCsp() },
 ];
 
 const nextConfig: NextConfig = {
@@ -68,9 +55,28 @@ const nextConfig: NextConfig = {
         source: "/docs/:slug/:file(manifest|toc|review)\\.json",
         headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
       },
+      // Every path but /embed/<id>, whose headers src/proxy.ts sets per request: it is the one page
+      // another site may frame, so it has frame-ancestors from the resolver's index and no
+      // X-Frame-Options.
       {
-        source: "/:path*",
+        source: "/:path((?!embed/[^/]+/?$).*)",
         headers: SECURITY_HEADERS,
+      },
+      // A document's own published pages (index.html, the chunk pages, and any SVG, the files a
+      // browser runs as a document), and not the app's /docs/<slug> and /docs/<slug>/compare pages
+      // or the PDF (Chrome shows no PDF in a sandbox): the converter's HTML of an untrusted PDF runs
+      // sandboxed, in an opaque origin (src/lib/csp.ts). Also at /api/files/docs/..., the route
+      // that serves files built after boot: these rules win over a route's own headers. After the
+      // rule above, so this CSP is the one sent.
+      ...["/docs", "/api/files/docs"].map((prefix) => ({
+        source: `${prefix}/:slug/:path(.+\\.(?:html|svg))`,
+        headers: [{ key: "Content-Security-Policy", value: rawFileCsp() }],
+      })),
+      // The standalone viewer, in that opaque origin, fetches its chunk pages and toc.json across
+      // origins. They are public by intent and read without credentials.
+      {
+        source: "/docs/:slug/:path(chunks/.+|toc\\.json)",
+        headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
       },
     ];
   },

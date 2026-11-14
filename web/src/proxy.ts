@@ -2,6 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { sampleDoc } from "@/docs";
 import { buildsEnabled } from "@/lib/builds/gate";
 import { isVariantKey } from "@/pipelines";
+import { COMMON_HEADERS, embedCsp } from "@/lib/csp";
+import { dataRoot, resolverFile } from "@/lib/paths";
+import { fileStore, type ResolverStore } from "@/lib/resolver";
+import { frameAncestor, NO_FRAMING } from "@/lib/resolver/embed";
 
 // What must happen before anything renders. Two checks a page cannot make: under Cache Components a
 // page streams from inside a Suspense boundary (the layouts' loading.tsx are some), so by the time its
@@ -14,10 +18,17 @@ import { isVariantKey } from "@/pipelines";
 //    /docs/<slug>/<file> (the published files) never comes through here. /view and /inspect also
 //    take a variant's key (<slug>~<pipeline>, src/pipelines.ts), which is parsed, not read.
 //
+//  - /embed/<id> is the one page another site may frame (docs/embed.md). Its headers are set here,
+//    per request, because frame-ancestors depends on the query and the resolver's index
+//    (@/lib/resolver/embed); next.config.ts leaves this path out of its own security headers. Only
+//    a catalogue document's slug is an id (no variant, no path); anything else is a 404 that no
+//    one may frame either.
+//
 // The API routes check their own input (/api/builds the gate, /api/source and /api/ask the slug).
 
 const DOCUMENT_PAGE = /^\/(docs|view|inspect)\/([^/]+)(\/compare)?\/?$/;
 const GATED = /^\/builds(?:\/|$)/;
+const EMBED = /^\/embed\/([^/]+)\/?$/;
 
 /** Whether a document page's path names a document (or, in the workspace, a variant of one);
  *  null when it is not a document page. */
@@ -33,11 +44,41 @@ function documentExists(pathname: string): boolean | null {
   return sampleDoc(slug) !== undefined || (m[1] !== "docs" && isVariantKey(slug));
 }
 
-export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-  const known = documentExists(pathname);
-  const exists = known ?? (!GATED.test(pathname) || buildsEnabled());
-  return exists ? NextResponse.next() : NextResponse.rewrite(new URL("/not-found-by-proxy", request.url));
+// One store per index file, made on first use, so a test can point REFLOW_DATA_ROOT elsewhere.
+const stores = new Map<string, ResolverStore>();
+function store(): ResolverStore {
+  const file = resolverFile(dataRoot());
+  let s = stores.get(file);
+  if (!s) stores.set(file, (s = fileStore(file)));
+  return s;
 }
 
-export const config = { matcher: ["/builds", "/builds/:path*", "/docs/:slug", "/docs/:slug/compare", "/view/:slug", "/inspect/:slug"] };
+const notFound = (request: NextRequest) => NextResponse.rewrite(new URL("/not-found-by-proxy", request.url));
+
+async function embed(request: NextRequest, encoded: string): Promise<NextResponse> {
+  let id = "";
+  try {
+    id = decodeURIComponent(encoded);
+  } catch {
+    // Not a name: a 404.
+  }
+  const known = sampleDoc(id) !== undefined;
+  const ancestor = known ? await frameAncestor(store(), id, request.nextUrl.searchParams) : NO_FRAMING;
+  const response = known ? NextResponse.next() : notFound(request);
+  for (const { key, value } of COMMON_HEADERS) response.headers.set(key, value);
+  response.headers.set("Content-Security-Policy", embedCsp(ancestor));
+  // The answer depends on the query and on the index, which the owner may edit at any time.
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
+export function proxy(request: NextRequest): NextResponse | Promise<NextResponse> {
+  const { pathname } = request.nextUrl;
+  const embedded = EMBED.exec(pathname);
+  if (embedded) return embed(request, embedded[1]);
+  const known = documentExists(pathname);
+  const exists = known ?? (!GATED.test(pathname) || buildsEnabled());
+  return exists ? NextResponse.next() : notFound(request);
+}
+
+export const config = { matcher: ["/builds", "/builds/:path*", "/docs/:slug", "/docs/:slug/compare", "/view/:slug", "/inspect/:slug", "/embed/:slug"] };

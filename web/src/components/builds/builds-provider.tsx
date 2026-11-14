@@ -53,8 +53,11 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   /** Brings the next poll forward to the quick pace when the page turns out to be behind. */
   const quicken = useRef<() => void>(() => {});
 
-  // Asked once, after hydration. A probe that fails leaves builds off for this page load.
+  // Asked once, after hydration. A probe that fails leaves builds off for this page load. The
+  // embeddable viewer (/embed/<id>, which other sites frame) never asks, so it makes no request to
+  // the builds API at all (docs/embed.md).
   useEffect(() => {
+    if (path.current.startsWith("/embed/")) return;
     const controller = new AbortController();
     fetch("/api/builds/enabled", { cache: "no-store", signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))

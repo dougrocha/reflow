@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { cacheControlFor, resolvePublicFile, servePublicFile } from "./public-files";
+import { cacheControlFor, rawFileHeaders, resolvePublicFile, servePublicFile } from "./public-files";
 import { removeDir, tempDir } from "./builds/testkit";
 
 const SLUGS = ["fw9", "resnet"];
@@ -81,6 +81,33 @@ describe("caching headers match next.config.ts", () => {
     expect(cacheControlFor(["index.html"], true)).toBe("public, max-age=0");
     expect((await get("pdfs", ["fw9.pdf"])).headers.get("cache-control")).toBe("public, max-age=0");
     expect(cacheControlFor(["chunks", "0001.html"], true)).toBe("public, max-age=31536000, immutable");
+  });
+});
+
+describe("a document's own pages run sandboxed, as next.config.ts serves them", () => {
+  test("index.html, a chunk page and an SVG get the sandbox CSP; JSON, images and PDFs do not", async () => {
+    await mkdir(join(root, "docs/fw9/chunks"), { recursive: true });
+    await mkdir(join(root, "docs/fw9/figures"), { recursive: true });
+    await writeFile(join(root, "docs/fw9/index.html"), "<!doctype html><p>x");
+    await writeFile(join(root, "docs/fw9/chunks/0001.html"), "<!doctype html><p>x");
+    await writeFile(join(root, "docs/fw9/figures/f1.svg"), "<svg/>");
+    for (const segs of [["fw9", "index.html"], ["fw9", "chunks", "0001.html"], ["fw9", "figures", "f1.svg"]]) {
+      const csp = (await get("docs", segs)).headers.get("content-security-policy") ?? "";
+      expect(csp).toContain("sandbox allow-scripts");
+      expect(csp).not.toContain("allow-same-origin");
+    }
+    for (const [kind, segs] of [["docs", ["fw9", "manifest.json"]], ["docs", ["fw9", "pages", "0001.webp"]], ["pdfs", ["fw9.pdf"]]] as const) {
+      expect((await get(kind, [...segs])).headers.get("content-security-policy")).toBeNull();
+    }
+  });
+
+  test("the chunk pages and toc.json, which the sandboxed viewer fetches, are readable across origins; nothing else is", () => {
+    expect(rawFileHeaders("docs", ["chunks", "0001.html"])["Access-Control-Allow-Origin"]).toBe("*");
+    expect(rawFileHeaders("docs", ["toc.json"])["Access-Control-Allow-Origin"]).toBe("*");
+    for (const rest of [["index.html"], ["manifest.json"], ["review.json"], ["pages", "0001.webp"], ["original.pdf"]]) {
+      expect(rawFileHeaders("docs", rest)["Access-Control-Allow-Origin"]).toBeUndefined();
+    }
+    expect(rawFileHeaders("pdfs", ["fw9.pdf"])).toEqual({});
   });
 });
 

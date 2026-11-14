@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { removeDir, tempDir } from "@/lib/builds/testkit";
+import { NO_FRAMING, frameAncestor } from "./embed";
 import { fileStore, parseIndex } from "./index";
 import { manifestIsReady, resolveRequest } from "./resolve";
 import { normalizeSourceUrl } from "./url";
@@ -88,10 +89,10 @@ describe("parseIndex", () => {
 });
 
 describe("GET /v1/resolve", () => {
-  test("a converted document of the site is ready, with an absolute viewer URL", async () => {
+  test("a converted document of the site is ready, with the absolute URL of its embeddable viewer for the site", async () => {
     const res = await ask({ site: "acme", url: W9 });
     expect(res.status).toBe(200);
-    expect(await body(res)).toEqual({ status: "ready", viewer: "https://reflow.test/view/fw9" });
+    expect(await body(res)).toEqual({ status: "ready", viewer: "https://reflow.test/embed/fw9?site=acme" });
   });
 
   test("the link is matched by its normal form", async () => {
@@ -176,5 +177,35 @@ describe("fileStore", () => {
     await writeFile(file, "{not json");
     await utimes(file, new Date(), new Date(Date.now() + 10000));
     expect(await store.site("acme")).toBeNull();
+  });
+});
+
+describe("frameAncestor: who may frame /embed/<id>", () => {
+  const INSTANCE = "0123456789abcdef0123456789abcdef";
+  const ancestor = (id: string, query: Record<string, string> | string) =>
+    frameAncestor(fileStore(indexFile, () => {}), id, new URLSearchParams(query));
+
+  test("the parent origin, when the site lists it and registered the document", async () => {
+    expect(await ancestor("fw9", { site: "acme", parent: ORIGIN, instance: INSTANCE })).toBe(ORIGIN);
+  });
+
+  test("nobody, for every other query", async () => {
+    const cases: [string, Record<string, string> | string][] = [
+      ["fw9", {}], // the shareable page
+      ["fw9", { site: "acme", parent: ORIGIN }], // no instance
+      ["fw9", { site: "acme", parent: ORIGIN, instance: "short" }],
+      ["fw9", { site: "acme", instance: INSTANCE }], // no parent
+      ["fw9", { site: "acme", parent: "https://evil.test", instance: INSTANCE }], // an origin the site does not list
+      ["fw9", { site: "acme", parent: "https://other.test", instance: INSTANCE }], // another site's origin
+      ["fw9", { site: "acme", parent: `${ORIGIN}/`, instance: INSTANCE }], // not an exact origin
+      ["fw9", { site: "acme", parent: "*", instance: INSTANCE }],
+      ["fw9", { site: "acme", parent: "null", instance: INSTANCE }],
+      ["p17", { site: "acme", parent: ORIGIN, instance: INSTANCE }], // a document of another site
+      ["fw9", { site: "nobody", parent: ORIGIN, instance: INSTANCE }],
+      ["fw9", { site: "bad key!", parent: ORIGIN, instance: INSTANCE }],
+      ["fw9", `site=acme&parent=${encodeURIComponent(ORIGIN)}&parent=https%3A%2F%2Fevil.test&instance=${INSTANCE}`], // twice
+      ["fw9", `site=acme&site=other&parent=${encodeURIComponent(ORIGIN)}&instance=${INSTANCE}`],
+    ];
+    for (const [id, query] of cases) expect(await ancestor(id, query)).toBe(NO_FRAMING);
   });
 });

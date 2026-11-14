@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { sampleDoc } from "@/docs";
+import { exactOrigin } from "@/embed/protocol";
 import { isRecord } from "@/lib/guards";
 import { normalizeSourceUrl } from "./url";
 
@@ -20,7 +21,7 @@ import { normalizeSourceUrl } from "./url";
 export type Site = {
   key: string;
   /** Exact origins (scheme, host, port) of the site's pages: the ones the resolver answers
-   *  across origins, and later the ones allowed to frame the viewer. */
+   *  across origins, and the ones allowed to frame the viewer (./embed). */
   origins: readonly string[];
   /** Normalised source URL to the id of a registered document. */
   documents: ReadonlyMap<string, string>;
@@ -32,17 +33,6 @@ export interface ResolverStore {
 }
 
 export const SITE_KEY = /^[A-Za-z0-9_-]{1,64}$/;
-
-/** An origin as `URL.origin` writes it, http or https: no path, no wildcard, no `null`. */
-function exactOrigin(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  try {
-    const url = new URL(value);
-    return (url.protocol === "http:" || url.protocol === "https:") && url.origin === value ? value : null;
-  } catch {
-    return null;
-  }
-}
 
 /** The sites of an index file's JSON, and what was left out. Fails closed: an entry that is not
  *  right is dropped, never repaired, so a typo makes a link unknown and never a wrong answer. A
