@@ -130,8 +130,14 @@ describe("loadChunkPages, with a base on another origin", () => {
     expect(html).toContain('src="https://cdn.example/docs/resnet/figures/p0001-1.webp?v=abc"');
     expect(html).toContain('href="#p2"');
     expect(html).toContain('href="#top"');
-    expect(html).toContain('href="/site/page"');
-    expect(html).toContain('src="//other.example/x.webp"');
     expect(html).toContain('href="https://ext.example/"');
+  });
+
+  test("drops a link to a path of the site and an image on another host, which the renderer never writes", async () => {
+    globalThis.fetch = (async () => new Response(chunk)) as unknown as typeof fetch;
+    const html = (await loadChunkPages(CDN, "chunks/0001.html", undefined, "abc")).get(1) ?? "";
+    expect(html).toContain("<a>site</a>");
+    expect(html).not.toContain("/site/page");
+    expect(html).not.toContain("other.example");
   });
 });
