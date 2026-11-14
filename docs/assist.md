@@ -414,7 +414,7 @@ of a page number, is a leader and not a blank.
 
 **Labels left of a box.** A square counts as captioned by words that end before it with leader dots
 between them, up to 160 pt away. It also counts as captioned by an OCR line that runs on over it,
-or by its row's label. The forms planner (`analyze/forms.py`) gives a scan-detected checkbox with no
+or by its row's label. The forms planner (`analyze/forms.py` and the `analyze/form_*.py` modules it uses) gives a scan-detected checkbox with no
 label on its right the words on its left. The planner also reads rows that print labels first
 ("Yes [ ] No [ ]"). It names the later boxes of a row by the first box's label and position. These
 planner changes apply only to rows with a scan-detected box.
@@ -428,7 +428,7 @@ circles at all. Neither are rings with ink on both sides in running text.
 
 **Worksheet line numbers.** A caption made only of one to three digits and an optional letter ("1a",
 "8b") is a line number. The planner skips it and takes the entry text further left, with the lines
-of that entry that wrap above it (`LINE_NUMBER`, `_left`, and `_entry` in `analyze/forms.py`). This
+of that entry that wrap above it (`LINE_NUMBER`, `_left`, and `_entry` in `analyze/form_labels.py`). This
 rule applies to any form, not only to scans.
 
 ### Scan fields join the page before layout
