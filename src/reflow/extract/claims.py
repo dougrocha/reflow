@@ -5,6 +5,7 @@ the heuristic tree. Kept apart from the fusion so a reader imports no analysis c
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Protocol
 
 from reflow.model import BBox, Role, Source
@@ -36,11 +37,17 @@ class PageClaims:
     trusted: bool = True
 
 
+class WitnessKind(StrEnum):
+    """Which witness: the fusion branches on it, and a Fact's detail calls the witness by its
+    value ("the tag tree says ...")."""
+    TAG_TREE = "tag tree"
+    BOOKMARKS = "bookmarks"
+
+
 class Witness(Protocol):
-    """A source of claims. `pages()` lists the pages it has anything to say about; `name` is
-    how a Fact's detail calls it ("tag tree", "bookmarks")."""
+    """A source of claims. `pages()` lists the pages it has anything to say about."""
     source: Source
-    name: str
+    kind: WitnessKind
 
     def pages(self) -> set[int]: ...
     def claims(self, page: int) -> PageClaims | None: ...
