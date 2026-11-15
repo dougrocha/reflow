@@ -37,6 +37,7 @@ from reflow.analyze import (
 )
 from reflow.analyze.engine import Backbone
 from reflow.analyze.enrich import Figures, make_provider
+from reflow.providers import TRANSCRIPTION_MODEL
 from reflow.analyze.review import ReviewItem
 from reflow.ingest import font_map, text_trust
 from reflow.ingest.ocr import OcrPage, OcrPlan, OcrResult
@@ -50,9 +51,9 @@ SCHEMA = 1   # of MODEL_JSON
 @dataclass(frozen=True)
 class Providers:
     """The models a conversion may ask, made before anything is written, so ProviderUnavailable
-    comes first. Transcription (assist, local only) and figure description (alt_text) share one
-    ModelProvider, one copy of the model, when both are local. `label` and `page_vision` replace
-    the assist provider and the local page-vision model (tests)."""
+    comes first. Transcription (assist local) asks TRANSCRIPTION_MODEL through Ollama, under the
+    GPU lease. `label` and `page_vision` replace the assist provider and the local page-vision
+    model (tests)."""
     transcriber: enrich.Provider | None
     alt: enrich.Provider
     options: Options
@@ -64,11 +65,10 @@ class Providers:
     @classmethod
     def make(cls, opts: Options, **replacements) -> Providers:
         """The providers `opts` asks for; `replacements` are the optional fields above."""
-        transcriber = make_provider("local", device=opts.device) if opts.assist == "local" else None
+        transcriber = (make_provider("ollama", model=TRANSCRIPTION_MODEL)
+                       if opts.assist == "local" else None)
         model = {"model": opts.alt_text_model} if opts.alt_text_model else {}
-        if opts.alt_text == "local" and transcriber is not None and not model:
-            alt = transcriber
-        elif opts.alt_text == "local":
+        if opts.alt_text == "local":
             alt = make_provider("local", device=opts.device, **model)
         else:
             alt = make_provider(opts.alt_text, **model)
@@ -210,8 +210,6 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
         page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
     if providers.transcriber is not None:
         assist.transcribe(run, providers.transcriber)
-        if providers.transcriber is not providers.alt:   # its model and GPU lease go before alt text
-            providers.transcriber.close()
     described = enrich.describe(run, providers.alt)   # figure crops + alt text
     providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:

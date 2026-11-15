@@ -24,6 +24,7 @@ ALT_TEXT_MODELS = {"local": "Qwen/Qwen3-VL-8B-Instruct",   # Apache-2.0
 # The default of the form assists (labels, structure, scan fields) for each provider.
 ASSIST_MODELS = {"ollama": "gemma4:e4b", "anthropic": CLAUDE_HAIKU}
 PAGE_VISION_MODEL = "qwen3-vl:8b"
+TRANSCRIPTION_MODEL = "qwen3-vl:8b"   # --assist local, through Ollama
 FORM_REPAIR_MODEL = "qwen3-vl:8b"
 DIRECT_MODEL = CLAUDE_HAIKU
 POLISH_MODEL = CLAUDE_HAIKU

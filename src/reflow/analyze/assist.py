@@ -1,8 +1,15 @@
 """Opt-in transcription after OCR, preserving its baseline and recording every draft.
 
-The provider is injectable: only analyze.local_model uses torch. Cache identity includes the
-image bytes, model and prompt. A draft's bbox is the crop sent to the model, not an
-invented word-level alignment. Markdown is stored as text with its line breaks intact.
+The provider is injectable: `--assist local` asks TRANSCRIPTION_MODEL through Ollama, under the
+GPU lease (analyze.vision.OllamaVision). Cache identity includes the image bytes, model and
+prompt. A draft's bbox is the crop sent to the model, not an invented word-level alignment.
+Markdown is stored as text with its line breaks intact.
+
+Every reading is checked against its crop before it is shown (`check`): nothing but
+`[illegible]`, a repetition loop, or more letters than the crop's ink can hold rejects it. A
+rejected region is read once more, told what failed (`read`), and then left as it was. An
+unread crop says what came of it in `reading` (DRAFTED, REJECTED, UNAVAILABLE), which its
+note shows.
 """
 
 from __future__ import annotations
@@ -10,17 +17,22 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import pypdfium2 as pdfium
+from PIL import Image
 
 from reflow.analyze import ask, sections
-from reflow.analyze.vision import (OCR_PROMPT, OllamaVision, ProviderError, VisionImage,
-                                   first_json_object)
+from reflow.analyze.figures import read_alt
+from reflow.analyze.vision import (OCR_PROMPT, OllamaVision, ProviderError, ProviderUnavailable,
+                                   VisionImage, first_json_object)
 from reflow.ingest.ocr import MIN_LETTER_SHARE, letter_share
+from reflow.ingest.ocr_trust import DARK
 from reflow.model import (FACT_OCR_MISSING, FACT_OCR_PAGE, FACT_SCAN_NOISY, BBox, Document, Fact, Node, PageKind, Role, Source, ai_draft_attrs,
                           make_id, mark_ai_draft)
 
@@ -44,10 +56,14 @@ class Transcription:
     handwritten: bool
 
 
+class Truncated(ProviderError):
+    """The reply reached the token limit: a reading cut off, most often in a repetition loop."""
+
+
 class Transcriber(Protocol):
     cache_id: str
 
-    def transcribe(self, image: bytes, media_type: str) -> Transcription: ...
+    def transcribe(self, image: bytes, media_type: str, told: str = "") -> Transcription: ...
 
 
 TRANSCRIPTION_SCHEMA = {"type": "object", "required": ["text", "handwritten"],
@@ -56,14 +72,14 @@ TRANSCRIPTION_SCHEMA = {"type": "object", "required": ["text", "handwritten"],
 
 
 def transcribe_with(client, image: bytes, media_type: str,
-                    max_tokens: int = TRANSCRIBE_TOKENS) -> Transcription:
+                    max_tokens: int = TRANSCRIBE_TOKENS, told: str = "") -> Transcription:
     """The transcription `client` (anything with `ask`) gives of the picture: TRANSCRIPTION_PROMPT
-    and its JSON answer. A draft that reached the token limit is discarded."""
-    reply = client.ask(TRANSCRIPTION_PROMPT, "Transcribe this image.",
+    and its JSON answer. `told` is why the last reading was rejected, for a reread. A draft that
+    reached the token limit is discarded."""
+    reply = client.ask(TRANSCRIPTION_PROMPT, " ".join(filter(None, ["Transcribe this image.", told])),
                        VisionImage(image, media_type), TRANSCRIPTION_SCHEMA, max_tokens)
     if reply.truncated:
-        raise ProviderError(f"transcription reached the {max_tokens}-token limit; "
-                            "draft discarded")
+        raise Truncated(f"transcription reached the {max_tokens}-token limit; draft discarded")
     return parse_transcription(reply.text)
 
 
@@ -80,14 +96,15 @@ class OllamaTranscriber:
         self.ocr_prompt, self.max_tokens = ocr_prompt, max_tokens
         self.cache_id = f"ollama:{model}" + (":ocr" if ocr_prompt else "")
 
-    def transcribe(self, image: bytes, media_type: str) -> Transcription:
+    def transcribe(self, image: bytes, media_type: str, told: str = "") -> Transcription:
         if not self.ocr_prompt:
-            return transcribe_with(self.client, image, media_type, self.max_tokens)
+            return transcribe_with(self.client, image, media_type, self.max_tokens, told)
+        # An OCR model's prompt is its task's own: a reread asks it the same.
         reply = self.client.ask("", OCR_PROMPT, VisionImage(image, media_type), None,
                                 self.max_tokens)
         if reply.truncated:
-            raise ProviderError(f"transcription reached the {self.max_tokens}-token limit; "
-                                "draft discarded")
+            raise Truncated(f"transcription reached the {self.max_tokens}-token limit; "
+                            "draft discarded")
         return Transcription(reply.text.strip(), False)
 
 
@@ -98,10 +115,119 @@ def parse_transcription(answer: str) -> Transcription:
     return Transcription(data["text"].strip(), data["handwritten"])
 
 
-def cache_key(image: bytes, provider: Transcriber) -> str:
+def cache_key(image: bytes, provider: Transcriber, told: str = "") -> str:
     digest = hashlib.sha256(image)
     digest.update(f"\0{provider.cache_id}\0{PROMPT_VERSION}\0{TRANSCRIPTION_PROMPT}".encode())
+    if told:
+        digest.update(f"\0{told}".encode())
     return digest.hexdigest()
+
+
+# -- checking a reading against its crop ------------------------------------------------------
+
+ILLEGIBLE = "[illegible]"
+MAX_ATTEMPTS = 2       # a first reading and one reread, told what failed
+MAX_REPEATS = 3        # a run of words back to back more often than this is a repetition loop
+REPEAT_RUN = 8         # words: the longest run looked for
+REPEAT_LETTERS = 4     # a run with fewer letters and digits than this may well repeat ("0 0 0")
+# Dark pixels at SCALE: fewer per letter read is more than the ink can hold. Readings that
+# passed by eye on the #291 crops used 20 to 475 a letter (a 7 pt footer to a signature).
+INK_PER_LETTER = 8
+INK_SLACK = 10         # letters: a short reading of a faint crop is never invented
+
+
+class Problem(StrEnum):
+    NOTHING = "nothing"        # no letter or digit but [illegible]
+    REPEATED = "repeated"      # a repetition loop
+    INVENTED = "invented"      # more letters than the crop's ink can hold
+    CUT_OFF = "cut-off"        # the reply reached the token limit
+    FAILED = "failed"          # the call failed: a timeout, a reply that is not the JSON asked for
+
+
+# What a reread is told, for each problem that rejected the last reading.
+TOLD = {
+    Problem.NOTHING: "the last answer read no text",
+    Problem.REPEATED: "the last answer repeated itself",
+    Problem.INVENTED: "the last answer had more text than the image holds",
+    Problem.CUT_OFF: "the last answer was cut off",
+    Problem.FAILED: "the last answer failed",
+}
+
+
+def ink(image: bytes) -> int:
+    """The crop's dark pixels, as ingest.ocr_trust counts ink."""
+    return sum(Image.open(io.BytesIO(image)).convert("L").histogram()[:DARK])
+
+
+def _alnum(text: str) -> int:
+    return sum(c.isalnum() for c in text)
+
+
+def _loops(text: str) -> bool:
+    """Whether a run of up to REPEAT_RUN words comes more than MAX_REPEATS times back to back."""
+    words = re.findall(r"\w[^\s|]*", text.casefold())
+    for n in range(1, REPEAT_RUN + 1):
+        span = n * (MAX_REPEATS + 1)
+        for i in range(len(words) - span + 1):
+            run = words[i:i + n]
+            if _alnum("".join(run)) >= REPEAT_LETTERS and words[i:i + span] == run * (MAX_REPEATS + 1):
+                return True
+    return False
+
+
+def check(text: str, dark: int, writing: bool) -> list[Problem]:
+    """What rejects a reading of a crop with `dark` pixels of ink. `writing`: the crop is known to
+    hold writing (an unread crop), so a reading of nothing is a failure, not an empty page."""
+    letters = _alnum(text.replace(ILLEGIBLE, ""))
+    problems = []
+    if writing and not letters:
+        problems.append(Problem.NOTHING)
+    if _loops(text):
+        problems.append(Problem.REPEATED)
+    if letters > dark / INK_PER_LETTER + INK_SLACK:
+        problems.append(Problem.INVENTED)
+    return problems
+
+
+@dataclass(frozen=True)
+class Read:
+    """What came of reading one region: the reading that passed, or the problems of the last."""
+    result: Transcription | None
+    key: str = ""              # the passing reading's cache key
+    problems: tuple[Problem, ...] = ()
+    cached: bool = False
+    error: str = ""            # the last failed call's message
+
+
+def read(image: bytes, provider: Transcriber, store: ask.Store, writing: bool,
+         call: bool = True) -> Read:
+    """The first reading of `image` that passes `check`, from the cache or else from `provider`,
+    with one reread told what failed. `call` False reads the cache only. ProviderUnavailable when
+    a call is needed and none can be made."""
+    dark, told, last = ink(image), "", Read(None)
+    for _ in range(MAX_ATTEMPTS):
+        key = cache_key(image, provider, told)
+        result, failure, cached = None, None, False
+        if (entry := store.get(key)) is not None:
+            try:
+                result, cached = parse_transcription(json.dumps(entry)), True
+            except ProviderError:
+                pass
+        if result is None:
+            if not call:
+                raise ProviderUnavailable("the model could not be asked")
+            try:
+                result = provider.transcribe(image, "image/png", told)
+                store.put(key, "transcription", model=provider.cache_id, **asdict(result))
+            except ProviderError as e:
+                failure = e
+        problems = (check(result.text, dark, writing) if result is not None else
+                    [Problem.CUT_OFF if isinstance(failure, Truncated) else Problem.FAILED])
+        if not problems:
+            return Read(result, key, cached=cached)
+        last = Read(None, problems=tuple(problems), error=str(failure or ""))
+        told = f"Read it again: {'; '.join(TOLD[p] for p in problems)}."
+    return last
 
 
 @dataclass(frozen=True)
@@ -119,7 +245,8 @@ def _handwritten(facts: list[Fact]) -> bool:
 
 def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
     """Read OCR's text layer first; rasterize only scans, explicit handwriting regions and the
-    unread figures, each a target of its own. A grainy scan, whose page scan looks for no
+    unread figures, each a target of its own. A page with unread figures sends them, not the
+    page: each reading goes under its crop. A grainy scan, whose page scan looks for no
     writing, is sent whole. Caller holds the pdfium lock. All returned coordinates use the
     model's top-left origin."""
     flagged: dict[int, list[Region]] = {}
@@ -127,6 +254,8 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
     for node in doc.root.walk():
         if node.source == Source.LLM or not node.page or not node.bbox:
             continue
+        if node.role == Role.FIGURE and node.attrs.get("kind") == "signature":
+            continue   # a signature is not read as letters (#345)
         if node.role == Role.FIGURE and node.attrs.get("unread"):
             unread.setdefault(node.page, []).append(Region(
                 node.page, node.bbox, "unread-figure", node.attrs.get("handwritten") is True,
@@ -162,15 +291,17 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
                     textpage.close()
                 image = page.render(scale=SCALE).to_pil()
                 full = (0.0, 0.0, page.get_width(), height)
-                if scan and letter_share(text) < MIN_LETTER_SHARE:
+                if unread.get(info.number):
+                    targets = flagged.get(info.number, []) + unread[info.number]
+                elif scan and letter_share(text) < MIN_LETTER_SHARE:
                     targets = [Region(info.number, full, "ocr-empty" if not text.strip()
                                       else "ocr-low-letter-share")]
                 elif scan and poor_regions:
                     targets = [Region(info.number, full, "ocr-low-letter-share-region")]
                 elif _handwritten(info.facts):
                     targets = [Region(info.number, full, "ocr-handwriting", True)]
-                elif flagged.get(info.number) or unread.get(info.number):
-                    targets = flagged.get(info.number, []) + unread.get(info.number, [])
+                elif flagged.get(info.number):
+                    targets = flagged[info.number]
                 elif scan and any(f.code == FACT_SCAN_NOISY for f in info.facts):
                     targets = [Region(info.number, full, "scan-noisy")]
                 else:
@@ -189,58 +320,80 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
     return out
 
 
+# What came of the model's reading of an unread crop (its `reading` attr); none was asked when
+# it has none. The crop's note says why one that stays is not transcribed (render.html).
+DRAFTED, REJECTED, UNAVAILABLE = "drafted", "rejected", "unavailable"
+
+
 def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Transcriber,
           cache_path: Path,
           on_progress: Callable[[int, int], None] | None = None) -> dict[str, int]:
-    """Apply successful drafts and review facts; failed/empty replies never replace OCR."""
+    """Apply the readings that pass `check` as drafts; a region with none keeps its baseline. An
+    unread crop records what came of it; any other region's failure is a page fact for review.
+    An unavailable provider is asked nothing more, and the cache still answers."""
     with ask.Store(cache_path).saving() as store:
-        stats = {"drafted": 0, "cached": 0, "failed": 0}
+        stats = {"drafted": 0, "cached": 0, "rejected": 0, "failed": 0}
         pages = {p.number: p for p in doc.pages}
+        crops = {n.id: n for n in doc.root.walk() if n.attrs.get("unread")}
+        unavailable = ""
         for i, (region, image) in enumerate(candidates):
-            key = cache_key(image, provider)
+            crop = crops.get(region.node or "")
             try:
-                entry = store.get(key)
-                cached = entry is not None
-                if cached:
-                    try:
-                        result = parse_transcription(json.dumps(entry))
-                    except ProviderError:
-                        cached = False
-                if not cached:
-                    result = provider.transcribe(image, "image/png")
-                    store.put(key, "transcription", model=provider.cache_id, **asdict(result))
-                stats["cached" if cached else "drafted"] += 1
-                # Empty is a valid result for drawings without text and is cached as well.
-                after = region.node
-                for j, paragraph in enumerate(result.text.split("\n\n")):
-                    if not paragraph.strip():
-                        continue
-                    node = Node(Role.P, page=region.page, bbox=region.bbox, text=paragraph,
-                                id=f"{make_id(region.page, region.bbox, key)}:ai-{j}", source=Source.LLM,
-                                confidence=0.5,
-                                attrs={**ai_draft_attrs(),
-                                       "handwritten": result.handwritten or region.handwritten,
-                                       "format": "markdown", "lines": paragraph.splitlines(),
-                                       "assist_reason": region.reason})
-                    if region.node is not None:
-                        node.attrs["assist_for"] = region.node
-                    mark_ai_draft(node, "AI-drafted, not reviewed", model=provider.cache_id,
-                                  image_sha256=hashlib.sha256(image).hexdigest())
-                    if any(n.id == node.id for n in doc.root.walk()):
-                        continue
-                    # Keep the engine's baseline intact: a draft of an unread figure goes right
-                    # under that figure, any other on its source page.
-                    if after is not None and _insert_after(doc.root, after, node):
-                        after = node.id
-                    else:
-                        sections.insert_by_page(doc.root.children, node, region.page)
-            except ProviderError as error:
-                stats["failed"] += 1
-                pages[region.page].facts.append(Fact("ai-assist-failed", Source.LLM, str(error)))
+                outcome = read(image, provider, store, crop is not None, call=not unavailable)
+            except ProviderUnavailable as error:
+                unavailable = unavailable or str(error)
+                outcome = Read(None, error=unavailable)
+            if outcome.result is None:
+                failed = not outcome.problems or set(outcome.problems) == {Problem.FAILED}
+                stats["failed" if failed else "rejected"] += 1
+                if crop is not None:
+                    crop.attrs["reading"] = UNAVAILABLE if failed else REJECTED
+                    crop.attrs.setdefault("why", []).append(
+                        f"reading: {crop.attrs['reading']} "
+                        f"({', '.join(outcome.problems) or outcome.error})")
+                else:
+                    said = "" if failed else f"no reading passed the checks: {', '.join(outcome.problems)}"
+                    pages[region.page].facts.append(Fact(
+                        "ai-assist-failed", Source.LLM,
+                        "; ".join(filter(None, [said, outcome.error]))))
+            else:
+                stats["cached" if outcome.cached else "drafted"] += 1
+                if crop is not None:
+                    crop.attrs["reading"] = DRAFTED
+                    crop.attrs["alt"] = read_alt(crop.attrs.get("alt", ""))
+                _place(doc, region, outcome.result, outcome.key, provider, image)
             if on_progress:
                 on_progress(i + 1, len(candidates))
         store.save(force=True)
     return stats
+
+
+def _place(doc: Document, region: Region, result: Transcription, key: str,
+           provider: Transcriber, image: bytes) -> None:
+    """The reading's paragraphs as drafts: an unread crop's right under it, any other on its
+    source page. Empty is a valid reading of a region with no text, and adds nothing."""
+    after = region.node
+    for j, paragraph in enumerate(result.text.split("\n\n")):
+        if not paragraph.strip():
+            continue
+        node = Node(Role.P, page=region.page, bbox=region.bbox, text=paragraph,
+                    id=f"{make_id(region.page, region.bbox, key)}:ai-{j}",
+                    source=Source.LLM, confidence=0.5,
+                    attrs={**ai_draft_attrs(),
+                           "handwritten": result.handwritten or region.handwritten,
+                           "format": "markdown", "lines": paragraph.splitlines(),
+                           "assist_reason": region.reason})
+        if region.node is not None:
+            node.attrs["assist_for"] = region.node
+        mark_ai_draft(node, "AI-drafted, not reviewed", model=provider.cache_id,
+                      image_sha256=hashlib.sha256(image).hexdigest())
+        if any(n.id == node.id for n in doc.root.walk()):
+            continue
+        # Keep the engine's baseline intact.
+        if after is not None and _insert_after(doc.root, after, node):
+            after = node.id
+        else:
+            sections.insert_by_page(doc.root.children, node, region.page)
 
 
 def _insert_after(root: Node, node_id: str, new: Node) -> bool:

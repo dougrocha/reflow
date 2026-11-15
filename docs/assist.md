@@ -19,8 +19,8 @@ to check.
 `--scan-fields` runs the scanned-form rules alone and calls no model.
 [Question 3](#question-3-finds-fields-on-scanned-forms) describes both scanned-form flags.
 
-`--assist local` is a separate flag. It transcribes hard scans with an on-device model
-(`src/reflow/analyze/assist.py`). This page does not cover it.
+`--assist local` is a separate flag. It reads the writing OCR could not read with a local vision
+model. [Reading unread crops](#reading-unread-crops) below covers it.
 
 `--alt-text` drafts alt text for figures. [Figure alt text](#figure-alt-text) below covers it.
 
@@ -46,9 +46,8 @@ Turn drafting on per conversion, on `convert` and `convert-many`:
 (WebP) and its context: the caption, the nearest heading and paragraph, and the words printed
 within 40 points of it. Figures can show faces, names and signatures.
 
-Figure description and transcription have separate providers. `--assist local --alt-text ollama`
-transcribes with the on-device model and describes figures through Ollama. When both are
-`local`, they share one copy of the model.
+Figure description and transcription have separate providers. `--assist local` always reads
+through Ollama, whatever `--alt-text` picks.
 
 ### What is never sent
 
@@ -702,6 +701,41 @@ today.
 rejected no answer. 3 pages with more than 90 blocks (NACA 1, EPA 2) were not asked, so the
 count is a floor for those documents. Two runs over the budget's 11 asked pages gave the same 5
 eligible paragraphs.
+
+## Reading unread crops
+
+Writing that OCR could not read is a crop of the page (an unread figure, #84). A default
+conversion asks no model, and each crop says so: "Not transcribed: no model was asked to read
+it. Check the original page." `--assist local` (issue #343) reads each crop with a local vision
+model through Ollama (`qwen3-vl:8b`, `providers.TRANSCRIPTION_MODEL`), under the GPU lease
+(`src/reflow/analyze/assist.py`).
+
+- **A page with crops sends its crops, not the page.** Each crop is read alone, so its reading
+  can go under it. A page without crops is sent whole as before, when OCR read little of it.
+  A signature crop is not sent: a signature is not read as letters (#345).
+- **Each reading is checked against its crop before it is shown.** It is rejected when it reads
+  nothing but `[illegible]`, when a run of up to 8 words comes more than 3 times back to back
+  (a repetition loop), when it reached the token limit, or when it has more letters than the
+  crop's ink can hold: one letter for every 8 dark pixels of the crop at 144 dpi, plus 10.
+  Readings that passed by eye on the #291 crops used 20 (a 7 pt footer) to 475 dark pixels a
+  letter, so only a gross invention is caught.
+- **One reread.** A rejected crop is read once more, told which check failed. If that reading
+  fails too, the crop stays as it was.
+- **A reading that passes goes under its crop**, labelled "AI-drafted, not reviewed" and listed
+  in review.json. The crop stays, so a reader can check the reading against it, and its alt
+  says what it is ("Handwriting.") instead of "not transcribed".
+- **"Not transcribed" is the last resort, and says why:** no model was asked to read it, the
+  model was unavailable, or no model reading passed the checks. An unavailable Ollama is asked
+  once; every crop after it says so, and the conversion goes on.
+- **Cache.** Each reading is cached in the carried `ai-assist-cache.json` by the crop's PNG, the
+  model, the prompt and, for a reread, what it was told. A rerun replays it, reaches the same
+  verdict and makes no call.
+
+What leaves the machine: nothing, unless `OLLAMA_HOST` points elsewhere. Per crop the local
+server gets one PNG of the crop at 144 dpi and the fixed transcription prompt.
+
+`scripts/bench_transcription.py` measures it on the #291 pages: `run none` and
+`run ollama:qwen3-vl:8b`, then `compare` grades each transcript with the pages' spec words.
 
 ## Form repair reads what OCR left unread, for review
 

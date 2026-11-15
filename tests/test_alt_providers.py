@@ -8,7 +8,7 @@ import pytest
 from pikepdf import Dictionary, Name
 from typer.testing import CliRunner
 
-from reflow.providers import ALT_TEXT_MODELS
+from reflow.providers import ALT_TEXT_MODELS, TRANSCRIPTION_MODEL
 from reflow import convert as convert_module
 from reflow import pipeline
 from reflow.analyze import enrich
@@ -58,8 +58,8 @@ def test_the_alt_text_and_transcription_providers_are_built_independently(monkey
             pass
 
     def make(name, **kw):
-        built.append(name)
-        return Transcriber() if name == "local" else enrich.make_provider(name, **kw)
+        built.append((name, kw.get("model")))
+        return Transcriber() if kw.get("model") == TRANSCRIPTION_MODEL else enrich.make_provider(name, **kw)
 
     fake = FakeHttp({"message": {"content": json.dumps(ANSWER)}})
     monkeypatch.setattr(pipeline, "make_provider", make)
@@ -68,7 +68,7 @@ def test_the_alt_text_and_transcription_providers_are_built_independently(monkey
     out = tmp_path / "out"
     convert_module.convert(photo_pdf(tmp_path / "p.pdf"), out, assist="local",
                            alt_text="ollama", page_images=False)
-    assert built == ["local", "ollama"]
+    assert built == [("ollama", TRANSCRIPTION_MODEL), ("ollama", None)]
     assert {r["model"] for r in fake.requests} == {ALT_TEXT_MODELS["ollama"]}
     doc = Document.from_json((out / "document.json").read_text())
     [figure] = [n for n in doc.root.walk() if n.role == Role.FIGURE]
