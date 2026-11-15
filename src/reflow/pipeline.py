@@ -209,7 +209,7 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     with run.step("scan_noisy"):
         page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
     if providers.transcriber is not None:
-        assist.transcribe(run, providers.transcriber)
+        assist.transcribe(run, providers.transcriber, backbone.pages)
     described = enrich.describe(run, providers.alt)   # figure crops + alt text
     providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:

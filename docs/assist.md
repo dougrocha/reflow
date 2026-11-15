@@ -795,6 +795,30 @@ keeps those elements and no other MathML, and a test holds the two lists equal.
 `scripts/bench_transcription.py` measures it on its benchmark pages: `run none` and
 `run ollama:qwen3-vl:8b`, then `compare` grades each transcript with the pages' spec words.
 
+### Reading the lines OCR was unsure of
+
+After the crops, `--assist local` (issue #344) reads again the printed lines OCR misread
+("8USINES3 NAfvtE", "HOWTO", claim totals without their decimal points), through the same
+reader, checks and cache (`src/reflow/analyze/reread.py`).
+
+- **Which lines.** A line is the words of one Tesseract line in one node, so a table row is read
+  cell by cell. It is read when OCR graded one of its words doubtful, read a letter as a digit
+  ("w1th"), or left out a word on its row: one it could not read, or writing over the print
+  ("ap ted" under a handwritten "HB 40"). A line OCR was sure of is never sent. Nor is a caption
+  or a figure's text, which show no "AI-drafted" label.
+- **Its crop** is the line, with the words OCR left out of it, on white: no other line's ink.
+  Writing that an unread crop holds is read with that crop, not with the line.
+- **A reading must keep what OCR read with confidence**: the letters and digits of every such
+  word, in order, case and spacing apart. "HOWTO" may become "HOW TO" and "13614" may become
+  "136.14", but a number OCR was sure of can't change. A reading that fails this, or the crop
+  checks above, is read once more, told so, and then OCR's reading stays.
+- **A reading that passes replaces OCR's words of that line**, and its node is labelled
+  "AI-drafted, not reviewed" (a cell's table carries the label). Its `ai-drafted` fact lists,
+  per line, the crop's box (in review.json), what OCR read and what the model read.
+- **A struck word OCR could not read** ("a [] statutory", on a tracked-change page) is read
+  from its own crop and goes between its brackets, struck: "a [or] statutory". The model reads
+  the strike as a bar through a letter ("θr"), so a barred letter is read as its own.
+
 ## Form repair reads what OCR left unread, for review
 
 `--assist-form-repair` (off by default) finds the places on an OCR'd page where
