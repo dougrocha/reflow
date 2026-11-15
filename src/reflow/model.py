@@ -398,6 +398,7 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "readonly": bool,
     "refs": int,
     "required": bool,
+    "reading": str,
     "reviewed": bool,
     "rows": int,
     "rowspan": int,

@@ -720,8 +720,10 @@ class NodeRenderer:
         unread = ""
         if node.attrs.get("unread"):
             # Writing no text transcribes: reflow's note, which Find skips; never OCR's guess.
+            # A model's reading that passed its checks follows the crop instead (analyze.assist).
             unread = f""" class="unread" {attribute('data-kind', node.attrs.get('kind'))}"""
-            img += UNREAD_NOTE
+            if node.attrs.get("reading") != "drafted":
+                img += unread_note(node)
         desc = node.attrs.get("description")
         # A model's description is not page text: Find skips it (data-generated).
         generated = " data-generated" if resolved.source == "ai-draft" else ""
@@ -750,7 +752,16 @@ def out_of_sight(node: Node) -> bool:
             and not any(c.role == Role.CAPTION or c.attrs.get("figure_label") for c in node.children))
 
 
-UNREAD_NOTE = '<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
+# Why an unread figure stays not transcribed, by what came of a model's reading (its `reading`).
+UNREAD_WHY = {None: "no model was asked to read it",
+              "rejected": "no model reading passed the checks",
+              "unavailable": "the model was unavailable"}
+
+
+def unread_note(node: Node) -> str:
+    why = UNREAD_WHY.get(node.attrs.get("reading"), UNREAD_WHY[None])
+    return (f'<p class="unread-note" data-generated>Not transcribed: {why}. '
+            'Check the original page.</p>')
 
 
 def node_attrs(node: Node) -> str:

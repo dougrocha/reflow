@@ -4,9 +4,10 @@ Each page of PAGES is cut out of its sample into a one-page PDF, then converted 
 through `reflow.convert.convert`, into a fresh output folder:
 
 - `none`: the default conversion, OCRmyPDF with Tesseract (`--ocr auto`). Its text is OCR's.
-- `local`: the same with `--assist local`, Qwen3-VL-8B in-process (the baseline).
+- `local`: `--assist local` with the transcriber swapped for Qwen3-VL-8B in-process.
 - `ollama:TAG`: `--assist local` with the transcriber swapped for TAG through Ollama, asked with
   the same TRANSCRIPTION_PROMPT and the same JSON answer (assist.OllamaTranscriber).
+  `ollama:qwen3-vl:8b` is what `--assist local` asks (providers.TRANSCRIPTION_MODEL).
 - `ocr:TAG`: the same, but asked as OpenBMB documents MiniCPM-OCR: the image and the prompt
   `Text Recognition:`, with a plain-text answer (assist.OllamaTranscriber, `ocr_prompt`).
 
@@ -30,8 +31,9 @@ printed lines, and the words that match nothing on the page, which are the junk 
 text a reader would see. Handwriting is graded by hand from the same outputs.
 
 `compare` grades the pages of #291 by their page-check specs instead: for each reading (reflow's
-transcript as a reader gets it, each route's whole-page text, DocAccess's view and the site's
-Haiku prompt-only build, where they exist), the #291 words found and the known junk left.
+transcript as a reader gets it, by default and with each route's drafts, each route's whole-page
+text, DocAccess's view and the site's Haiku prompt-only build, where they exist), the #291 words
+found and the known junk left.
 """
 
 from __future__ import annotations
@@ -59,6 +61,7 @@ from benchlib import (  # noqa: E402
     ollama_load,
     ollama_loaded,
     ollama_stop,
+    route_dir,
     track_usage,
 )
 
@@ -189,15 +192,18 @@ def run(route: str, work: Path, host: str) -> None:
     current = {"page": "", "phase": "pipeline"}
 
     if transcriber is not None:
+        from reflow.analyze.assist import ink
+
         transcribe = transcriber.transcribe
         usage = track_usage(transcriber.client)
 
-        def timed(image: bytes, media_type: str):
+        def timed(image: bytes, media_type: str, told: str = ""):
             t0 = time.perf_counter()
             entry = {"page": current["page"], "phase": current["phase"],
-                     "sha1": hashlib.sha1(image).hexdigest(), "bytes": len(image)}
+                     "sha1": hashlib.sha1(image).hexdigest(), "bytes": len(image),
+                     "ink": ink(image), "told": told}
             try:
-                result = transcribe(image, media_type)
+                result = transcribe(image, media_type, told)
                 entry.update(status="ok", text=result.text, handwritten=result.handwritten)
                 return result
             except ProviderError as e:
@@ -213,8 +219,8 @@ def run(route: str, work: Path, host: str) -> None:
     real = rp.make_provider
 
     def make_provider(name, *a, **kw):
-        # convert makes a "local" provider only for --assist local (alt text stays off)
-        return transcriber if name == "local" and transcriber is not None else real(name, *a, **kw)
+        # convert makes an "ollama" provider only for --assist local (alt text stays off)
+        return transcriber if name == "ollama" and transcriber is not None else real(name, *a, **kw)
 
     rp.make_provider = make_provider
     sampler = GpuSampler("memory.used", 250)
@@ -521,7 +527,10 @@ def compare(work: Path, out_json: Path | None) -> None:
                 continue
             if rec["route"] == "none":
                 texts["reflow today"] = transcript_page(work / "none" / page, 1)
-            elif entry.get("whole"):
+            else:
+                texts[f"{rec['route']} (transcript)"] = transcript_page(
+                    route_dir(work, rec["route"]) / page, 1)
+            if entry.get("whole"):
                 texts[f"{rec['route']} (whole page)"] = entry["whole"].get("text") or ""
         texts["DocAccess"] = docaccess_page(da_name, number) if da_name else None
         texts["Haiku, direct"] = transcript_page(

@@ -286,8 +286,8 @@ class ModelProvider:
                                 VisionImage(image, media_type), SCHEMA, self.max_tokens)
         return parse_answer(reply.text, reply.truncated)
 
-    def transcribe(self, image: bytes, media_type: str) -> Transcription:
-        return transcribe_with(self.client, image, media_type)
+    def transcribe(self, image: bytes, media_type: str, told: str = "") -> Transcription:
+        return transcribe_with(self.client, image, media_type, told=told)
 
     def close(self) -> None:
         """Unload the model when the client holds one in this process (LocalModel)."""
