@@ -621,6 +621,8 @@ def test_a_latex_commands_letters_are_not_counted_against_the_crops_ink():
     assert assist._alnum(reading) > 40 / assist.INK_PER_LETTER + assist.INK_SLACK
     assert assist.check(reading, 40, writing=True) == []
     assert assist.check("x" * 21, 80, writing=True) == ["invented"]
+    # A formula of Greek letters alone is writing: it has no letter but its commands.
+    assert assist.check(r"$\alpha = \beta$", 2000, writing=True) == []
 
 
 def test_a_drafted_formula_is_math_under_its_crop_with_the_reading_still_there_to_check(tmp_path):
