@@ -246,7 +246,8 @@ def _handwritten(facts: list[Fact]) -> bool:
 def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
     """Read OCR's text layer first; rasterize only scans, explicit handwriting regions and the
     unread figures, each a target of its own. A page with unread figures sends them, not the
-    page: each reading goes under its crop. A grainy scan, whose page scan looks for no
+    page: each reading goes under its crop. A signature is never sent, alone or in its page
+    (#345). A grainy scan, whose page scan looks for no
     writing, is sent whole. Caller holds the pdfium lock. All returned coordinates use the
     model's top-left origin."""
     flagged: dict[int, list[Region]] = {}
@@ -255,7 +256,8 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
         if node.source == Source.LLM or not node.page or not node.bbox:
             continue
         if node.role == Role.FIGURE and node.attrs.get("kind") == "signature":
-            continue   # a signature is not read as letters (#345)
+            unread.setdefault(node.page, [])   # a signature is not read as letters (#345)
+            continue
         if node.role == Role.FIGURE and node.attrs.get("unread"):
             unread.setdefault(node.page, []).append(Region(
                 node.page, node.bbox, "unread-figure", node.attrs.get("handwritten") is True,
@@ -269,7 +271,7 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
         for info in doc.pages:
             scan = (info.kind == PageKind.SCANNED or info.image_coverage >= 0.5 or
                     any(f.code in (FACT_OCR_PAGE, FACT_OCR_MISSING) for f in info.facts))
-            if (not scan and info.number not in flagged and info.number not in unread
+            if (not scan and not flagged.get(info.number) and not unread.get(info.number)
                     and not _handwritten(info.facts)):
                 continue
             page = pdf[info.number - 1]
@@ -291,7 +293,7 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
                     textpage.close()
                 image = page.render(scale=SCALE).to_pil()
                 full = (0.0, 0.0, page.get_width(), height)
-                if unread.get(info.number):
+                if info.number in unread:
                     targets = flagged.get(info.number, []) + unread[info.number]
                 elif scan and letter_share(text) < MIN_LETTER_SHARE:
                     targets = [Region(info.number, full, "ocr-empty" if not text.strip()
