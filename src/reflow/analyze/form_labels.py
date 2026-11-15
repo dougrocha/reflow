@@ -22,6 +22,7 @@ from reflow.geometry import centre
 from reflow.model import BBox
 
 DRAWN_LABEL_GAP = 4.0  # pt: text this near the right of a drawn box is its own label
+LEAD_IN_GAP = 6.0  # pt: words left of a drawn box that end this near it run into its label
 CHECK_LEFT_REACH = 160.0  # a scan-detected checkbox's label ends at most this far left of it (leader dots between)
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
 BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
@@ -207,8 +208,23 @@ class LabelSearch(PlannerState):
             line = min(cands, key=lambda l: l.x0)
             if (w.detected is None or not (self._belongs_to_next(w, line) or self._takes_left(w))) \
                     and (claim := self._right_claim(w, line)):
-                return claim
+                return self._lead_in(w, claim)
         return self._left_label(w) if w.detected is not None else None
+
+    def _lead_in(self, w: Widget, claim: Claim) -> Claim:
+        """A drawn box's label starts with the words left open just before the box ("(From [ ] LMP
+        [ ] U/S)"): the label reads "(From LMP", so no stray "(From" is left in the flow."""
+        if not w.drawn or claim.whole is not None:
+            return claim
+        cands = [line for line in self.lines if self._free(line) and self._row(w, line)
+                 and 0 <= w.bbox[0] - line.x1 <= LEAD_IN_GAP
+                 and line.text.count("(") > line.text.count(")")
+                 and not any(v is not w and v.bbox[2] > line.x1 and v.bbox[0] < w.bbox[0]
+                             and v.bbox[1] < line.bottom and v.bbox[3] > line.top
+                             for v in self.widgets)]
+        if not cands:
+            return claim
+        return Claim([max(cands, key=lambda line: line.x1), *claim.lines], "right")
 
     def _right_claim(self, w: Widget, line: Line) -> Claim | None:
         """The line right of a box. Taking it takes the whole line out of the flow, so the label
@@ -247,6 +263,9 @@ class LabelSearch(PlannerState):
             if (p is w or p.detected is None or p.kind not in ("checkbox", "radio")
                     or p.bbox[2] > w.bbox[0] + 1 or not self._row(w, _row_probe(p))):
                 continue
+            if p.drawn and any(self._row(p, line) and -1 <= line.x0 - p.bbox[2] <= DRAWN_LABEL_GAP
+                               for line in self.lines):
+                continue  # `p` has its own label tight to its right: the row prints labels after its boxes
             between = [l for l in self.lines if self._free(l) and self._row(w, l)
                        and l.x0 >= p.bbox[2] - 1 and l.x1 <= w.bbox[0] + 1
                        and w.bbox[0] - l.x1 <= LEFT_GAP]

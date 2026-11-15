@@ -6,15 +6,13 @@
     {"min_recall": 100.0},
     {"no_text": ["�"]},
     {"fields": {"text": 14, "checkbox": 5}},
-    {"review_has": ["split-list"]},
     {"heading": {"text": "Step 2: Multiple Jobs or Spouse Works", "levels": [2, 2]}},
     {"contains_in_order": ["Step 1: Enter Personal Information", "(a) First name and middle initial", "Last name", "Step 2: Multiple Jobs or Spouse Works", "(a) Use the estimator at www.irs.gov/W4App", "(b) Use the Multiple Jobs Worksheet on page 3", "(c) If there are only two jobs total", "Step 4: Other Adjustments", "(a) Other income (not from jobs).", "(c) Extra withholding."]},
     {"list_items": {"ordered": true, "items": [
       "(b) Deductions. Use the Deductions Worksheet on page 4 to determine the amount of deductions you may claim, which will reduce your withholding. (If you skip this line, your withholding will be based on the standard deduction.) Enter the result here . .",
       "(c) Extra withholding. Enter any additional tax you want withheld each pay period . ."
     ]}},
-    {"xfail": "The Step 2 options are split into two ordered lists: (a) alone, then (b) and (c). They are one list in the form.",
-     "list_items": {"ordered": true, "items": [
+    {"list_items": {"ordered": true, "items": [
        "(a) Use the estimator at www.irs.gov/W4App for the most accurate withholding for this step (and Steps 3–4). If you or your spouse have self-employment income, use this option; or",
        "(b) Use the Multiple Jobs Worksheet on page 3 and enter the result in Step 4(c) below; or"
      ]}},

@@ -378,3 +378,22 @@ def test_a_box_inside_a_line_and_a_question_run_into_its_first_option_are_cut_ou
     cuts = split_drawn_lines(page, [q, tail])
     assert [p.text for p in cuts[id(q)]] == ["Induction of Labor?", "Yes"]
     assert [p.text for p in cuts[id(tail)]] == ["No", "Reason"]
+
+
+def test_a_row_of_drawn_boxes_with_labels_after_them_gives_each_box_its_own_label():
+    # "[] not known) EDD: ___ (From [] LMP [] U/S) [] HIV Screening Complete": each label touches
+    # the box before it. The words between two boxes are not the next box's label, and the open
+    # "(From" runs into the label of the box it leads.
+    def row(x0: float, x1: float, text: str) -> Line:
+        return Line(1, (x0, 329.4, x1, 338.9), text, 10.1, False, False, "Arial")
+    lines = [row(134.9, 210.7, "not known) EDD:"), row(276.6, 303.4, "(From"), row(324.6, 344.8, "LMP"),
+             row(368.3, 387.7, "U/S)"), row(419.9, 528.8, "HIV Screening Complete")]
+    widgets = [Widget(1, i, "checkbox", (x, 325.4, x + 14.0, 337.2),
+                      detected=Detection(DetectionSource.DRAWN, "square"))
+               for i, x in enumerate((118.3, 307.9, 351.8, 403.4))]
+    page = PageContent(1, 612, 792, lines, [], widgets=widgets)
+    plan = plan_forms(page, lines, lines, [])
+    [group] = plan.flow
+    assert [k.text for k in group.children] == [
+        "not known) EDD:", "(From LMP", "U/S)", "HIV Screening Complete"]
+    assert plan.consumed == {id(line) for line in lines}
