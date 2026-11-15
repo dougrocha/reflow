@@ -29,8 +29,8 @@ describe("ui-states.css", () => {
   test("disabled matches data-disabled, and orientation variants match data-orientation", async () => {
     const css = await compile(["data-disabled:flex", "group-data-vertical/tabs:flex", "data-horizontal:flex"]);
     expect(rule(css, ".data-disabled\\:flex")).toContain('[data-disabled]:not([data-disabled="false"])');
-    expect(css).toMatch(
-      /:where\(\.group\\\/tabs\):where\(\[data-orientation="vertical"\]\)[^{]*\.group-data-vertical\\\/tabs\\:flex|\.group-data-vertical\\\/tabs\\:flex[^{]*:where\(\.group\\\/tabs\):where\(\[data-orientation="vertical"\]\)/);
+    expect(css).toContain(
+      ':is(:where(.group\\/tabs):where([data-orientation="vertical"]) .group-data-vertical\\/tabs\\:flex)');
     expect(rule(css, ".data-horizontal\\:flex")).toContain('[data-orientation="horizontal"]');
   });
 
