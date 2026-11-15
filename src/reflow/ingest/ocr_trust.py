@@ -35,7 +35,7 @@ import re
 import statistics
 import tempfile
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from html.parser import HTMLParser
@@ -318,6 +318,14 @@ def _height(box: tuple[int, int, int, int]) -> int:
     return max(1, box[3] - box[1])
 
 
+def colour_cast(words: Iterable[tuple[str, int, float | None]]) -> bool:
+    """Whether the scan's colour tints the page's type as much as any ink: the median pen of the
+    words (text, confidence, pen) that rule 1 of grade_words reads, longer than STRAY_CHARS."""
+    typed = [pen for text, conf, pen in words if pen is not None and conf >= READ_CONF
+             and len(_core(text) or text) > STRAY_CHARS]
+    return bool(typed) and statistics.median(typed) >= PEN_UNREAD
+
+
 def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]:
     """The grades of one page's words, in order. The rules run in turn:
 
@@ -351,9 +359,7 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
     scan's colour cast tints the type as much as any ink (naca's covers, on brown paper), and
     pen says nothing there, as on a grey scan. Each word still records its pen."""
     pens = pen_shares(image, [w.box for w in raw]) if image is not None else [None] * len(raw)
-    typed = [pen for w, pen in zip(raw, pens) if pen is not None and w.conf >= READ_CONF
-             and len(_core(w.text) or w.text) > STRAY_CHARS]
-    cast = bool(typed) and statistics.median(typed) >= PEN_UNREAD
+    cast = colour_cast((w.text, w.conf, pen) for w, pen in zip(raw, pens))
     read = [_height(w.box) for w in raw if w.conf >= READ_CONF]
     ref = statistics.median(read) if read else None
     talls = [round(_height(w.box) / ref, 3) if ref else 1.0 for w in raw]

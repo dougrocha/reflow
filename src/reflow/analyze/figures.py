@@ -19,7 +19,7 @@ from reflow.extract.pages import PageContent
 from reflow.extract.ocrwords import GradedWord
 from reflow.extract.scan import TILE, InkRegion
 from reflow.extract.tables.cells import TableData
-from reflow.ingest.ocr_trust import PEN_UNREAD, Grade
+from reflow.ingest.ocr_trust import PEN_UNREAD, Grade, colour_cast
 from reflow.model import BBox, Node, Role, Source
 from reflow.text_quality import squash
 
@@ -355,7 +355,10 @@ def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[Figure
 
 
 def _evidence(page: PageContent, box: BBox, shares: Sequence[float | None]) -> UnreadEvidence:
-    known = [s for s in shares if s is not None]
+    # On a page whose type is tinted as much as any ink (naca's brown paper), pen colour is no sign
+    # of writing: ink OCR could not read there (stacked fractions) claims no kind (#258).
+    cast = page.words is not None and colour_cast((w.text, w.conf, w.pen) for w in page.words.words)
+    known = [s for s in shares if s is not None and not cast]
     words = tuple(w for w in (page.words.omitted if page.words is not None else ())
                   if box[0] <= (w.bbox[0] + w.bbox[2]) / 2 <= box[2]
                   and box[1] <= (w.bbox[1] + w.bbox[3]) / 2 <= box[3])
@@ -675,7 +678,8 @@ def find_figures(page: PageContent, lines: list[Line], body: float, artifacts: s
 
 
 # An unread figure says only what reflow knows: writing in pen colour is handwriting; on a
-# grey scan it may be print too badly scanned to read.
+# grey scan, or one whose colour cast tints print as much as ink, it may be print too badly
+# scanned to read.
 NOT_TRANSCRIBED = ", not transcribed."
 UNREAD_KINDS = {True: ("handwriting", f"Handwriting{NOT_TRANSCRIBED}", "unread-handwriting"),
                 False: ("unread-text", f"Writing that OCR could not read{NOT_TRANSCRIBED}",
