@@ -21,7 +21,7 @@ import hashlib
 import io
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from difflib import SequenceMatcher
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
@@ -41,7 +41,6 @@ from reflow.model import (FACT_OCR_MISSING, FACT_OCR_PAGE, FACT_SCAN_NOISY, BBox
                           make_id, mark_ai_draft)
 
 if TYPE_CHECKING:
-    from reflow.extract.pages import PageContent
     from reflow.run import Run
 
 TRANSCRIPTION_PROMPT = """Transcribe exactly, in reading order, as Markdown. Include handwriting.
@@ -582,11 +581,7 @@ def _insert_after(root: Node, node_id: str, new: Node) -> bool:
     return False
 
 
-def transcribe(run: Run, provider: Transcriber, pages: Sequence[PageContent] | None) -> None:
-    """Read the unread crops, then the lines OCR was unsure of (analyze.reread). `pages` are
-    the engine's, whose OCR word grades say which lines those are."""
-    from reflow.analyze import reread
-    from reflow.analyze.text_evidence import ocr_evidence
+def transcribe(run: Run, provider: Transcriber) -> None:
     from reflow.names import ASSIST_CACHE
 
     with run.step("assist"):
@@ -594,8 +589,4 @@ def transcribe(run: Run, provider: Transcriber, pages: Sequence[PageContent] | N
             candidates = regions(run.doc, run.working, signatures=names_signatures(provider))
         stats = draft(run.doc, candidates, provider, run.stage / ASSIST_CACHE,
                       lambda d, n: run.progress("AI transcription (local)", d, n))
-        lines = reread.segments(run.doc, ocr_evidence(run, pages).words)
-        with run.workers.pdfium:
-            images = reread.crops(lines, run.working)
-        run.doc.meta["ai_assist"] = {"provider": "local", **stats, "lines": reread.apply(
-            lines, images, provider, run.stage / ASSIST_CACHE)}
+        run.doc.meta["ai_assist"] = {"provider": "local", **stats}

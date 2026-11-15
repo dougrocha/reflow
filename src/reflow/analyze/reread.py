@@ -27,6 +27,7 @@ import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pypdfium2 as pdfium  # type: ignore[import-untyped]
 from PIL import Image
@@ -39,6 +40,10 @@ from reflow.analyze.vision import ProviderUnavailable
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
 from reflow.model import BBox, Document, Mark, Node, Role, is_model_text, mark_ai_draft, mark_order
+
+if TYPE_CHECKING:
+    from reflow.extract.pages import PageContent
+    from reflow.run import Run
 
 PAD = 2.0   # points around a crop: Tesseract's boxes are tight to the ink
 # A digit between two small letters is a letter misread ("w1th"), however sure OCR was.
@@ -165,10 +170,8 @@ def _segment(node: Node, line: int, words: list[GradedWord], at: list[int],
              table: Node | None) -> Segment | None:
     # Its row runs across its words, from their median top to their median bottom: a box OCR
     # drew through the next line ("or" 13 points tall on a 4-point line) is not the line.
-    across = geometry.union(w.bbox for w in words)
-    assert across is not None
-    row = (across[0], statistics.median(w.bbox[1] for w in words), across[2],
-           statistics.median(w.bbox[3] for w in words))
+    row = (min(w.bbox[0] for w in words), statistics.median(w.bbox[1] for w in words),
+           max(w.bbox[2] for w in words), statistics.median(w.bbox[3] for w in words))
     gaps = [w for w in left_out if geometry.intersects(w.bbox, row)]
     if not (doubtful or gaps) or min(at) < 0:
         return None
@@ -204,11 +207,11 @@ def _crop(image: Image.Image, boxes: Sequence[BBox], width: float, height: float
     def scaled(b: BBox) -> tuple[int, int, int, int]:
         return (round(max(b[0] - PAD, 0) * SCALE), round(max(b[1] - PAD, 0) * SCALE),
                 round(min(b[2] + PAD, width) * SCALE), round(min(b[3] + PAD, height) * SCALE))
-    whole = geometry.union(scaled(b) for b in boxes)
-    assert whole is not None
+    pieces = [scaled(b) for b in boxes]
+    whole = (min(b[0] for b in pieces), min(b[1] for b in pieces),
+             max(b[2] for b in pieces), max(b[3] for b in pieces))
     out = Image.new(image.mode, (int(whole[2] - whole[0]), int(whole[3] - whole[1])), "white")
-    for b in boxes:
-        s = scaled(b)
+    for s in pieces:
         out.paste(image.crop(s), (int(s[0] - whole[0]), int(s[1] - whole[1])))
     buf = io.BytesIO()
     out.save(buf, "PNG")
@@ -220,17 +223,13 @@ def crops(found: list[tuple[int, Segment]], working: Path) -> list[bytes]:
     out: list[bytes] = []
     pdf = pdfium.PdfDocument(working)
     try:
-        number, image, size = 0, None, (0.0, 0.0)
-        for page, segment in found:
-            if page != number:
-                p = pdf[page - 1]
-                try:
-                    number, image = page, p.render(scale=SCALE).to_pil()
-                    size = (p.get_width(), p.get_height())
-                finally:
-                    p.close()
-            assert image is not None
-            out.append(_crop(image, segment.boxes, *size))
+        for number in dict.fromkeys(page for page, _ in found):
+            p = pdf[number - 1]
+            try:
+                image, size = p.render(scale=SCALE).to_pil(), (p.get_width(), p.get_height())
+            finally:
+                p.close()
+            out += [_crop(image, s.boxes, *size) for page, s in found if page == number]
     finally:
         pdf.close()
     return out
@@ -304,3 +303,17 @@ def _place(readings: list[tuple[Segment, str]], provider: Transcriber) -> None:
                   ocr=[was for _, was, _ in done], read=[text for _, _, text in done])
     if (table := readings[0][0].table) is not None:
         mark_ai_draft(table, "AI-drafted, not reviewed: cells OCR was unsure of, read again")
+
+
+def transcribe(run: Run, provider: Transcriber, pages: Sequence[PageContent] | None) -> None:
+    """Read again the lines OCR doubted, after analyze.assist read the unread crops. `pages`
+    are the engine's, whose OCR word grades say which lines those are."""
+    from reflow.analyze.text_evidence import ocr_evidence
+    from reflow.names import ASSIST_CACHE
+
+    with run.step("assist_lines"):
+        found = segments(run.doc, ocr_evidence(run, pages).words)
+        with run.workers.pdfium:
+            images = crops(found, run.working)
+        run.doc.meta["ai_assist"]["lines"] = apply(found, images, provider,
+                                                   run.stage / ASSIST_CACHE)
