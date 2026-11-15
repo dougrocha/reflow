@@ -7,6 +7,7 @@
 // an entry here; sanitize.test.ts and the contract fixture show what is kept.
 
 const XHTML = "http://www.w3.org/1999/xhtml";
+const MATHML = "http://www.w3.org/1998/Math/MathML";
 
 // Elements whose content is not page text, or that run or embed something: removed whole.
 const DROP = new Set([
@@ -14,6 +15,17 @@ const DROP = new Set([
   "noscript", "template", "link", "meta", "base", "title", "head", "xmp", "plaintext", "noembed",
   "noframes", "audio", "video", "source", "track", "canvas", "dialog", "slot", "portal",
 ]);
+
+// The MathML the renderer writes for a model's formula (render/mathml.py ALLOWED), and the
+// attributes it may carry. Every other MathML element goes with its content (annotation-xml,
+// maction and mglyph are where HTML parsers switch namespace), and an HTML element inside
+// MathML goes too, so what is serialized and parsed again is the tree that was checked.
+const MATH_ELEMENTS = new Set(["math", "mrow", "mi", "mn", "mo", "mtext", "mfrac", "msqrt", "mroot",
+  "msub", "msup", "msubsup", "mover"]);
+const MATH_ATTRIBUTES: Record<string, Record<string, string>> = {
+  math: { display: "block" },
+  mi: { mathvariant: "normal" },
+};
 
 // Elements the transcript uses. Any other element is opened: its children stay, its tag and
 // attributes go.
@@ -133,7 +145,11 @@ function allowed(el: Element, name: string, value: string): boolean {
 export function sanitizeChunk(root: Element): void {
   for (const el of [...root.querySelectorAll("*")]) {
     const tag = el.localName;
-    if (el.namespaceURI !== XHTML || DROP.has(tag)) el.remove();
+    if (el.namespaceURI === MATHML && MATH_ELEMENTS.has(tag)) {
+      for (const { name, value } of [...el.attributes]) {
+        if (MATH_ATTRIBUTES[tag]?.[name] !== value) el.removeAttribute(name);
+      }
+    } else if (el.namespaceURI !== XHTML || DROP.has(tag) || el.parentElement?.namespaceURI === MATHML) el.remove();
     else if (!ELEMENTS.has(tag)) el.replaceWith(...el.childNodes);
     else {
       for (const { name, value } of [...el.attributes]) {

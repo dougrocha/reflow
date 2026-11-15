@@ -22,6 +22,7 @@ from reflow.names import FIGURES_DIR
 from reflow.extract.forms import DetectionSource
 from reflow.model import (ACCENTS, HEADING_LEVEL, MARK_RANK, LabelSource, Mark, Node, Role, Source, Span,
                           figure_role, is_ai_draft, is_ocr)
+from reflow.render import mathml
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing, in_capitals
@@ -386,6 +387,8 @@ class NodeRenderer:
         text = (self._lines(node, lines) if lines else
                 _emit(node.text or "", node.spans, node.marks, 0, len(node.text or ""), node.page, True, shown)
                 if shown else inline(node))
+        if is_ai_draft(node) and not (node.spans or node.marks):
+            text = mathml.inline(node.text or "") or text   # a model's LaTeX, as math when it reads
         classes = " ".join(name for name, on in (("i", node.attrs.get("italic")),
                                                  ("lead", _bold_lead_in(node))) if on)
         css = f" {attribute('class', classes)}" if classes else ""
