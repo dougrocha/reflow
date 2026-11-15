@@ -2005,3 +2005,26 @@ def test_a_row_of_column_headers_has_no_bars():
     table = TableData(1, (10, 10, 600, 46), rows, grid=grid)
     mark_section_bars([table], {}, lines)
     assert not table.bars and not table.bar_parts
+
+
+def test_a_column_of_lines_that_start_with_one_lone_symbol_is_a_list_of_bullets():
+    """OCR reads a printed bullet as "¢" or "¢+": three or more lines in a column that start
+    with the same symbol are bullets; the same symbol twice, or a price, is not."""
+    from dataclasses import replace
+    from reflow.analyze.lists import ocr_bullets
+
+    def ocr(x0, top, text):
+        return replace(_line(x0, top, text), ocr=True)
+    column = [ocr(46.0, 100, "¢ Mary Armes 1860-1947"), ocr(47.5, 120, "¢+ Joe Francis 1854-1919"),
+              ocr(48.7, 140, "¢ Mabel Spear 1832-1911")]
+    assert [l.text for l in ocr_bullets(column)] == [
+        "• Mary Armes 1860-1947", "• Joe Francis 1854-1919", "• Mabel Spear 1832-1911"]
+    pair = column[:2]
+    assert ocr_bullets(pair) == pair
+    beside = column[:2] + [ocr(300.0, 140, "¢ Elsewhere")]
+    assert ocr_bullets(beside) == beside
+    prices = [ocr(46.0, 100 + 20 * i, f"$ {i}5.00") for i in range(3)]
+    assert ocr_bullets(prices) == prices
+    typed = [replace(l, ocr=False) for l in column]
+    assert ocr_bullets(typed) == typed
+
