@@ -41,11 +41,12 @@ if TYPE_CHECKING:
 
 TRANSCRIPTION_PROMPT = """Transcribe exactly, in reading order, as Markdown. Include handwriting.
 Add nothing. Write [illegible] for unreadable words. Do not guess signatures or names.
+Write each formula or line of calculation exactly as it is written, as LaTeX between dollar signs, one pair for the whole line: subscripts as x_1, fractions as \\frac{a}{b}, degrees as ^\\circ, units and chemical formulas in \\mathrm{}. Keep ordinary words outside the dollar signs.
 Return a JSON object with only these fields:
 - text: the exact Markdown transcription, or an empty string if there is no text.
 - handwritten: a boolean, true if the image contains handwriting, including signatures.
 The handwritten field is metadata, never add editorial labels to the transcription."""
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 SCALE = 2.0
 TRANSCRIBE_TOKENS = 4096
 
@@ -126,6 +127,7 @@ def cache_key(image: bytes, provider: Transcriber, told: str = "") -> str:
 # -- checking a reading against its crop ------------------------------------------------------
 
 ILLEGIBLE = "[illegible]"
+LATEX_COMMAND = re.compile(r"\\[A-Za-z]+")   # its letters are not written on the crop
 MAX_ATTEMPTS = 2       # a first reading and one reread, told what failed
 MAX_REPEATS = 3        # a run of words back to back more often than this is a repetition loop
 REPEAT_RUN = 8         # words: the longest run looked for
@@ -178,7 +180,7 @@ def _loops(text: str) -> bool:
 def check(text: str, dark: int, writing: bool) -> list[Problem]:
     """What rejects a reading of a crop with `dark` pixels of ink. `writing`: the crop is known to
     hold writing (an unread crop), so a reading of nothing is a failure, not an empty page."""
-    letters = _alnum(text.replace(ILLEGIBLE, ""))
+    letters = _alnum(LATEX_COMMAND.sub("", text.replace(ILLEGIBLE, "")))
     problems = []
     if writing and not letters:
         problems.append(Problem.NOTHING)

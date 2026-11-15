@@ -605,3 +605,58 @@ def test_a_page_with_unread_crops_sends_them_not_the_page_and_never_a_signature(
     # A page whose only crop is a signature is not sent whole either.
     doc.root.children.remove(pen)
     assert regions(doc, pdf) == []
+
+
+# -- a reading that holds math (#346) ---------------------------------------------------------
+
+def test_the_prompt_asks_for_math_as_latex_between_dollar_signs_and_gives_no_formula_to_copy():
+    prompt = assist.TRANSCRIPTION_PROMPT
+    assert "LaTeX between dollar signs" in prompt
+    # A prompt with a whole formula in it was copied into the reading of a crop that held none.
+    assert "$" not in prompt and "=" not in prompt
+
+
+def test_a_latex_commands_letters_are_not_counted_against_the_crops_ink():
+    reading = r"$\mathrm{Na}_2 \times \frac{a}{b}$"
+    assert assist._alnum(reading) > 40 / assist.INK_PER_LETTER + assist.INK_SLACK
+    assert assist.check(reading, 40, writing=True) == []
+    assert assist.check("x" * 21, 80, writing=True) == ["invented"]
+
+
+def test_a_drafted_formula_is_math_under_its_crop_with_the_reading_still_there_to_check(tmp_path):
+    doc, candidates = unread_page("handwriting", "handwriting")
+    model = Answers(Transcription(r"$T_f = -7.48^\circ\mathrm{C}$", True),
+                    Transcription(r"$\begin{x}$ 1.39 and $\frac{1}{2}$", True))
+    draft(doc, candidates, model, tmp_path / "cache.json")
+    drafts = [n for n in doc.root.walk() if n.source == Source.LLM]
+    assert [n.text for n in drafts] == [r"$T_f = -7.48^\circ\mathrm{C}$",
+                                        r"$\begin{x}$ 1.39 and $\frac{1}{2}$"]
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    html = (tmp_path / "index.html").read_text()
+    assert ("<math><msub><mi>T</mi><mi>f</mi></msub><mo>=</mo><mo>-</mo>"
+            "<msup><mn>7.48</mn><mo>°</mo></msup><mi mathvariant=\"normal\">C</mi></math>") in html
+    # Still a draft: its badge, its crop and its provenance stay. A formula that does not read
+    # keeps the text the model wrote, escaped.
+    assert html.count('data-provenance="ai-drafted"') == 2
+    assert html.count("Handwritten · AI-drafted, not reviewed") == 2
+    assert r"$\begin{x}$ 1.39 and <math><mfrac>" in html
+    assert "Not transcribed" not in html
+    assert Document.from_json(doc.to_json()).to_dict() == doc.to_dict()
+
+
+def test_a_readings_math_is_not_markup_whatever_the_model_wrote(tmp_path):
+    doc, candidates = unread_page("handwriting")
+    model = Answers(Transcription(r"$\text{<img src=x onerror=alert(1)>}$ <script>x</script> $y$", True))
+    draft(doc, candidates, model, tmp_path / "cache.json")
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    html = (tmp_path / "index.html").read_text()
+    assert "<img src=x" not in html and "<script>x" not in html
+    assert "<mtext>&lt;img src=x onerror=alert(1)&gt;</mtext>" in html
+
+
+def test_a_default_conversion_has_no_math_and_a_plain_reading_is_set_as_before(tmp_path):
+    doc, candidates = unread_page("handwriting")
+    draft(doc, candidates, Answers(Transcription("5/30/25 costs $5 to $10", True)), tmp_path / "cache.json")
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    html = (tmp_path / "index.html").read_text()
+    assert "<math" not in html and "5/30/25 costs $5 to $10" in html
