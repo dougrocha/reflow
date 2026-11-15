@@ -39,6 +39,12 @@ def test_a_region_on_a_ruling_with_no_line_signs_the_ruling():
     assert signature_label(REGION, [], [ruling], WIDTH) == SignatureMatch(None, None)
 
 
+def test_a_signature_hanging_below_its_line_still_signs_it():
+    # Budget p4's Secretary: a 56 pt tall region whose line crosses it at 0.64, 19 pt above its foot.
+    ruling = (160.0, 317.0, 200.0, 318.0)
+    assert signature_label((96.0, 280.0, 224.0, 336.0), [], [ruling], WIDTH) == SignatureMatch(None, None)
+
+
 def test_a_line_beyond_the_gap_is_no_role():
     assert signature_label(REGION, [_line((320, 290, 380, 302), "President")], [], WIDTH) is None
 
