@@ -2026,6 +2026,8 @@ def test_a_column_of_lines_that_start_with_one_lone_symbol_is_a_list_of_bullets(
     assert ocr_bullets(beside) == beside
     prices = [ocr(46.0, 100 + 20 * i, f"$ {i}5.00") for i in range(3)]
     assert ocr_bullets(prices) == prices
+    borders = [ocr(46.0, 100 + 20 * i, f"| Name of provider {i}") for i in range(3)]
+    assert ocr_bullets(borders) == borders
     typed = [replace(line, ocr=False) for line in column]
     assert ocr_bullets(typed) == typed
 
