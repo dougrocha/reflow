@@ -289,7 +289,9 @@ def test_convert_off_by_default_then_ocr_before_assist_and_cache_survives_stagin
     convert(pdf, out, assist="local", page_images=False)
     doc = Document.from_json((out / "document.json").read_text())
     assert doc.meta["ai_assist"] == {"provider": "local", "drafted": 1, "cached": 0, "rejected": 0,
-                                     "failed": 0}
+                                     "failed": 0, "lines": {"drafted": 0, "cached": 0,
+                                                            "unchanged": 0, "rejected": 0,
+                                                            "failed": 0}}
     assert doc.pages[0].facts[0].code == "ocr-page"
     assert any("1234" in (n.text or "") for n in doc.root.walk())
     assert len(model.calls) == 1

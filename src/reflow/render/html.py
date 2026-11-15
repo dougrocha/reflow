@@ -736,7 +736,9 @@ class NodeRenderer:
         # A chart's labels and figures, folded into the picture: still text for every reader.
         labels = [c for c in node.children if c.attrs.get("figure_label")]
         if labels:
-            items = "".join(f"<li>{inline(c)}</li>" for c in labels)
+            # A label a model read again shows its label (analyze.reread).
+            items = "".join(f"<li>{self.render(c) if is_ai_draft(c) else inline(c)}</li>"
+                            for c in labels)
             details += f"<details><summary>Text in the figure</summary><ul>{items}</ul></details>"
         hidden = " hidden" if out_of_sight(node) else ""
         return (f"<figure {attribute('id', anchor(node))}{unread} {attribute('data-figure', role)}"

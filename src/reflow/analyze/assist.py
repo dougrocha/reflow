@@ -21,7 +21,7 @@ import hashlib
 import io
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from difflib import SequenceMatcher
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
@@ -41,6 +41,7 @@ from reflow.model import (FACT_OCR_MISSING, FACT_OCR_PAGE, FACT_SCAN_NOISY, BBox
                           make_id, mark_ai_draft)
 
 if TYPE_CHECKING:
+    from reflow.extract.pages import PageContent
     from reflow.run import Run
 
 TRANSCRIPTION_PROMPT = """Transcribe exactly, in reading order, as Markdown. Include handwriting.
@@ -151,6 +152,7 @@ class Problem(StrEnum):
     INVENTED = "invented"      # more letters than the crop's ink can hold
     CUT_OFF = "cut-off"        # the reply reached the token limit
     FAILED = "failed"          # the call failed: a timeout, a reply that is not the JSON asked for
+    DISAGREES = "disagrees"    # it changed words OCR read with confidence (analyze.reread)
 
 
 # What a reread is told, for each problem that rejected the last reading.
@@ -160,6 +162,7 @@ TOLD = {
     Problem.INVENTED: "the last answer had more text than the image holds",
     Problem.CUT_OFF: "the last answer was cut off",
     Problem.FAILED: "the last answer failed",
+    Problem.DISAGREES: "the last answer changed words the image prints clearly",
 }
 
 
@@ -209,10 +212,10 @@ class Read:
 
 
 def read(image: bytes, provider: Transcriber, store: ask.Store, writing: bool,
-         call: bool = True) -> Read:
-    """The first reading of `image` that passes `check`, from the cache or else from `provider`,
-    with one reread told what failed. `call` False reads the cache only. ProviderUnavailable when
-    a call is needed and none can be made."""
+         call: bool = True, agrees: Callable[[str], bool] | None = None) -> Read:
+    """The first reading of `image` that passes `check` (and `agrees`, when given), from the
+    cache or else from `provider`, with one reread told what failed. `call` False reads the
+    cache only. ProviderUnavailable when a call is needed and none can be made."""
     dark, told, last = ink(image), "", Read(None)
     for _ in range(MAX_ATTEMPTS):
         key = cache_key(image, provider, told)
@@ -232,6 +235,8 @@ def read(image: bytes, provider: Transcriber, store: ask.Store, writing: bool,
                 failure = e
         problems = (check(result.text, dark, writing) if result is not None else
                     [Problem.CUT_OFF if isinstance(failure, Truncated) else Problem.FAILED])
+        if result is not None and agrees is not None and not agrees(result.text):
+            problems.append(Problem.DISAGREES)
         if not problems:
             return Read(result, key, cached=cached)
         last = Read(None, problems=tuple(problems), error=str(failure or ""))
@@ -577,7 +582,11 @@ def _insert_after(root: Node, node_id: str, new: Node) -> bool:
     return False
 
 
-def transcribe(run: Run, provider: Transcriber) -> None:
+def transcribe(run: Run, provider: Transcriber, pages: Sequence[PageContent] | None) -> None:
+    """Read the unread crops, then the lines OCR was unsure of (analyze.reread). `pages` are
+    the engine's, whose OCR word grades say which lines those are."""
+    from reflow.analyze import reread
+    from reflow.analyze.text_evidence import ocr_evidence
     from reflow.names import ASSIST_CACHE
 
     with run.step("assist"):
@@ -585,4 +594,8 @@ def transcribe(run: Run, provider: Transcriber) -> None:
             candidates = regions(run.doc, run.working, signatures=names_signatures(provider))
         stats = draft(run.doc, candidates, provider, run.stage / ASSIST_CACHE,
                       lambda d, n: run.progress("AI transcription (local)", d, n))
-        run.doc.meta["ai_assist"] = {"provider": "local", **stats}
+        lines = reread.segments(run.doc, ocr_evidence(run, pages).words)
+        with run.workers.pdfium:
+            images = reread.crops(lines, run.working)
+        run.doc.meta["ai_assist"] = {"provider": "local", **stats, "lines": reread.apply(
+            lines, images, provider, run.stage / ASSIST_CACHE)}
