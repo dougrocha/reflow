@@ -180,13 +180,13 @@ def _loops(text: str) -> bool:
 def check(text: str, dark: int, writing: bool) -> list[Problem]:
     """What rejects a reading of a crop with `dark` pixels of ink. `writing`: the crop is known to
     hold writing (an unread crop), so a reading of nothing is a failure, not an empty page."""
-    letters = _alnum(LATEX_COMMAND.sub("", text.replace(ILLEGIBLE, "")))
+    read = text.replace(ILLEGIBLE, "")
     problems = []
-    if writing and not letters:
+    if writing and not _alnum(read):
         problems.append(Problem.NOTHING)
     if _loops(text):
         problems.append(Problem.REPEATED)
-    if letters > dark / INK_PER_LETTER + INK_SLACK:
+    if _alnum(LATEX_COMMAND.sub("", read)) > dark / INK_PER_LETTER + INK_SLACK:
         problems.append(Problem.INVENTED)
     return problems
 
