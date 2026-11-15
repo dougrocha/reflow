@@ -16,6 +16,7 @@ from reflow.cli import app
 from reflow.convert import convert
 from reflow.ingest.pages import ingest
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+from reflow.providers import TRANSCRIPTION_MODEL
 from reflow.render.site import render_html
 from test_ocr import FakeRunner
 
@@ -29,10 +30,12 @@ class FakeModel:
     def __init__(self, result=Transcription("239.0 g CuSO₄\n= 1.497 mol\n\n[illegible]", True)):
         self.result = result
         self.calls = []
+        self.told = []
         self.alt_calls = []
 
-    def transcribe(self, image, media_type):
+    def transcribe(self, image, media_type, told=""):
         self.calls.append((image, media_type))
+        self.told.append(told)
         if isinstance(self.result, Exception):
             raise self.result
         return self.result
@@ -45,6 +48,18 @@ class FakeModel:
         pass
 
 
+def png(label: str = "image", dark: int = 2000) -> bytes:
+    """A crop with `dark` pixels of ink; `label` makes its bytes its own (in pixels too light to
+    be ink)."""
+    image = Image.new("L", (100, 100), 255)
+    image.putdata([0] * dark + [255] * (10_000 - dark))
+    for i, c in enumerate(label.encode()):
+        image.putpixel((i, 99), 200 + c % 56)
+    buf = io.BytesIO()
+    image.save(buf, "PNG")
+    return buf.getvalue()
+
+
 def document():
     return Document(Node(Role.DOC, children=[
         Node(Role.P, page=1, text="OCR baseline"),
@@ -55,7 +70,7 @@ def document():
 def test_drafts_keep_baseline_page_bbox_metadata_and_review(tmp_path):
     doc = document()
     region = Region(1, (10, 20, 400, 300), "ocr-empty")
-    draft(doc, [(region, b"image")], FakeModel(), tmp_path / "cache.json")
+    draft(doc, [(region, png("image"))], FakeModel(), tmp_path / "cache.json")
     drafts = [n for n in doc.root.children if n.source == Source.LLM]
     assert [n.text for n in doc.root.children] == [
         "OCR baseline", "239.0 g CuSO₄\n= 1.497 mol", "[illegible]", "Next page"]
@@ -80,14 +95,14 @@ def test_cache_and_idempotence_use_image_model_and_prompt(tmp_path, monkeypatch)
     doc = document()
     model = FakeModel()
     region = Region(1, (0, 0, 612, 792), "ocr-empty")
-    candidates = [(region, b"image")]
+    candidates = [(region, png("image"))]
     cache = tmp_path / "cache.json"
     draft(doc, candidates, model, cache)
     draft(doc, candidates, model, cache)
     assert len(model.calls) == 1 and len(doc.root.children) == 4
     stats = draft(document(), candidates, model, cache)
-    assert stats == {"drafted": 0, "cached": 1, "failed": 0}
-    draft(document(), [(region, b"changed")], model, cache)
+    assert stats == {"drafted": 0, "cached": 1, "rejected": 0, "failed": 0}
+    draft(document(), [(region, png("changed"))], model, cache)
     model.cache_id = "fake:2"
     draft(document(), candidates, model, cache)
     monkeypatch.setattr(assist, "PROMPT_VERSION", assist.PROMPT_VERSION + 1)
@@ -98,7 +113,7 @@ def test_cache_and_idempotence_use_image_model_and_prompt(tmp_path, monkeypatch)
 def test_failures_preserve_ocr_and_are_reviewed_without_caching(tmp_path):
     doc = document()
     cache = tmp_path / "cache.json"
-    stats = draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), b"image")],
+    stats = draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), png("image"))],
                   FakeModel(ProviderError("out of memory")), cache)
     assert stats["failed"] == 1
     assert [n.text for n in doc.root.children] == ["OCR baseline", "Next page"]
@@ -116,7 +131,7 @@ def test_rejects_malformed_model_output(bad):
 
 def test_empty_transcription_is_cached_without_inventing_content(tmp_path):
     doc, model = document(), FakeModel(Transcription("", False))
-    candidates = [(Region(1, (0, 0, 10, 10), "ocr-empty"), b"image")]
+    candidates = [(Region(1, (0, 0, 10, 10), "ocr-empty"), png("image"))]
     cache = tmp_path / "cache.json"
     draft(doc, candidates, model, cache)
     draft(document(), candidates, model, cache)
@@ -125,8 +140,8 @@ def test_empty_transcription_is_cached_without_inventing_content(tmp_path):
 
 def test_identical_crops_share_cache_but_keep_both_source_locations(tmp_path):
     doc, model = document(), FakeModel(Transcription("Signed", True))
-    draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), b"same"),
-                (Region(1, (20, 20, 30, 30), "ocr-empty"), b"same")],
+    draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), png("same")),
+                (Region(1, (20, 20, 30, 30), "ocr-empty"), png("same"))],
           model, tmp_path / "cache.json")
     drafts = [n for n in doc.root.children if n.source == Source.LLM]
     assert len(model.calls) == 1
@@ -203,8 +218,8 @@ def test_each_draft_sits_right_under_its_own_crop(tmp_path):
     second = _unread_figure(1, (10.0, 300.0, 200.0, 340.0), False)
     doc = document()
     doc.root.children[1:1] = [first, Node(Role.P, page=1, text="Between"), second]
-    draft(doc, [(Region(1, first.bbox, "unread-figure", True, first.id), b"one"),
-                (Region(1, second.bbox, "unread-figure", False, second.id), b"two")],
+    draft(doc, [(Region(1, first.bbox, "unread-figure", True, first.id), png("one")),
+                (Region(1, second.bbox, "unread-figure", False, second.id), png("two"))],
           FakeModel(Transcription("Sara Smith", False)), tmp_path / "cache.json")
     texts = [n.text if n.role != Role.FIGURE else n.id for n in doc.root.children]
     assert texts == ["OCR baseline", first.id, "Sara Smith", "Between", second.id, "Sara Smith",
@@ -253,16 +268,16 @@ def test_convert_off_by_default_then_ocr_before_assist_and_cache_survives_stagin
 
     def factory(name, **kw):
         names.append(name)
-        return model if name == "local" else enrich.NoneProvider()
+        return model if name == "ollama" else enrich.NoneProvider()
 
     monkeypatch.setattr("reflow.pipeline.make_provider", factory)
     runner = FakeRunner("1234 #%&")
     monkeypatch.setattr("reflow.prepare.make_runner", lambda _: runner)
     transcribe = model.transcribe
 
-    def after_ocr(image, media_type):
+    def after_ocr(image, media_type, told=""):
         assert runner.calls and runner.calls[-1][0] == [1]
-        return transcribe(image, media_type)
+        return transcribe(image, media_type, told)
 
     monkeypatch.setattr(model, "transcribe", after_ocr)
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
@@ -271,7 +286,8 @@ def test_convert_off_by_default_then_ocr_before_assist_and_cache_survives_stagin
     assert names == ["none"] and model.calls == []
     convert(pdf, out, assist="local", page_images=False)
     doc = Document.from_json((out / "document.json").read_text())
-    assert doc.meta["ai_assist"] == {"provider": "local", "drafted": 1, "cached": 0, "failed": 0}
+    assert doc.meta["ai_assist"] == {"provider": "local", "drafted": 1, "cached": 0, "rejected": 0,
+                                     "failed": 0}
     assert doc.pages[0].facts[0].code == "ocr-page"
     assert any("1234" in (n.text or "") for n in doc.root.walk())
     assert len(model.calls) == 1
@@ -316,10 +332,10 @@ def test_token_limit_is_a_reviewable_failure_without_gpu(tmp_path, monkeypatch):
 
     provider = enrich.ModelProvider("local", Cut())
     doc = document()
-    stats = draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), b"image")],
+    stats = draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), png("image"))],
                   provider, tmp_path / "cache.json")
-    assert stats["failed"] == 1
-    assert any("token limit" in i["text"] for i in queue(doc))
+    assert stats["rejected"] == 1   # a cut-off reading, read twice
+    assert any("cut-off" in i["text"] and "token limit" in i["text"] for i in queue(doc))
 
 
 def no_gpu(monkeypatch):
@@ -346,25 +362,25 @@ def test_auto_device_resolves_to_cpu_and_named_gpu_fails_without_one(tmp_path, m
     assert Options().device == "auto"          # no model: torch is never consulted
 
 
-def test_local_alt_text_and_assist_run_end_to_end_without_cuda(tmp_path, monkeypatch):
+def test_local_alt_text_runs_without_cuda_and_assist_asks_ollama(tmp_path, monkeypatch):
     no_gpu(monkeypatch)
     seen = []
     real = enrich.make_provider
 
     def make(name, **kw):
         provider = real(name, **kw)
-        if name == "local":
-            seen.append(provider.client.device)
-            provider.client.ask = lambda *a, **k: Reply(
-                '{"text": "1234", "handwritten": true, "kind": "photo", "decorative": false,'
-                ' "alt": "A tree.", "long_description": ""}', False)
+        seen.append(getattr(provider.client, "device", None) or provider.client.model)
+        provider.client.ask = lambda *a, **k: Reply(
+            '{"text": "1234", "handwritten": true, "kind": "photo", "decorative": false,'
+            ' "alt": "A tree.", "long_description": ""}', False)
         return provider
 
     monkeypatch.setattr("reflow.pipeline.make_provider", make)
     monkeypatch.setattr("reflow.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
-    summary = convert(pdf, tmp_path / "out", assist="local", page_images=False)
-    assert seen == ["cpu"]
+    summary = convert(pdf, tmp_path / "out", assist="local", alt_text="local", page_images=False)
+    # Transcription runs through Ollama; only alt text loads a model in this process.
+    assert seen == [TRANSCRIPTION_MODEL, "cpu"]
     assert summary.device == "cpu" and summary.assist["drafted"] == 1
     assert summary.device_notes
     provider = enrich.make_provider("local")
@@ -392,12 +408,12 @@ def test_cpu_out_of_memory_leaves_the_figure_for_review_and_other_errors_propaga
     with pytest.raises(RuntimeError, match="shape mismatch"):
         provider.ask("s", "p", picture, None, 8)
 
-    # In a conversion the oversized region fails alone and the run finishes.
+    # In a conversion a region whose every call fails is left alone and the run finishes.
     real = enrich.make_provider
 
     def make(name, **kw):
         p = real(name, **kw)
-        if name == "local":
+        if name == "ollama":
             def boom(*a, **k):
                 raise ProviderError("out of memory on cpu for this image")
             p.client.ask = boom
@@ -475,3 +491,117 @@ def test_ollama_transcription_cut_at_the_token_limit_is_discarded(monkeypatch, o
     monkeypatch.setattr("urllib.request.urlopen", fake)
     with pytest.raises(ProviderError, match="token limit"):
         assist.OllamaTranscriber("qwen3-vl:8b", ocr_prompt=ocr_prompt).transcribe(b"png", "image/png")
+
+
+# -- the checks on a reading of an unread crop (#343) ------------------------------------------
+
+def test_a_reading_is_checked_against_its_crop():
+    ok = "5/30/25 Austin, Texas"
+    assert assist.check(ok, 2000, writing=True) == []
+    # Nothing but the prompt's marker, or nothing at all, reads no writing.
+    assert assist.check("[illegible]\n[illegible]", 2000, writing=True) == ["nothing"]
+    assert assist.check("", 2000, writing=True) == ["nothing"]
+    # ...which is a valid reading of a whole page with no text.
+    assert assist.check("", 2000, writing=False) == []
+    # A repetition loop: a run of words back to back, more than three times.
+    assert assist.check("87/88-1 87/88-1 87/88-1 87/88-1", 2000, writing=True) == ["repeated"]
+    loop = "| Allstate | 5127 Orange Ave. |\n" + "| Apple Press | Advance Design |\n" * 4
+    assert assist.check(loop, 20_000, writing=True) == ["repeated"]
+    assert assist.check("| 0 | 0 | 0 | 0 | 0 |", 2000, writing=True) == []   # too short to loop
+    # More letters than the crop's ink can hold: 80 pixels hold at most 20.
+    assert assist.check("x" * 21, 80, writing=True) == ["invented"]
+    assert assist.check("x" * 20, 80, writing=True) == []
+
+
+def test_ink_counts_the_crops_dark_pixels():
+    assert assist.ink(png(dark=0)) == 0 and assist.ink(png(dark=345)) == 345
+
+
+def unread_page(*kinds):
+    crops = [Node(Role.FIGURE, page=1, bbox=(10.0, 20.0 + 100 * i, 200.0, 60.0 + 100 * i),
+                  attrs={"unread": True, "kind": "handwriting", "handwritten": True,
+                         "alt": "Handwriting, not transcribed."}) for i, _ in enumerate(kinds)]
+    doc = document()
+    doc.root.children[1:1] = crops
+    doc.ensure_unique_ids()
+    return doc, [(Region(1, c.bbox, "unread-figure", True, c.id), png(c.id)) for c in crops]
+
+
+class Answers(FakeModel):
+    """Answers in turn, the last one again once they run out."""
+
+    def __init__(self, *answers):
+        super().__init__()
+        self.answers = list(answers)
+
+    def transcribe(self, image, media_type, told=""):
+        self.result = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        return super().transcribe(image, media_type, told)
+
+
+def test_a_rejected_crop_is_read_once_more_told_why_and_a_passing_reading_goes_under_it(tmp_path):
+    doc, candidates = unread_page("handwriting")
+    model = Answers(Transcription("[illegible]", True), Transcription("Sara Smith", True))
+    stats = draft(doc, candidates, model, tmp_path / "cache.json")
+    crop, below = doc.root.children[1], doc.root.children[2]
+    assert model.told == ["", "Read it again: the last answer read no text."]
+    assert stats == {"drafted": 1, "cached": 0, "rejected": 0, "failed": 0}
+    assert below.text == "Sara Smith" and below.attrs["assist_for"] == crop.id
+    assert crop.attrs["reading"] == "drafted" and crop.attrs["alt"] == "Handwriting."
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    html = (tmp_path / "index.html").read_text()
+    assert "Not transcribed" not in html and "Handwritten · AI-drafted, not reviewed" in html
+    # A replay reaches the same verdict from the cache, with no call.
+    again, candidates = unread_page("handwriting")
+    replay = Answers(Transcription("never asked", True))
+    assert draft(again, candidates, replay, tmp_path / "cache.json")["cached"] == 1
+    assert replay.calls == [] and again.root.children[2].text == "Sara Smith"
+
+
+def test_a_crop_no_reading_passes_stays_and_says_why(tmp_path):
+    doc, candidates = unread_page("handwriting")
+    model = Answers(Transcription("Sara Sara Sara Sara Sara", True))
+    stats = draft(doc, candidates, model, tmp_path / "cache.json")
+    crop = doc.root.children[1]
+    assert len(model.calls) == 2 and stats["rejected"] == 1
+    assert [n.text for n in doc.root.children] == [
+        "OCR baseline", None, "Next page"]     # OCR's baseline, and the crop, as they were
+    assert crop.attrs["reading"] == "rejected" and crop.attrs["alt"] == "Handwriting, not transcribed."
+    assert crop.attrs["why"][-1] == "reading: rejected (repeated)"
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    assert ("Not transcribed: no model reading passed the checks. Check the original page."
+            in (tmp_path / "index.html").read_text())
+
+
+def test_an_unavailable_model_is_asked_once_and_every_crop_says_so(tmp_path):
+    from reflow.analyze.vision import ProviderUnavailable
+    doc, candidates = unread_page("handwriting", "handwriting")
+    model = FakeModel(ProviderUnavailable("Ollama is not reachable"))
+    stats = draft(doc, candidates, model, tmp_path / "cache.json")
+    assert len(model.calls) == 1 and stats["failed"] == 2
+    crops = [n for n in doc.root.children if n.role == Role.FIGURE]
+    assert [c.attrs["reading"] for c in crops] == ["unavailable"] * 2
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    assert (tmp_path / "index.html").read_text().count(
+        "Not transcribed: the model was unavailable. Check the original page.") == 2
+
+
+def test_with_no_model_asked_the_crop_says_so(tmp_path):
+    doc, _ = unread_page("handwriting")
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    assert ("Not transcribed: no model was asked to read it. Check the original page."
+            in (tmp_path / "index.html").read_text())
+
+
+def test_a_page_with_unread_crops_sends_them_not_the_page_and_never_a_signature(tmp_path):
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan+text"])
+    doc = ingest(pdf)
+    doc.pages[0].facts.append(Fact("scan-noisy", Source.HEURISTIC, ""))
+    pen = _unread_figure(1, (100.0, 400.0, 300.0, 460.0), True)
+    signature = Node(Role.FIGURE, page=1, bbox=(100.0, 500.0, 300.0, 560.0),
+                     attrs={"unread": True, "kind": "signature", "handwritten": True})
+    doc.root.children += [pen, signature]
+    assert [r for r, _ in regions(doc, pdf)] == [Region(1, pen.bbox, "unread-figure", True, pen.id)]
+    # A page whose only crop is a signature is not sent whole either.
+    doc.root.children.remove(pen)
+    assert regions(doc, pdf) == []

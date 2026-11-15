@@ -673,9 +673,16 @@ def find_figures(page: PageContent, lines: list[Line], body: float, artifacts: s
 
 # An unread figure says only what reflow knows: writing in pen colour is handwriting; on a
 # grey scan it may be print too badly scanned to read.
-UNREAD_KINDS = {True: ("handwriting", "Handwriting, not transcribed.", "unread-handwriting"),
-                False: ("unread-text", "Writing that OCR could not read, not transcribed.",
+NOT_TRANSCRIBED = ", not transcribed."
+UNREAD_KINDS = {True: ("handwriting", f"Handwriting{NOT_TRANSCRIBED}", "unread-handwriting"),
+                False: ("unread-text", f"Writing that OCR could not read{NOT_TRANSCRIBED}",
                         "unread-text")}
+
+
+def read_alt(alt: str) -> str:
+    """An unread figure's alt once a model's reading of it passed its checks (analyze.assist):
+    what it is, without saying it is not transcribed."""
+    return alt.removesuffix(NOT_TRANSCRIBED) + "." if alt.endswith(NOT_TRANSCRIBED) else alt
 
 
 def figure_node(fig: FigureCandidate, page: int) -> Node:
@@ -692,7 +699,7 @@ def figure_node(fig: FigureCandidate, page: int) -> Node:
         # Only a role every word of which OCR read is quoted; a doubtful one is in the flow after it.
         role = fig.unread.role
         kind, pen, code = "signature", True, "unread-signature"
-        alt = f"Signature above “{role}”, not transcribed." if role else "Signature, not transcribed."
+        alt = f"Signature above “{role}”{NOT_TRANSCRIBED}" if role else f"Signature{NOT_TRANSCRIBED}"
     make_unread(node, kind, alt, code, pen, fig.unread.ocr_guess, why)
     return node
 

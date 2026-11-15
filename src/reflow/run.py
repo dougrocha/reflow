@@ -43,6 +43,7 @@ from reflow.providers import (
     POLISH_MODEL,
     SCAN_FIELDS_MAX_CALLS,
     STRUCTURE_MAX_CALLS,
+    TRANSCRIPTION_MODEL,
     provider_of,
     resolve_model,
 )
@@ -165,9 +166,11 @@ class Options:
     )
     assist: str = option(
         "none",
-        help=('none (default) or local: transcribe hard scans/handwriting after OCR with an '
-            'on-device model. Drafts are labelled and queued for review. Requires torch, '
-            'transformers and a CUDA GPU. Figure alt text is --alt-text.'),
+        help=('none (default) or local: read what OCR could not (unread crops, hard scans) with '
+            f'a local vision model through Ollama ({TRANSCRIPTION_MODEL}). A reading that passes '
+            "its checks against the crop is a draft, labelled and queued for review. Nothing "
+            'leaves the machine unless OLLAMA_HOST points elsewhere. Figure alt text is '
+            '--alt-text. See docs/assist.md.'),
     )
     # Opt-in AI choice of which printed caption labels a form field the rules could not name
     # (analyze.label_assist). Sends page crops to a model: off by default.
@@ -485,7 +488,7 @@ class Options:
     @property
     def uses_model(self) -> bool:
         """Whether a model runs in this process, on a device."""
-        return self.engine_info.loads_model or "local" in (self.alt_text, self.assist)
+        return self.engine_info.loads_model or self.alt_text == "local"
 
 
 @dataclass(frozen=True)
