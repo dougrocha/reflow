@@ -602,3 +602,6 @@ def test_a_page_with_unread_crops_sends_them_not_the_page_and_never_a_signature(
                      attrs={"unread": True, "kind": "signature", "handwritten": True})
     doc.root.children += [pen, signature]
     assert [r for r, _ in regions(doc, pdf)] == [Region(1, pen.bbox, "unread-figure", True, pen.id)]
+    # A page whose only crop is a signature is not sent whole either.
+    doc.root.children.remove(pen)
+    assert regions(doc, pdf) == []
