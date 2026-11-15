@@ -267,15 +267,15 @@ def inline(text: str) -> Markup | None:
     if not found:
         for line in text.split("\n"):
             formula = _bare(line)
-            out.append(formula if formula is not None else linkify(line))
+            out.append(formula if formula is not None else Markup(linkify(line)))
         return Markup("<br>").join(out) if any("<math" in o for o in out) else None
     at = 0
     for span in found:
         out.append(_text(text[at:span.start()]))
-        formula = (span.group("d1") or span.group("d2") or span.group("i1") or span.group("i2")
-                   or span.group("i3"))
+        latex = (span.group("d1") or span.group("d2") or span.group("i1") or span.group("i2")
+                 or span.group("i3"))
         try:
-            out.append(to_mathml(formula, display=bool(span.group("d1") or span.group("d2"))))
+            out.append(to_mathml(latex, display=bool(span.group("d1") or span.group("d2"))))
         except Unsupported:
             out.append(escape(span.group(0)))
         at = span.end()
@@ -296,4 +296,4 @@ def _bare(line: str) -> Markup | None:
 
 
 def _text(text: str) -> Markup:
-    return Markup("<br>").join(linkify(line) for line in text.split("\n"))
+    return Markup("<br>").join(Markup(linkify(line)) for line in text.split("\n"))
