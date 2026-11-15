@@ -66,8 +66,9 @@ def merge_list_markers(lines: list[Line]) -> list[Line]:
     return out
 
 
-# What OCR makes of a bullet: one or two symbols ("¢", "¢+") and a space, then a word.
-OCR_BULLET = re.compile(r"^([^\w\s])[^\w\s]?\s+(?=[^\W\d_]|[“\"])")
+# What OCR makes of a printed bullet: one of these symbols, maybe a second ("¢+"), a space, then a
+# word. Only these: a column of "|" table borders or "$" amounts is no list.
+OCR_BULLET = re.compile(r"^([¢©®°+])[^\w\s]?\s+(?=[^\W\d_]|[“\"])")
 OCR_BULLET_RUN = 3  # a glyph is a bullet when this many lines in a column start with it
 
 
@@ -78,7 +79,7 @@ def ocr_bullets(lines: list[Line]) -> list[Line]:
     starts: dict[str, list[tuple[Line, int]]] = {}  # by symbol: each line and where its symbol ends
     for line in lines:
         m = OCR_BULLET.match(line.text) if line.ocr else None
-        if m and m[1] not in LIST_BULLETS and m[1] not in "([{<«»“”‘’\"'":
+        if m:
             starts.setdefault(m[1], []).append((line, m.end()))
     replaced: dict[int, Line] = {}
     for group in starts.values():
