@@ -14,6 +14,8 @@ import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from typing import cast
+
 from reflow.analyze import (
     ask,
     assist,
@@ -30,6 +32,7 @@ from reflow.analyze import (
     page_vision,
     polish,
     prefetch,
+    reread,
     review,
     structure,
     structure_assist,
@@ -209,7 +212,9 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     with run.step("scan_noisy"):
         page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
     if providers.transcriber is not None:
-        assist.transcribe(run, providers.transcriber, backbone.pages)
+        assist.transcribe(run, providers.transcriber)
+        # lines OCR doubted; the transcriber is typed as an alt-text Provider, which it also is
+        reread.transcribe(run, cast(assist.Transcriber, providers.transcriber), backbone.pages)
     described = enrich.describe(run, providers.alt)   # figure crops + alt text
     providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:
