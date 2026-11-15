@@ -60,6 +60,7 @@ from reflow.analyze.lists import (
     continue_roman_items,
     group_lists,
     merge_list_markers,
+    ocr_bullets,
     promote_legal_labels,
 )
 from reflow.analyze.marks import marks_for
@@ -169,6 +170,7 @@ def _prepare(pages: list[PageContent], executor: Executor | None = None,
         for line in page.lines:
             line.text = line.text.translate(PUA_BULLETS)
             line.ocr = line.ocr or scanned
+        page.lines[:] = ocr_bullets(page.lines)
         snap_ocr_sizes(page.lines)  # before body_size, so it and the heading styles see one size
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
