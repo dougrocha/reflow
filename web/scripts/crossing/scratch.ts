@@ -134,6 +134,8 @@ export function makeScratch(opts: { checkout: string; python: string; tmp?: stri
 function fill(s: Scratch, opts: { checkout: string; python: string; control?: boolean }): number {
   const { root, web } = s;
   copyWeb(join(opts.checkout, "web"), web);
+  // web/src/reflow/react/transcript.css imports the converter's stylesheet from outside web/.
+  copyWeb(join(opts.checkout, "src/reflow/viewer"), join(root, "src/reflow/viewer"));
   symlinkSync(realpathSync(join(opts.checkout, "web/node_modules")), join(web, "node_modules"));
   let mutations = 0;
   if (opts.control) {
