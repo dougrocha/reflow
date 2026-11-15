@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import statistics
 from array import array
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -95,6 +95,17 @@ RULE_ASPECT = 12.0
 RULE_SPAN = 0.5   # a pixel row crossing half an image object is a printed rule, not content
 # Pen ink is at least this wide and high (pt): a cluster any thinner is a rule or nothing.
 PEN_MIN = (24, 16)
+# Pen clusters of one piece of writing are joined (_join_writing): the gaps between a signature's
+# strokes, or an answer's words and symbols, cut it into several clusters. Two share a line when
+# their rows overlap by LINE_SHARE of the shorter, and join when the gap between them is at most
+# LINE_GAP of the taller one's height. On the calibration pages the gaps inside one piece of
+# writing reach 1.0 (chem-math p1's first answer); the nearest pieces that are apart reach 1.1 (its
+# "Mg(NO3)2" and the answer beside it). Two lines of working join when they touch (one 8 pt tile
+# between them, TILE_PT) and start at the same margin, within STACK_MARGIN.
+LINE_SHARE = 0.5
+LINE_GAP = 1.0
+STACK_MARGIN = 8
+TILE_PT = 8   # the cluster grid (_tiles)
 # A cluster with STRAIGHT_SHARE of its ink in horizontal or vertical runs of RULE_RUN pixels is
 # linework, not pen: the grid of a scanned table (naca p2, 0.81 and 0.95), the ticks of a drawn
 # timeline (Carmel p10, 0.92 and 1.0). Handwriting reaches 0.53 (legislation p1's "HB 40",
@@ -246,7 +257,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
     pictures += [InkRegion(box, "picture", lines=tuple(i for i, line in enumerate(lines)
                                                          if geometry.centre_in(line.bbox, box)))
                  for box in printed]
-    pens: list[InkRegion] = []
+    whole: list[BBox] = []
     cut: list[BBox] = []
     for box in clusters:
         if (box in rules or box in printed
@@ -256,11 +267,12 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
             continue
         rulings_in, parts = _cut_at_rulings(loose, box)
         if not rulings_in:
-            pens.append(InkRegion(box, "pen", pen_share(rgb, box)))
+            whole.append(box)
             continue
         rules += [r for r in rulings_in if r not in rules]
         cut += parts
     # Clusters whose boxes overlap cut the same ink: their parts are one region (_merge_same).
+    pens = [InkRegion(box, "pen", pen_share(rgb, box)) for box in _join_writing(whole)]
     pens += [InkRegion(part, "pen", pen_share(rgb, part)) for part in _merge_same(cut)]
     return PageScan("scanned", objects,
                     tuple(pictures + [InkRegion(box, "rule") for box in rules] + pens), strokes)
@@ -782,3 +794,36 @@ def _merge_same(boxes: list[BBox]) -> list[BBox]:
                 merged = True
                 break
     return boxes
+
+
+def _join_writing(boxes: list[BBox]) -> list[BBox]:
+    """One box for the pen clusters of one piece of writing: first the clusters of each line, then
+    the lines that touch (LINE_SHARE, LINE_GAP, STACK_MARGIN). The lines are joined after all the
+    clusters are, so a tall piece of working does not widen the gap that joins what stands beside it."""
+    return _join(_join(sorted(boxes), _on_one_line), _stacked)
+
+
+def _join(boxes: list[BBox], same: Callable[[BBox, BBox], bool]) -> list[BBox]:
+    joined = True
+    while joined:
+        joined = False
+        for i, a in enumerate(boxes):
+            j = next((j for j in range(i + 1, len(boxes)) if same(a, boxes[j])), None)
+            if j is not None:
+                b = boxes.pop(j)
+                boxes[i] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+                joined = True
+                break
+    return boxes
+
+
+def _on_one_line(a: BBox, b: BBox) -> bool:
+    rows = min(a[3], b[3]) - max(a[1], b[1])
+    gap = max(a[0], b[0]) - min(a[2], b[2])
+    return (rows >= LINE_SHARE * min(a[3] - a[1], b[3] - b[1])
+            and gap <= LINE_GAP * max(a[3] - a[1], b[3] - b[1]))
+
+
+def _stacked(a: BBox, b: BBox) -> bool:
+    return (min(a[2], b[2]) > max(a[0], b[0]) and max(a[1], b[1]) - min(a[3], b[3]) <= TILE_PT
+            and abs(a[0] - b[0]) <= STACK_MARGIN)
