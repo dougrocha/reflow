@@ -38,6 +38,7 @@ def text_of(markup: str) -> str:
     (r"x = -7.48", "<mi>x</mi><mo>=</mo><mo>-</mo><mn>7.48</mn>"),
     (r"1.86\,^\circ C", "<mn>1.86</mn><msup><mtext>\u00a0</mtext><mo>°</mo></msup><mi>C</mi>"),
     (r"\%", "<mo>%</mo>"),
+    (r"\boxed{\begin{array}{c} x = 2 \end{array}}", "<mrow><mi>x</mi><mo>=</mo><mn>2</mn></mrow>"),
 ])
 def test_the_subset_chemistry_worksheets_need_becomes_mathml(latex, expected):
     assert to_mathml(latex) == f"<math>{expected}</math>"
@@ -48,7 +49,8 @@ def test_a_display_formula_says_so():
 
 
 @pytest.mark.parametrize("latex", [
-    r"\begin{matrix} a \end{matrix}", r"\unknown{x}", r"\href{javascript:alert(1)}{x}",
+    r"\begin{matrix} a \end{matrix}", r"\begin{array}{cc} a \end{array}", r"\begin{array}{c} a & b \end{array}",
+    r"\begin{array}{c} a", r"\begin{array}{c} a \end{matrix}", r"\unknown{x}", r"\href{javascript:alert(1)}{x}",
     r"\includegraphics{x}", "a & b", r"a \\ b", "{a", "a}", "x^2^3", "x_1_2", r"\frac{1}",
     r"\text{a \textbf{b}}", r"\text{a", "", r"\sqrt[3", r"\left", "x" * (mathml.MAX_SOURCE + 1),
     "{" * (mathml.MAX_DEPTH + 2) + "x" + "}" * (mathml.MAX_DEPTH + 2),
