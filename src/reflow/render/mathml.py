@@ -218,6 +218,13 @@ class _Parser:
             return self.make("msqrt", self.group(depth + 1, upright))
         if name in ("overline", "bar"):
             return self.make("mover", self.group(depth + 1, upright), self.make("mo", "\u00af"))
+        if name == "begin":       # the one-cell array a boxed answer is written in
+            if self.raw() != "array" or self.raw() not in ("c", "l", "r"):
+                raise Unsupported("an environment")
+            items = self.row(depth + 1, upright, "\\end")
+            if self.take() != "\\end" or self.raw() != "array":
+                raise Unsupported("an array is not closed")
+            return self.make("mrow", *items)
         if name == "boxed":        # the box is not drawn; the answer in it is
             return self.group(depth + 1, upright)
         if name in TEXTS:
