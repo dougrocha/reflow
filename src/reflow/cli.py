@@ -225,7 +225,8 @@ AuditJobsOpt = Annotated[int, typer.Option(
 
 def _transcription(a: dict, out_dir: Path) -> str:
     return (f"AI transcription ({a['provider']}): {a['drafted']} drafted, "
-            f"{a['cached']} from cache, {a['failed']} failed (see review.json)")
+            f"{a['cached']} from cache, {a['rejected']} rejected by the checks, "
+            f"{a['failed']} failed (see review.json)")
 
 
 def _structure_assist(a: dict, out_dir: Path) -> str:

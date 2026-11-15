@@ -88,7 +88,7 @@ def device_report(opts: Options) -> dict:
     notes = []
     if opts.device_requested == "auto" and opts.device == "cpu":
         notes.append("no GPU found (auto); ran on the CPU")
-    if opts.device == "cpu" and "local" in (opts.alt_text, opts.assist):
+    if opts.device == "cpu" and opts.alt_text == "local":
         notes.append("the local vision model on the CPU is slow (minutes per figure) and needs "
                      "about 17 GB of memory; use a GPU for long documents")
     return {"device": opts.device, "device_notes": notes}
@@ -241,10 +241,11 @@ def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict) -> D
 
 def _one_at_a_time(options: dict) -> bool:
     """Whether the documents run one at a time in this process: a model loads here
-    (Options.uses_model), or every page asks a model server (a non-heuristic engine, alt text),
-    whose requests two documents at once would double. An option that does not validate is left
-    for `convert` to report, document by document."""
-    if options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none":
+    (Options.uses_model), or every page asks a model server (a non-heuristic engine, alt text,
+    assist), whose requests two documents at once would double. An option that does not validate
+    is left for `convert` to report, document by document."""
+    if (options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none"
+            or options.get("assist") == "local"):
         return True
     names = {f.name for f in fields(Options)}
     try:

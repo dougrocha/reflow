@@ -1102,8 +1102,8 @@ def test_an_unread_figure_is_a_framed_crop_with_reflows_note_and_no_ocr_guess(tm
     _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
     assert 'class="unread" data-kind="handwriting"' in index
     assert 'alt="Handwriting, not transcribed."' in index
-    assert ('<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
-            in index)
+    assert ('<p class="unread-note" data-generated>Not transcribed: no model was asked to read it. '
+            'Check the original page.</p>' in index)
     assert "Sxa" not in index and "~mth" not in index
 
 
