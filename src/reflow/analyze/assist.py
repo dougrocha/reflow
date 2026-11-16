@@ -70,6 +70,8 @@ class Transcriber(Protocol):
 
     def transcribe(self, image: bytes, media_type: str, told: str = "") -> Transcription: ...
 
+    def close(self) -> None: ...
+
 
 TRANSCRIPTION_SCHEMA = {"type": "object", "required": ["text", "handwritten"],
                         "properties": {"text": {"type": "string"},
@@ -114,6 +116,9 @@ class OllamaTranscriber:
             raise Truncated(f"transcription reached the {self.max_tokens}-token limit; "
                             "draft discarded")
         return Transcription(reply.text.strip(), False)
+
+    def close(self) -> None:
+        """Nothing to give back: the Ollama server holds the model."""
 
 
 def parse_transcription(answer: str) -> Transcription:

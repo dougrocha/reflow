@@ -524,7 +524,6 @@
   "src/reflow/pdfobjects.py arg-type": 1,
   "src/reflow/pdfobjects.py import-untyped": 2,
   "src/reflow/pdfobjects.py return-value": 1,
-  "src/reflow/pipeline.py arg-type": 1,
   "src/reflow/pipeline.py name-defined": 2,
   "src/reflow/pool.py union-attr": 1,
   "src/reflow/prepare.py assignment": 1,

@@ -26,7 +26,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol, overload
 
 from reflow import geometry
 from reflow.analyze.anchors import crop_sha
@@ -299,6 +299,10 @@ class ModelProvider:
             close()
 
 
+@overload
+def make_provider(name: Literal["ollama"], model: str | None = None, **kw) -> ModelProvider: ...
+@overload
+def make_provider(name: str, model: str | None = None, **kw) -> Provider: ...
 def make_provider(name: str, model: str | None = None, **kw) -> Provider:
     """The alt-text provider `name` (providers.ALT_TEXT_PROVIDERS), with `model` instead of its default."""
     if name == "local":
