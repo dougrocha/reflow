@@ -405,6 +405,7 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "scope": str,
     "selected": list[int],
     "set_apart": str,
+    "signs": str,
     "size": float,
     "status": str,
     "style_level": int,

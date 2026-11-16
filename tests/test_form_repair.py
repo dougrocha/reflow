@@ -187,11 +187,11 @@ def test_a_replay_hits_the_cache_and_makes_no_call(tmp_path):
 def test_the_ollama_request_is_local_typed_and_bounded(monkeypatch):
     sent = []
 
-    def urlopen(request, timeout=None):
+    def urlopen(request, timeout=None, loopback=False):
         sent.append((request.full_url, json.loads(request.data)))
         return io.BytesIO(json.dumps({"message": {"content": '{"lines": []}'}}).encode())
 
-    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr("reflow.analyze.vision.send", urlopen)
     monkeypatch.delenv("OLLAMA_HOST", raising=False)
     reader = rp.OllamaRegionReader("qwen3-vl:8b")
     assert reader.read(Task.FIELDS, rp.PROMPTS[Task.FIELDS], b"png") == '{"lines": []}'

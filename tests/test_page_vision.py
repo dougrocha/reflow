@@ -451,7 +451,8 @@ def test_review_lists_proposals_and_refuses_an_unknown_id(tmp_path):
 def test_the_ollama_reply_is_read_whole_and_strictly(content, monkeypatch):
     provider = pv.OllamaPageProvider("qwen3-vl:8b")
     monkeypatch.setattr(provider.vision, "post",
-                        lambda payload: {"message": {"content": content}, "done_reason": "stop"})
+                        lambda payload, local_only=False: {"message": {"content": content},
+                                                               "done_reason": "stop"})
     with pytest.raises(pv.ProviderError):
         provider.check(question(sample()), b"png")
 

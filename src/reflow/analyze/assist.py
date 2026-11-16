@@ -10,6 +10,9 @@ Every reading is checked against its crop before it is shown (`check`): nothing 
 rejected region is read once more, told what failed (`read`), and then left as it was. An
 unread crop says what came of it in `reading` (DRAFTED, REJECTED, UNAVAILABLE), which its
 note shows.
+
+A signature crop is sent only to a model on this machine (a signature is personal data), and
+asked for the signer's name, which is taken only when the line it signs prints it (`signer`).
 """
 
 from __future__ import annotations
@@ -19,10 +22,11 @@ import io
 import json
 import re
 from collections.abc import Callable
+from difflib import SequenceMatcher
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import pypdfium2 as pdfium
 from PIL import Image
@@ -96,6 +100,9 @@ class OllamaTranscriber:
         self.client = OllamaVision(model, host=host)
         self.ocr_prompt, self.max_tokens = ocr_prompt, max_tokens
         self.cache_id = f"ollama:{model}" + (":ocr" if ocr_prompt else "")
+
+    def read_signature(self, image: bytes, media_type: str) -> str:
+        return name_with(self.client, image, media_type)
 
     def transcribe(self, image: bytes, media_type: str, told: str = "") -> Transcription:
         if not self.ocr_prompt:
@@ -232,6 +239,141 @@ def read(image: bytes, provider: Transcriber, store: ask.Store, writing: bool,
     return last
 
 
+# -- a signature's name -------------------------------------------------------------------------
+
+SIGNATURE_PROMPT = """This image is cropped around a handwritten signature in a document. \
+Write the name the signature spells, exactly as written, or [illegible] if you cannot read it \
+letter by letter. Do not guess a name. Answer with the name only."""
+SIGNATURE_TOKENS = 32
+# A name is two to NAME_WORDS words, each an initial ("J.") or two letters or more: never OCR's
+# letter fragments ("B o frrr r"), and never a first name alone.
+NAME_WORDS = 4
+NAME_WORD = re.compile(r"[^\W\d_]{2,}(?:[-'’.][^\W\d_]*)*|[^\W\d_a-z]\.?")
+# A word of the reading is like a word of the printed line at this SequenceMatcher ratio, after
+# case-folding: one letter in eight misread ("Dieinger" for "Dieringer" is 0.94).
+NAME_MATCH = 0.8
+# Words printed on or under a signature line that name no one: a role, a form's own words, a
+# title. A reading word that is one of them is never part of a name, and on the printed line one
+# ends a name, like a comma does.
+NOT_NAMES = frozenset("""
+    president vice secretary treasurer chair chairman chairwoman chairperson director manager
+    officer member clerk notary public speaker house senate governor lieutenant mayor senator
+    representative commissioner agent official authorized approved attest witness witnesses
+    applicant applicants owner owners tenant landlord buyer seller borrower lender guarantor
+    employer employee parent guardian spouse signer signatory signature signatures signed sign
+    print printed type typed name names title date dated here seal by of the and or for to
+    mr mrs ms dr miss sir madam chief executive financial operating general assistant deputy
+    partner principal trustee administrator superintendent supervisor coordinator board
+    committee council district county city state department company corporation inc llc
+    please below above line full legal first last middle initial initials
+""".split())
+# A printed name field: "Name:", "Print Name", "Name of Applicant:", "By:". Only the name after
+# one is a person's name; printed words alone may as well be a role ("Managing Attorney").
+NAME_FIELD = re.compile(r"\b(?:name|by)\b[^:\n]{0,30}:|\bname\b", re.IGNORECASE)
+# A model's way of saying it read no name; never taken as one, whatever the line prints.
+NON_ANSWER = re.compile(r"illegible|unknown|unreadable|unclear|not\s+legible|can(?:no|')t\s+read|"
+                        r"can\s+not\s+read|no\s+signature|no\s+name|\bnone\b|\bn/?a\b|blank",
+                        re.IGNORECASE)
+
+
+def signer(reading: str, printed: str | None = None) -> str | None:
+    """The signer's name a model's `reading` of a signature gives, or None, which keeps
+    "Signature" alone. A name is never guessed: it is taken only when `printed`, the line the
+    signature signs (figures.SignatureMatch.role), prints it in a name field: the one whole
+    printed name after the field (`printed_name`), word for word in order (`_as_printed`), never
+    pieced from two. Two words
+    at least, one more than an initial (never a first name alone), no word of NOT_NAMES, and
+    never a non-answer (NON_ANSWER).
+
+    A model's certainty does not stand in for print: qwen3-vl:8b drafted another signer's
+    hand-lettered "King" at 0.907, and "Sara Dienger" for Dieringer at 0.82, while right names
+    scored 0.863 (#345)."""
+    words = reading.split()
+    if (not 2 <= len(words) <= NAME_WORDS or NON_ANSWER.search(reading)
+            or not all(NAME_WORD.fullmatch(w) for w in words)
+            or all(len(w.strip(".'’-")) < 2 for w in words)):   # initials alone ("J. S.")
+        return None
+    name = printed_name(printed or "")
+    return _as_printed(words, name) if len(name) == len(words) else None
+
+
+def printed_name(printed: str) -> list[str]:
+    """The name a printed line gives in a name field (NAME_FIELD), word by word: the run of
+    capitalized words of letters that starts right after it, ended by any other mark ("/", ",",
+    a digit), a word in lower case, or a word of NOT_NAMES. Empty without a field, or when the
+    field's value is blank ("Name: ____ Title: ...") or anything else."""
+    field = NAME_FIELD.search(printed)
+    name: list[str] = []
+    for token in re.findall(r"[^\W\d_]+|[^\s.'’-]", printed[field.end():] if field else ""):
+        if token[0].isalpha() and token[0].isupper() and token.casefold() not in NOT_NAMES:
+            name.append(token)
+        else:
+            break
+    return name
+
+
+def _as_printed(words: list[str], name: list[str]) -> str | None:
+    """`words` read as the printed `name`, word for word in order: a word like its printed word
+    (NAME_MATCH), spelled as printed, or an initial, its first letter. None when one is not."""
+    out = []
+    for word, printed in zip(words, name, strict=True):
+        bare = word.casefold().strip(".'’-")
+        if bare in NOT_NAMES:
+            return None
+        if len(bare) < 2:
+            if not printed.casefold().startswith(bare):
+                return None
+            out.append(word)
+        elif SequenceMatcher(None, bare, printed.casefold()).ratio() >= NAME_MATCH:
+            out.append(printed)
+        else:
+            return None
+    return " ".join(out)
+
+
+def name_with(client: OllamaVision, image: bytes, media_type: str) -> str:
+    """The reading `client` gives of a signature crop (SIGNATURE_PROMPT). Only a server on this
+    machine is asked (OllamaVision.post's `local_only`): ProviderUnavailable for another."""
+    reply = client.ask("", SIGNATURE_PROMPT, VisionImage(image, media_type), None,
+                       SIGNATURE_TOKENS, local_only=True)
+    if reply.truncated:
+        raise Truncated(f"the signature's reading reached the {SIGNATURE_TOKENS}-token limit")
+    return reply.text.strip()
+
+
+def names_signatures(provider: object) -> bool:
+    """Whether `provider` may be sent a signature, which is personal data: only a model on this
+    machine, through Ollama, is."""
+    client = getattr(provider, "client", None)
+    return isinstance(client, OllamaVision) and client.local() and isinstance(provider, Namer)
+
+
+@runtime_checkable
+class Namer(Protocol):
+    """A transcriber that reads a signature crop's name (name_with)."""
+    cache_id: str
+
+    def read_signature(self, image: bytes, media_type: str) -> str: ...
+
+
+def read_name(image: bytes, provider: Namer, store: ask.Store, call: bool = True
+              ) -> tuple[str, str, bool]:
+    """The reading of a signature crop, from the cache or else from `provider`: the reading,
+    its cache key, and whether it came from the cache. ProviderUnavailable when a call is needed
+    and none can be made; ProviderError when the call fails."""
+    digest = hashlib.sha256(image)
+    digest.update(f"\0{provider.cache_id}\0{SIGNATURE_PROMPT}".encode())
+    key = digest.hexdigest()
+    entry = store.get(key)
+    if entry is not None and isinstance(entry.get("text"), str):
+        return entry["text"], key, True
+    if not call:
+        raise ProviderUnavailable("the model could not be asked")
+    reading = provider.read_signature(image, "image/png")
+    store.put(key, "signature", model=provider.cache_id, text=reading)
+    return reading, key, False
+
+
 @dataclass(frozen=True)
 class Region:
     page: int
@@ -239,26 +381,30 @@ class Region:
     reason: str
     handwritten: bool = False
     node: str | None = None   # an unread figure's id: its draft goes right after it
+    signs: str | None = None  # a signature's printed line (its `signs` attr), for `signer`
 
 
 def _handwritten(facts: list[Fact]) -> bool:
     return any(f.data.get("handwritten") is True for f in facts)
 
 
-def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
+def regions(doc: Document, working: Path, signatures: bool = False
+            ) -> list[tuple[Region, bytes]]:
     """Read OCR's text layer first; rasterize only scans, explicit handwriting regions and the
     unread figures, each a target of its own. A page with unread figures sends them, not the
-    page: each reading goes under its crop. A signature is never sent, alone or in its page
-    (#345). A grainy scan, whose page scan looks for no
-    writing, is sent whole. Caller holds the pdfium lock. All returned coordinates use the
-    model's top-left origin."""
+    page: each reading goes under its crop. A signature is a crop of its own with `signatures`
+    (a model on this machine), and never sent otherwise, alone or in its page. A grainy scan,
+    whose page scan looks for no writing, is sent whole. Caller holds the pdfium lock. All
+    returned coordinates use the model's top-left origin."""
     flagged: dict[int, list[Region]] = {}
     unread: dict[int, list[Region]] = {}
     for node in doc.root.walk():
         if node.source == Source.LLM or not node.page or not node.bbox:
             continue
         if node.role == Role.FIGURE and node.attrs.get("kind") == "signature":
-            unread.setdefault(node.page, [])   # a signature is not read as letters (#345)
+            unread.setdefault(node.page, []).extend(
+                [Region(node.page, node.bbox, SIGNATURE, True, node.id, node.attrs.get("signs"))]
+                if signatures else [])
             continue
         if node.role == Role.FIGURE and node.attrs.get("unread"):
             unread.setdefault(node.page, []).append(Region(
@@ -327,6 +473,7 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
 # What came of the model's reading of an unread crop (its `reading` attr); none was asked when
 # it has none. The crop's note says why one that stays is not transcribed (render.html).
 DRAFTED, REJECTED, UNAVAILABLE = "drafted", "rejected", "unavailable"
+SIGNATURE = "signature"   # a Region's reason: a signature crop, asked for its signer's name
 
 
 def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Transcriber,
@@ -342,6 +489,26 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
         unavailable = ""
         for i, (region, image) in enumerate(candidates):
             crop = crops.get(region.node or "")
+            if region.reason == SIGNATURE and crop is not None and isinstance(provider, Namer):
+                try:
+                    reading, key, cached = read_name(image, provider, store, call=not unavailable)
+                    signed = signer(reading, region.signs)
+                    outcome_of = (DRAFTED, repr(reading)) if signed else (
+                        REJECTED, f"{reading!r}, no printed name like it")
+                except (ProviderError, ProviderUnavailable) as error:
+                    if isinstance(error, ProviderUnavailable):
+                        unavailable = unavailable or str(error)
+                    signed, outcome_of = None, (UNAVAILABLE, unavailable or str(error))
+                crop.attrs["reading"] = outcome_of[0]
+                crop.attrs.setdefault("why", []).append(f"reading: {outcome_of[0]} ({outcome_of[1]})")
+                if signed:
+                    stats["cached" if cached else "drafted"] += 1
+                    _place(doc, region, Transcription(signed, True), key, provider, image)
+                else:
+                    stats["rejected" if outcome_of[0] == REJECTED else "failed"] += 1
+                if on_progress:
+                    on_progress(i + 1, len(candidates))
+                continue
             try:
                 outcome = read(image, provider, store, crop is not None, call=not unavailable)
             except ProviderUnavailable as error:
@@ -415,7 +582,7 @@ def transcribe(run: Run, provider: Transcriber) -> None:
 
     with run.step("assist"):
         with run.workers.pdfium:
-            candidates = regions(run.doc, run.working)
+            candidates = regions(run.doc, run.working, signatures=names_signatures(provider))
         stats = draft(run.doc, candidates, provider, run.stage / ASSIST_CACHE,
                       lambda d, n: run.progress("AI transcription (local)", d, n))
         run.doc.meta["ai_assist"] = {"provider": "local", **stats}
