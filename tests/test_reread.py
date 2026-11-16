@@ -13,7 +13,7 @@ from reflow.analyze.review import queue
 from reflow.analyze.text_evidence import OcrEvidence, flag_ocr_marks
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
-from reflow.model import Document, Node, PageInfo, Role, Source
+from reflow.model import Document, Mark, Node, PageInfo, Role, Source
 from reflow.render.site import render_html
 
 CONF = {Grade.READ: 90, Grade.DOUBT: 60, Grade.UNREAD: 30}
@@ -267,3 +267,27 @@ def test_a_word_box_drawn_through_the_next_line_does_not_stretch_the_crop(tmp_pa
     doc, graded = doc_and_words([para("offered to oline by", (0, 0, 300, 90))], *words)
     [(_, segment)] = reread.segments(doc, graded)
     assert segment.boxes == ((0.0, 30.0, 190.0, 50.0),)
+
+
+def test_a_sure_number_keeps_all_its_digits():
+    assert not reread.agrees("Claim Total 9136140", ["Claim", "13614"])   # digits added
+    assert not reread.agrees("Claim Total 1361", ["Claim", "13614"])      # ...or lost
+    assert reread.agrees("Totals: 0.00 136.14", ["000", "13614"])        # the points come back
+
+
+def test_words_left_out_at_either_end_of_a_line_show_in_its_crop_but_not_another_cells(tmp_path):
+    words = [word("13614", 0.0, grade=Grade.UNREAD),
+             word("Donald", 60.0), word("Atwood*", 130.0, grade=Grade.DOUBT),
+             word("1914-1918", 210.0, grade=Grade.UNREAD), word("other", 320.0, grade=Grade.UNREAD)]
+    doc, graded = doc_and_words([para("Donald Atwood*", (0, 0, 300, 20))], *words)
+    [(_, segment)] = reread.segments(doc, graded)
+    assert segment.boxes == ((60.0, 0.0, 200.0, 20.0), words[0].bbox, words[3].bbox)
+
+
+def test_a_tracked_change_at_a_lines_end_stays_and_the_rest_is_read(tmp_path):
+    words = [*row(0, "of", ("revene", {"grade": Grade.DOUBT}), "and", "TIN:")]
+    doc, graded = doc_and_words([para("of revene and TIN:", (0, 0, 300, 20))], *words)
+    [node] = doc.root.children
+    node.marks = [*node.marks, Mark(14, 18, "ins", "TIN:")]
+    read_again(doc, graded, Answers("of revenue and"), tmp_path / "c.json")
+    assert node.text == "of revenue and TIN:" and [m.text for m in node.marks] == ["TIN:"]

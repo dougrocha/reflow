@@ -76,14 +76,25 @@ def _squeeze(text: str) -> str:
 
 def agrees(reading: str, sure: Sequence[str]) -> bool:
     """Whether `reading` holds the letters and digits of every word of `sure`, in order, case
-    and spacing apart ("HOWTO" is in "HOW TO", "13614" in "136.14")."""
+    and spacing apart ("HOWTO" is in "HOW TO"), and the digits of each one that has any are
+    all the digits of a word of the reading: "13614" is "136.14", never "9136140"."""
     hay, at = _squeeze(reading), 0
     for word in sure:
         at = hay.find(_squeeze(word), at)
         if at < 0:
             return False
         at += len(_squeeze(word))
+    numbers = [d for w in reading.split() if (d := _digits(w))]
+    for word in sure:
+        if digits := _digits(word):
+            if digits not in numbers:
+                return False
+            numbers = numbers[numbers.index(digits) + 1:]
     return True
+
+
+def _digits(word: str) -> str:
+    return "".join(c for c in word if c.isdigit())
 
 
 def _doubtful(word: GradedWord) -> bool:
@@ -170,12 +181,28 @@ def _segment(node: Node, line: int, words: list[GradedWord], at: list[int],
              table: Node | None) -> Segment | None:
     # Its row runs across its words, from their median top to their median bottom: a box OCR
     # drew through the next line ("or" 13 points tall on a 4-point line) is not the line.
+    text = node.text or ""
+
+    def tracked(a: int, w: GradedWord) -> bool:
+        return any(m.kind in TRACKED and m.start < a + len(_printed(w)) and m.end > a
+                   for m in node.marks)
+    # A word at either end that carries a tracked change stays as OCR read it.
+    while words and tracked(at[0], words[0]):
+        words, at = words[1:], at[1:]
+    while words and tracked(at[-1], words[-1]):
+        words, at = words[:-1], at[:-1]
+    if not words or min(at) < 0:
+        return None
     row = (min(w.bbox[0] for w in words), statistics.median(w.bbox[1] for w in words),
            max(w.bbox[2] for w in words), statistics.median(w.bbox[3] for w in words))
     gaps = [w for w in left_out if geometry.intersects(w.bbox, row)]
-    if not (doubtful or gaps) or min(at) < 0:
+    if not (doubtful or gaps):
         return None
-    text = node.text or ""
+    # The crop shows the words OCR left out of this line in the node's width: before, between
+    # and after the words it kept ("Atwood* 1914-1918"), not another cell's.
+    shown = [w for w in left_out if w.ocr_line == line and id(w) not in read_whole
+             and w.bbox[1] < row[3] and w.bbox[3] > row[1]
+             and node.bbox is not None and node.bbox[0] <= (w.bbox[0] + w.bbox[2]) / 2 <= node.bbox[2]]
     start, end = min(at), max(a + len(_printed(w)) for a, w in zip(at, words, strict=True))
     rest = text[start:end]
     for a, w in sorted(zip(at, words, strict=True), key=lambda p: -p[0]):
@@ -184,7 +211,7 @@ def _segment(node: Node, line: int, words: list[GradedWord], at: list[int],
                            and (m.start != m.end or start < m.start < end) for m in node.marks):
         return None   # the span holds more than this line's words, or a tracked change
     return Segment(node, start, end,
-                   (row, *(w.bbox for w in gaps if w.ocr_line == line and id(w) not in read_whole)),
+                   (row, *(w.bbox for w in shown)),
                    tuple(w.text for w in words if _sure(w)), table=table)
 
 
