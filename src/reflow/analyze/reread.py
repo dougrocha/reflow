@@ -98,7 +98,8 @@ INDELS = 1
 # The neighbouring tokens a reading may run on into one word, with no space between them: two
 # sure words ("LI N E" as "LINE"), doubtful or left-out ones, and a sure word and ink it touches
 # ("ap" and "ted" either side of writing, as "appointed"). Never a sure word and a doubtful one,
-# so a doubtful word can't lend its letters to a sure one ("SMITH Jr" as "Smithson Jr").
+# so a doubtful word can't lend its letters to a sure one ("SMITH Jr" as "Smithson Jr"), and
+# never a sure word with a digit in it.
 JOINS = {(Kind.SURE, Kind.SURE): False, (Kind.DOUBT, Kind.DOUBT): False,
          (Kind.DOUBT, Kind.LEFT_OUT): False, (Kind.LEFT_OUT, Kind.DOUBT): False,
          (Kind.LEFT_OUT, Kind.LEFT_OUT): False,
@@ -188,7 +189,7 @@ def _fits(tokens: Sequence[Token], last: int, i: int, text: str, at: int, end: i
           breaks: set[int]) -> bool:
     """Whether tokens[i] may be read as text[at:end] after tokens[last], given where the
     reading's spaces fall (`breaks`): a sure word is never split ("recom mendation"), and runs
-    on from its neighbour only as JOINS allows, never at a digit."""
+    on from its neighbour only as JOINS allows; a sure number never ("-" and "$136.14")."""
     token = tokens[i]
     if token.kind is Kind.SURE and any(at < b < end for b in breaks):
         return False
@@ -197,7 +198,8 @@ def _fits(tokens: Sequence[Token], last: int, i: int, text: str, at: int, end: i
     kinds = (tokens[last].kind, token.kind)
     if kinds not in JOINS or (JOINS[kinds] and not (last == i - 1 and token.touches)):
         return False
-    return Kind.SURE not in kinds or not (text[at - 1].isdigit() or text[at].isdigit())
+    return not any(tokens[k].kind is Kind.SURE and any(c.isdigit() for c in tokens[k].text)
+                   for k in (last, i))
 
 
 @dataclass(frozen=True)
@@ -344,9 +346,10 @@ def _tokens(words: list[GradedWord], unread: list[GradedWord], row: BBox,
             whole: set[int]) -> tuple[Token, ...]:
     """The line as agrees reads it: OCR's words in the node's order, each sure or doubtful, and
     the ink it left out in the crop. The ink goes in the first gap between the words that it
-    overlaps, or at the line's end it lies past. In its gap it reaches a word it comes within
-    REACH letters of, as print lost under it does ("ap" and "ted" either side of writing), and
-    holds the letters its width holds at the line's letter width, and one more."""
+    overlaps, or at the line's end it lies past; ink within a word's box is that word's. In its
+    gap it reaches a word it comes within REACH letters of, as print lost under it does ("ap"
+    and "ted" either side of writing), and holds the letters its width holds at the line's
+    letter width, and one more."""
     letter = (sum(w.bbox[2] - w.bbox[0] for w in words)
               / max(1, sum(len(_printed(w)) for w in words)))
     tokens = [Token(_printed(w), Kind.SURE if _sure(w) else Kind.DOUBT) for w in words]
@@ -356,10 +359,9 @@ def _tokens(words: list[GradedWord], unread: list[GradedWord], row: BBox,
     for w in sorted(unread, key=lambda w: w.bbox[0]):
         left, right = ((w.bbox[0], w.bbox[2]) if id(w) in whole
                        else (max(w.bbox[0], row[0]), min(w.bbox[2], row[2])))
-        mid = (left + right) / 2
-        i = next((i for i, (a, b) in enumerate(gaps) if left < b and right > a),
-                 min(range(len(gaps)), key=lambda i: min(abs(mid - x) for x in gaps[i]
-                                                         if math.isfinite(x))))
+        i = next((i for i, (a, b) in enumerate(gaps) if left < b and right > a), None)
+        if i is None:
+            continue   # within a word OCR read: none of the line's left out
         a, b = gaps[i]
         start, end = max(left, a), min(right, b)
         touches_before, touches_after = start - a < REACH * letter, b - end < REACH * letter
