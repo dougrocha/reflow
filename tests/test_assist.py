@@ -1,6 +1,5 @@
 import io
 import json
-import math
 
 import pikepdf
 import pytest
@@ -9,10 +8,10 @@ from typer.testing import CliRunner
 
 from conftest import make_pdf
 from reflow.analyze import assist, enrich
-from reflow.analyze.assist import (Region, Signer, Transcription, draft, parse_transcription,
-                                   regions)
+from reflow.analyze.assist import Region, Transcription, draft, parse_transcription, regions
 from reflow.analyze.enrich import AltResult
-from reflow.analyze.vision import ProviderError, Reply, VisionImage
+from reflow.analyze.vision import (OllamaVision, ProviderError, ProviderUnavailable, Reply,
+                                   VisionImage)
 from reflow.analyze.review import queue
 from reflow.cli import app
 from reflow.convert import convert
@@ -21,6 +20,7 @@ from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 from reflow.providers import TRANSCRIPTION_MODEL
 from reflow.render.site import render_html
 from test_ocr import FakeRunner
+from testkit import resolving
 
 
 class FakeModel:
@@ -453,20 +453,22 @@ class _Model:
 
 
 class FakeOllama:
-    """urllib.request.urlopen for one Ollama /api/chat reply; keeps what was sent."""
+    """vision.send for one Ollama /api/chat reply; keeps what was sent, and whether it could
+    connect only to this machine."""
 
     def __init__(self, reply):
-        self.reply, self.sent = reply, []
+        self.reply, self.sent, self.loopback = reply, [], []
 
-    def __call__(self, request, timeout=None):
+    def __call__(self, request, timeout=None, loopback=False):
         self.sent.append(json.loads(request.data))
+        self.loopback.append(loopback)
         return io.BytesIO(json.dumps(self.reply).encode())
 
 
 def test_ollama_transcriber_asks_the_assist_prompt_for_the_same_json(monkeypatch):
     fake = FakeOllama({"message": {"content": '{"text": "Tf = -1.39 °C", "handwritten": true}'},
                        "done_reason": "stop"})
-    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
     model = assist.OllamaTranscriber("openbmb/minicpm-o4.5", host="h:1")
     assert model.transcribe(b"png", "image/png") == Transcription("Tf = -1.39 °C", True)
     sent = fake.sent[0]
@@ -477,7 +479,7 @@ def test_ollama_transcriber_asks_the_assist_prompt_for_the_same_json(monkeypatch
 
 def test_ollama_ocr_prompt_sends_the_bare_prompt_and_leaves_handwriting_to_the_region(monkeypatch):
     fake = FakeOllama({"message": {"content": "  ADOPTED this 4th day\n"}, "done_reason": "stop"})
-    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
     model = assist.OllamaTranscriber("minicpm-ocr", ocr_prompt=True)
     assert model.transcribe(b"png", "image/png") == Transcription("ADOPTED this 4th day", False)
     sent = fake.sent[0]
@@ -490,7 +492,7 @@ def test_ollama_ocr_prompt_sends_the_bare_prompt_and_leaves_handwriting_to_the_r
 def test_ollama_transcription_cut_at_the_token_limit_is_discarded(monkeypatch, ocr_prompt):
     fake = FakeOllama({"message": {"content": '{"text": "87/88-1 87/88-1 87/88-1'},
                        "done_reason": "length"})
-    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
     with pytest.raises(ProviderError, match="token limit"):
         assist.OllamaTranscriber("qwen3-vl:8b", ocr_prompt=ocr_prompt).transcribe(b"png", "image/png")
 
@@ -616,22 +618,52 @@ def test_a_page_with_unread_crops_sends_them_not_the_page_and_a_signature_only_w
 
 # -- a signature's name (#345) -------------------------------------------------------------------
 
-def test_a_signature_reading_gives_a_name_only_when_it_matches_print_or_the_model_is_sure():
-    sure, unsure = assist.SIGNATURE_SURE, assist.SIGNATURE_SURE - 0.01
-    assert assist.signer(Signer("Angela Elliott", 0.87)) == "Angela Elliott"
-    assert assist.signer(Signer("Angela  Elliott\n", sure)) == "Angela Elliott"
-    # Not sure: "Signature" alone, unless the printed line it signs has the name.
-    assert assist.signer(Signer("Sara Dieinger", unsure)) is None
-    assert assist.signer(Signer("Sara Dieinger", unsure), "Sara Dieringer") == "Sara Dieringer"
-    assert assist.signer(Signer("J. Smith", 0.1), "John Smith, Treasurer") == "J. Smith"
-    # Every word of three letters or more must match: a role is no name.
-    assert assist.signer(Signer("Angela Elliott", unsure), "Secretary") is None
-    assert assist.signer(Signer("Jane Roe", unsure), "Jane Doe") is None
-    assert assist.signer(Signer("Jo", unsure), "Jo Doe") is None   # nothing long enough to match
-    # Never [illegible], letter fragments, or anything but a name, however sure.
-    for answer in ["[illegible]", "illegible", "Sara [illegible]", "", "UtaScore 40", "B o frrr r",
-                   "Signed by: Sara", "A B C D E", "Phil\nKing\nKing\nKing\nKing"]:
-        assert assist.signer(Signer(answer, 1.0), answer) is None, answer
+# Words a form prints on or under a signature line that name no one (the verifier's list).
+ROLES = ["President", "Secretary", "Date", "Signature", "Print Name", "Applicant", "Witness",
+         "Title", "Owner", "Name", "Applicant Signature", "Signature Date", "Owner Title",
+         "Witness Signature", "Speaker of the House", "President of the Senate"]
+# A model's way of saying it read no name.
+NON_ANSWERS = ["Unknown", "No signature", "Not legible", "Cannot read", "Can't read", "Unreadable",
+               "[illegible]", "illegible", "Sara [illegible]", "None", "N/A", "No name", "Unclear"]
+
+
+def test_a_signature_is_named_only_when_its_printed_line_has_the_name():
+    assert assist.signer("Sara Dieinger", "Sara Dieringer") == "Sara Dieringer"   # spelled as printed
+    assert assist.signer("Angela  Elliott\n", "Angela Elliott, Secretary") == "Angela Elliott"
+    assert assist.signer("angela elliott", "Print Name: Angela Elliott") == "Angela Elliott"
+    assert assist.signer("J. Smith", "John Smith, Treasurer") == "J. Smith"
+    # No printed name: "Signature" alone, however the model reads it. These are the verifier's
+    # confident readings of real crops: another signer's label (0.907) and a misreading (0.82).
+    for reading in ("Angela Elliott", "King", "Sara Dienger", "Phil King"):
+        assert assist.signer(reading) is None and assist.signer(reading, "President") is None
+    assert assist.signer("Jane Roe", "Jane Doe") is None
+    assert assist.signer("Tan Parker", "Phil King") is None
+
+
+def test_a_role_or_form_word_is_never_a_name():
+    for role in ROLES:
+        assert assist.signer(role, role) is None, role
+        assert assist.signer(role, f"{role} Jane Doe") is None, role
+    # A name with a role in it is not a name either.
+    assert assist.signer("Jane President", "Jane Doe, President") is None
+    assert assist.signer("Mr. Doe", "Mr. John Doe") is None
+
+
+def test_a_first_name_alone_is_never_a_name():
+    assert assist.signer("John", "John Smith") is None
+    assert assist.signer("Smith", "John Smith") is None
+    assert assist.signer("John John", "John Smith") is None   # one printed word names one word
+    assert assist.signer("John", "John") is None
+    assert assist.signer("J. S.", "John Smith") is None
+
+
+def test_a_non_answer_is_never_a_name():
+    for answer in NON_ANSWERS:
+        assert assist.signer(answer, answer) is None, answer
+        assert assist.signer(answer, f"{answer} Jane Doe") is None, answer
+    for answer in ["", "UtaScore 40", "B o frrr r", "Signed by: Sara", "A B C D E",
+                   "Phil\nKing\nKing\nKing\nKing"]:
+        assert assist.signer(answer, answer) is None, answer
 
 
 class Namer(FakeModel):
@@ -661,8 +693,8 @@ def signature_page(*signs):
 
 
 def test_a_signature_named_by_the_model_has_its_name_drafted_under_it(tmp_path):
-    doc, candidates = signature_page(None, "Secretary")
-    model = Namer(Signer("Angela Elliott", 0.87), Signer("Phil Rina", 0.70))
+    doc, candidates = signature_page("Angela Elliott, Secretary", "Secretary")
+    model = Namer("Angela Elliott", "Phil Rina")
     stats = draft(doc, candidates, model, tmp_path / "cache.json")
     assert stats == {"drafted": 1, "cached": 0, "rejected": 1, "failed": 0}
     assert model.calls == []           # a signature is asked for its name, never transcribed
@@ -670,7 +702,7 @@ def test_a_signature_named_by_the_model_has_its_name_drafted_under_it(tmp_path):
     assert below.text == "Angela Elliott" and below.attrs["assist_for"] == named.id
     assert below.attrs["provenance"] == "ai-drafted" and below.attrs["handwritten"] is True
     assert [named.attrs["reading"], unnamed.attrs["reading"]] == ["drafted", "rejected"]
-    assert unnamed.attrs["why"][-1] == "reading: rejected ('Phil Rina', 0.70 sure)"
+    assert unnamed.attrs["why"][-1] == "reading: rejected ('Phil Rina', no printed name like it)"
     assert [n.attrs["alt"] for n in (named, unnamed)] == ["Signature.", "Signature."]
     assert any(i["id"] == below.id and i["label"] == "AI-drafted, not reviewed" for i in queue(doc))
     render_html(doc, "Test", tmp_path, page_widths=(800,))
@@ -678,7 +710,7 @@ def test_a_signature_named_by_the_model_has_its_name_drafted_under_it(tmp_path):
     assert "Not transcribed" not in html and html.count('aria-label="Signature."') == 2
     assert "Handwritten · AI-drafted, not reviewed" in html and "Phil Rina" not in html
     # A replay names it from the cache, with no call.
-    again, candidates = signature_page(None, "Secretary")
+    again, candidates = signature_page("Angela Elliott, Secretary", "Secretary")
     replay = Namer()
     assert draft(again, candidates, replay, tmp_path / "cache.json")["cached"] == 1
     assert replay.named == [] and again.root.children[2].text == "Angela Elliott"
@@ -704,23 +736,33 @@ def test_a_signature_reads_as_signature_with_no_model(tmp_path):
     assert 'aria-label="Signature."' in html and "Not transcribed" not in html
 
 
-def test_ollama_reads_a_signature_with_the_least_sure_letter_token(monkeypatch):
-    fake = FakeOllama({"message": {"content": "Angela Elliott\n"}, "done_reason": "stop",
-                       "logprobs": [{"token": "Ang", "logprob": 0.0},
-                                    {"token": " Elliott", "logprob": math.log(0.776)},
-                                    {"token": "\n", "logprob": math.log(0.1)}]})
-    monkeypatch.setattr("urllib.request.urlopen", fake)
-    model = assist.OllamaTranscriber(TRANSCRIPTION_MODEL)
-    reading = model.read_signature(b"png", "image/png")
-    assert reading.text == "Angela Elliott" and reading.sure == pytest.approx(0.776)
+def test_ollama_reads_a_signature_only_on_this_machine(monkeypatch):
+    fake = FakeOllama({"message": {"content": "Angela Elliott\n"}, "done_reason": "stop"})
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    resolving(monkeypatch, {"localhost": ["127.0.0.1", "::1"], "10.0.0.5": ["10.0.0.5"],
+                            "127.a.8.8.8.8.nip.io": ["8.8.8.8"]})
+    assert assist.OllamaTranscriber(TRANSCRIPTION_MODEL).read_signature(b"png", "image/png") == (
+        "Angela Elliott")
     sent = fake.sent[0]
     assert sent["messages"][0]["content"] == assist.SIGNATURE_PROMPT and "format" not in sent
-    assert sent["logprobs"] is True and sent["options"]["temperature"] == 0
+    assert "logprobs" not in sent and sent["options"]["temperature"] == 0
+    assert fake.loopback == [True]
+    # Asked directly, past assist.names_signatures, a server elsewhere still gets no signature.
+    for host in ("http://10.0.0.5:11434", "127.a.8.8.8.8.nip.io:11434"):
+        for transcriber in (assist.OllamaTranscriber(TRANSCRIPTION_MODEL, host=host),
+                            enrich.ModelProvider("ollama", OllamaVision(TRANSCRIPTION_MODEL, host=host))):
+            with pytest.raises(ProviderUnavailable, match="this machine"):
+                transcriber.read_signature(b"png", "image/png")
+    assert len(fake.sent) == 1
 
 
 def test_a_signature_goes_only_to_a_model_on_this_machine(tmp_path, monkeypatch):
     import contextlib
     from types import SimpleNamespace
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)   # the default host is this machine
+    resolving(monkeypatch, {"localhost": ["127.0.0.1", "::1"], "10.0.0.5": ["10.0.0.5"],
+                            "gpu.example": ["10.0.0.6"], "127.a.8.8.8.8.nip.io": ["8.8.8.8"]})
     asked = []
     monkeypatch.setattr(assist, "regions", lambda doc, working, signatures=False:
                         asked.append(signatures) or [])
@@ -734,11 +776,13 @@ def test_a_signature_goes_only_to_a_model_on_this_machine(tmp_path, monkeypatch)
                         assist.OllamaTranscriber(TRANSCRIPTION_MODEL),
                         assist.OllamaTranscriber(TRANSCRIPTION_MODEL, host="http://10.0.0.5:11434"),
                         enrich.ModelProvider("ollama", OllamaVision("m", host="gpu.example:11434")),
+                        assist.OllamaTranscriber(TRANSCRIPTION_MODEL,
+                                                 host="127.a.8.8.8.8.nip.io:11434"),
                         enrich.ModelProvider("anthropic", AnthropicVision("claude", object())),
                         enrich.ModelProvider("local", LocalModel()),
                         FakeModel()):
         assist.transcribe(run, transcriber)
-    assert asked == [True, True, False, False, False, False, False]
+    assert asked == [True, True, False, False, False, False, False, False]
 
 
 # -- a reading that holds math (#346) ---------------------------------------------------------

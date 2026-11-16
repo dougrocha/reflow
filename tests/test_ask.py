@@ -88,7 +88,7 @@ def test_the_structured_reply_must_name_an_offered_id():
 
 def test_the_ollama_request_carries_the_image_the_schema_and_a_fixed_seed(monkeypatch):
     fake = FakeHttp(chat('{"pick": "a"}'))
-    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
     monkeypatch.setenv("OLLAMA_HOST", "box:9999")
     reply = ask.OllamaChoiceProvider("m").choose(QUESTION, b"PNG", BOX)
     assert reply.text == "a" and reply.confidence is None
@@ -100,13 +100,13 @@ def test_the_ollama_request_carries_the_image_the_schema_and_a_fixed_seed(monkey
 
 
 def test_an_ollama_reply_may_wrap_the_object_in_a_code_fence(monkeypatch):
-    monkeypatch.setattr("urllib.request.urlopen", FakeHttp(chat('```json\n{"pick": "b"}\n```')))
+    monkeypatch.setattr("reflow.analyze.vision.send", FakeHttp(chat('```json\n{"pick": "b"}\n```')))
     assert ask.OllamaChoiceProvider("m").choose(QUESTION, b"png", BOX).text == "b"
 
 
 def test_ollama_replies_outside_the_enum_are_failed_questions(monkeypatch):
     for content in ('{"pick": "c"}', "free text", '{"other": 1}', ""):
-        monkeypatch.setattr("urllib.request.urlopen", FakeHttp(chat(content)))
+        monkeypatch.setattr("reflow.analyze.vision.send", FakeHttp(chat(content)))
         with pytest.raises(ProviderError):
             ask.OllamaChoiceProvider("m").choose(QUESTION, b"png", BOX)
 
@@ -114,21 +114,21 @@ def test_ollama_replies_outside_the_enum_are_failed_questions(monkeypatch):
 def test_ollama_down_or_model_missing_is_unavailable_and_a_timeout_is_one_failed_question(
         monkeypatch):
     refused = FakeHttp(error=urllib.error.URLError(ConnectionRefusedError()))
-    monkeypatch.setattr("urllib.request.urlopen", refused)
+    monkeypatch.setattr("reflow.analyze.vision.send", refused)
     with pytest.raises(ProviderUnavailable, match="ollama serve"):
         ask.OllamaChoiceProvider("m").choose(QUESTION, b"png", BOX)
     missing = urllib.error.HTTPError("u", 404, "nf", {}, io.BytesIO(b'{"error":"model \'m\' not found"}'))
-    monkeypatch.setattr("urllib.request.urlopen", FakeHttp(error=missing))
+    monkeypatch.setattr("reflow.analyze.vision.send", FakeHttp(error=missing))
     with pytest.raises(ProviderUnavailable, match="ollama pull m"):
         ask.OllamaChoiceProvider("m").choose(QUESTION, b"png", BOX)
-    monkeypatch.setattr("urllib.request.urlopen", FakeHttp(error=TimeoutError()))
+    monkeypatch.setattr("reflow.analyze.vision.send", FakeHttp(error=TimeoutError()))
     with pytest.raises(ProviderError):
         ask.OllamaChoiceProvider("m").choose(QUESTION, b"png", BOX)
 
 
 def test_a_decision_model_is_asked_one_choice_question_on_the_systemone_endpoint(monkeypatch):
     fake = FakeHttp(decision("a"))
-    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
     monkeypatch.delenv("OLLAMA_HOST", raising=False)
     reply = ask.OllamaChoiceProvider("clef-flash:9b").choose(QUESTION, b"PNG", BOX)
     sent = json.loads(fake.requests[0].data)
@@ -146,7 +146,7 @@ def test_a_decision_model_is_asked_one_choice_question_on_the_systemone_endpoint
 def test_a_chat_model_keeps_the_chat_endpoint_with_thinking_off_and_reports_its_usage(monkeypatch):
     fake = FakeHttp(chat('{"pick": "none"}', eval_count=4, prompt_eval_count=90, eval_duration=7,
                          model="x"))
-    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
     reply = ask.OllamaChoiceProvider("qwen3-vl:8b").choose(QUESTION, b"PNG", BOX)
     assert reply.text == "none" and reply.confidence is None
     assert json.loads(fake.requests[0].data)["think"] is False
@@ -166,7 +166,7 @@ def test_a_thinking_only_tag_gets_an_empty_think_turn_so_it_answers(monkeypatch)
     for model, roles in (("qwen3-vl:8b", ["system", "user", "assistant"]),
                          ("gemma4:12b", ["system", "user"])):
         fake = FakeHttp(chat('{"pick": "a"}'))
-        monkeypatch.setattr("urllib.request.urlopen", fake)
+        monkeypatch.setattr("reflow.analyze.vision.send", fake)
         ask.OllamaChoiceProvider(model).choose(QUESTION, b"PNG", BOX)
         assert [m["role"] for m in json.loads(fake.requests[0].data)["messages"]] == roles
 
@@ -175,7 +175,7 @@ def test_bad_decision_replies_are_failed_questions(monkeypatch):
     bad = [decision("c"), decision("a", key="other"), {"answers": {}}, [],
            {"answers": {vision.DECISION_QUESTION: {"type": "score", "score": 1}}}]
     for reply in bad:
-        monkeypatch.setattr("urllib.request.urlopen", FakeHttp(reply))
+        monkeypatch.setattr("reflow.analyze.vision.send", FakeHttp(reply))
         with pytest.raises(ProviderError):
             ask.OllamaChoiceProvider("d1:3b").choose(QUESTION, b"png", BOX)
 
@@ -183,7 +183,7 @@ def test_bad_decision_replies_are_failed_questions(monkeypatch):
 def test_a_missing_confidence_is_none(monkeypatch):
     reply = decision("none")
     del reply["answers"][vision.DECISION_QUESTION]["confidence"]
-    monkeypatch.setattr("urllib.request.urlopen", FakeHttp(reply))
+    monkeypatch.setattr("reflow.analyze.vision.send", FakeHttp(reply))
     answer = ask.OllamaChoiceProvider("d1:3b").choose(QUESTION, b"png", BOX)
     assert (answer.text, answer.confidence) == ("none", None)
 

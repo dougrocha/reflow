@@ -16,6 +16,6 @@
     {"unread_figures": 2},
     {"xfail_without_ocr": "Without an OCR runner, the kept layer is not graded.", "signature_items": 2, "why": "The Secretary signature is no longer masked by the kept layer's 'UtaScore 40' (#147)."},
     {"xfail": "The page keeps the file's own OCR layer (#82, #147): no 'Signed by:', and no Secretary signature.", "figure_order": ["Signed by:", "<figure kind=signature>", "President", "ATTEST:", "<figure kind=signature>"]},
-    {"xfail": "#345: the page prints no name, only 'President' and 'Secretary', so a name comes only from a model reading (--assist local), which the page checks do not run. qwen3-vl:8b's 'Angela Elliott' is drafted under its crop; its 'Sara Dieinger' is not sure enough (0.75) and is left out.", "contains": ["Dieringer", "Elliott"], "why": "A signature reads as 'Signature', with the name if it is legible (research/transcription-2026-11/truth/budget-p4.hand.txt)."}
+    {"xfail": "#345: the page prints no name, only 'President' and 'Secretary'. A model's reading (--assist local) is taken only when it matches a printed name, never on its certainty alone, so no name is drafted here, with or without a model.", "contains": ["Dieringer", "Elliott"], "why": "A signature reads as 'Signature', with the name if it is legible (research/transcription-2026-11/truth/budget-p4.hand.txt)."}
   ]
 }

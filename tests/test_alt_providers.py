@@ -43,7 +43,7 @@ class FakeHttp:
     def __init__(self, reply):
         self.reply, self.requests = reply, []
 
-    def __call__(self, request, timeout=None):
+    def __call__(self, request, timeout=None, loopback=False):
         self.requests.append(json.loads(request.data))
         return io.BytesIO(json.dumps(self.reply).encode())
 
@@ -63,7 +63,7 @@ def test_the_alt_text_and_transcription_providers_are_built_independently(monkey
 
     fake = FakeHttp({"message": {"content": json.dumps(ANSWER)}})
     monkeypatch.setattr(pipeline, "make_provider", make)
-    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
     monkeypatch.setattr(Options, "uses_model", property(lambda self: False))   # no torch here
     out = tmp_path / "out"
     convert_module.convert(photo_pdf(tmp_path / "p.pdf"), out, assist="local",
@@ -78,7 +78,7 @@ def test_the_alt_text_and_transcription_providers_are_built_independently(monkey
 @pytest.mark.parametrize("command", ["convert", "convert-many"])
 def test_alt_text_model_reaches_the_ollama_request(monkeypatch, tmp_path, command):
     fake = FakeHttp({"message": {"content": json.dumps(ANSWER)}})
-    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
     pdf = photo_pdf(tmp_path / "p.pdf")
     out = tmp_path / "out"
     args = [command, str(pdf), *(["-o", str(out)] if command == "convert" else [str(out)])]
@@ -100,7 +100,7 @@ def test_alt_text_model_reaches_the_ollama_request(monkeypatch, tmp_path, comman
 def test_a_figure_records_the_hash_of_its_crop_when_the_crop_is_made(monkeypatch, tmp_path):
     from reflow.analyze.anchors import crop_sha
     from reflow.names import FIGURES_DIR
-    monkeypatch.setattr("urllib.request.urlopen",
+    monkeypatch.setattr("reflow.analyze.vision.send",
                         FakeHttp({"message": {"content": json.dumps(ANSWER)}}))
     out = tmp_path / "out"
     convert_module.convert(photo_pdf(tmp_path / "p.pdf"), out, alt_text="ollama",

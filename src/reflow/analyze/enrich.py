@@ -30,7 +30,7 @@ from typing import Protocol
 
 from reflow import geometry
 from reflow.analyze.anchors import crop_sha
-from reflow.analyze.assist import Signer, Transcription, name_with, transcribe_with
+from reflow.analyze.assist import Transcription, name_with, transcribe_with
 from reflow.analyze.local_model import LocalModel
 from reflow.analyze.vision import (
     AnthropicVision,
@@ -289,8 +289,8 @@ class ModelProvider:
     def transcribe(self, image: bytes, media_type: str, told: str = "") -> Transcription:
         return transcribe_with(self.client, image, media_type, told=told)
 
-    def read_signature(self, image: bytes, media_type: str) -> Signer:
-        """A signature's name; assist.names_signatures sends one only to a local Ollama client."""
+    def read_signature(self, image: bytes, media_type: str) -> str:
+        """A signature's reading; assist.name_with asks only an Ollama on this machine."""
         return name_with(self.client, image, media_type)
 
     def close(self) -> None:

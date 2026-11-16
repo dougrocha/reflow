@@ -276,12 +276,12 @@ def sent_to_ollama(monkeypatch, model: str, page_input: PageInput, **kw) -> tupl
     """What `OllamaReader.read` sends to a fake Ollama server, and the Reading it makes."""
     requests = []
 
-    def urlopen(request, timeout=None):
+    def urlopen(request, timeout=None, loopback=False):
         requests.append(json.loads(request.data))
         return io.BytesIO(json.dumps({"message": {"content": "<p>x</p>"}, "prompt_eval_count": 5,
                                       "eval_count": 3}).encode())
 
-    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr("reflow.analyze.vision.send", urlopen)
     reading = direct.OllamaReader(model, **kw).read(page_input)
     return requests[0], reading
 
