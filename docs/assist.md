@@ -804,20 +804,50 @@ reader, checks and cache (`src/reflow/analyze/reread.py`).
 - **Which lines.** A line is the words of one Tesseract line in one node, so a table row is read
   cell by cell. It is read when OCR graded one of its words doubtful, read a letter as a digit
   ("w1th"), or left out a word on its row: one it could not read, or writing over the print
-  ("ap ted" under a handwritten "HB 40"). A line OCR was sure of is never sent. Nor is a caption
-  or a figure's text, which show no "AI-drafted" label.
+  ("ap ted" under a handwritten "HB 40"). A line OCR was sure of is never sent. Nor is a
+  caption, which shows no "AI-drafted" label. A figure's text is sent only for the labels the
+  figure lists under "Text in the figure", which carry the label there (`render/html.py`).
 - **Its crop** is the line, with the words OCR left out of it, on white: no other line's ink.
-  Writing that an unread crop holds is read with that crop, not with the line.
-- **A reading must keep what OCR read with confidence**: the letters and digits of every such
-  word, in order, case and spacing apart. "HOWTO" may become "HOW TO" and "13614" may become
-  "136.14", but a number OCR was sure of can't change. A reading that fails this, or the crop
-  checks above, is read once more, told so, and then OCR's reading stays.
+  Writing that an unread crop holds is read with that crop, and stays out of the line's crop
+  but where it crosses the line's row.
+- **A reading must agree with OCR's line, word by word** (`reread.agrees`). The line is a list
+  of tokens in order: each word OCR read with confidence (sure), each it doubted (graded doubtful,
+  or a letter read as a digit), and each stretch of ink it left out in the crop. The reading's
+  words are aligned to the tokens in order, spaces apart, and nothing is added or dropped
+  between them:
+  - **A sure word comes back the same**, but for case, a quote's shape, a table's rule (`|`) and
+    invisible marks. It is never split ("recom mendation"), and may run on into a sure
+    neighbour ("LI N E" as "LINE"), never at a digit. A sure number's one allowed change
+    is a decimal point before its last two digits, which OCR drops from an amount ("13614" as
+    "136.14"); its sign, currency and other marks stay. "136.14" is never "13.614" or
+    "-€136.14", and "1/23/2024" is never "12/3/2024".
+  - **A doubtful word changes only as OCR misreads one**: a glyph for a glyph, one of a few
+    two-for-one confusions ("rn" for "m", "cl" for "d") and at most one letter added or
+    dropped, up to one edit in three of its letters. "8USINES3" may be "BUSINESS" and "deniecl"
+    "denied", never "approved". A line with no sure word is bounded the same way, word by word.
+  - **Ink left out may be filled** where it lies: in the first gap between OCR's words that it
+    overlaps. It holds no more letters than its width in that gap holds at the line's letter
+    width, and one more. Only there may a reading hold words OCR did not read ("on HB 40
+    have"). Ink within two letters of a word reaches it, as print lost under writing does, and
+    only then may a sure word run on into it ("ap" and "ted" either side of writing, as
+    "appointed").
+  - **A sure word never runs on into a doubtful one**, so a doubtful word can't lend letters to
+    it: "SMITH Jr" is never "Smithson Jr".
+  - A reading laid out as a Markdown table, or with a formula in it, is rejected: the line is
+    printed text. A plain word the prompt's LaTeX set as a formula ("$2$") is that word, and the
+    `|` a model draws around cells are dropped.
+
+  A reading that fails this, or the crop checks above, is read once more, told so, and then
+  OCR's reading stays. The model's reading is untrusted, so the rule holds when it is wrong: a
+  confident word or number OCR read is never changed, and a doubtful one only as far as OCR's
+  own misreadings go.
 - **A reading that passes replaces OCR's words of that line**, and its node is labelled
   "AI-drafted, not reviewed" (a cell's table carries the label). Its `ai-drafted` fact lists,
   per line, the crop's box (in review.json), what OCR read and what the model read.
 - **A struck word OCR could not read** ("a [] statutory", on a tracked-change page) is read
   from its own crop and goes between its brackets, struck: "a [or] statutory". The model reads
-  the strike as a bar through a letter ("θr"), so a barred letter is read as its own.
+  the strike through an "o" as "θ" ("θr"), so a struck word's "θ" is read as "o". Other letters
+  stay as read ("ø", "ł").
 
 ## Form repair reads what OCR left unread, for review
 
