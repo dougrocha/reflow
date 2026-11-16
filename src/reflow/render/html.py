@@ -725,7 +725,8 @@ class NodeRenderer:
             # Writing no text transcribes: reflow's note, which Find skips; never OCR's guess.
             # A model's reading that passed its checks follows the crop instead (analyze.assist).
             unread = f""" class="unread" {attribute('data-kind', node.attrs.get('kind'))}"""
-            if node.attrs.get("reading") != "drafted":
+            # A signature reads as "Signature": there is no text it leaves out.
+            if node.attrs.get("reading") != "drafted" and node.attrs.get("kind") != "signature":
                 img += unread_note(node)
         desc = node.attrs.get("description")
         # A model's description is not page text: Find skips it (data-generated).

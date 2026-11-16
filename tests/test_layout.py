@@ -1853,9 +1853,9 @@ def _role(bbox, text, conf=90):
 PRESIDENT = (320.0, 252.0, 380.0, 264.0)   # 12 pt under PEN_BOX
 
 
-@pytest.mark.parametrize("conf, alt", [(90, "Signature above “President”, not transcribed."),
-                                       (78, "Signature, not transcribed.")])
-def test_a_signature_is_a_crop_with_a_warning_and_no_alt_to_write(conf, alt):
+@pytest.mark.parametrize("conf, alt, signs", [(90, "Signature above “President”.", "President"),
+                                              (78, "Signature.", None)])
+def test_a_signature_is_a_crop_with_a_warning_and_no_alt_to_write(conf, alt, signs):
     from reflow.analyze.review import queue
     from reflow.extract.scan import InkRegion
     from reflow.model import Document, PageInfo
@@ -1864,6 +1864,7 @@ def test_a_signature_is_a_crop_with_a_warning_and_no_alt_to_write(conf, alt):
     nodes = analyze([page])
     [figure] = [n for n in nodes if n.role == Role.FIGURE]
     assert figure.attrs["kind"] == "signature" and figure.attrs["alt"] == alt
+    assert figure.attrs.get("signs") == signs   # the printed line a name read by a model may match
     assert figure.attrs["unread"] is True and figure.attrs["handwritten"] is True
     assert "needs" not in figure.attrs
     doc = Document(Node(Role.DOC, children=nodes), [PageInfo(1, 612, 792)], {"lang": "en"})
