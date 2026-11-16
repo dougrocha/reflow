@@ -747,16 +747,21 @@ A signature is not text to transcribe, so it reads as "Signature." (or "Signatur
 in every conversion. Under `--assist local`, each signature crop goes to the model on this
 machine alone, asked for the name it spells or `[illegible]` (`assist.SIGNATURE_PROMPT`, a
 plain-text answer). A name is never guessed: it is drafted under the crop, like any reading, only
-when the printed line the signature signs has it (`assist.signer`):
+when the printed line the signature signs has it in a name field (`assist.signer`):
 
+- the line has a name field ("Name:", "Print Name", "Name of Applicant:", "By:";
+  `assist.NAME_FIELD`), and the name is the first run of capitalized words after it, ended by
+  any other mark ("/", ","), a word in lower case, or a role word. Printed words with no field
+  could as well be a role ("Managing Attorney", "Human Resources"), so they name no one;
 - the reading is two to four words of letters, never `[illegible]`, OCR-like fragments or a
   non-answer ("Unknown", "No signature", "Not legible", "Cannot read" and the like);
-- each word is a different word of the printed line: a word like it (`difflib` ratio 0.8),
-  spelled as printed, or an initial, its first letter. One word at least is more than an
-  initial, so a first name alone ("John" under "John Smith") is no name;
+- it is that printed name word for word, in order: each word like its printed word (`difflib`
+  ratio 0.8), spelled as printed, or an initial, its first letter. One word at least is more
+  than an initial, so a first name alone ("John" for "John Smith") is no name, and a name is
+  never pieced from two ("John Doe" from "John Smith/Jane Doe");
 - no word is a role or a form's own word ("President", "Secretary", "Date", "Signature",
-  "Print Name", "Applicant", "Witness", "Title", "Owner", "Name" and the like:
-  `assist.NOT_NAMES`), on either side.
+  "Applicant", "Witness", "Title", "Owner", "Chief Executive" and the like:
+  `assist.NOT_NAMES`).
 
 Anything else keeps "Signature" alone, and the crop's `why` records the rejected reading. The
 model's certainty is not used. On real crops shifted slightly (an 8 pt pad), qwen3-vl:8b gave

@@ -267,6 +267,9 @@ NOT_NAMES = frozenset("""
     committee council district county city state department company corporation inc llc
     please below above line full legal first last middle initial initials
 """.split())
+# A printed name field: "Name:", "Print Name", "Name of Applicant:", "By:". Only the name after
+# one is a person's name; printed words alone may as well be a role ("Managing Attorney").
+NAME_FIELD = re.compile(r"\b(?:name|by)\b[^:\n]{0,30}:|\bname\b", re.IGNORECASE)
 # A model's way of saying it read no name; never taken as one, whatever the line prints.
 NON_ANSWER = re.compile(r"illegible|unknown|unreadable|unclear|not\s+legible|can(?:no|')t\s+read|"
                         r"can\s+not\s+read|no\s+signature|no\s+name|\bnone\b|\bn/?a\b|blank",
@@ -276,8 +279,9 @@ NON_ANSWER = re.compile(r"illegible|unknown|unreadable|unclear|not\s+legible|can
 def signer(reading: str, printed: str | None = None) -> str | None:
     """The signer's name a model's `reading` of a signature gives, or None, which keeps
     "Signature" alone. A name is never guessed: it is taken only when `printed`, the line the
-    signature signs (figures.SignatureMatch.role), prints it: one whole printed name
-    (`printed_names`), word for word in order (`_as_printed`), never pieced from two. Two words
+    signature signs (figures.SignatureMatch.role), prints it in a name field: the one whole
+    printed name after the field (`printed_name`), word for word in order (`_as_printed`), never
+    pieced from two. Two words
     at least, one more than an initial (never a first name alone), no word of NOT_NAMES, and
     never a non-answer (NON_ANSWER).
 
@@ -289,22 +293,22 @@ def signer(reading: str, printed: str | None = None) -> str | None:
             or not all(NAME_WORD.fullmatch(w) for w in words)
             or all(len(w.strip(".'’-")) < 2 for w in words)):   # initials alone ("J. S.")
         return None
-    for name in printed_names(printed or ""):
-        if len(name) == len(words) and (spelled := _as_printed(words, name)):
-            return spelled
-    return None
+    name = printed_name(printed or "")
+    return _as_printed(words, name) if len(name) == len(words) else None
 
 
-def printed_names(printed: str) -> list[list[str]]:
-    """The names a printed line may hold: each run of capitalized words of letters, ended by any
-    other mark ("/", ",", a digit), a word in lower case, or a word of NOT_NAMES."""
-    names: list[list[str]] = [[]]
-    for token in re.findall(r"[^\W\d_]+|[^\s.'’-]", printed):
+def printed_name(printed: str) -> list[str]:
+    """The name a printed line gives in a name field (NAME_FIELD), word by word: the first run of
+    capitalized words of letters after it, ended by any other mark ("/", ",", a digit), a word
+    in lower case, or a word of NOT_NAMES. Empty without a field."""
+    field = NAME_FIELD.search(printed)
+    name: list[str] = []
+    for token in re.findall(r"[^\W\d_]+|[^\s.'’-]", printed[field.end():] if field else ""):
         if token[0].isalpha() and token[0].isupper() and token.casefold() not in NOT_NAMES:
-            names[-1].append(token)
-        elif names[-1]:
-            names.append([])
-    return [n for n in names if n]
+            name.append(token)
+        elif name:
+            break
+    return name
 
 
 def _as_printed(words: list[str], name: list[str]) -> str | None:
