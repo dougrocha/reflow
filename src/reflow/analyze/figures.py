@@ -161,7 +161,10 @@ class FigureCandidate:
 
 # A pen region is a signature when it is no larger than SIGNATURE_MAX (w, h) and a short printed
 # line (at most SIGNATURE_WORDS) or a ruling lies in its lower third or within SIGNATURE_GAP under
-# it, overlapping it across by SIGNATURE_OVERLAP of the narrower width. Budget p5's scan finds
+# it, overlapping it across by SIGNATURE_OVERLAP of the narrower width. A region's box is rounded
+# out to scan tiles, so its lower third starts up to SIGNATURE_REACH higher; and a signature may
+# hang below its line (a stroke's tail): a line the region crosses is on it (budget p4's Secretary
+# signature, whose line crosses it at 0.64 of its height, 19 pt above its foot). Budget p5's scan finds
 # only the right part of the affidavit signature: it overlaps "For the Golden Transcript" by 0.49.
 # A region with print beside it on its row (see signature_label) is writing within print instead.
 # A signature line is one thin rule (SIGNATURE_RULE thick at most) under half the page wide: a
@@ -218,16 +221,16 @@ def signature_label(region: BBox, lines: Sequence[Line], rulings: Sequence[BBox]
     if any(on_row(l.bbox) for l in lines if printed(l)):
         return None
 
-    def gap(box: BBox) -> float | None:
+    def gap(box: BBox, crossed: bool = False) -> float | None:
         across = min(x1, box[2]) - max(x0, box[0])
-        if (lower_third <= box[1] <= bottom + SIGNATURE_GAP
+        if (lower_third - SIGNATURE_REACH <= box[1] <= bottom + SIGNATURE_GAP
                 and across >= SIGNATURE_OVERLAP * min(x1 - x0, box[2] - box[0])):
-            return abs(box[1] - bottom)
+            return max(0.0, box[1] - bottom) if crossed else abs(box[1] - bottom)
         return None
 
     signature_lines = [r for r in rulings
                        if r[3] - r[1] <= SIGNATURE_RULE and r[2] - r[0] < page_width / 2]
-    if min((g for r in signature_lines if (g := gap(r)) is not None), default=0.0) > SIGNATURE_REACH:
+    if min((g for r in signature_lines if (g := gap(r, crossed=True)) is not None), default=0.0) > SIGNATURE_REACH:
         return None
     near = sorted((g, i) for i, l in enumerate(lines)
                   if l.ocr and printed(l) and len(l.text.split()) <= SIGNATURE_WORDS

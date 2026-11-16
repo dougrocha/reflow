@@ -11,9 +11,9 @@
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "alt_has": ["^Signature, not transcribed\\.$"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_has": ["unread-signature"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_lacks": ["alt-missing", "unread-handwriting", "handwriting-like-ink"]},
-    {"xfail": "The Secretary signature, found since #147 grades the kept layer, is two pen regions a tile apart: the right one is a signature, the left one writing OCR could not read.", "review_lacks": ["unread-text"]},
+    {"review_lacks": ["unread-text"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "figure_order": ["DEER CREEK VILLAS METROPOLITAN DISTRICT", "<figure kind=signature>", "President", "Signature Page to 2025 Budget Resolution"]},
-    {"xfail": "The Secretary signature, found since #147 grades the kept layer, is two pen regions a tile apart, so the page has three unread figures.", "unread_figures": 2},
+    {"unread_figures": 2},
     {"xfail_without_ocr": "Without an OCR runner, the kept layer is not graded.", "signature_items": 2, "why": "The Secretary signature is no longer masked by the kept layer's 'UtaScore 40' (#147)."},
     {"xfail": "The page keeps the file's own OCR layer (#82, #147): no 'Signed by:', and no Secretary signature.", "figure_order": ["Signed by:", "<figure kind=signature>", "President", "ATTEST:", "<figure kind=signature>"]},
     {"xfail": "#291: a signature is 'Signature, not transcribed.', with no name.", "alt_has": ["^Signature.*Dieringer", "^Signature.*Elliott"], "why": "#291: a signature reads as 'Signature', with the name if it is legible (research/transcription-2026-11/truth/budget-p4.hand.txt)."}
