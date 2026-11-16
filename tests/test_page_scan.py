@@ -325,10 +325,22 @@ def test_a_small_omitted_word_between_read_words_is_no_pen():
     assert words.omitted == (small,)
 
 
-@pytest.mark.parametrize("gap, regions", [(30, 2), (4, 1)])
-def test_omitted_word_clusters_apart_are_two_regions_and_close_ones_one(gap, regions):
+# Words of one piece of writing sit up to a line's height apart (#257): chem-math p1's first answer.
+@pytest.mark.parametrize("gap, regions", [(60, 2), (30, 1), (4, 1)])
+def test_omitted_word_clusters_a_line_height_apart_are_two_regions_and_nearer_ones_one(gap, regions):
     first = graded((100, 300, 200, 340), "Ixq", Grade.UNREAD)
     second = graded((200 + gap, 300, 300 + gap, 340), "qwz", Grade.UNREAD)
+    image = page()
+    scrawl(image, first.bbox)
+    scrawl(image, second.bbox)
+    result = scan_image(image, [], PageWords("graded", (first, second), 12.0), [PAGE], [])
+    assert len(result.pen) == regions
+
+
+@pytest.mark.parametrize("left, regions", [(100, 1), (160, 2)])
+def test_touching_lines_of_writing_are_one_region_when_they_start_at_one_margin(left, regions):
+    first = graded((100, 300, 200, 340), "Ixq", Grade.UNREAD)
+    second = graded((left, 348, left + 100, 388), "qwz", Grade.UNREAD)
     image = page()
     scrawl(image, first.bbox)
     scrawl(image, second.bbox)
