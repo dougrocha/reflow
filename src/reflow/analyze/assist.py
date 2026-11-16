@@ -253,7 +253,8 @@ NAME_WORD = re.compile(r"[^\W\d_]{2,}(?:[-'’.][^\W\d_]*)*|[^\W\d_a-z]\.?")
 # case-folding: one letter in eight misread ("Dieinger" for "Dieringer" is 0.94).
 NAME_MATCH = 0.8
 # Words printed on or under a signature line that name no one: a role, a form's own words, a
-# title. A reading or printed word that is one of them is never part of a name.
+# title. A reading word that is one of them is never part of a name, and on the printed line one
+# ends a name, like a comma does.
 NOT_NAMES = frozenset("""
     president vice secretary treasurer chair chairman chairwoman chairperson director manager
     officer member clerk notary public speaker house senate governor lieutenant mayor senator
@@ -261,7 +262,10 @@ NOT_NAMES = frozenset("""
     applicant applicants owner owners tenant landlord buyer seller borrower lender guarantor
     employer employee parent guardian spouse signer signatory signature signatures signed sign
     print printed type typed name names title date dated here seal by of the and or for to
-    mr mrs ms dr miss sir madam
+    mr mrs ms dr miss sir madam chief executive financial operating general assistant deputy
+    partner principal trustee administrator superintendent supervisor coordinator board
+    committee council district county city state department company corporation inc llc
+    please below above line full legal first last middle initial initials
 """.split())
 # A model's way of saying it read no name; never taken as one, whatever the line prints.
 NON_ANSWER = re.compile(r"illegible|unknown|unreadable|unclear|not\s+legible|can(?:no|')t\s+read|"
@@ -272,10 +276,10 @@ NON_ANSWER = re.compile(r"illegible|unknown|unreadable|unclear|not\s+legible|can
 def signer(reading: str, printed: str | None = None) -> str | None:
     """The signer's name a model's `reading` of a signature gives, or None, which keeps
     "Signature" alone. A name is never guessed: it is taken only when `printed`, the line the
-    signature signs (figures.SignatureMatch.role), prints it. Each word of the reading must be
-    a different printed word: a word of two letters or more like it (NAME_MATCH), then spelled
-    as printed, or an initial, its first letter. Two such words at least (never a first name
-    alone), no word of NOT_NAMES on either side, and never a non-answer (NON_ANSWER).
+    signature signs (figures.SignatureMatch.role), prints it: one whole printed name
+    (`printed_names`), word for word in order (`_as_printed`), never pieced from two. Two words
+    at least, one more than an initial (never a first name alone), no word of NOT_NAMES, and
+    never a non-answer (NON_ANSWER).
 
     A model's certainty does not stand in for print: qwen3-vl:8b drafted another signer's
     hand-lettered "King" at 0.907, and "Sara Dienger" for Dieringer at 0.82, while right names
@@ -285,24 +289,41 @@ def signer(reading: str, printed: str | None = None) -> str | None:
             or not all(NAME_WORD.fullmatch(w) for w in words)
             or all(len(w.strip(".'’-")) < 2 for w in words)):   # initials alone ("J. S.")
         return None
-    left = [p for p in re.findall(r"[^\W\d_]+", printed or "") if p.casefold() not in NOT_NAMES]
-    named: dict[int, str] = {}
-    # Words first, then initials, so an initial never takes the printed word a word needs.
-    for i in sorted(range(len(words)), key=lambda i: len(words[i].strip(".'’-")) < 2):
-        bare = words[i].casefold().strip(".'’-")
+    for name in printed_names(printed or ""):
+        if len(name) == len(words) and (spelled := _as_printed(words, name)):
+            return spelled
+    return None
+
+
+def printed_names(printed: str) -> list[list[str]]:
+    """The names a printed line may hold: each run of capitalized words of letters, ended by any
+    other mark ("/", ",", a digit), a word in lower case, or a word of NOT_NAMES."""
+    names: list[list[str]] = [[]]
+    for token in re.findall(r"[^\W\d_]+|[^\s.'’-]", printed):
+        if token[0].isalpha() and token[0].isupper() and token.casefold() not in NOT_NAMES:
+            names[-1].append(token)
+        elif names[-1]:
+            names.append([])
+    return [n for n in names if n]
+
+
+def _as_printed(words: list[str], name: list[str]) -> str | None:
+    """`words` read as the printed `name`, word for word in order: a word like its printed word
+    (NAME_MATCH), spelled as printed, or an initial, its first letter. None when one is not."""
+    out = []
+    for word, printed in zip(words, name, strict=True):
+        bare = word.casefold().strip(".'’-")
         if bare in NOT_NAMES:
             return None
         if len(bare) < 2:
-            match = next((p for p in left if p.casefold().startswith(bare)), None)
+            if not printed.casefold().startswith(bare):
+                return None
+            out.append(word)
+        elif SequenceMatcher(None, bare, printed.casefold()).ratio() >= NAME_MATCH:
+            out.append(printed)
         else:
-            ratio, match = max(((SequenceMatcher(None, bare, p.casefold()).ratio(), p)
-                                for p in left), default=(0.0, None))
-            match = match if ratio >= NAME_MATCH else None
-        if match is None:
             return None
-        left.remove(match)
-        named[i] = words[i] if len(bare) < 2 else match
-    return " ".join(named[i] for i in range(len(words)))
+    return " ".join(out)
 
 
 def name_with(client: OllamaVision, image: bytes, media_type: str) -> str:
