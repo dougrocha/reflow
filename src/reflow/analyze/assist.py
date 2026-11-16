@@ -10,6 +10,9 @@ Every reading is checked against its crop before it is shown (`check`): nothing 
 rejected region is read once more, told what failed (`read`), and then left as it was. An
 unread crop says what came of it in `reading` (DRAFTED, REJECTED, UNAVAILABLE), which its
 note shows.
+
+A signature crop is sent only to a model on this machine (a signature is personal data), and
+asked for the signer's name alone (`signer`).
 """
 
 from __future__ import annotations
@@ -19,10 +22,11 @@ import io
 import json
 import re
 from collections.abc import Callable
+from difflib import SequenceMatcher
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import pypdfium2 as pdfium
 from PIL import Image
@@ -96,6 +100,9 @@ class OllamaTranscriber:
         self.client = OllamaVision(model, host=host)
         self.ocr_prompt, self.max_tokens = ocr_prompt, max_tokens
         self.cache_id = f"ollama:{model}" + (":ocr" if ocr_prompt else "")
+
+    def read_signature(self, image: bytes, media_type: str) -> Signer:
+        return name_with(self.client, image, media_type)
 
     def transcribe(self, image: bytes, media_type: str, told: str = "") -> Transcription:
         if not self.ocr_prompt:
@@ -232,6 +239,100 @@ def read(image: bytes, provider: Transcriber, store: ask.Store, writing: bool,
     return last
 
 
+# -- a signature's name -------------------------------------------------------------------------
+
+SIGNATURE_PROMPT = """This image is cropped around a handwritten signature in a document. \
+Write the name the signature spells, exactly as written, or [illegible] if you cannot read it \
+letter by letter. Do not guess a name. Answer with the name only."""
+SIGNATURE_TOKENS = 32
+# A name the model gives alone is taken when its least sure letter token is at least this
+# probable. On the #345 crops (qwen3-vl:8b), the one right name ("Angela Elliott") was 0.87, and
+# the wrong ones at most 0.75 ("Sara Dieinger" for Dieringer, "Brandi Cright" for Creighton).
+SIGNATURE_SURE = 0.8
+# A name is one to NAME_WORDS words, each an initial ("J.") or two letters or more, one of them
+# capitalized: never OCR's letter fragments ("B o frrr r").
+NAME_WORDS = 4
+NAME_WORD = re.compile(r"[^\W\d_]{2,}(?:[-'’.][^\W\d_]*)*|[^\W\d_a-z]\.?")
+# A word of the reading is like a word of the printed line at this SequenceMatcher ratio, after
+# case-folding: one letter in eight misread ("Dieinger" for "Dieringer" is 0.94).
+NAME_MATCH = 0.8
+
+
+@dataclass(frozen=True)
+class Signer:
+    """A model's reading of a signature crop: its answer, and the least probability among the
+    answer's tokens that hold a letter (vision.Reply.confidence)."""
+    text: str
+    sure: float
+
+
+def signer(reading: Signer, printed: str | None = None) -> str | None:
+    """The signer's name a reading gives, or None, which keeps "Signature" alone. A name is one
+    to NAME_WORDS words of letters (NAME_WORD), never [illegible]. It is taken when it matches `printed`, the
+    line the signature signs (figures.SignatureMatch.role): each of its words of three letters or
+    more is like a printed word (NAME_MATCH), and is then spelled as printed. Otherwise it is
+    taken only when the model was sure (SIGNATURE_SURE)."""
+    words = reading.text.split()
+    if (not 1 <= len(words) <= NAME_WORDS or "illegible" in reading.text.casefold()
+            or not all(NAME_WORD.fullmatch(w) for w in words)
+            or not any(w[0].isupper() and sum(c.isalpha() for c in w) >= 2 for w in words)):
+        return None
+    print_words = re.findall(r"[^\W\d_]+", printed or "")
+
+    def printed_as(word: str) -> str | None:
+        ratio, best = max(((SequenceMatcher(None, word.casefold().strip(".'’-"), p.casefold()).ratio(), p)
+                           for p in print_words), default=(0.0, ""))
+        return best if ratio >= NAME_MATCH else None
+
+    long = [w for w in words if sum(c.isalpha() for c in w) >= 3]
+    if long and all(printed_as(w) for w in long):
+        return " ".join(printed_as(w) or w if w in long else w for w in words)
+    return " ".join(words) if reading.sure >= SIGNATURE_SURE else None
+
+
+def name_with(client: OllamaVision, image: bytes, media_type: str) -> Signer:
+    """The reading `client` gives of a signature crop (SIGNATURE_PROMPT), with how sure it was."""
+    reply = client.ask("", SIGNATURE_PROMPT, VisionImage(image, media_type), None,
+                       SIGNATURE_TOKENS, logprobs=True)
+    if reply.truncated:
+        raise Truncated(f"the signature's reading reached the {SIGNATURE_TOKENS}-token limit")
+    return Signer(reply.text.strip(), reply.confidence or 0.0)
+
+
+def names_signatures(provider: object) -> bool:
+    """Whether `provider` may be sent a signature, which is personal data: only a model on this
+    machine, through Ollama, is."""
+    client = getattr(provider, "client", None)
+    return isinstance(client, OllamaVision) and client.local() and isinstance(provider, Namer)
+
+
+@runtime_checkable
+class Namer(Protocol):
+    """A transcriber that reads a signature crop's name (name_with)."""
+    cache_id: str
+
+    def read_signature(self, image: bytes, media_type: str) -> Signer: ...
+
+
+def read_name(image: bytes, provider: Namer, store: ask.Store, call: bool = True
+              ) -> tuple[Signer, str, bool]:
+    """The reading of a signature crop, from the cache or else from `provider`: the reading,
+    its cache key, and whether it came from the cache. ProviderUnavailable when a call is needed
+    and none can be made; ProviderError when the call fails."""
+    digest = hashlib.sha256(image)
+    digest.update(f"\0{provider.cache_id}\0{SIGNATURE_PROMPT}".encode())
+    key = digest.hexdigest()
+    entry = store.get(key)
+    if (entry is not None and isinstance(entry.get("text"), str)
+            and isinstance(entry.get("sure"), (int, float))):
+        return Signer(entry["text"], float(entry["sure"])), key, True
+    if not call:
+        raise ProviderUnavailable("the model could not be asked")
+    reading = provider.read_signature(image, "image/png")
+    store.put(key, "signature", model=provider.cache_id, **asdict(reading))
+    return reading, key, False
+
+
 @dataclass(frozen=True)
 class Region:
     page: int
@@ -239,26 +340,30 @@ class Region:
     reason: str
     handwritten: bool = False
     node: str | None = None   # an unread figure's id: its draft goes right after it
+    signs: str | None = None  # a signature's printed line (its `signs` attr), for `signer`
 
 
 def _handwritten(facts: list[Fact]) -> bool:
     return any(f.data.get("handwritten") is True for f in facts)
 
 
-def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
+def regions(doc: Document, working: Path, signatures: bool = False
+            ) -> list[tuple[Region, bytes]]:
     """Read OCR's text layer first; rasterize only scans, explicit handwriting regions and the
     unread figures, each a target of its own. A page with unread figures sends them, not the
-    page: each reading goes under its crop. A signature is never sent, alone or in its page
-    (#345). A grainy scan, whose page scan looks for no
-    writing, is sent whole. Caller holds the pdfium lock. All returned coordinates use the
-    model's top-left origin."""
+    page: each reading goes under its crop. A signature is a crop of its own with `signatures`
+    (a model on this machine), and never sent otherwise, alone or in its page. A grainy scan,
+    whose page scan looks for no writing, is sent whole. Caller holds the pdfium lock. All
+    returned coordinates use the model's top-left origin."""
     flagged: dict[int, list[Region]] = {}
     unread: dict[int, list[Region]] = {}
     for node in doc.root.walk():
         if node.source == Source.LLM or not node.page or not node.bbox:
             continue
         if node.role == Role.FIGURE and node.attrs.get("kind") == "signature":
-            unread.setdefault(node.page, [])   # a signature is not read as letters (#345)
+            unread.setdefault(node.page, []).extend(
+                [Region(node.page, node.bbox, SIGNATURE, True, node.id, node.attrs.get("signs"))]
+                if signatures else [])
             continue
         if node.role == Role.FIGURE and node.attrs.get("unread"):
             unread.setdefault(node.page, []).append(Region(
@@ -327,6 +432,7 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
 # What came of the model's reading of an unread crop (its `reading` attr); none was asked when
 # it has none. The crop's note says why one that stays is not transcribed (render.html).
 DRAFTED, REJECTED, UNAVAILABLE = "drafted", "rejected", "unavailable"
+SIGNATURE = "signature"   # a Region's reason: a signature crop, asked for its signer's name
 
 
 def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Transcriber,
@@ -342,6 +448,26 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
         unavailable = ""
         for i, (region, image) in enumerate(candidates):
             crop = crops.get(region.node or "")
+            if region.reason == SIGNATURE and crop is not None and isinstance(provider, Namer):
+                try:
+                    reading, key, cached = read_name(image, provider, store, call=not unavailable)
+                    signed = signer(reading, region.signs)
+                    outcome_of = (DRAFTED if signed else REJECTED,
+                                  f"{reading.text!r}, {reading.sure:.2f} sure")
+                except (ProviderError, ProviderUnavailable) as error:
+                    if isinstance(error, ProviderUnavailable):
+                        unavailable = unavailable or str(error)
+                    signed, outcome_of = None, (UNAVAILABLE, unavailable or str(error))
+                crop.attrs["reading"] = outcome_of[0]
+                crop.attrs.setdefault("why", []).append(f"reading: {outcome_of[0]} ({outcome_of[1]})")
+                if signed:
+                    stats["cached" if cached else "drafted"] += 1
+                    _place(doc, region, Transcription(signed, True), key, provider, image)
+                else:
+                    stats["rejected" if outcome_of[0] == REJECTED else "failed"] += 1
+                if on_progress:
+                    on_progress(i + 1, len(candidates))
+                continue
             try:
                 outcome = read(image, provider, store, crop is not None, call=not unavailable)
             except ProviderUnavailable as error:
@@ -415,7 +541,7 @@ def transcribe(run: Run, provider: Transcriber) -> None:
 
     with run.step("assist"):
         with run.workers.pdfium:
-            candidates = regions(run.doc, run.working)
+            candidates = regions(run.doc, run.working, signatures=names_signatures(provider))
         stats = draft(run.doc, candidates, provider, run.stage / ASSIST_CACHE,
                       lambda d, n: run.progress("AI transcription (local)", d, n))
         run.doc.meta["ai_assist"] = {"provider": "local", **stats}

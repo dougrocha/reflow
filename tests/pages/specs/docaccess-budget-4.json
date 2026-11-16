@@ -8,7 +8,7 @@
     {"xfail": "The page keeps the file's own OCR layer (#82: a fresh reading of the replaced layers on naca, chem-math and the permit was worse), which has no 'Signed by:'.", "contains": ["Signed by:"]},
     {"xfail_without_ocr": "Without an OCR runner, the kept layer is not graded.", "no_text": ["UtaScore", "Diwiw", "Sara"], "why": "#82 keeps the file's own OCR layer; its reading of the Secretary signature, 'UtaScore 40', is graded unread and left out (#147)."},
     {"xfail": "reflow does not OCR this page: #82 keeps the file's own OCR layer, which has no word grades.", "review_has": ["ocr-doubtful", "ocr-words-omitted"]},
-    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "alt_has": ["^Signature, not transcribed\\.$"]},
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "alt_has": ["^Signature\\.$"], "why": "A signature reads as 'Signature', never as letter fragments or 'not transcribed' (#345)."},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_has": ["unread-signature"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_lacks": ["alt-missing", "unread-handwriting", "handwriting-like-ink"]},
     {"review_lacks": ["unread-text"]},
@@ -16,6 +16,6 @@
     {"unread_figures": 2},
     {"xfail_without_ocr": "Without an OCR runner, the kept layer is not graded.", "signature_items": 2, "why": "The Secretary signature is no longer masked by the kept layer's 'UtaScore 40' (#147)."},
     {"xfail": "The page keeps the file's own OCR layer (#82, #147): no 'Signed by:', and no Secretary signature.", "figure_order": ["Signed by:", "<figure kind=signature>", "President", "ATTEST:", "<figure kind=signature>"]},
-    {"xfail": "#291: a signature is 'Signature, not transcribed.', with no name.", "alt_has": ["^Signature.*Dieringer", "^Signature.*Elliott"], "why": "#291: a signature reads as 'Signature', with the name if it is legible (research/transcription-2026-11/truth/budget-p4.hand.txt)."}
+    {"xfail": "#345: the page prints no name, only 'President' and 'Secretary', so a name comes only from a model reading (--assist local), which the page checks do not run. qwen3-vl:8b's 'Angela Elliott' is drafted under its crop; its 'Sara Dieinger' is not sure enough (0.75) and is left out.", "contains": ["Dieringer", "Elliott"], "why": "A signature reads as 'Signature', with the name if it is legible (research/transcription-2026-11/truth/budget-p4.hand.txt)."}
   ]
 }

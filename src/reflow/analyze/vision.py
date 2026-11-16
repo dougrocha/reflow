@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import re
 import threading
@@ -96,7 +97,9 @@ class Reply:
     text: str                       # the model's answer: the schema's JSON, or raw text
     truncated: bool = False         # the answer stopped at the token limit
     usage: Usage = Usage()
-    confidence: float | None = None   # a decision model's confidence in its choice
+    # A decision model's confidence in its choice; for a chat asked for logprobs, the least
+    # probability among the answer's tokens that hold a letter or digit.
+    confidence: float | None = None
 
 
 def _count(value: object) -> int:
@@ -146,7 +149,8 @@ class OllamaVision:
         return host in ("localhost", "127.0.0.1", "::1") or host.startswith("127.")
 
     def chat_payload(self, system: str, prompt: str, image: VisionImage, schema: dict | None = None,
-                     max_tokens: int | None = None, num_ctx: int | None = None) -> dict:
+                     max_tokens: int | None = None, num_ctx: int | None = None,
+                     logprobs: bool = False) -> dict:
         """The /api/chat body. `schema` None asks for raw text; an empty `system` sends no system
         turn (an OCR model's own task prompt is the user turn). `num_ctx` raises Ollama's
         context past its 4,096-token default, which cuts a longer prompt without a word."""
@@ -163,6 +167,8 @@ class OllamaVision:
                    "keep_alive": self.keep_alive, "options": options, "messages": messages}
         if schema is not None:
             payload["format"] = schema
+        if logprobs:
+            payload["logprobs"] = True
         return payload
 
     def decision_payload(self, instructions: str, state: str, image: VisionImage,
@@ -203,16 +209,26 @@ class OllamaVision:
             raise ProviderError(f"Ollama sent a reply that is not JSON: {e}") from e
 
     def ask(self, system: str, prompt: str, image: VisionImage, schema: dict | None = None,
-            max_tokens: int | None = None, num_ctx: int | None = None) -> Reply:
-        """A chat model's answer, constrained to `schema` (raw text when it is None)."""
-        data = self.post(self.chat_payload(system, prompt, image, schema, max_tokens, num_ctx))
+            max_tokens: int | None = None, num_ctx: int | None = None,
+            logprobs: bool = False) -> Reply:
+        """A chat model's answer, constrained to `schema` (raw text when it is None). With
+        `logprobs`, its confidence is the least probability of a token with a letter or digit."""
+        data = self.post(self.chat_payload(system, prompt, image, schema, max_tokens, num_ctx,
+                                           logprobs))
         if not isinstance(data, dict):
             raise ProviderError("Ollama's reply is not a JSON object")
         message = data.get("message")
         text = message.get("content", "") if isinstance(message, dict) else ""
         stats = {k: v for k, v in data.items() if k.endswith(("_count", "_duration"))}
         usage = Usage(_count(data.get("prompt_eval_count")), _count(data.get("eval_count")), stats)
-        return Reply(text or "", data.get("done_reason") == "length", usage)
+        confidence = None
+        if logprobs:
+            tokens = data.get("logprobs")
+            tokens = tokens if isinstance(tokens, list) else []
+            confidence = min((math.exp(t["logprob"]) for t in tokens
+                              if isinstance(t, dict) and isinstance(t.get("logprob"), (int, float))
+                              and any(c.isalnum() for c in str(t.get("token", "")))), default=0.0)
+        return Reply(text or "", data.get("done_reason") == "length", usage, confidence)
 
     def choose(self, instructions: str, state: str, image: VisionImage,
                criteria: Mapping[str, str]) -> Reply:

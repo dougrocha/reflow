@@ -1,5 +1,6 @@
 import io
 import json
+import math
 
 import pikepdf
 import pytest
@@ -8,7 +9,8 @@ from typer.testing import CliRunner
 
 from conftest import make_pdf
 from reflow.analyze import assist, enrich
-from reflow.analyze.assist import Region, Transcription, draft, parse_transcription, regions
+from reflow.analyze.assist import (Region, Signer, Transcription, draft, parse_transcription,
+                                   regions)
 from reflow.analyze.enrich import AltResult
 from reflow.analyze.vision import ProviderError, Reply, VisionImage
 from reflow.analyze.review import queue
@@ -593,18 +595,150 @@ def test_with_no_model_asked_the_crop_says_so(tmp_path):
             in (tmp_path / "index.html").read_text())
 
 
-def test_a_page_with_unread_crops_sends_them_not_the_page_and_never_a_signature(tmp_path):
+def test_a_page_with_unread_crops_sends_them_not_the_page_and_a_signature_only_when_asked(tmp_path):
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan+text"])
     doc = ingest(pdf)
     doc.pages[0].facts.append(Fact("scan-noisy", Source.HEURISTIC, ""))
     pen = _unread_figure(1, (100.0, 400.0, 300.0, 460.0), True)
     signature = Node(Role.FIGURE, page=1, bbox=(100.0, 500.0, 300.0, 560.0),
-                     attrs={"unread": True, "kind": "signature", "handwritten": True})
+                     attrs={"unread": True, "kind": "signature", "handwritten": True,
+                            "signs": "Jane Doe"})
     doc.root.children += [pen, signature]
     assert [r for r, _ in regions(doc, pdf)] == [Region(1, pen.bbox, "unread-figure", True, pen.id)]
+    assert [r for r, _ in regions(doc, pdf, signatures=True)] == [
+        Region(1, pen.bbox, "unread-figure", True, pen.id),
+        Region(1, signature.bbox, "signature", True, signature.id, "Jane Doe")]
     # A page whose only crop is a signature is not sent whole either.
     doc.root.children.remove(pen)
     assert regions(doc, pdf) == []
+    assert [r.reason for r, _ in regions(doc, pdf, signatures=True)] == ["signature"]
+
+
+# -- a signature's name (#345) -------------------------------------------------------------------
+
+def test_a_signature_reading_gives_a_name_only_when_it_matches_print_or_the_model_is_sure():
+    sure, unsure = assist.SIGNATURE_SURE, assist.SIGNATURE_SURE - 0.01
+    assert assist.signer(Signer("Angela Elliott", 0.87)) == "Angela Elliott"
+    assert assist.signer(Signer("Angela  Elliott\n", sure)) == "Angela Elliott"
+    # Not sure: "Signature" alone, unless the printed line it signs has the name.
+    assert assist.signer(Signer("Sara Dieinger", unsure)) is None
+    assert assist.signer(Signer("Sara Dieinger", unsure), "Sara Dieringer") == "Sara Dieringer"
+    assert assist.signer(Signer("J. Smith", 0.1), "John Smith, Treasurer") == "J. Smith"
+    # Every word of three letters or more must match: a role is no name.
+    assert assist.signer(Signer("Angela Elliott", unsure), "Secretary") is None
+    assert assist.signer(Signer("Jane Roe", unsure), "Jane Doe") is None
+    assert assist.signer(Signer("Jo", unsure), "Jo Doe") is None   # nothing long enough to match
+    # Never [illegible], letter fragments, or anything but a name, however sure.
+    for answer in ["[illegible]", "illegible", "Sara [illegible]", "", "UtaScore 40", "B o frrr r",
+                   "Signed by: Sara", "A B C D E", "Phil\nKing\nKing\nKing\nKing"]:
+        assert assist.signer(Signer(answer, 1.0), answer) is None, answer
+
+
+class Namer(FakeModel):
+    """A local model that reads signatures: each answer in turn."""
+
+    def __init__(self, *answers):
+        super().__init__()
+        self.answers, self.named = list(answers), []
+
+    def read_signature(self, image, media_type):
+        self.named.append(image)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def signature_page(*signs):
+    crops = [Node(Role.FIGURE, page=1, bbox=(10.0, 20.0 + 100 * i, 200.0, 60.0 + 100 * i),
+                  attrs={"unread": True, "kind": "signature", "handwritten": True,
+                         "alt": "Signature."}) for i, _ in enumerate(signs)]
+    doc = document()
+    doc.root.children[1:1] = crops
+    doc.ensure_unique_ids()
+    return doc, [(Region(1, c.bbox, "signature", True, c.id, s), png(c.id))
+                 for c, s in zip(crops, signs, strict=True)]
+
+
+def test_a_signature_named_by_the_model_has_its_name_drafted_under_it(tmp_path):
+    doc, candidates = signature_page(None, "Secretary")
+    model = Namer(Signer("Angela Elliott", 0.87), Signer("Phil Rina", 0.70))
+    stats = draft(doc, candidates, model, tmp_path / "cache.json")
+    assert stats == {"drafted": 1, "cached": 0, "rejected": 1, "failed": 0}
+    assert model.calls == []           # a signature is asked for its name, never transcribed
+    named, below, unnamed = doc.root.children[1:4]
+    assert below.text == "Angela Elliott" and below.attrs["assist_for"] == named.id
+    assert below.attrs["provenance"] == "ai-drafted" and below.attrs["handwritten"] is True
+    assert [named.attrs["reading"], unnamed.attrs["reading"]] == ["drafted", "rejected"]
+    assert unnamed.attrs["why"][-1] == "reading: rejected ('Phil Rina', 0.70 sure)"
+    assert [n.attrs["alt"] for n in (named, unnamed)] == ["Signature.", "Signature."]
+    assert any(i["id"] == below.id and i["label"] == "AI-drafted, not reviewed" for i in queue(doc))
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    html = (tmp_path / "index.html").read_text()
+    assert "Not transcribed" not in html and html.count('aria-label="Signature."') == 2
+    assert "Handwritten · AI-drafted, not reviewed" in html and "Phil Rina" not in html
+    # A replay names it from the cache, with no call.
+    again, candidates = signature_page(None, "Secretary")
+    replay = Namer()
+    assert draft(again, candidates, replay, tmp_path / "cache.json")["cached"] == 1
+    assert replay.named == [] and again.root.children[2].text == "Angela Elliott"
+
+
+def test_an_unavailable_model_leaves_the_signature_alone(tmp_path):
+    from reflow.analyze.vision import ProviderUnavailable
+    doc, candidates = signature_page(None, None)
+    model = Namer(ProviderUnavailable("Ollama is not reachable"))
+    stats = draft(doc, candidates, model, tmp_path / "cache.json")
+    assert len(model.named) == 1 and stats["failed"] == 2
+    crops = [n for n in doc.root.children if n.role == Role.FIGURE]
+    assert [c.attrs["reading"] for c in crops] == ["unavailable"] * 2
+    assert len(doc.root.children) == 4
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    assert "Not transcribed" not in (tmp_path / "index.html").read_text()
+
+
+def test_a_signature_reads_as_signature_with_no_model(tmp_path):
+    doc, _ = signature_page(None)
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    html = (tmp_path / "index.html").read_text()
+    assert 'aria-label="Signature."' in html and "Not transcribed" not in html
+
+
+def test_ollama_reads_a_signature_with_the_least_sure_letter_token(monkeypatch):
+    fake = FakeOllama({"message": {"content": "Angela Elliott\n"}, "done_reason": "stop",
+                       "logprobs": [{"token": "Ang", "logprob": 0.0},
+                                    {"token": " Elliott", "logprob": math.log(0.776)},
+                                    {"token": "\n", "logprob": math.log(0.1)}]})
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    model = assist.OllamaTranscriber(TRANSCRIPTION_MODEL)
+    reading = model.read_signature(b"png", "image/png")
+    assert reading.text == "Angela Elliott" and reading.sure == pytest.approx(0.776)
+    sent = fake.sent[0]
+    assert sent["messages"][0]["content"] == assist.SIGNATURE_PROMPT and "format" not in sent
+    assert sent["logprobs"] is True and sent["options"]["temperature"] == 0
+
+
+def test_a_signature_goes_only_to_a_model_on_this_machine(tmp_path, monkeypatch):
+    import contextlib
+    from types import SimpleNamespace
+    asked = []
+    monkeypatch.setattr(assist, "regions", lambda doc, working, signatures=False:
+                        asked.append(signatures) or [])
+    run = SimpleNamespace(doc=document(), working=tmp_path / "x.pdf", stage=tmp_path, meta={},
+                          step=lambda name: contextlib.nullcontext(),
+                          workers=SimpleNamespace(pdfium=contextlib.nullcontext()),
+                          progress=lambda *a: None)
+    from reflow.analyze.local_model import LocalModel
+    from reflow.analyze.vision import AnthropicVision, OllamaVision
+    for transcriber in (enrich.make_provider("ollama", model=TRANSCRIPTION_MODEL),  # --assist local
+                        assist.OllamaTranscriber(TRANSCRIPTION_MODEL),
+                        assist.OllamaTranscriber(TRANSCRIPTION_MODEL, host="http://10.0.0.5:11434"),
+                        enrich.ModelProvider("ollama", OllamaVision("m", host="gpu.example:11434")),
+                        enrich.ModelProvider("anthropic", AnthropicVision("claude", object())),
+                        enrich.ModelProvider("local", LocalModel()),
+                        FakeModel()):
+        assist.transcribe(run, transcriber)
+    assert asked == [True, True, False, False, False, False, False]
 
 
 # -- a reading that holds math (#346) ---------------------------------------------------------

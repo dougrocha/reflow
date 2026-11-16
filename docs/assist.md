@@ -712,7 +712,7 @@ model through Ollama (`qwen3-vl:8b`, `providers.TRANSCRIPTION_MODEL`), under the
 
 - **A page with crops sends its crops, not the page.** Each crop is read alone, so its reading
   can go under it. A page without crops is sent whole as before, when OCR read little of it.
-  A signature crop is not sent: a signature is not read as letters (#345).
+  A signature is asked only for its signer's name (below).
 - **Each reading is checked against its crop before it is shown.** It is rejected when it reads
   nothing but `[illegible]`, when a run of up to 8 words comes more than 3 times back to back
   (a repetition loop), when it reached the token limit, or when it has more letters than the
@@ -732,7 +732,27 @@ model through Ollama (`qwen3-vl:8b`, `providers.TRANSCRIPTION_MODEL`), under the
   verdict and makes no call.
 
 What leaves the machine: nothing, unless `OLLAMA_HOST` points elsewhere. Per crop the local
-server gets one PNG of the crop at 144 dpi and the fixed transcription prompt.
+server gets one PNG of the crop at 144 dpi and the fixed transcription prompt. A signature crop
+never leaves it: with `OLLAMA_HOST` on another machine, no signature is sent.
+
+### Signatures (#345)
+
+A signature is not text to transcribe, so it reads as "Signature." (or "Signature above
+“President”.", when OCR read every word of the line it signs), with no "Not transcribed" note,
+in every conversion. Under `--assist local`, each signature crop goes to the local model alone,
+asked for the name it spells or `[illegible]` (`assist.SIGNATURE_PROMPT`, a plain-text answer).
+Ollama returns each token's probability, and the reading's certainty is the least probable token
+that holds a letter. A name is drafted under the crop, like any reading, only when it is one to
+four words of letters (never `[illegible]` or OCR-like fragments) and either:
+
+- it matches the printed line the signature signs: each of its words of three letters or more
+  is like a printed word (`difflib` ratio 0.8), and is then spelled as printed; or
+- the model was sure: its certainty is at least 0.8 (`assist.SIGNATURE_SURE`).
+
+Anything else keeps "Signature" alone, and the crop's `why` records the rejected reading. On the
+#345 pages, qwen3-vl:8b's one right name, "Angela Elliott" (budget p4), was 0.86 sure; the wrong
+ones were at most 0.76 ("Sara Dieinger" for Dieringer), and four of legislation p1's nine
+signatures were `[illegible]`. The reading is cached by the crop's PNG, the model and the prompt.
 
 ### Formulas (#346)
 
