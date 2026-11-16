@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { loadChunkPages } from "./core";
 import { BASE, serveContract } from "./contract-fixture";
-import { isInsideBase, isSafeImage, isSafeLink } from "./sanitize";
+import { isInsideBase, isSafeImage, isSafeLink, sanitizeChunk } from "./sanitize";
 
 // schema/viewer-contract/hostile/chunks/0001.html is written by hand: markup a hostile PDF's
 // chunk page could hold, and the markup of a real one that the viewer must keep (marked KEEP).
@@ -59,6 +59,63 @@ describe("loadChunkPages, on a hostile chunk page", () => {
     for (const input of root.querySelectorAll("input")) {
       expect(["text", "checkbox", "radio", "tel", "email", "number", "date", "url", "search", "password"]).toContain((input.getAttribute("type") ?? "text").toLowerCase());
     }
+  });
+});
+
+// happy-dom parses <math> into the HTML namespace, as no browser does, so a tree is built here
+// with the namespace a browser gives it.
+describe("sanitizeChunk, on MathML", () => {
+  const MATHML = "http://www.w3.org/1998/Math/MathML";
+  const m = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => {
+    const el = document.createElementNS(MATHML, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    el.append(...kids);
+    return el;
+  };
+  const h = (tag: string, ...kids: (Node | string)[]) => {
+    const el = document.createElement(tag);
+    el.append(...kids);
+    return el;
+  };
+  const sanitized = (...kids: Node[]) => {
+    const root = document.createElement("div");
+    root.append(...kids);
+    sanitizeChunk(root);
+    return root;
+  };
+
+  test("keeps what render/mathml.py writes", () => {
+    const root = sanitized(h("p", "KEEP ", m("math", { display: "block" },
+      m("mfrac", {}, m("mn", {}, "1.497"), m("mrow", {}, m("mn", {}, "4.00"), m("mi", { mathvariant: "normal" }, "kg"))),
+      m("mo", {}, "="), m("msubsup", {}, m("mi", {}, "T"), m("mi", {}, "f"), m("mo", {}, "°")),
+      m("msqrt", {}, m("mn", {}, "2")), m("mroot", {}, m("mn", {}, "2"), m("mn", {}, "3")),
+      m("mover", {}, m("mi", {}, "T"), m("mo", {}, "¯")), m("msub", {}, m("mi", {}, "x"), m("mn", {}, "1")), m("msup", {}, m("mi", {}, "x"), m("mn", {}, "2")),
+      m("mtext", {}, "mol")), " after"));
+    expect(new Set([...root.querySelectorAll("math, math *")].map((e) => e.localName)).size).toBe(13);
+    expect(root.querySelector("math")?.getAttribute("display")).toBe("block");
+    expect(root.querySelector('mi[mathvariant="normal"]')?.textContent).toBe("kg");
+    expect(root.textContent).toBe("KEEP 1.4974.00kg=Tf°223T¯x1x2mol after");
+  });
+
+  test("drops every other MathML element, HTML inside math, and attribute", () => {
+    const root = sanitized(h("p", m("math", { onclick: "globalThis.__hostile = 'math'", href: "javascript:alert(1)", display: "inline", style: "color:red" },
+      m("mi", { "xlink:href": "javascript:alert(1)", mathvariant: "script", class: "fixed inset-0", id: "x" }, "MATHTEXT"),
+      m("annotation-xml", { encoding: "text/html" }, h("img", "ANNOTATIONTEXT")),
+      m("maction", { actiontype: "statusline" }, m("mi", {}, "MACTIONTEXT")),
+      m("mglyph", { src: "https://evil.example/g.png" }, "MGLYPHTEXT"),
+      m("semantics", {}, m("mi", {}, "SEMANTICSTEXT")),
+      m("mtext", {}, "MTEXT", h("b", "BOLDINMATHTEXT"), h("style", ".pg { display: none }"), m("mglyph"))),
+      h("b", "BOLD")));
+    expect(root.querySelector("math")?.attributes).toHaveLength(0);
+    expect(root.querySelector("math > mi")?.attributes).toHaveLength(0);
+    expect(root.textContent).toBe("MATHTEXTMTEXTBOLD");
+    expect(root.querySelector("p > b")?.textContent).toBe("BOLD");
+    for (const el of root.querySelectorAll("math *")) expect(["mi", "mtext"]).toContain(el.localName);
+  });
+
+  test("drops a <math> that is not in the MathML namespace", () => {
+    const root = sanitized(h("p", "KEEP", h("math", h("mi", "HTMLMATHTEXT"))));
+    expect(root.textContent).toBe("KEEP");
   });
 });
 
