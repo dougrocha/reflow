@@ -621,7 +621,9 @@ def test_a_page_with_unread_crops_sends_them_not_the_page_and_a_signature_only_w
 # Words a form prints on or under a signature line that name no one (the verifier's list).
 ROLES = ["President", "Secretary", "Date", "Signature", "Print Name", "Applicant", "Witness",
          "Title", "Owner", "Name", "Applicant Signature", "Signature Date", "Owner Title",
-         "Witness Signature", "Speaker of the House", "President of the Senate"]
+         "Witness Signature", "Speaker of the House", "President of the Senate", "Chief Executive",
+    "Chief Executive Officer", "Chief Financial Officer", "Please sign below", "Please Below",
+    "Authorized Representative", "Full Legal Name", "Sign Here", "Board Member"]
 # A model's way of saying it read no name.
 NON_ANSWERS = ["Unknown", "No signature", "Not legible", "Cannot read", "Can't read", "Unreadable",
                "[illegible]", "illegible", "Sara [illegible]", "None", "N/A", "No name", "Unclear"]
@@ -640,10 +642,20 @@ def test_a_signature_is_named_only_when_its_printed_line_has_the_name():
     assert assist.signer("Tan Parker", "Phil King") is None
 
 
+def test_a_name_is_one_printed_name_whole_never_pieced_from_two():
+    assert assist.signer("John Doe", "John Smith/Jane Doe") is None
+    assert assist.signer("John Doe", "John Smith, Jane Doe") is None
+    assert assist.signer("John Doe", "John Smith Jane Doe") is None
+    assert assist.signer("Smith John", "John Smith") is None          # in the printed order
+    assert assist.signer("Jane Doe", "John Smith/Jane Doe") == "Jane Doe"
+
+
 def test_a_role_or_form_word_is_never_a_name():
     for role in ROLES:
         assert assist.signer(role, role) is None, role
         assert assist.signer(role, f"{role} Jane Doe") is None, role
+    assert assist.signer("Chief Executive", "Chief Executive Officer") is None
+    assert assist.signer("Please Below", "Please sign below") is None
     # A name with a role in it is not a name either.
     assert assist.signer("Jane President", "Jane Doe, President") is None
     assert assist.signer("Mr. Doe", "Mr. John Doe") is None
