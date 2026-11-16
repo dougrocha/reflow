@@ -76,20 +76,26 @@ def _squeeze(text: str) -> str:
 
 def agrees(reading: str, sure: Sequence[str]) -> bool:
     """Whether `reading` holds the letters and digits of every word of `sure`, in order, case
-    and spacing apart ("HOWTO" is in "HOW TO"), and the digits of each one that has any are
-    all the digits of a word of the reading: "13614" is "136.14", never "9136140"."""
-    hay, at = _squeeze(reading), 0
-    for word in sure:
-        at = hay.find(_squeeze(word), at)
-        if at < 0:
-            return False
-        at += len(_squeeze(word))
-    numbers = [d for w in reading.split() if (d := _digits(w))]
+    and spacing apart ("HOWTO" is in "HOW TO"); a word with digits as all the digits of a word
+    of the reading, there: "13614" is "136.14", never "9136140"."""
+    tokens = reading.split()
+    starts, hay = [], ""
+    for token in tokens:
+        starts.append(len(hay))
+        hay += _squeeze(token)
+    at = 0
     for word in sure:
         if digits := _digits(word):
-            if digits not in numbers:
+            k = next((k for k, t in enumerate(tokens) if starts[k] >= at
+                      and _digits(t) == digits and _squeeze(word) in _squeeze(t)), None)
+            if k is None:
                 return False
-            numbers = numbers[numbers.index(digits) + 1:]
+            at = starts[k] + len(_squeeze(tokens[k]))
+        else:
+            at = hay.find(_squeeze(word), at)
+            if at < 0:
+                return False
+            at += len(_squeeze(word))
     return True
 
 
