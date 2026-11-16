@@ -817,16 +817,16 @@ reader, checks and cache (`src/reflow/analyze/reread.py`).
   between them:
   - **A sure word comes back the same**, but for case, a quote's shape, a table's rule (`|`) and
     invisible marks. It is never split ("recom mendation"), and may run on into a sure
-    neighbour ("LI N E" as "LINE"), never at a digit. A sure number's one allowed change
-    is a decimal point before its last two digits, which OCR drops from an amount ("13614" as
-    "136.14"); its sign, currency and other marks stay. "136.14" is never "13.614" or
+    neighbour ("LI N E" as "LINE"); a sure word with a digit never runs on into anything. A
+    sure number's one allowed change is a decimal point before its last two digits, which OCR
+    drops from an amount ("13614" as "136.14"); its sign, currency and other marks stay. "136.14" is never "13.614" or
     "-€136.14", and "1/23/2024" is never "12/3/2024".
   - **A doubtful word changes only as OCR misreads one**: a glyph for a glyph, one of a few
     two-for-one confusions ("rn" for "m", "cl" for "d") and at most one letter added or
     dropped, up to one edit in three of its letters. "8USINES3" may be "BUSINESS" and "deniecl"
     "denied", never "approved". A line with no sure word is bounded the same way, word by word.
   - **Ink left out may be filled** where it lies: in the first gap between OCR's words that it
-    overlaps. It holds no more letters than its width in that gap holds at the line's letter
+    overlaps. Ink within a word OCR read is that word's, not room for more. It holds no more letters than its width in that gap holds at the line's letter
     width, and one more. Only there may a reading hold words OCR did not read ("on HB 40
     have"). Ink within two letters of a word reaches it, as print lost under writing does, and
     only then may a sure word run on into it ("ap" and "ted" either side of writing, as
