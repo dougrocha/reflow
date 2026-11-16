@@ -3,7 +3,8 @@ or figures.
 
 Every opt-in AI route that sends a picture uses it: the assists (label, structure, page vision,
 form repair, transcription), figure alt text, polish and the direct engine. OllamaVision talks to a local Ollama server over HTTP (stdlib only), so nothing
-leaves the machine. AnthropicVision uses the Anthropic Messages API with the user's own key; the
+leaves the machine unless OLLAMA_HOST names another: never through a proxy (`send`), and a host
+is this machine only when every address it resolves to is loopback (`loopback`). AnthropicVision uses the Anthropic Messages API with the user's own key; the
 `anthropic` SDK is imported only on the first request, so the package is optional, and a fully
 cached run needs neither the SDK nor the key. Neither does any I/O when it is constructed.
 
@@ -14,11 +15,15 @@ services accept either, so nothing is transcoded.
 from __future__ import annotations
 
 import base64
+import http.client
+import ipaddress
 import json
 import os
 import re
+import socket
 import threading
 import urllib.parse
+import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -115,6 +120,69 @@ def needs_empty_think(model: str) -> bool:
     return name in EMPTY_THINK_MODELS and "instruct" not in tag
 
 
+def loopback(host: str, port: int | None = None) -> list[tuple]:
+    """The addresses `host` resolves to (getaddrinfo's), when every one is this machine's
+    loopback; else none. A name that resolves nowhere, or partly elsewhere, is not this machine,
+    whatever it looks like ("127.a.8.8.8.8.nip.io" is 8.8.8.8)."""
+    try:
+        found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError, ValueError):
+        return []
+    try:
+        mine = all(ipaddress.ip_address(str(a[4][0])).is_loopback for a in found)
+    except ValueError:
+        return []
+    return found if mine else []
+
+
+def _loopback_only(address: tuple, timeout: object = socket._GLOBAL_DEFAULT_TIMEOUT,  # type: ignore[attr-defined]
+                   source_address: tuple | None = None) -> socket.socket:
+    """socket.create_connection for this machine only: the host is resolved here, as it is
+    connected, so a name that changed since `loopback` checked it is refused, not followed."""
+    host, port = address[:2]
+    found = loopback(host, port)
+    if not found:
+        raise ConnectionRefusedError(f"{host} is not this machine")
+    error: OSError | None = None
+    for *_, sockaddr in found:
+        try:
+            return socket.create_connection(sockaddr[:2], timeout, source_address)  # type: ignore[arg-type]
+        except OSError as e:
+            error = e
+    raise error or ConnectionRefusedError(f"{host} did not answer")
+
+
+class _LoopbackHTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        def connection(host, **kw):
+            conn = http.client.HTTPConnection(host, **kw)
+            conn._create_connection = _loopback_only
+            return conn
+        return self.do_open(connection, req)
+
+
+class _LoopbackHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        def connection(host, **kw):
+            conn = http.client.HTTPSConnection(host, **kw)
+            conn._create_connection = _loopback_only
+            return conn
+        return self.do_open(connection, req, context=self._context)
+
+
+# No proxy, ever: urllib's default sends even a localhost request through HTTP_PROXY unless
+# no_proxy lists it. The loopback opener also connects only to this machine's addresses.
+_OPENERS = {False: urllib.request.build_opener(urllib.request.ProxyHandler({})),
+            True: urllib.request.build_opener(urllib.request.ProxyHandler({}), _LoopbackHTTP(),
+                                              _LoopbackHTTPS())}
+
+
+def send(request: urllib.request.Request, timeout: float, loopback: bool = False):
+    """Open `request` with no proxy; with `loopback`, only to an address of this machine. The
+    one way an Ollama request leaves this module (tests replace it)."""
+    return _OPENERS[loopback].open(request, timeout=timeout)
+
+
 class OllamaVision:
     """A local Ollama server (stdlib urllib). Chat models use `POST {OLLAMA_HOST}/api/chat`: the
     picture goes in the message's `images` and the answer schema in `format`; thinking is off.
@@ -139,11 +207,11 @@ class OllamaVision:
         return host + ("/v1/systemone" if self.decision else "/api/chat")
 
     def local(self) -> bool:
-        """Whether the server runs on this machine, and so on its GPU (reflow.budget.gpu). The
-        lease covers reflow's requests only: Ollama keeps a model loaded for `keep_alive` after
-        one, and serves other clients without asking."""
-        host = urllib.parse.urlsplit(self.url()).hostname or ""
-        return host in ("localhost", "127.0.0.1", "::1") or host.startswith("127.")
+        """Whether the server runs on this machine, and so on its GPU (reflow.budget.gpu): every
+        address its host resolves to is loopback (`loopback`). The lease covers reflow's requests
+        only: Ollama keeps a model loaded for `keep_alive` after one, and serves other clients
+        without asking."""
+        return bool(loopback(urllib.parse.urlsplit(self.url()).hostname or ""))
 
     def chat_payload(self, system: str, prompt: str, image: VisionImage, schema: dict | None = None,
                      max_tokens: int | None = None, num_ctx: int | None = None) -> dict:
@@ -172,17 +240,23 @@ class OllamaVision:
                 "questions": {DECISION_QUESTION: {"type": "choice", "instructions": instructions,
                                                   "criteria": dict(criteria)}}}
 
-    def post(self, payload: dict) -> object:
-        """Send one request; the decoded JSON reply. Raises ProviderUnavailable when no request
-        can succeed (no server, no model) and ProviderError for this one."""
+    def post(self, payload: dict, local_only: bool = False) -> object:
+        """Send one request; the decoded JSON reply. A request to this machine connects only to
+        its loopback addresses (`send`). With `local_only` (personal data), a server elsewhere
+        is not sent it: ProviderUnavailable. Raises ProviderUnavailable when no request can
+        succeed (no server, no model) and ProviderError for this one."""
         import urllib.error
-        import urllib.request
 
+        local = self.local()
+        if local_only and not local:
+            raise ProviderUnavailable(
+                f"Ollama at {self.url()} is not on this machine, and this is sent only to a model "
+                "on this machine")
         request = urllib.request.Request(self.url(), json.dumps(payload).encode(),
                                          {"Content-Type": "application/json"})
         try:
-            with budget.gpu("cuda" if self.local() else "remote"), \
-                    urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with budget.gpu("cuda" if local else "remote"), \
+                    send(request, self.timeout, local) as response:
                 return json.loads(response.read())
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")[:200]
@@ -203,9 +277,12 @@ class OllamaVision:
             raise ProviderError(f"Ollama sent a reply that is not JSON: {e}") from e
 
     def ask(self, system: str, prompt: str, image: VisionImage, schema: dict | None = None,
-            max_tokens: int | None = None, num_ctx: int | None = None) -> Reply:
-        """A chat model's answer, constrained to `schema` (raw text when it is None)."""
-        data = self.post(self.chat_payload(system, prompt, image, schema, max_tokens, num_ctx))
+            max_tokens: int | None = None, num_ctx: int | None = None,
+            local_only: bool = False) -> Reply:
+        """A chat model's answer, constrained to `schema` (raw text when it is None). With
+        `local_only`, it is asked only on this machine (`post`)."""
+        data = self.post(self.chat_payload(system, prompt, image, schema, max_tokens, num_ctx),
+                         local_only)
         if not isinstance(data, dict):
             raise ProviderError("Ollama's reply is not a JSON object")
         message = data.get("message")
@@ -238,20 +315,18 @@ class OllamaVision:
 def unload_ollama(host: str | None = None) -> None:
     """Ask the local Ollama server to unload every model it holds (`keep_alive` 0), so a model
     that needs the whole GPU can load. Does nothing for a remote server, or when none answers."""
-    import urllib.request
-
     probe = OllamaVision("", host)
     if not probe.local():
         return
     base = probe.url().removesuffix("/api/chat")
     try:
-        with urllib.request.urlopen(base + "/api/ps", timeout=5) as response:
+        with send(urllib.request.Request(base + "/api/ps"), 5, loopback=True) as response:
             models = [m["name"] for m in json.loads(response.read()).get("models", [])]
         for name in models:
             body = json.dumps({"model": name, "keep_alive": 0}).encode()
             request = urllib.request.Request(base + "/api/generate", body,
                                              {"Content-Type": "application/json"})
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with send(request, 30, loopback=True) as response:
                 response.read()
     except (OSError, ValueError, KeyError, TypeError):
         return   # no server, or an answer we don't read: the load reports its own error

@@ -704,10 +704,14 @@ def figure_node(fig: FigureCandidate, page: int) -> Node:
     kind, alt, code = UNREAD_KINDS[pen]
     if fig.unread.kind == "signature":
         # Only a role every word of which OCR read is quoted; a doubtful one is in the flow after it.
+        # A signature is not text to transcribe: "Signature" is its reading, and a model may add
+        # the name (analyze.assist.signer).
         role = fig.unread.role
         kind, pen, code = "signature", True, "unread-signature"
-        alt = f"Signature above “{role}”{NOT_TRANSCRIBED}" if role else f"Signature{NOT_TRANSCRIBED}"
+        alt = f"Signature above “{role}”." if role else "Signature."
     make_unread(node, kind, alt, code, pen, fig.unread.ocr_guess, why)
+    if fig.unread.kind == "signature" and fig.unread.role:
+        node.attrs["signs"] = fig.unread.role
     return node
 
 
