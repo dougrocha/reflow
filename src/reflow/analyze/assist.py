@@ -12,7 +12,7 @@ unread crop says what came of it in `reading` (DRAFTED, REJECTED, UNAVAILABLE), 
 note shows.
 
 A signature crop is sent only to a model on this machine (a signature is personal data), and
-asked for the signer's name alone (`signer`).
+asked for the signer's name, which is taken only when the line it signs prints it (`signer`).
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ class OllamaTranscriber:
         self.ocr_prompt, self.max_tokens = ocr_prompt, max_tokens
         self.cache_id = f"ollama:{model}" + (":ocr" if ocr_prompt else "")
 
-    def read_signature(self, image: bytes, media_type: str) -> Signer:
+    def read_signature(self, image: bytes, media_type: str) -> str:
         return name_with(self.client, image, media_type)
 
     def transcribe(self, image: bytes, media_type: str, told: str = "") -> Transcription:
@@ -245,58 +245,74 @@ SIGNATURE_PROMPT = """This image is cropped around a handwritten signature in a 
 Write the name the signature spells, exactly as written, or [illegible] if you cannot read it \
 letter by letter. Do not guess a name. Answer with the name only."""
 SIGNATURE_TOKENS = 32
-# A name the model gives alone is taken when its least sure letter token is at least this
-# probable. On the #345 crops (qwen3-vl:8b), the one right name ("Angela Elliott") was 0.87, and
-# the wrong ones at most 0.75 ("Sara Dieinger" for Dieringer, "Brandi Cright" for Creighton).
-SIGNATURE_SURE = 0.8
-# A name is one to NAME_WORDS words, each an initial ("J.") or two letters or more, one of them
-# capitalized: never OCR's letter fragments ("B o frrr r").
+# A name is two to NAME_WORDS words, each an initial ("J.") or two letters or more: never OCR's
+# letter fragments ("B o frrr r"), and never a first name alone.
 NAME_WORDS = 4
 NAME_WORD = re.compile(r"[^\W\d_]{2,}(?:[-'’.][^\W\d_]*)*|[^\W\d_a-z]\.?")
 # A word of the reading is like a word of the printed line at this SequenceMatcher ratio, after
 # case-folding: one letter in eight misread ("Dieinger" for "Dieringer" is 0.94).
 NAME_MATCH = 0.8
+# Words printed on or under a signature line that name no one: a role, a form's own words, a
+# title. A reading or printed word that is one of them is never part of a name.
+NOT_NAMES = frozenset("""
+    president vice secretary treasurer chair chairman chairwoman chairperson director manager
+    officer member clerk notary public speaker house senate governor lieutenant mayor senator
+    representative commissioner agent official authorized approved attest witness witnesses
+    applicant applicants owner owners tenant landlord buyer seller borrower lender guarantor
+    employer employee parent guardian spouse signer signatory signature signatures signed sign
+    print printed type typed name names title date dated here seal by of the and or for to
+    mr mrs ms dr miss sir madam
+""".split())
+# A model's way of saying it read no name; never taken as one, whatever the line prints.
+NON_ANSWER = re.compile(r"illegible|unknown|unreadable|unclear|not\s+legible|can(?:no|')t\s+read|"
+                        r"can\s+not\s+read|no\s+signature|no\s+name|\bnone\b|\bn/?a\b|blank",
+                        re.IGNORECASE)
 
 
-@dataclass(frozen=True)
-class Signer:
-    """A model's reading of a signature crop: its answer, and the least probability among the
-    answer's tokens that hold a letter (vision.Reply.confidence)."""
-    text: str
-    sure: float
+def signer(reading: str, printed: str | None = None) -> str | None:
+    """The signer's name a model's `reading` of a signature gives, or None, which keeps
+    "Signature" alone. A name is never guessed: it is taken only when `printed`, the line the
+    signature signs (figures.SignatureMatch.role), prints it. Each word of the reading must be
+    a different printed word: a word of two letters or more like it (NAME_MATCH), then spelled
+    as printed, or an initial, its first letter. Two such words at least (never a first name
+    alone), no word of NOT_NAMES on either side, and never a non-answer (NON_ANSWER).
 
-
-def signer(reading: Signer, printed: str | None = None) -> str | None:
-    """The signer's name a reading gives, or None, which keeps "Signature" alone. A name is one
-    to NAME_WORDS words of letters (NAME_WORD), never [illegible]. It is taken when it matches `printed`, the
-    line the signature signs (figures.SignatureMatch.role): each of its words of three letters or
-    more is like a printed word (NAME_MATCH), and is then spelled as printed. Otherwise it is
-    taken only when the model was sure (SIGNATURE_SURE)."""
-    words = reading.text.split()
-    if (not 1 <= len(words) <= NAME_WORDS or "illegible" in reading.text.casefold()
+    A model's certainty does not stand in for print: qwen3-vl:8b drafted another signer's
+    hand-lettered "King" at 0.907, and "Sara Dienger" for Dieringer at 0.82, while right names
+    scored 0.863 (#345)."""
+    words = reading.split()
+    if (not 2 <= len(words) <= NAME_WORDS or NON_ANSWER.search(reading)
             or not all(NAME_WORD.fullmatch(w) for w in words)
-            or not any(w[0].isupper() and sum(c.isalpha() for c in w) >= 2 for w in words)):
+            or all(len(w.strip(".'’-")) < 2 for w in words)):   # initials alone ("J. S.")
         return None
-    print_words = re.findall(r"[^\W\d_]+", printed or "")
+    left = [p for p in re.findall(r"[^\W\d_]+", printed or "") if p.casefold() not in NOT_NAMES]
+    named: dict[int, str] = {}
+    # Words first, then initials, so an initial never takes the printed word a word needs.
+    for i in sorted(range(len(words)), key=lambda i: len(words[i].strip(".'’-")) < 2):
+        bare = words[i].casefold().strip(".'’-")
+        if bare in NOT_NAMES:
+            return None
+        if len(bare) < 2:
+            match = next((p for p in left if p.casefold().startswith(bare)), None)
+        else:
+            ratio, match = max(((SequenceMatcher(None, bare, p.casefold()).ratio(), p)
+                                for p in left), default=(0.0, None))
+            match = match if ratio >= NAME_MATCH else None
+        if match is None:
+            return None
+        left.remove(match)
+        named[i] = words[i] if len(bare) < 2 else match
+    return " ".join(named[i] for i in range(len(words)))
 
-    def printed_as(word: str) -> str | None:
-        ratio, best = max(((SequenceMatcher(None, word.casefold().strip(".'’-"), p.casefold()).ratio(), p)
-                           for p in print_words), default=(0.0, ""))
-        return best if ratio >= NAME_MATCH else None
 
-    long = [w for w in words if sum(c.isalpha() for c in w) >= 3]
-    if long and all(printed_as(w) for w in long):
-        return " ".join(printed_as(w) or w if w in long else w for w in words)
-    return " ".join(words) if reading.sure >= SIGNATURE_SURE else None
-
-
-def name_with(client: OllamaVision, image: bytes, media_type: str) -> Signer:
-    """The reading `client` gives of a signature crop (SIGNATURE_PROMPT), with how sure it was."""
+def name_with(client: OllamaVision, image: bytes, media_type: str) -> str:
+    """The reading `client` gives of a signature crop (SIGNATURE_PROMPT). Only a server on this
+    machine is asked (OllamaVision.post's `local_only`): ProviderUnavailable for another."""
     reply = client.ask("", SIGNATURE_PROMPT, VisionImage(image, media_type), None,
-                       SIGNATURE_TOKENS, logprobs=True)
+                       SIGNATURE_TOKENS, local_only=True)
     if reply.truncated:
         raise Truncated(f"the signature's reading reached the {SIGNATURE_TOKENS}-token limit")
-    return Signer(reply.text.strip(), reply.confidence or 0.0)
+    return reply.text.strip()
 
 
 def names_signatures(provider: object) -> bool:
@@ -311,11 +327,11 @@ class Namer(Protocol):
     """A transcriber that reads a signature crop's name (name_with)."""
     cache_id: str
 
-    def read_signature(self, image: bytes, media_type: str) -> Signer: ...
+    def read_signature(self, image: bytes, media_type: str) -> str: ...
 
 
 def read_name(image: bytes, provider: Namer, store: ask.Store, call: bool = True
-              ) -> tuple[Signer, str, bool]:
+              ) -> tuple[str, str, bool]:
     """The reading of a signature crop, from the cache or else from `provider`: the reading,
     its cache key, and whether it came from the cache. ProviderUnavailable when a call is needed
     and none can be made; ProviderError when the call fails."""
@@ -323,13 +339,12 @@ def read_name(image: bytes, provider: Namer, store: ask.Store, call: bool = True
     digest.update(f"\0{provider.cache_id}\0{SIGNATURE_PROMPT}".encode())
     key = digest.hexdigest()
     entry = store.get(key)
-    if (entry is not None and isinstance(entry.get("text"), str)
-            and isinstance(entry.get("sure"), (int, float))):
-        return Signer(entry["text"], float(entry["sure"])), key, True
+    if entry is not None and isinstance(entry.get("text"), str):
+        return entry["text"], key, True
     if not call:
         raise ProviderUnavailable("the model could not be asked")
     reading = provider.read_signature(image, "image/png")
-    store.put(key, "signature", model=provider.cache_id, **asdict(reading))
+    store.put(key, "signature", model=provider.cache_id, text=reading)
     return reading, key, False
 
 
@@ -452,8 +467,8 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
                 try:
                     reading, key, cached = read_name(image, provider, store, call=not unavailable)
                     signed = signer(reading, region.signs)
-                    outcome_of = (DRAFTED if signed else REJECTED,
-                                  f"{reading.text!r}, {reading.sure:.2f} sure")
+                    outcome_of = (DRAFTED, repr(reading)) if signed else (
+                        REJECTED, f"{reading!r}, no printed name like it")
                 except (ProviderError, ProviderUnavailable) as error:
                     if isinstance(error, ProviderUnavailable):
                         unavailable = unavailable or str(error)

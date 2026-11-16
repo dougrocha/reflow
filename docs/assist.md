@@ -176,8 +176,12 @@ Reflow never sends the PDF, other pages, the file name, or anything that identif
 document. Forms often hold personal data.
 
 With `ollama`, the request goes to the Ollama server on your machine (`localhost:11434`, or
-`OLLAMA_HOST`). Nothing leaves the machine unless `OLLAMA_HOST` points at another machine. With
-`anthropic`, the request goes to the Anthropic API under the API terms of the owner of
+`OLLAMA_HOST`). Nothing leaves the machine unless `OLLAMA_HOST` points at another machine.
+Requests to Ollama never go through a proxy (`HTTP_PROXY` and the like are ignored), and a host
+counts as this machine only when every address it resolves to is loopback: `127.a.8.8.8.8.nip.io`
+is 8.8.8.8, not this machine (`vision.loopback`). A request to this machine connects only to a
+loopback address, resolved again as it connects, so a name that changes in between is refused.
+With `anthropic`, the request goes to the Anthropic API under the API terms of the owner of
 `ANTHROPIC_API_KEY`. For forms with personal data, leave the flags off or stay on `ollama`.
 
 ## Cached answers replay without a model
@@ -733,26 +737,35 @@ model through Ollama (`qwen3-vl:8b`, `providers.TRANSCRIPTION_MODEL`), under the
 
 What leaves the machine: nothing, unless `OLLAMA_HOST` points elsewhere. Per crop the local
 server gets one PNG of the crop at 144 dpi and the fixed transcription prompt. A signature crop
-never leaves it: with `OLLAMA_HOST` on another machine, no signature is sent.
+never leaves it: with `OLLAMA_HOST` on another machine, no signature is sent, and the request
+that reads one refuses any server whose addresses are not all loopback (`local_only`).
 
 ### Signatures (#345)
 
 A signature is not text to transcribe, so it reads as "Signature." (or "Signature above
 “President”.", when OCR read every word of the line it signs), with no "Not transcribed" note,
-in every conversion. Under `--assist local`, each signature crop goes to the local model alone,
-asked for the name it spells or `[illegible]` (`assist.SIGNATURE_PROMPT`, a plain-text answer).
-Ollama returns each token's probability, and the reading's certainty is the least probable token
-that holds a letter. A name is drafted under the crop, like any reading, only when it is one to
-four words of letters (never `[illegible]` or OCR-like fragments) and either:
+in every conversion. Under `--assist local`, each signature crop goes to the model on this
+machine alone, asked for the name it spells or `[illegible]` (`assist.SIGNATURE_PROMPT`, a
+plain-text answer). A name is never guessed: it is drafted under the crop, like any reading, only
+when the printed line the signature signs has it (`assist.signer`):
 
-- it matches the printed line the signature signs: each of its words of three letters or more
-  is like a printed word (`difflib` ratio 0.8), and is then spelled as printed; or
-- the model was sure: its certainty is at least 0.8 (`assist.SIGNATURE_SURE`).
+- the reading is two to four words of letters, never `[illegible]`, OCR-like fragments or a
+  non-answer ("Unknown", "No signature", "Not legible", "Cannot read" and the like);
+- each word is a different word of the printed line: a word like it (`difflib` ratio 0.8),
+  spelled as printed, or an initial, its first letter. One word at least is more than an
+  initial, so a first name alone ("John" under "John Smith") is no name;
+- no word is a role or a form's own word ("President", "Secretary", "Date", "Signature",
+  "Print Name", "Applicant", "Witness", "Title", "Owner", "Name" and the like:
+  `assist.NOT_NAMES`), on either side.
 
-Anything else keeps "Signature" alone, and the crop's `why` records the rejected reading. On the
-#345 pages, qwen3-vl:8b's one right name, "Angela Elliott" (budget p4), was 0.86 sure; the wrong
-ones were at most 0.76 ("Sara Dieinger" for Dieringer), and four of legislation p1's nine
-signatures were `[illegible]`. The reading is cached by the crop's PNG, the model and the prompt.
+Anything else keeps "Signature" alone, and the crop's `why` records the rejected reading. The
+model's certainty is not used. On real crops shifted slightly (an 8 pt pad), qwen3-vl:8b gave
+"King" at 0.907 under Tan Parker's signature (another signer's hand-lettered label inside the
+crop) and "Sara Dienger" at 0.82 for Dieringer, while right names scored 0.863 (Elliott), 0.949
+and 0.998: no cutoff tells a sure name from a guess, and a wrong name under a person's signature
+is worse than "Signature". Neither #345 page prints a name (budget p4 prints "President" and
+"Secretary"; legislation p1's names are handwritten), so today no name is drafted on either. The
+reading is cached by the crop's PNG, the model and the prompt.
 
 ### Formulas (#346)
 

@@ -15,16 +15,35 @@ from reflow.model import Mark, Node, Role
 
 
 class FakeHttp:
-    """Stands in for urllib.request.urlopen: records the request, returns or raises."""
+    """Stands in for reflow.analyze.vision.send: records the request and whether it could
+    connect only to this machine (`loopback`), and returns or raises."""
 
     def __init__(self, reply=None, error=None):
-        self.reply, self.error, self.requests = reply, error, []
+        self.reply, self.error, self.requests, self.loopback = reply, error, [], []
 
-    def __call__(self, request, timeout=None):
+    def __call__(self, request, timeout=None, loopback=False):
         self.requests.append(request)
+        self.loopback.append(loopback)
         if self.error:
             raise self.error
         return io.BytesIO(json.dumps(self.reply).encode())
+
+
+def resolving(monkeypatch, table: dict[str, list[str]]) -> list[str]:
+    """socket.getaddrinfo from `table` (a host's addresses), so no test needs DNS; a host not in
+    it does not resolve. Returns the hosts looked up, in order."""
+    import socket
+    looked = []
+
+    def getaddrinfo(host, port, *_, **__):
+        looked.append(host)
+        if host not in table:
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+        return [(socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "",
+                 (ip, port or 0, 0, 0) if ":" in ip else (ip, port or 0)) for ip in table[host]]
+
+    monkeypatch.setattr("socket.getaddrinfo", getaddrinfo)
+    return looked
 
 
 def blank_pdf(path: Path, pages: int = 1) -> Path:
