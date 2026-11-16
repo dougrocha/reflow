@@ -629,11 +629,16 @@ NON_ANSWERS = ["Unknown", "No signature", "Not legible", "Cannot read", "Can't r
                "[illegible]", "illegible", "Sara [illegible]", "None", "N/A", "No name", "Unclear"]
 
 
-def test_a_signature_is_named_only_when_its_printed_line_has_the_name():
-    assert assist.signer("Sara Dieinger", "Sara Dieringer") == "Sara Dieringer"   # spelled as printed
-    assert assist.signer("Angela  Elliott\n", "Angela Elliott, Secretary") == "Angela Elliott"
-    assert assist.signer("angela elliott", "Print Name: Angela Elliott") == "Angela Elliott"
-    assert assist.signer("J. Smith", "John Smith, Treasurer") == "J. Smith"
+def test_a_signature_is_named_only_when_its_printed_line_has_the_name_in_a_name_field():
+    assert assist.signer("Sara Dieinger", "Name: Sara Dieringer") == "Sara Dieringer"  # as printed
+    assert assist.signer("Angela  Elliott\n", "Print Name: Angela Elliott") == "Angela Elliott"
+    assert assist.signer("angela elliott", "Printed Name Angela Elliott") == "Angela Elliott"
+    assert assist.signer("J. Smith", "By: John Smith, Treasurer") == "J. Smith"
+    assert assist.signer("Jane Doe", "Name of Applicant: Jane Doe") == "Jane Doe"
+    # Printed words with no name field could be a role as well as a name: no name.
+    for printed in ("Angela Elliott", "Angela Elliott, Secretary", "Managing Attorney",
+                    "Human Resources"):
+        assert assist.signer(printed, printed) is None, printed
     # No printed name: "Signature" alone, however the model reads it. These are the verifier's
     # confident readings of real crops: another signer's label (0.907) and a misreading (0.82).
     for reading in ("Angela Elliott", "King", "Sara Dienger", "Phil King"):
@@ -647,26 +652,29 @@ def test_a_name_is_one_printed_name_whole_never_pieced_from_two():
     assert assist.signer("John Doe", "John Smith, Jane Doe") is None
     assert assist.signer("John Doe", "John Smith Jane Doe") is None
     assert assist.signer("Smith John", "John Smith") is None          # in the printed order
-    assert assist.signer("Jane Doe", "John Smith/Jane Doe") == "Jane Doe"
+    assert assist.signer("John Doe", "Name: John Smith/Jane Doe") is None
+    assert assist.signer("Jane Doe", "Name: John Smith/Jane Doe") is None   # the field's name only
+    assert assist.signer("John Smith", "Name: John Smith/Jane Doe") == "John Smith"
 
 
 def test_a_role_or_form_word_is_never_a_name():
     for role in ROLES:
         assert assist.signer(role, role) is None, role
         assert assist.signer(role, f"{role} Jane Doe") is None, role
+        assert assist.signer(role, f"Name: {role}") is None, role
     assert assist.signer("Chief Executive", "Chief Executive Officer") is None
     assert assist.signer("Please Below", "Please sign below") is None
     # A name with a role in it is not a name either.
-    assert assist.signer("Jane President", "Jane Doe, President") is None
-    assert assist.signer("Mr. Doe", "Mr. John Doe") is None
+    assert assist.signer("Jane President", "Name: Jane Doe, President") is None
+    assert assist.signer("Mr. Doe", "Name: Mr. John Doe") is None
 
 
 def test_a_first_name_alone_is_never_a_name():
-    assert assist.signer("John", "John Smith") is None
-    assert assist.signer("Smith", "John Smith") is None
-    assert assist.signer("John John", "John Smith") is None   # one printed word names one word
-    assert assist.signer("John", "John") is None
-    assert assist.signer("J. S.", "John Smith") is None
+    assert assist.signer("John", "Name: John Smith") is None
+    assert assist.signer("Smith", "Name: John Smith") is None
+    assert assist.signer("John John", "Name: John Smith") is None   # one printed word, one word
+    assert assist.signer("John", "Name: John") is None
+    assert assist.signer("J. S.", "Name: John Smith") is None
 
 
 def test_a_non_answer_is_never_a_name():
@@ -705,7 +713,7 @@ def signature_page(*signs):
 
 
 def test_a_signature_named_by_the_model_has_its_name_drafted_under_it(tmp_path):
-    doc, candidates = signature_page("Angela Elliott, Secretary", "Secretary")
+    doc, candidates = signature_page("Print Name: Angela Elliott", "Secretary")
     model = Namer("Angela Elliott", "Phil Rina")
     stats = draft(doc, candidates, model, tmp_path / "cache.json")
     assert stats == {"drafted": 1, "cached": 0, "rejected": 1, "failed": 0}
@@ -722,7 +730,7 @@ def test_a_signature_named_by_the_model_has_its_name_drafted_under_it(tmp_path):
     assert "Not transcribed" not in html and html.count('aria-label="Signature."') == 2
     assert "Handwritten · AI-drafted, not reviewed" in html and "Phil Rina" not in html
     # A replay names it from the cache, with no call.
-    again, candidates = signature_page("Angela Elliott, Secretary", "Secretary")
+    again, candidates = signature_page("Print Name: Angela Elliott", "Secretary")
     replay = Namer()
     assert draft(again, candidates, replay, tmp_path / "cache.json")["cached"] == 1
     assert replay.named == [] and again.root.children[2].text == "Angela Elliott"
