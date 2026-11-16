@@ -8,24 +8,28 @@ Its crop is its row, with the left-out words of its own line but those of an unr
 analyze.assist reads, and nothing else of the page.
 
 A reading replaces the segment's words in the node only when it passes analyze.assist.check and
-agrees with what OCR read with confidence: every such word's letters and digits, in order. So no
-number OCR read with confidence is lost or changed, and a decimal point it dropped can come
-back ("13614" is "136.14"). The node is then AI-drafted, and its fact lists each crop it was
-read from, what OCR read there and what the model read.
+agrees with OCR's line, token by token (agrees): a word OCR read with confidence comes back the
+same, but for a number's lost decimal point ("13614" is "136.14"); a word it doubted changes
+only as OCR misreads a word; ink it left out holds no more than its width. The node is then
+AI-drafted, and its fact lists each crop it was read from, what OCR read there and what the
+model read.
 
 On a tracked-change page, a struck word OCR could not read is a point between its brackets
 ("a [] statutory"). Its own crop is read, and a reading of one word goes between the brackets,
-struck ("a [or] statutory"). The strike reads as a bar through a letter ("θr"), so a barred
-letter is read as its own.
+struck ("a [or] statutory"). The strike through an "o" reads as "θ" ("θr").
 """
 
 from __future__ import annotations
 
 import io
+import itertools
+import math
 import re
 import statistics
+import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -55,8 +59,145 @@ TRACKED = frozenset({"ins", "del", "del-unread", "fix"})
 EMPHASIS = re.compile(r"(?<!\S)(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1(?!\w)")
 # A Markdown table's rule: a line read as a table is the model's layout, not the line.
 TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{3,}", re.MULTILINE)
-# A struck letter as a model reads it, barred by the strike, and the letter under the bar.
-BARRED = str.maketrans("θΘøØ∅ŧƀđħɨłƶɇ", "oOoOotbdhilze")
+# A word the prompt's LaTeX sets as a formula though it is plain text ("$2$"), and a formula that
+# is not (render.mathml.SPAN's single dollars, or a command): a printed line is read as text.
+PLAIN_MATH = re.compile(r"(?<![\w$\\])\$([^\s$\\^_{}]+)\$(?![\w$])")
+FORMULA = re.compile(r"(?<![\\$])\$[^\s$](?:[^$]*?[^\s$\\])?\$(?![\d$])|\\[A-Za-z]+")
+# A struck "o" as qwen3-vl reads it at every scale: barred by the strike ("θr" for "or").
+BARRED = str.maketrans("θ", "o")
+
+
+class Kind(Enum):
+    """How OCR read a word of a line, which says how a reading may differ from it (agrees)."""
+    SURE = "sure"            # read with confidence: the same, but a number's lost decimal point
+    DOUBT = "doubt"          # doubted: changed by at most EDITS, as OCR misreads a word
+    LEFT_OUT = "left out"    # ink OCR did not read: filled with no more than its room holds
+
+
+@dataclass(frozen=True)
+class Token:
+    """A word of OCR's reading of a line, or ink it left out, in reading order."""
+    text: str             # OCR's reading, as the node holds it; "" for ink left out
+    kind: Kind
+    room: int = 0         # LEFT_OUT: the letters its ink holds, at the line's letter width
+    touches: bool = False  # its ink touches the token before it: a word may run on across
+
+
+# What two readings of one word may differ by: case, a quote's shape, and a table's rule ("|"),
+# which OCR reads in a ruled row and a model draws around cells.
+SAME = str.maketrans({"’": "'", "‘": "'", "‛": "'", "“": '"', "”": '"', "„": '"', "|": None})
+# OCR's misreadings of two glyphs as one or one as two, each one edit (a glyph for a glyph, "0"
+# for "o" or "1" for "l", already is). Casefolded.
+CONFUSIONS = (("rn", "m"), ("cl", "d"), ("vv", "w"), ("li", "h"), ("ri", "n"), ("in", "m"))
+# Letters between a word and ink OCR left out next to it within which the ink is lost print of
+# that word: "appointed" read as "ap" and "ted" either side of writing, 1.6 letters from "ap".
+REACH = 2
+# A doubtful word's letters added or dropped ("revene" for "revenue"): OCR misreads a glyph far
+# more often than it loses one, and a word slipped in is all added letters ("not approved").
+INDELS = 1
+# The neighbouring tokens a reading may run on into one word, with no space between them: two
+# sure words ("LI N E" as "LINE"), doubtful or left-out ones, and a sure word and ink it touches
+# ("ap" and "ted" either side of writing, as "appointed"). Never a sure word and a doubtful one,
+# so a doubtful word can't lend its letters to a sure one ("SMITH Jr" as "Smithson Jr").
+JOINS = {(Kind.SURE, Kind.SURE): False, (Kind.DOUBT, Kind.DOUBT): False,
+         (Kind.DOUBT, Kind.LEFT_OUT): False, (Kind.LEFT_OUT, Kind.DOUBT): False,
+         (Kind.LEFT_OUT, Kind.LEFT_OUT): False,
+         (Kind.SURE, Kind.LEFT_OUT): True, (Kind.LEFT_OUT, Kind.SURE): True}   # True: touching
+# A sure number's one allowed change: a decimal point before its last two digits, which OCR
+# drops from an amount ("13614" is "136.14"); its sign, currency and other marks stay.
+CENTS = re.compile(r"(?P<head>[^\w.]*\d+)(?P<cents>\d\d)(?P<tail>[^\w.]*)")
+
+
+def _norm(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFC", text).casefold().translate(SAME)
+                   if not c.isspace())
+
+
+def _edits(a: str, b: str) -> float:
+    """The fewest edits that make `a` of `b`, as OCR misreads a word: a glyph for a glyph, one of
+    the CONFUSIONS, and at most INDELS letters added or dropped. inf when it takes more."""
+    pairs = CONFUSIONS + tuple((y, x) for x, y in CONFUSIONS)
+    inf = float("inf")
+    # d[k][i][j]: the fewest glyphs changed to make a[:i] of b[:j] with k letters added or dropped
+    d = [[[inf] * (len(b) + 1) for _ in range(len(a) + 1)] for _ in range(INDELS + 1)]
+    for k in range(INDELS + 1):
+        for i in range(len(a) + 1):
+            for j in range(len(b) + 1):
+                if i == j == 0:
+                    d[k][i][j] = 0 if k == 0 else inf
+                    continue
+                best = inf
+                if i and j:
+                    best = d[k][i - 1][j - 1] + (a[i - 1] != b[j - 1])
+                for x, y in pairs:
+                    if a[:i].endswith(x) and b[:j].endswith(y):
+                        best = min(best, d[k][i - len(x)][j - len(y)] + 1)
+                if k and i:
+                    best = min(best, d[k - 1][i - 1][j])
+                if k and j:
+                    best = min(best, d[k - 1][i][j - 1])
+                d[k][i][j] = best
+    return min(d[k][len(a)][len(b)] + k for k in range(INDELS + 1))
+
+
+def bound(word: str) -> int:
+    """The edits a doubtful word may take: one in three of its letters, at least one."""
+    return max(1, -(-len(word) // 3))
+
+
+def _pieces(token: Token, text: str, at: int) -> list[int]:
+    """Where the token's reading may end in `text` (the reading's letters, no spaces) when it
+    starts at `at`: at `at` itself, for a reading of nothing."""
+    own = _norm(token.text)
+    if token.kind is Kind.SURE:
+        forms = [own] + [m["head"] + "." + m["cents"] + m["tail"]
+                         for m in [CENTS.fullmatch(own)] if m]
+        return [at + len(f) for f in forms if text.startswith(f, at)]
+    if token.kind is Kind.LEFT_OUT:
+        return list(range(at, min(at + token.room, len(text)) + 1))
+    if not own:                              # a table's rule: nothing to read
+        return [at]
+    b = bound(own)
+    return [k for k in range(at + max(1, len(own) - b), min(at + len(own) + b, len(text)) + 1)
+            if _edits(text[at:k], own) <= b]
+
+
+def agrees(reading: str, tokens: Sequence[Token]) -> bool:
+    """Whether `reading` is OCR's line `tokens` with each token read again as its Kind allows,
+    nothing added or dropped between them. The reading's words are aligned to the tokens in
+    order: each token takes the next run of the reading's letters, and neighbours may be
+    JOINed into one word ("HOW TO" as "HOWTO")."""
+    words = [w for w in map(_norm, reading.split()) if w]
+    text = "".join(words)
+    breaks = {0, *itertools.accumulate(map(len, words))}
+    # From each place in the reading after the tokens so far, the last token read as something.
+    states: set[tuple[int, int]] = {(0, -1)}
+    for i, token in enumerate(tokens):
+        after: set[tuple[int, int]] = set()
+        for at, last in states:
+            for end in _pieces(token, text, at):
+                if end == at:
+                    after.add((at, last))
+                elif _fits(tokens, last, i, text, at, end, breaks):
+                    after.add((end, i))
+        states = after
+    return any(at == len(text) for at, _ in states)
+
+
+def _fits(tokens: Sequence[Token], last: int, i: int, text: str, at: int, end: int,
+          breaks: set[int]) -> bool:
+    """Whether tokens[i] may be read as text[at:end] after tokens[last], given where the
+    reading's spaces fall (`breaks`): a sure word is never split ("recom mendation"), and runs
+    on from its neighbour only as JOINS allows, never at a digit."""
+    token = tokens[i]
+    if token.kind is Kind.SURE and any(at < b < end for b in breaks):
+        return False
+    if at in breaks or last < 0:
+        return True
+    kinds = (tokens[last].kind, token.kind)
+    if kinds not in JOINS or (JOINS[kinds] and not (last == i - 1 and token.touches)):
+        return False
+    return Kind.SURE not in kinds or not (text[at - 1].isdigit() or text[at].isdigit())
 
 
 @dataclass(frozen=True)
@@ -65,42 +206,14 @@ class Segment:
     start: int                 # node.text[start:end] is OCR's reading of it
     end: int
     boxes: tuple[BBox, ...]    # what the crop shows: the row, then left-out words of its line
-    sure: tuple[str, ...]      # what OCR read with confidence, in order
+    tokens: tuple[Token, ...]  # OCR's reading of it, and the ink it left out, in order
     struck: bool = False       # a struck word left out: a point between its brackets
     table: Node | None = None  # a cell's table, which shows the cell's label (render.html)
 
-
-def _squeeze(text: str) -> str:
-    return "".join(c for c in text.casefold() if c.isalnum())
-
-
-def agrees(reading: str, sure: Sequence[str]) -> bool:
-    """Whether `reading` holds the letters and digits of every word of `sure`, in order, case
-    and spacing apart ("HOWTO" is in "HOW TO"); a word with digits as all the digits of a word
-    of the reading, there: "13614" is "136.14", never "9136140"."""
-    tokens = reading.split()
-    starts, hay = [], ""
-    for token in tokens:
-        starts.append(len(hay))
-        hay += _squeeze(token)
-    at = 0
-    for word in sure:
-        if digits := _digits(word):
-            k = next((k for k, t in enumerate(tokens) if starts[k] >= at
-                      and _digits(t) == digits and _squeeze(word) in _squeeze(t)), None)
-            if k is None:
-                return False
-            at = starts[k] + len(_squeeze(tokens[k]))
-        else:
-            at = hay.find(_squeeze(word), at)
-            if at < 0:
-                return False
-            at += len(_squeeze(word))
-    return True
-
-
-def _digits(word: str) -> str:
-    return "".join(c for c in word if c.isdigit())
+    @property
+    def sure(self) -> tuple[str, ...]:
+        """What OCR read with confidence, in order."""
+        return tuple(t.text for t in self.tokens if t.kind is Kind.SURE)
 
 
 def _doubtful(word: GradedWord) -> bool:
@@ -216,9 +329,47 @@ def _segment(node: Node, line: int, words: list[GradedWord], at: list[int],
     if rest.strip() or any(m.kind in TRACKED and m.start < end and m.end > start
                            and (m.start != m.end or start < m.start < end) for m in node.marks):
         return None   # the span holds more than this line's words, or a tracked change
-    return Segment(node, start, end,
-                   (row, *(w.bbox for w in shown)),
-                   tuple(w.text for w in words if _sure(w)), table=table)
+    # The ink OCR left out in the crop: those words, and the part in the row of a word that
+    # crosses it (writing over the print, which an unread crop may read too), in the node's width.
+    whole = {id(w) for w in shown}
+    unread = [*shown, *(w for w in gaps if id(w) not in whole
+                        and node.bbox is not None
+                        and node.bbox[0] <= (w.bbox[0] + w.bbox[2]) / 2 <= node.bbox[2])]
+    return Segment(node, start, end, (row, *(w.bbox for w in shown)),
+                   _tokens([w for _, w in sorted(zip(at, words, strict=True), key=lambda p: p[0])],
+                           unread, row, whole), table=table)
+
+
+def _tokens(words: list[GradedWord], unread: list[GradedWord], row: BBox,
+            whole: set[int]) -> tuple[Token, ...]:
+    """The line as agrees reads it: OCR's words in the node's order, each sure or doubtful, and
+    the ink it left out in the crop. The ink goes in the first gap between the words that it
+    overlaps, or at the line's end it lies past. In its gap it reaches a word it comes within
+    REACH letters of, as print lost under it does ("ap" and "ted" either side of writing), and
+    holds the letters its width holds at the line's letter width, and one more."""
+    letter = (sum(w.bbox[2] - w.bbox[0] for w in words)
+              / max(1, sum(len(_printed(w)) for w in words)))
+    tokens = [Token(_printed(w), Kind.SURE if _sure(w) else Kind.DOUBT) for w in words]
+    edges = [-math.inf, *(x for w in words for x in (w.bbox[0], w.bbox[2])), math.inf]
+    gaps = [(edges[2 * i], edges[2 * i + 1]) for i in range(len(words) + 1)]   # before word i
+    ink: dict[int, list[Token]] = {}
+    for w in sorted(unread, key=lambda w: w.bbox[0]):
+        left, right = ((w.bbox[0], w.bbox[2]) if id(w) in whole
+                       else (max(w.bbox[0], row[0]), min(w.bbox[2], row[2])))
+        mid = (left + right) / 2
+        i = next((i for i, (a, b) in enumerate(gaps) if left < b and right > a),
+                 min(range(len(gaps)), key=lambda i: min(abs(mid - x) for x in gaps[i]
+                                                         if math.isfinite(x))))
+        a, b = gaps[i]
+        start, end = max(left, a), min(right, b)
+        touches_before, touches_after = start - a < REACH * letter, b - end < REACH * letter
+        start, end = (a if touches_before else start), (b if touches_after else end)
+        room = math.ceil(max(0.0, end - start) / letter) + 1 if letter > 0 else 0
+        ink.setdefault(i, []).append(Token("", Kind.LEFT_OUT, room, touches_before))
+        if touches_after and i < len(tokens):
+            tokens[i] = replace(tokens[i], touches=True)
+    return tuple(t for i in range(len(tokens) + 1)
+                 for t in [*ink.get(i, []), *tokens[i:i + 1]])
 
 
 def _struck(node: Node, owned: list[GradedWord], table: Node | None) -> list[Segment]:
@@ -269,10 +420,14 @@ def crops(found: list[tuple[int, Segment]], working: Path) -> list[bytes]:
 
 
 def _clean(text: str, struck: bool) -> str:
-    """The reading as one line, without Markdown emphasis; a struck word without the brackets
-    or strike a model may add."""
-    text = " ".join(text.split())
-    return text.strip("[]~*_ ").translate(BARRED) if struck else EMPHASIS.sub(r"\2", text)
+    """The reading as one line, without invisible format characters (a zero-width space, or a
+    bidi override that would show "136.14" as "41.631"), Markdown emphasis or the rules of a
+    table a model may draw around its cells; a struck word without the brackets or strike a
+    model may add."""
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    if struck:
+        return " ".join(text.split()).strip("[]~*_ ").translate(BARRED)
+    return PLAIN_MATH.sub(r"\1", EMPHASIS.sub(r"\2", " ".join(text.replace("|", " ").split())))
 
 
 def apply(found: list[tuple[int, Segment]], images: list[bytes], provider: Transcriber,
@@ -287,7 +442,8 @@ def apply(found: list[tuple[int, Segment]], images: list[bytes], provider: Trans
             def fits(raw: str, segment: Segment = segment) -> bool:
                 text = _clean(raw, segment.struck)
                 return (len(text.split()) == 1 if segment.struck
-                        else agrees(text, segment.sure) and not TABLE_RULE.search(raw))
+                        else agrees(text, segment.tokens) and not TABLE_RULE.search(raw)
+                        and not FORMULA.search(text))
             try:
                 outcome = read(image, provider, store, True, call=not unavailable, agrees=fits)
             except ProviderUnavailable:
