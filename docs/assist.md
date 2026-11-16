@@ -734,6 +734,26 @@ model through Ollama (`qwen3-vl:8b`, `providers.TRANSCRIPTION_MODEL`), under the
 What leaves the machine: nothing, unless `OLLAMA_HOST` points elsewhere. Per crop the local
 server gets one PNG of the crop at 144 dpi and the fixed transcription prompt.
 
+### Formulas (#346)
+
+The prompt asks for each formula or line of calculation as LaTeX between dollar signs, and the
+renderer (`render/mathml.py`) shows it as MathML, in the same AI-drafted block and under the
+same crop. The model's text is untrusted: it is parsed with a small grammar (fractions, roots,
+sub- and superscripts, Greek letters, degrees, arrows, upright text) and the markup is written
+from the parsed tree through a fixed list of MathML elements. The web viewer's chunk sanitizer
+keeps those elements and no other MathML, and a test holds the two lists equal.
+
+- **A formula the grammar does not read stays as the escaped text the model wrote**, dollar signs
+  included. So does a reading with no formula that reads, and a price ("$5 to $10") is never
+  one.
+- **The reading stays checkable.** `node.text` (document.json, review.json) holds the LaTeX the
+  model wrote; the page shows it as math under the crop it was read from, with the same
+  "AI-drafted, not reviewed" badge. A formula's text content is its plain text ("ΔTf=(2)(1.86°C/m)"),
+  so find and a reader without MathML still get it.
+- **A line that is LaTeX from end to end with no dollar signs** is one formula too. Math written
+  as plain text ("T_b = 102.06°C") is left as the model wrote it.
+- **The ink check does not count a command's letters** (`\mathrm` is not on the crop).
+
 `scripts/bench_transcription.py` measures it on the #291 pages: `run none` and
 `run ollama:qwen3-vl:8b`, then `compare` grades each transcript with the pages' spec words.
 
