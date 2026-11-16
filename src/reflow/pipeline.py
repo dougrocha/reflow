@@ -14,8 +14,6 @@ import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from typing import cast
-
 from reflow.analyze import (
     ask,
     assist,
@@ -57,7 +55,7 @@ class Providers:
     comes first. Transcription (assist local) asks TRANSCRIPTION_MODEL through Ollama, under the
     GPU lease. `label` and `page_vision` replace the assist provider and the local page-vision
     model (tests)."""
-    transcriber: enrich.Provider | None
+    transcriber: assist.Transcriber | None
     alt: enrich.Provider
     options: Options
     label: ask.ChoiceProvider | None = None
@@ -213,8 +211,7 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
         page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
     if providers.transcriber is not None:
         assist.transcribe(run, providers.transcriber)
-        # lines OCR doubted; the transcriber is typed as an alt-text Provider, which it also is
-        reread.transcribe(run, cast(assist.Transcriber, providers.transcriber), backbone.pages)
+        reread.transcribe(run, providers.transcriber, backbone.pages)   # lines OCR doubted
     described = enrich.describe(run, providers.alt)   # figure crops + alt text
     providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:
