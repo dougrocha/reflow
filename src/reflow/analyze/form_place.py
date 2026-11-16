@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from reflow.model import HEADING_ROLES, Node
+from reflow.model import HEADING_ROLES, Node, Role
 
 PLACE_SLACK = 3.0  # a heading ends at most this far inside a control's top and is still above it (its line box is taller than its ink)
 
@@ -27,6 +27,14 @@ def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node
             below = [i for i in in_column if nodes[i].bbox[1] >= item.bbox[1]]
             # Controls already placed above (or on the row of) this one come before it.
             above += [nodes.index(n) for n in placed if n.bbox[1] <= item.bbox[1] + 4]
+            # An item whose left edge is inside the text of its own rows is not at a column edge:
+            # the text left of it on those rows is read first ("LMP:" before its boxes).
+            left, top, _, bottom = item.bbox or (0.0, 0.0, 0.0, 0.0)
+            on_rows = [(i, n.bbox) for i, n in enumerate(nodes) if n.bbox
+                       and n.role not in (Role.FIELD, Role.GROUP)
+                       and n.bbox[1] < bottom and n.bbox[3] > top]
+            if any(box[0] < left < box[2] for _, box in on_rows):
+                above += [i for i, box in on_rows if box[0] < left]
             above.sort()
             at = above[-1] + 1 if above else below[0] if below else len(nodes)
         if at and any(nodes[at - 1] is f for f in anchored):

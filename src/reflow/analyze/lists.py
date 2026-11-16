@@ -66,6 +66,37 @@ def merge_list_markers(lines: list[Line]) -> list[Line]:
     return out
 
 
+# What OCR makes of a printed bullet: one of these symbols, maybe a second ("¢+"), a space, then a
+# word. Only these: a column of "|" table borders or "$" amounts is no list.
+OCR_BULLET = re.compile(r"^([¢©®°+])[^\w\s]?\s+(?=[^\W\d_]|[“\"])")
+OCR_BULLET_RUN = 3  # a glyph is a bullet when this many lines in a column start with it
+
+
+def ocr_bullets(lines: list[Line]) -> list[Line]:
+    """OCR reads a printed bullet as some other symbol ("¢ Mary Armes"). A column of OCR lines
+    that each start with the same lone symbol is a list: the symbol becomes "•". The column is
+    lines whose left edges are a font size apart at most, since a scan drifts down the page."""
+    starts: dict[str, list[tuple[Line, int]]] = {}  # by symbol: each line and where its symbol ends
+    for line in lines:
+        m = OCR_BULLET.match(line.text) if line.ocr else None
+        if m:
+            starts.setdefault(m[1], []).append((line, m.end()))
+    replaced: dict[int, Line] = {}
+    for group in starts.values():
+        group.sort(key=lambda found: found[0].x0)
+        columns = [[group[0]]]
+        for found in group[1:]:
+            if found[0].x0 - columns[-1][-1][0].x0 <= found[0].size:
+                columns[-1].append(found)
+            else:
+                columns.append([found])
+        for column in columns:
+            if len(column) >= OCR_BULLET_RUN:
+                for line, end in column:
+                    replaced[id(line)] = line.retext("• " + line.text[end:])
+    return [replaced.get(id(line), line) for line in lines]
+
+
 def index_items(blocks: list[Block]) -> list[Block]:
     """On an index page every entry is a list item (its sub-entries nest under it, see
     group_lists). A lone letter or symbol ("A", "Q") is a heading mark, not an entry. So is a

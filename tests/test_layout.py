@@ -2005,3 +2005,39 @@ def test_a_row_of_column_headers_has_no_bars():
     table = TableData(1, (10, 10, 600, 46), rows, grid=grid)
     mark_section_bars([table], {}, lines)
     assert not table.bars and not table.bar_parts
+
+
+def test_a_column_of_lines_that_start_with_one_lone_symbol_is_a_list_of_bullets():
+    """OCR reads a printed bullet as "¢" or "¢+": three or more lines in a column that start
+    with the same symbol are bullets; the same symbol twice, or a price, is not."""
+    from dataclasses import replace
+
+    from reflow.analyze.lists import ocr_bullets
+
+    def ocr(x0, top, text):
+        return replace(_line(x0, top, text), ocr=True)
+    column = [ocr(46.0, 100, "¢ Mary Armes 1860-1947"), ocr(47.5, 120, "¢+ Joe Francis 1854-1919"),
+              ocr(48.7, 140, "¢ Mabel Spear 1832-1911")]
+    assert [line.text for line in ocr_bullets(column)] == [
+        "• Mary Armes 1860-1947", "• Joe Francis 1854-1919", "• Mabel Spear 1832-1911"]
+    pair = column[:2]
+    assert ocr_bullets(pair) == pair
+    beside = column[:2] + [ocr(300.0, 140, "¢ Elsewhere")]
+    assert ocr_bullets(beside) == beside
+    prices = [ocr(46.0, 100 + 20 * i, f"$ {i}5.00") for i in range(3)]
+    assert ocr_bullets(prices) == prices
+    borders = [ocr(46.0, 100 + 20 * i, f"| Name of provider {i}") for i in range(3)]
+    assert ocr_bullets(borders) == borders
+    typed = [replace(line, ocr=False) for line in column]
+    assert ocr_bullets(typed) == typed
+
+
+def test_a_control_goes_after_the_text_left_of_it_on_its_row_even_when_its_group_reaches_left():
+    from reflow.analyze.forms import place_flow
+    heading = Node(Role.P, page=1, bbox=(29, 310, 148, 320), text="CLINICAL INFORMATION")
+    label = Node(Role.P, page=1, bbox=(29, 329, 53, 339), text="LMP:")
+    below = Node(Role.P, page=1, bbox=(29, 350, 200, 360), text="Date of entry")
+    wic = Node(Role.FIELD, page=1, bbox=(403, 306, 417, 318), attrs={"kind": "checkbox"})
+    edd = Node(Role.FIELD, page=1, bbox=(118, 325, 132, 337), attrs={"kind": "checkbox"})
+    group = Node(Role.GROUP, page=1, bbox=(118, 306, 417, 337), children=[wic, edd])
+    assert place_flow([heading, label, below], [group]) == [heading, label, group, below]
