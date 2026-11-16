@@ -298,15 +298,16 @@ def signer(reading: str, printed: str | None = None) -> str | None:
 
 
 def printed_name(printed: str) -> list[str]:
-    """The name a printed line gives in a name field (NAME_FIELD), word by word: the first run of
-    capitalized words of letters after it, ended by any other mark ("/", ",", a digit), a word
-    in lower case, or a word of NOT_NAMES. Empty without a field."""
+    """The name a printed line gives in a name field (NAME_FIELD), word by word: the run of
+    capitalized words of letters that starts right after it, ended by any other mark ("/", ",",
+    a digit), a word in lower case, or a word of NOT_NAMES. Empty without a field, or when the
+    field's value is blank ("Name: ____ Title: ...") or anything else."""
     field = NAME_FIELD.search(printed)
     name: list[str] = []
     for token in re.findall(r"[^\W\d_]+|[^\s.'’-]", printed[field.end():] if field else ""):
         if token[0].isalpha() and token[0].isupper() and token.casefold() not in NOT_NAMES:
             name.append(token)
-        elif name:
+        else:
             break
     return name
 

@@ -750,8 +750,9 @@ plain-text answer). A name is never guessed: it is drafted under the crop, like 
 when the printed line the signature signs has it in a name field (`assist.signer`):
 
 - the line has a name field ("Name:", "Print Name", "Name of Applicant:", "By:";
-  `assist.NAME_FIELD`), and the name is the first run of capitalized words after it, ended by
-  any other mark ("/", ","), a word in lower case, or a role word. Printed words with no field
+  `assist.NAME_FIELD`), and the name is the field's own value: the capitalized words right
+  after it, ended by any other mark ("/", ","), a word in lower case, or a role word. A blank
+  field ("Name: ____ Title: Managing Attorney") names no one. Printed words with no field
   could as well be a role ("Managing Attorney", "Human Resources"), so they name no one;
 - the reading is two to four words of letters, never `[illegible]`, OCR-like fragments or a
   non-answer ("Unknown", "No signature", "Not legible", "Cannot read" and the like);

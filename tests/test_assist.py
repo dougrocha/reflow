@@ -639,6 +639,10 @@ def test_a_signature_is_named_only_when_its_printed_line_has_the_name_in_a_name_
     for printed in ("Angela Elliott", "Angela Elliott, Secretary", "Managing Attorney",
                     "Human Resources"):
         assert assist.signer(printed, printed) is None, printed
+    # The name is the field's own value: a blank field names no one, whatever follows it.
+    for printed in ("Name: ______ Title: Managing Attorney", "Name: Title: Managing Attorney",
+                    "Name ______ Managing Attorney", "Print Name: (please print) Managing Attorney"):
+        assert assist.signer("Managing Attorney", printed) is None, printed
     # No printed name: "Signature" alone, however the model reads it. These are the verifier's
     # confident readings of real crops: another signer's label (0.907) and a misreading (0.82).
     for reading in ("Angela Elliott", "King", "Sara Dienger", "Phil King"):
