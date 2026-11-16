@@ -2,6 +2,7 @@
 not."""
 
 from contextlib import closing
+from types import SimpleNamespace
 
 import pikepdf
 import pypdfium2 as pdfium
@@ -10,6 +11,7 @@ from pikepdf import Name
 from PIL import Image, ImageDraw
 
 from conftest import make_pdf
+from reflow.analyze.figures import FigureCandidate, _evidence, figure_node
 from reflow.analyze.layout import analyze
 from reflow.analyze.review import queue
 from reflow.extract.lines import Line
@@ -120,3 +122,14 @@ def test_rules_logos_and_printed_maps_are_no_unread_figure(tmp_path, draw_page, 
     contents = _contents(path, extra)
     assert contents[0].scan.status == "scanned"
     assert _unread(doc, contents)[0] == []
+
+
+@pytest.mark.parametrize("type_pen, kind", [(0.0, "handwriting"), (0.95, "unread-text")])
+def test_pen_colour_is_a_sign_of_writing_only_where_the_type_is_not_tinted(type_pen, kind):
+    # A stacked fraction OCR could not read, as inky as the page's print (naca p2, on tinted paper).
+    box = (256.0, 552.0, 312.0, 640.0)
+    typed = [GradedWord((60.0, 60 + 20 * i, 200.0, 72 + 20 * i), "Aerodynamic", "Aerodynamic", 95,
+                        Grade.READ, type_pen, 1.0) for i in range(5)]
+    page = SimpleNamespace(words=PageWords("graded", tuple(typed), 12.0))
+    figure = FigureCandidate(box, "pen", "unread", (), _evidence(page, box, [0.98]))
+    assert figure_node(figure, 2).attrs["kind"] == kind
