@@ -272,6 +272,7 @@ def test_a_word_box_drawn_through_the_next_line_does_not_stretch_the_crop(tmp_pa
 def test_a_sure_number_keeps_all_its_digits():
     assert not reread.agrees("Claim Total 9136140", ["Claim", "13614"])   # digits added
     assert not reread.agrees("Claim Total 1361", ["Claim", "13614"])      # ...or lost
+    assert not reread.agrees("136.14 Claim Total 9136140", ["Claim", "13614"])   # where it stands
     assert reread.agrees("Totals: 0.00 136.14", ["000", "13614"])        # the points come back
 
 
