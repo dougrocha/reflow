@@ -49,7 +49,7 @@
      "pen_missed": [[210, 305, 550, 365]],
      "typed": [[35, 35, 265, 50], [35, 60, 545, 92], [35, 280, 545, 294], [35, 294, 260, 310],
                [35, 490, 540, 515]],
-     "note": "A worksheet answered in purple pen. #82 keeps the file's own OCR layer; #147 grades it, so its readings of the handwriting are unread and the pen is found. The large answers were found in pieces, a region per cluster of working (#257): the clusters on one line, and the lines that touch, are joined. The second question's answer line stays missed: its left half, 'NaC2H3O2', is typed text the kept OCR layer reads, so no pen region covers it and the right half is under half of the box. The third typed line ends in handwriting, so only its typed start is a typed box."},
+     "note": "A worksheet answered in purple pen. #82 keeps the file's own OCR layer; #147 grades it, so its readings of the handwriting are unread and the pen is found. The large answers were found in pieces, a region per cluster of working (#257): the clusters on one line, and the lines that touch, are joined. The second question's answer line stays missed: its left half, 'NaC2H3O2', is purple pen whose tiles are dense enough (0.5 against DENSE_MARK 0.4) to be dropped as a solid mark, so no pen region covers it and the right half is under half of the box. The third typed line ends in handwriting, so only its typed start is a typed box."},
     {"doc": "docaccess-permit", "page": 1, "status": "scanned", "pen": true,
      "pictures": [], "objects": ["text", "plain", "plain", "text", "text"],
      "pen_boxes": [[20, 60, 985, 570]], "typed": [[30, 38, 950, 52]],
