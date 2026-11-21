@@ -3,8 +3,7 @@ import { connection } from "next/server";
 import { PageHeader } from "@/components/app/page-header";
 import { Kbd } from "@/components/ui/kbd";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { exactOrigin } from "@/embed/protocol";
-import { DEMO_SITE_KEY } from "@/lib/resolver/demo";
+import { DEMO_BASE, DEMO_SITE_KEY, demoOrigin } from "@/lib/resolver/demo";
 import { ReflowLinks } from "@/reflow/react";
 
 export const metadata = { title: "Demo" };
@@ -20,27 +19,28 @@ function Snippet({ children }: { children: string }) {
 }
 
 /** The link to the customer page, or how to start it. REFLOW_DEMO_ORIGIN is read per request: it
- *  is the origin scripts/dev started the demo page on, and it is not known at build time. */
+ *  is the origin scripts/dev gives the demo page, and it is not known at build time. */
 async function TryIt() {
   await connection();
-  const origin = exactOrigin(process.env.REFLOW_DEMO_ORIGIN);
+  const origin = demoOrigin();
   if (origin === null) {
     return (
       <p>
         The customer page is not running. Start this checkout&rsquo;s servers with{" "}
         <code className="rounded-md bg-muted px-1.5 py-0.5 type-mono">scripts/dev start</code>; it
-        starts the page on a port of its own and tells this server where it is.
+        tells this server the page&rsquo;s origin.
       </p>
     );
   }
   return (
     <div className="flex flex-col gap-3">
       <p>
-        The customer page is a separate site on <code className="type-mono">{origin}</code>, so the loader
-        runs across origins as it does on a real site. It opens in this tab; use Back to return here.
+        The customer page is served by this server on another origin,{" "}
+        <code className="type-mono">{origin}</code>, so the loader runs across origins as it does on a
+        real site. It opens in this tab; use Back to return here.
       </p>
       <p>
-        <a href={`${origin}/`} className={buttonVariants({ size: "lg" })}>Open the customer page</a>
+        <a href={`${origin}${DEMO_BASE}`} className={buttonVariants({ size: "lg" })}>Open the customer page</a>
       </p>
     </div>
   );
