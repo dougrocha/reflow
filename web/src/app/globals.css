@@ -227,6 +227,12 @@ html, body { margin: 0; }
   html:has([data-site-shell]) {
     scrollbar-gutter: stable;
   }
+  /* A native select's open list takes its colours from the options, and a transparent select
+     leaves them white in a dark theme (Chromium on Linux): give them the popover's. */
+  select option {
+    background-color: var(--popover);
+    color: var(--popover-foreground);
+  }
   body {
     @apply bg-background text-foreground;
     font-size: 1rem;
