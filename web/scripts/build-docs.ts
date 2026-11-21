@@ -9,9 +9,11 @@
 //   bun scripts/build-docs.ts --stage-cache [--stale] [slug ...]
 //   bun scripts/build-docs.ts --rerender <slug>
 //   bun scripts/build-docs.ts --variant <pipeline> <slug> ...
+//   bun scripts/build-docs.ts --model <ollama model> <slug> ...
 //
 // A slug names a document's default build. A document's other variants (src/pipelines.ts: docling,
-// hybrid, haiku, sonnet, opus, ollama-<model>) are named <slug>~<pipeline>, or with --variant, and
+// hybrid, haiku, sonnet, opus, ollama-<model>) are named <slug>~<pipeline>, or with --variant, or
+// for an Ollama model with --model and the model's id as `ollama list` prints it (gemma4:e4b), and
 // stored under that key (.reflow/<slug>~<pipeline>/, public/docs/<slug>~<pipeline>/); they share
 // the document's PDF copy. Without slugs, every document's default build is meant.
 //
@@ -68,7 +70,7 @@ import { copyFile, cp, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 import { recover, swapIn } from "./lib/swap";
-import { variantKey } from "../src/pipelines";
+import { PIPELINES, ollamaPipeline, pipelineOf, variantKey } from "../src/pipelines";
 import { CANNOT_RERENDER, parseLine } from "../src/lib/builds/lines";
 import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir, dataRoot, decisionsDir, docsRoot, pdfsRoot } from "../src/lib/paths";
@@ -94,6 +96,7 @@ let present = false;
 let stageCache = false;
 let rerendering = false;
 let variant: string | undefined;
+let model: string | undefined;
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -106,6 +109,9 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--stage-cache") stageCache = true;
   else if (a === "--rerender") rerendering = true;
   else if (a === "--variant") variant = argv[++i];
+  else if (a.startsWith("--variant=")) variant = a.slice("--variant=".length);
+  else if (a === "--model") model = argv[++i];
+  else if (a.startsWith("--model=")) model = a.slice("--model=".length);
   else if (a === "--out") outRoot = argv[++i];
   else if (a === "--data") dataFlag = argv[++i];
   else if (a === "--pdfs") pdfsFlag = argv[++i];
@@ -186,9 +192,26 @@ async function audit(pdf: string, dest: string, slug: string) {
 }
 
 // A slug names a sample's default build, or (`<slug>~<pipeline>`, src/pipelines.ts) another
-// variant of it; --variant <pipeline> names that variant of every slug given.
+// variant of it; --variant <pipeline> names that variant of every slug given, and --model <id> the
+// variant that runs on that Ollama model.
+if (variant !== undefined && model !== undefined) {
+  console.error("give --variant or --model, not both");
+  process.exit(2);
+}
+if (model !== undefined) {
+  const made = ollamaPipeline(model);
+  if (!made) {
+    console.error(`--model takes an Ollama model id as \`ollama list\` prints it (such as gemma4:e4b), not ${JSON.stringify(model)}`);
+    process.exit(2);
+  }
+  variant = made.name;
+}
+if (variant !== undefined && !pipelineOf(variant)) {
+  console.error(`unknown variant ${JSON.stringify(variant)}: one of ${PIPELINES.map((p) => p.name).join(", ")}, or --model <ollama model>`);
+  process.exit(2);
+}
 if (variant !== undefined && slugs.length === 0) {
-  console.error("--variant needs the slugs of the documents to build it for");
+  console.error(`${model !== undefined ? "--model" : "--variant"} needs the slugs of the documents to build it for`);
   process.exit(2);
 }
 const keys = variant === undefined ? slugs : slugs.map((s) => variantKey(s, variant));

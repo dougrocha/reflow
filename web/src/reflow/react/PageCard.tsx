@@ -207,7 +207,7 @@ export const PageCard = memo(function PageCard({ page, base, version, imageWidth
   };
 
   return (
-    <div className={`mx-auto w-full shrink-0 [content-visibility:auto] ${mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]"}`}
+    <div className={`mx-auto w-full shrink-0 [content-visibility:auto] [overflow-clip-margin:12px] ${mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]"}`}
          data-page={page.number}
          style={{ containIntrinsicSize: `auto ${estimate}px` }}>
       {/* Over an image, a caption; in the transcript, a thin rule that marks where the page begins. */}

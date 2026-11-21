@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { Hammer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BuildStatus } from "./build-status";
 import { useBuilds } from "./context";
 import { latestJob } from "@/lib/builds/view";
+import { variantOf } from "@/pipelines";
 
 /**
  * Rebuild one document. While it is queued, building or being asked for, the button stays
@@ -42,10 +44,39 @@ export function RebuildButton({ slug, title, size, built = true }: {
 
 /** The not-converted notice's Build button and status. Nothing when builds are off. */
 export function ConvertNow({ slug, title }: { slug: string; title: string }) {
-  if (!useBuilds()) return null;
+  const builds = useBuilds();
+  const [asked, setAsked] = useState(false);
+  if (!builds) return null;
+  // A variant built through the Anthropic API costs money: it asks first, as the variants menu does.
+  const api = variantOf(slug)?.pipeline;
+  if (api?.where === "api" && !asked) {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <Button type="button" variant="outline" onClick={() => setAsked(true)}>
+          <Hammer aria-hidden="true" />
+          Build…
+          <span className="sr-only">, {title}</span>
+        </Button>
+        <BuildStatus slug={slug} />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col items-start gap-2">
-      <RebuildButton slug={slug} title={title} built={false} />
+      {api?.where === "api" ? (
+        <div role="group" aria-label="Confirm the build" className="flex flex-col items-start gap-2 rounded-md border p-3">
+          <p className="type-small">
+            Build with {api.label} through the Anthropic API? This run sends parts of the document to Anthropic,
+            billed to the ANTHROPIC_API_KEY in the server&apos;s .env.
+          </p>
+          <div className="flex gap-2">
+            <RebuildButton slug={slug} title={title} built={false} />
+            <Button type="button" variant="ghost" onClick={() => setAsked(false)}>Cancel</Button>
+          </div>
+        </div>
+      ) : (
+        <RebuildButton slug={slug} title={title} built={false} />
+      )}
       <BuildStatus slug={slug} />
     </div>
   );
