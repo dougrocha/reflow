@@ -11,6 +11,14 @@ the size divided by the live members, rounded up: a lone agent may use every slo
 half each. Taking a slot never waits; a lease that gets none runs serially, so no agent waits for
 another's whole run, and the machine runs at most `size()` plus one worker per agent.
 
+A pool does not hold its slots for the whole run. `Lease.meter` wraps an executor so that a task
+holds a slot only while it runs: the tasks queue in the wrapper and start as the lease's share
+allows. A lone agent still uses every slot while it has tasks to run, but it gives them back
+between tasks and stages, and when a second agent arrives its running tasks end, the share falls
+to half, and the newcomer gets the other half. (A pool that took its slots up front and held them
+to the end left a late arrival with none, so it ran serially.) The floor stays: a pool with no task
+running and no free slot starts one task without a slot.
+
 REFLOW_WORKER_BUDGET sets the size (0 turns the budget off); REFLOW_WORKER_DIR moves the slots.
 
 The GPU lease (`gpu`, `hold_gpu`) is the same idea for the one GPU: `gpu_holders()` slot files
@@ -31,7 +39,9 @@ import secrets
 import tempfile
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Iterator
+from concurrent.futures import CancelledError, Executor, Future
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -94,6 +104,11 @@ class Lease:
     def held(self) -> int:
         return len(self._held)
 
+    @property
+    def size(self) -> int:
+        """The budget's slots (0 when the budget is off)."""
+        return self._size if self._folder is not None else 0
+
     def members(self) -> int:
         """The live leases on the machine, this one included. A member file whose lock is free
         belongs to a process that is gone, and is removed."""
@@ -155,6 +170,11 @@ class Lease:
             return 1
         return got
 
+    def meter(self, executor: Executor) -> Executor:
+        """`executor` with its tasks metered by this lease (`Metered`); `executor` itself when the
+        budget is off."""
+        return executor if self._folder is None else Metered(executor, self)
+
     def close(self) -> None:
         self.give(self.held)
         if self._member is not None:
@@ -164,6 +184,110 @@ class Lease:
                 pass
             os.close(self._member)
             self._member = None
+
+
+class Metered(Executor):
+    """An executor whose tasks each hold one of a lease's slots while they run.
+
+    `submit` queues the task and returns a future at once; a dispatcher thread starts queued tasks
+    on `inner` as the lease gives slots (`Lease.take`, within its fair share), and a task gives its
+    slot back when it ends. So the slots follow the work: an agent that has nothing to run holds
+    none, and one that holds more than its share gets down to it as its tasks end. When no task is
+    running and none can get a slot, one runs without a slot (the floor of `Lease.pool`: no agent
+    waits for another's whole run). `shutdown` stops the dispatcher after the queue has run (or
+    cancels it) and shuts `inner` down. The lease is used only under `_lock`."""
+
+    POLL = 0.1   # s between looks for a slot when none was given back (another agent may have left)
+
+    def __init__(self, inner: Executor, lease: Lease) -> None:
+        self._inner, self._lease = inner, lease
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._queue: deque[tuple[Future, Callable, tuple, dict]] = deque()
+        self._running = 0   # tasks on `inner`, with a slot or without
+        self._stopped = False
+        self._wait, self._cancel = True, False
+        self._thread = threading.Thread(target=self._dispatch, name="reflow-metered", daemon=True)
+        self._thread.start()
+
+    def submit(self, fn, /, *args, **kwargs) -> Future:
+        outer: Future = Future()
+        with self._lock:
+            if self._stopped:
+                raise RuntimeError("cannot schedule new futures after shutdown")
+            self._queue.append((outer, fn, args, kwargs))
+        self._wake.set()
+        return outer
+
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+        with self._lock:
+            self._stopped, self._wait, self._cancel = True, wait, cancel_futures
+        self._wake.set()
+        if wait:
+            self._thread.join()
+
+    def _claim(self) -> list[tuple[Future, Callable, tuple, dict, bool]]:
+        """The queued tasks to start now, each with whether it holds a slot."""
+        with self._lock:
+            if self._cancel:
+                while self._queue:
+                    self._queue.popleft()[0].cancel()
+            if not self._queue:
+                return []
+            got = self._lease.take(len(self._queue))
+            floor = got == 0 and self._running == 0
+            batch: list[tuple[Future, Callable, tuple, dict, bool]] = []
+            while self._queue and (len(batch) < got or (floor and not batch)):
+                outer, fn, args, kwargs = self._queue.popleft()
+                if outer.set_running_or_notify_cancel():
+                    batch.append((outer, fn, args, kwargs, len(batch) < got))
+            self._lease.give(got - sum(held for *_, held in batch))   # cancelled ones' slots
+            self._running += len(batch)
+            return batch
+
+    def _start(self, outer: Future, fn, args, kwargs, held: bool) -> None:
+        try:
+            inner = self._inner.submit(fn, *args, **kwargs)
+        except BaseException as e:   # noqa: BLE001 - e.g. a broken pool: the task fails with it
+            self._ended(held)
+            outer.set_exception(e)
+            return
+        inner.add_done_callback(lambda done: self._relay(done, outer, held))
+
+    def _ended(self, held: bool) -> None:
+        with self._lock:
+            self._running -= 1
+            if held:
+                self._lease.give(1)
+        self._wake.set()
+
+    def _relay(self, done: Future, outer: Future, held: bool) -> None:
+        self._ended(held)
+        if done.cancelled():
+            outer.set_exception(CancelledError())
+        elif (error := done.exception()) is not None:
+            outer.set_exception(error)
+        else:
+            outer.set_result(done.result())
+
+    def _dispatch(self) -> None:
+        try:
+            while True:
+                self._wake.wait(self.POLL)
+                self._wake.clear()
+                for task in self._claim():
+                    self._start(*task)
+                with self._lock:
+                    if self._stopped and not self._queue:
+                        break
+        except BaseException as e:   # noqa: BLE001 - never leave a caller waiting on a dead thread
+            with self._lock:
+                self._stopped = True
+                queued, self._queue = list(self._queue), deque()
+            for outer, *_ in queued:
+                if outer.set_running_or_notify_cancel():
+                    outer.set_exception(e)
+        self._inner.shutdown(wait=self._wait, cancel_futures=self._cancel)
 
 
 @contextmanager
