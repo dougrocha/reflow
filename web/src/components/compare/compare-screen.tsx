@@ -24,6 +24,8 @@ export type CompareColumn = {
   build: BuildInfo | null;
   /** The page's blocks, or null when this build has no layout for the page. */
   blocks: Block[] | null;
+  /** Why this build could not be read (a manifest in a format since changed), or null. */
+  error: string | null;
 };
 
 type Hover = { from: string; id: string | null; role: string; bbox: number[] } | null;
@@ -229,6 +231,13 @@ export function CompareScreen({ slug, title, page, pageCount, labels, image, pag
                 </details>
               </div>
               <div ref={body(col.name)} onScroll={(e) => onScroll(col.name, e)} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
+                {col.error ? (
+                  <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 type-small">
+                    <p className="font-medium">This build could not be read.</p>
+                    <p className="mt-1 text-muted-foreground">It was likely published by an older version of reflow. Build it again to compare it.</p>
+                    <p className="mt-2 break-words font-mono type-caption text-muted-foreground">{col.error}</p>
+                  </div>
+                ) : null}
                 {d && d.diffs.length === 0 ? <p className="type-small text-muted-foreground">No blocks on this page.</p> : null}
                 {d ? d.diffs.map((x) => (
                   <BlockView

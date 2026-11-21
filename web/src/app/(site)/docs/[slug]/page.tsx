@@ -104,7 +104,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
             </Section>
           ) : (
             <Section id="issues" title="Not converted yet">
-              <NotConvertedNotice slug={slug} pdfHref={doc.pdfHref} title={doc.title} />
+              <NotConvertedNotice slug={slug} pdfHref={doc.pdfHref} title={doc.title} outdated={data.outdated} />
             </Section>
           )}
           {converted ? <DecisionsSection slug={slug} title={doc.title} /> : null}
