@@ -46,9 +46,14 @@ export const RENEW_AFTER_MS = 3000;
 const KEY = Symbol.for("reflow.builds");
 type Holder = { [KEY]?: Builds };
 
-function concurrencyFrom(env: Record<string, string | undefined>): number {
+/** Page builds at once: REFLOW_BUILDS_CONCURRENCY (1 to 8), else this. The builds share the machine's
+ *  worker budget and GPU lease (src/reflow/budget.py), so more of them fill idle time (the serial
+ *  steps of one conversion) rather than adding processes. */
+export const DEFAULT_BUILDS_CONCURRENCY = 3;
+
+export function concurrencyFrom(env: Record<string, string | undefined>): number {
   const n = Number(env.REFLOW_BUILDS_CONCURRENCY);
-  return Number.isInteger(n) && n >= 1 && n <= 8 ? n : 1;
+  return Number.isInteger(n) && n >= 1 && n <= 8 ? n : DEFAULT_BUILDS_CONCURRENCY;
 }
 
 // Stale-while-revalidate ("max", the profile Next recommends), not { expire: 0 }. With an expired

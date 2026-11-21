@@ -99,12 +99,14 @@ export class Runner {
   }
 }
 
-/** The arguments of `nice` for a job: `-n 19 <bun> scripts/build-docs.ts [--rerender] <slug>`. */
+/** The arguments of `nice` for a job: `-n 19 <bun> scripts/build-docs.ts --stage-cache [--rerender] <slug>`.
+ *  `--stage-cache` reuses the reading of each PDF (OCR, extraction) kept in the main checkout; the
+ *  published output is the same (docs/provenance.md). */
 export function buildArgs(job: JobRecord, bun: string): string[] {
-  return ["-n", "19", bun, "scripts/build-docs.ts", ...(job.kind === "rerender" ? ["--rerender"] : []), job.slug];
+  return ["-n", "19", bun, "scripts/build-docs.ts", "--stage-cache", ...(job.kind === "rerender" ? ["--rerender"] : []), job.slug];
 }
 
-/** The real spawn: `nice -n 19 <bun> scripts/build-docs.ts <slug>` in `web/`, output to the job's log file. */
+/** The real spawn: `nice -n 19 <bun> scripts/build-docs.ts --stage-cache <slug>` in `web/`, output to the job's log file. */
 export function nodeSpawnBuild(opts: { webDir: string; buildsDir: string; env?: NodeJS.ProcessEnv }): Spawn {
   return (job) => {
     mkdirSync(jobsDir(opts.buildsDir), { recursive: true });
