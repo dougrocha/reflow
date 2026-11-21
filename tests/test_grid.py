@@ -234,3 +234,39 @@ def test_an_empty_row_that_holds_a_line_of_text_is_kept():
                   for c in _word(text, x, top)]
     [table] = _between_bands(page, RuledFinder(page).tables)
     assert len(table.rows) == 3
+
+
+def _cut_bar(tall_example: bool) -> _Rects:
+    """A bar 5 pt high over two rows of three columns, a rule through it cutting it into three
+    cells; with `tall_example`, the third column's header runs up through the bar."""
+    rects = []
+    for x in (100, 200):
+        rects += _cell(x, 100, x + 100, 105)
+    rects += _cell(300, 100 if tall_example else 105, 400, 125)
+    if not tall_example:
+        rects += _cell(300, 100, 400, 105)
+    for top in (105, 125):
+        for x in (100, 200):
+            rects += _cell(x, top, x + 100, top + 20)
+    rects += _cell(300, 125, 400, 145)
+    page = _Rects(rects)
+    page.chars = [c for text, x, top in (
+        ("Item", 110, 110), ("Needs", 210, 110), ("Example", 310, 110 if tall_example else 110),
+        ("crown", 110, 130), ("chart", 210, 130), ("graft", 310, 130)) for c in _word(text, x, top)]
+    return page
+
+
+def test_a_bar_the_grid_cuts_into_cells_is_no_row():
+    page = _cut_bar(False)
+    [whole] = RuledFinder(page).tables
+    assert len(whole.rows) == 3 and len(whole.rows[0].cells) == 3
+    [table] = _between_bands(page, [whole])
+    assert _extract(page, table) == [["Item", "Needs", "Example"], ["crown", "chart", "graft"]]
+
+
+def test_a_header_that_runs_up_through_a_cut_bar_starts_where_the_bar_ends():
+    page = _cut_bar(True)
+    [table] = _between_bands(page, RuledFinder(page).tables)
+    assert _extract(page, table) == [["Item", "Needs", "Example"], ["crown", "chart", "graft"]]
+    assert len(table.rows) == 2 and len(table.rows[0].cells) == 3
+    assert all(abs(c[1] - 105.25) < 0.01 for c in table.rows[0].cells)

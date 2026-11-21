@@ -151,30 +151,38 @@ def _repeats(first: dict[int, str], row: dict[int, str]) -> bool:
     return shared >= 2 or (shared == 1 and row == first)
 
 
+def _past_band(row, is_band: bool, end: float) -> list[BBox]:
+    """The cells of a row that stay in the table: all of them, or for a band only those that run
+    on below it, cut to start where the band ends."""
+    cells = [c for c in row.cells if c is not None]
+    if not is_band:
+        return cells
+    return [(c[0], end, c[2], c[3]) for c in cells if c[3] > end + 0.01]
+
+
 def _between_bands(page, tables: Iterable[Table]) -> list[Table]:
-    """The tables without their bands. A band is a row of one empty cell across the whole
-    table, lower than the smallest glyph in the table, so no line of its text fits in it: a
-    coloured bar drawn over a table or between its groups of rows, which the finder reads as
-    a row because the bar's edges are rules to it. A band is no row. Under a band, a row that
-    names two columns as the table's first row does (or repeats a first row of one name) starts
-    a second table (the same columns again, under their own bar), when each part keeps two rows
-    or more."""
+    """The tables without their bands. A band is a row with no text in any of its cells, lower
+    than the smallest glyph in the table, so no line of its text fits in it: a coloured bar
+    drawn over a table or between its groups of rows, which the finder reads as a row because
+    the bar's edges are rules to it. The grid may cut the bar into several cells (where a rule
+    meets it) or leave it one cell across the table; either way a band is no row. Under a band,
+    a row that names two columns as the table's first row does (or repeats a first row of one
+    name) starts a second table (the same columns again, under their own bar), when each part
+    keeps two rows or more."""
     out: list[Table] = []
     for table in tables:
         x0, top, x1, bottom = table.bbox
         rows = table.rows
-        wide = [len(cells := [c for c in row.cells if c is not None]) == 1
-                and cells[0][0] <= x0 + 1 and cells[0][2] >= x1 - 1 for row in rows]
-        if not any(wide) or all(wide):
-            out.append(table)
-            continue
         inside = [((c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2, c["bottom"] - c["top"])
                   for c in page.chars if not c["text"].isspace()]
         inside = [m for m in inside if x0 <= m[0] < x1 and top <= m[1] < bottom]
         glyph = min((m[2] for m in inside), default=0.0)
-        band = [spans and row.bbox[3] - row.bbox[1] < glyph
-                and not any(row.bbox[1] <= m[1] < row.bbox[3] for m in inside)
-                for row, spans in zip(rows, wide, strict=True)]
+        # A band's extent is as far down as its shortest cell goes: a cell of the row that runs
+        # on below it (a header over two rows, beside a bar over the rest) is not part of it.
+        ends = [min(c[3] for c in row.cells if c is not None) for row in rows]
+        band = [ends[i] - row.bbox[1] < glyph
+                and not any(row.bbox[1] <= m[1] < ends[i] for m in inside)
+                for i, row in enumerate(rows)]
         kept = [i for i in range(len(rows)) if not band[i]]
         if len(kept) == len(rows) or not kept:
             out.append(table)
@@ -190,8 +198,12 @@ def _between_bands(page, tables: Iterable[Table]) -> list[Table]:
             parts[-1].append(i)
         if any(len(part) < 2 for part in parts):
             parts = [kept]
-        out.extend(Table(table.page, [c for i in part for c in rows[i].cells if c is not None])
-                   for part in parts)
+        for part in parts:
+            first = part[0]
+            while first and band[first - 1]:
+                first -= 1
+            out.append(Table(table.page, [
+                c for i in range(first, part[-1] + 1) for c in _past_band(rows[i], band[i], ends[i])]))
     return out
 
 
