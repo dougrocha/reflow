@@ -123,8 +123,10 @@ def find_tables(path: Path, pages: Iterable[int],
                     cols = max(len(r) for r in rows)
                     grid = [[None if c is None else tuple(round(v, 2) for v in c) for c in row.cells]
                             for row in table.rows]
-                    rows, grid = _join_block_rows(rows, grid)
-                    heads = ruled_header_rows(rows)
+                    lead = _header_block(rows, grid)
+                    rows_, grid_ = _join_block_rows(rows[lead:], grid[lead:])
+                    rows, grid = rows[:lead] + rows_, grid[:lead] + grid_
+                    heads = lead or ruled_header_rows(rows)
                     found.setdefault(n, []).append(TableData(
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
                         method=TableMethod.RULED, header_rows=heads, grid=grid,
@@ -389,6 +391,21 @@ def _stacked_block(above: Sequence[BBox | None], below: Sequence[BBox | None]) -
         return bool(beside) and all(o[3] >= end - 0.01 for o in beside) \
             and len(beside) == len(a) - 1
     return any(spans(box) for box in a)
+
+
+def _header_block(rows: list[list[str | None]], grid: list[list[BBox | None]]) -> int:
+    """2 when the table's first two rows are a header of two levels: a heading over several
+    columns ("Areas of Access", "What You Will Pay") above the names of those columns, beside
+    stubs ("User Roles") as tall as both rows. Every cell of both rows has text, and none of
+    the names is a figure. The rows stay two, each cell with its own box and the spans that
+    follow from the grid (colspan across the columns, rowspan for the stubs): joined into one
+    row, the heading would be the first column's name and span nothing. Else 0."""
+    if len(rows) < 3 or not _stacked_block(grid[0], grid[1]):
+        return 0
+    texts = [t for row, boxes in zip(rows[:2], grid[:2], strict=True)
+             for t, box in zip(row, boxes, strict=True) if box is not None]
+    names = [t for t, box in zip(rows[1], grid[1], strict=True) if box is not None]
+    return 2 if all(texts) and not any(looks_numeric(t) for t in names if t) else 0
 
 
 def _join_block_rows(rows: list[list[str | None]], grid: list[list[BBox | None]]
