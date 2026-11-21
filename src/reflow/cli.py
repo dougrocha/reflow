@@ -40,6 +40,10 @@ from reflow.prepare import RestrictedPdf, SourceUnreadable
 from reflow.render.pagenames import page_count_text
 from reflow.run import FLAG, Options, OptionsError
 from reflow.steps import STEPS
+from reflow.verify import report as verify_report
+from reflow.verify import run as verify_run
+from reflow.verify.candidate import CandidateError
+from reflow.verify.source import SourceError, page_count
 
 app = typer.Typer(no_args_is_help=True, help="Turn PDFs into accessible HTML.")
 err = Console(stderr=True)
@@ -684,6 +688,62 @@ def audit(
                               f"{escape_markup(r.description)}")
     if report.failed:
         raise typer.Exit(1)
+
+
+@app.command()
+def verify(
+    source: Annotated[Path, typer.Argument(
+        exists=True, dir_okay=False, readable=True, help="The PDF.")],
+    candidate: Annotated[Path, typer.Argument(
+        exists=True, readable=True, help="An accessible version of it from any vendor: an HTML "
+        "file, a reflow published or `reflow convert` folder, a tagged PDF, or a .txt file.")],
+    as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
+    score: Annotated[bool, typer.Option(
+        "--score", help="Print only numbers (counts, words, recall, precision), no text.")] = False,
+    pages: Annotated[str | None, typer.Option(
+        "--pages", help="Only these pages, such as 3 or 1-5,9. The candidate must place its "
+        "text on pages.")] = None,
+    ocr: Annotated[str, typer.Option(
+        "--ocr", help="auto: OCR the pages with no text layer, a sample, and the pages with "
+        "unmatched words; always: every page; never: none.")] = "auto",
+    max_dropped: Annotated[int, typer.Option(
+        "--max-dropped", min=0, help="Exit 1 when more dropped words than this (furniture and "
+        "runs of 1 or 2 words do not count).")] = 0,
+    min_confidence: Annotated[str, typer.Option(
+        "--min-confidence", help="Only findings at least this sure (low, medium, high) fail "
+        "the run.")] = "low",
+    vendor: Annotated[str | None, typer.Option(
+        "--vendor", help="reflow, docaccess or generic: whose viewer chrome to drop. Default: "
+        "detected from the markup.")] = None,
+    content_selector: Annotated[str | None, typer.Option(
+        "--content-selector", help="Only text inside an element this selector matches is "
+        "content (tag, .class, #id, [attr=value]; no combinators).")] = None,
+) -> None:
+    """Check that an accessible version of a PDF has the PDF's content, unchanged: nothing
+    dropped, altered or invented, and no form field the PDF lacks. The reference is Poppler's
+    text layer and Tesseract's OCR, not reflow's reading (docs/verify.md). Exits 1 on a fault,
+    2 when it cannot run."""
+    if min_confidence not in ("low", "medium", "high"):
+        err.print("[red]--min-confidence: expected low, medium or high[/red]")
+        raise typer.Exit(2)
+    try:
+        spec = verify_run.parse_pages(pages, page_count(source)) if pages else None
+        report = verify_run.verify(
+            source, candidate,
+            verify_run.Options(spec, ocr, vendor, content_selector),
+            say=None if as_json or score else lambda m: err.print(f"[dim]{m}[/dim]"))
+    except (verify_run.UsageError, SourceError, CandidateError) as error:
+        err.print(f"[red]{escape_markup(str(error))}[/red]")
+        raise typer.Exit(2) from None
+    if score:
+        print(verify_report.score_line(verify_report.score(report)))
+    elif as_json:
+        print(verify_report.to_json(report))
+    else:
+        print(verify_report.to_text(report, max_dropped, min_confidence), end="")
+    code = verify_report.exit_code(report, max_dropped, min_confidence)
+    if code:
+        raise typer.Exit(code)
 
 
 @app.command()

@@ -101,7 +101,10 @@ FILE_SECONDS = {"tests/pages/test_calendar_page.py": 0.5, "tests/pages/test_cali
                 "tests/test_long_run.py": 2.5, "tests/pages/test_stage_equivalence.py": 59,
                 "tests/test_nightly.py": 9, "tests/test_complexity_eval.py": 1.7,
                 "tests/test_direct_eval.py": 0.3, "tests/test_gate.py": 0.4,
-                "tests/test_heldout.py": 0.2}
+                "tests/test_heldout.py": 0.2, "tests/verify/test_verify_boundary.py": 1.0,
+                "tests/verify/test_verify_candidate.py": 0.3, "tests/verify/test_verify_cli.py": 1.0,
+                "tests/verify/test_verify_core.py": 0.4, "tests/verify/test_verify_real.py": 6.2,
+                "tests/verify/test_score_heldout.py": 0.4}
 # Page-check files whose tests quick mode skips, wholly or in part.
 QUICK_SKIPS = {"tests/pages/test_link_retention.py": "quick mode skips it; the full suite on main runs it",
                "tests/pages/test_calibration.py": "quick mode runs only its queue check; the full "
@@ -111,6 +114,11 @@ K_SECONDS = {"fw9-1": 3.1, "p17-138 (an excerpt of a long document)": 19.1}
 UNIT_FILE = f"{PY} {{path}}"
 PAGE_FILE = f"{PY} -m pages --quick {{path}}"
 PAGES_K = f'{PY} -m pages --quick -k "{{k}}"'
+
+
+# The test files of tests/verify, which `reflow verify` and scripts/score_heldout.py are checked by.
+VERIFY_TESTS = ("test_verify_boundary", "test_verify_candidate", "test_verify_cli",
+                "test_verify_core", "test_verify_real", "test_score_heldout")
 
 
 @dataclass(frozen=True)
@@ -152,6 +160,10 @@ AREAS = [
     Area("CLI, audit, worker budget, caches, provenance", (
         "src/reflow/cli.py", "src/reflow/checks/**", "src/reflow/budget.py",
         "src/reflow/cachedir.py", "src/reflow/provenance.py"), ("unit",)),
+    # reflow verify reads the PDF and the candidate with readers the converter does not use and
+    # imports none of it, so a change here cannot change what the page checks convert.
+    Area("reflow verify, the faithfulness check", ("src/reflow/verify/**",), ("unit",),
+         tuple(f"tests/verify/{n}.py" for n in VERIFY_TESTS)),
     # A warm page-check run reads no stage-cache entry, so only this check proves that a cached
     # stage publishes what an uncached conversion does.
     Area("Stage cache", ("src/reflow/stagecache.py", "tests/stage_equivalence.py"), ("unit",),
@@ -186,6 +198,8 @@ AREAS = [
     Area("Lint and its baseline", ("scripts/lint", "lint-baseline.json"), ("lint",)),
     Area("Held-out corpus and its fetch", ("samples/heldout/**", "scripts/fetch_heldout.py"),
          files=("tests/test_heldout.py",)),
+    Area("Held-out scorer", ("scripts/score_heldout.py",),
+         files=("tests/verify/test_score_heldout.py",)),
     Area("Long-run jobs", ("scripts/long-run",), files=("tests/test_long_run.py",
                                                         "tests/test_nightly.py",
                                                         "tests/test_gate.py")),

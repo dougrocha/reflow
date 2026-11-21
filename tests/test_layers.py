@@ -15,8 +15,9 @@ LAYERS = (
     "reflow", "model", "geometry", "text_quality", "leaders", "patterns", "pdfobjects", "names", "cachedir",
     "pool", "budget", "providers", "device", "pageimages", "identity", "tessdata", "fontcensus",
     "progress_lines",
-    # The stages that read the PDF, and the cache that keys them.
-    "ingest", "stagecache", "extract", "checks",
+    # The stages that read the PDF, and the cache that keys them. `verify` checks a conversion
+    # with readers of its own (docs/verify.md) and imports no stage of the converter.
+    "ingest", "stagecache", "extract", "checks", "verify",
     # One conversion's options and workers, which every pass reads, and the pass that builds it.
     "run", "steps", "prepare",
     # The passes that build the tree and the order they run in (the model stage's key holds no
