@@ -22,7 +22,7 @@ from reflow.ingest.ocr import OcrResult
 from reflow.model import Document, Role
 from reflow.pageimages import PAGE_WIDTH
 from reflow.prepare import prepare
-from reflow.run import Options, Progress, Run, workers_for
+from reflow.run import Options, Progress, Run, with_device, workers_for
 from reflow.steps import STEPS
 
 __all__ = ["DocResult", "Summary", "convert", "convert_many"]
@@ -52,7 +52,7 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     `polish` (tests).
     `must_reuse` (reflow rerender) never builds the model: with no saved model to prove it raises
     saved.NotReusable before anything runs, and the output is left as it was."""
-    opts = Options(**options)                       # ValueError before any work
+    opts = with_device(Options(**options))          # ValueError before any work
     providers = pipeline.Providers.make(opts, label=label_provider, page_vision=page_vision_provider,
                                         direct=direct_reader, polish=polish_reader)
     output.recover(out_dir)                          # what a killed run left beside it
