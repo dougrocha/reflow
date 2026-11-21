@@ -193,7 +193,6 @@
   "tests/test_blanks.py E741": 1,
   "tests/test_blanks.py I001": 1,
   "tests/test_breaks.py I001": 1,
-  "tests/test_budget.py I001": 1,
   "tests/test_cachedir.py I001": 1,
   "tests/test_calendar.py B905": 1,
   "tests/test_calendar.py E741": 5,

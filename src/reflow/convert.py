@@ -175,18 +175,23 @@ def _decisions_counts(doc: Document) -> dict[str, int]:
 
 
 class _PoolHolder:
-    """The one shared process pool, replaced if a worker crash breaks it."""
+    """The one shared process pool, replaced if a worker crash breaks it. With a `lease`
+    (reflow.budget) its tasks hold slots only while they run (`Lease.meter`)."""
 
-    def __init__(self, jobs: int) -> None:
-        self._jobs = jobs
+    def __init__(self, jobs: int, lease: budget.Lease | None = None) -> None:
+        self._jobs, self._lease = jobs, lease
         self._lock = threading.Lock()
-        self._pool: ProcessPoolExecutor | None = make_pool(jobs)
-        self._retired: list[ProcessPoolExecutor] = []
+        self._pool: Executor | None = self._make()
+        self._retired: list[Executor] = []
 
-    def get(self) -> ProcessPoolExecutor:
+    def _make(self) -> Executor:
+        pool = make_pool(self._jobs)
+        return self._lease.meter(pool) if self._lease else pool
+
+    def get(self) -> Executor:
         with self._lock:
             if self._pool is None:
-                self._pool = make_pool(self._jobs)
+                self._pool = self._make()
             return self._pool
 
     def replace(self, broken: Executor | None) -> None:
@@ -336,9 +341,10 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
                  decisions_dir: Path | None = None, **options) -> list[DocResult]:
     """Convert several (pdf, out_dir) pairs, up to `max_docs` at a time, on ONE process pool.
 
-    The pool has `jobs` worker processes (spawn); every running document submits its page
+    The pool has up to `jobs` worker processes (spawn); every running document submits its page
     chunks and page images to it, so the process count stays at about `jobs` however many
-    documents run. Each document runs `convert` in a thread of this process (the serial steps
+    documents run. With a `lease` (reflow.budget), a task holds one of its slots while it runs, so
+    the pool's concurrency follows the lease's fair share as other agents come and go. Each document runs `convert` in a thread of this process (the serial steps
     are plain Python and share the GIL; the pool is what scales); pdfium in this process is
     guarded by PDFIUM_LOCK. `options` are the keyword options of `convert`. One document
     failing never stops the others: it comes back as a DocResult with `error`. Results are in
@@ -361,7 +367,7 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
     results: list[DocResult | None] = [None] * len(docs)
     if in_parent:
         max_docs = 1  # models (GPU memory, pdfium, a server's request limit) take one document
-    holder = _PoolHolder(jobs) if jobs > 1 else None
+    holder = _PoolHolder(jobs, lease) if jobs > 1 else None
 
     def run(i: int) -> None:
         pdf, out_dir = docs[i]
