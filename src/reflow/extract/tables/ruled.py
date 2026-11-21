@@ -137,13 +137,28 @@ def find_tables(path: Path, pages: Iterable[int],
     return found
 
 
+def _names(a: str, b: str) -> bool:
+    """Whether two cell texts are one name: equal, or one is a run of whole words of the
+    other ("Procedures" under a bar, "Periodontal Procedures" under the next)."""
+    short, long = sorted((a.split(), b.split()), key=len)
+    return any(long[k:k + len(short)] == short for k in range(len(long) - len(short) + 1))
+
+
+def _repeats(first: dict[int, str], row: dict[int, str]) -> bool:
+    """Whether `row` names two columns as `first` does, or is `first` whole. One shared value
+    is no sign (a "$0" under a band, in a table with no header)."""
+    shared = sum(x in first and _names(first[x], name) for x, name in row.items())
+    return shared >= 2 or (shared == 1 and row == first)
+
+
 def _between_bands(page, tables: Iterable[Table]) -> list[Table]:
     """The tables without their bands. A band is a row of one empty cell across the whole
     table, lower than the smallest glyph in the table, so no line of its text fits in it: a
     coloured bar drawn over a table or between its groups of rows, which the finder reads as
     a row because the bar's edges are rules to it. A band is no row. Under a band, a row that
-    gives a column the name the table's first row gives it starts a second table (the same
-    columns again, under their own bar), when each part keeps two rows or more."""
+    names two columns as the table's first row does (or repeats a first row of one name) starts
+    a second table (the same columns again, under their own bar), when each part keeps two rows
+    or more."""
     out: list[Table] = []
     for table in tables:
         x0, top, x1, bottom = table.bbox
@@ -169,8 +184,7 @@ def _between_bands(page, tables: Iterable[Table]) -> list[Table]:
                  for row, texts in zip(rows, _extract(page, table), strict=True)]
         parts: list[list[int]] = []
         for i in kept:
-            again = i and band[i - 1] and parts and any(
-                names[parts[0][0]].get(x) == name for x, name in names[i].items())
+            again = i and band[i - 1] and parts and _repeats(names[parts[0][0]], names[i])
             if again or not parts:
                 parts.append([])
             parts[-1].append(i)

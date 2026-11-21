@@ -122,6 +122,27 @@ def test_of_two_fills_with_one_box_the_later_is_covered():
         == {1, 2}
 
 
+def test_a_page_sized_fill_covers_no_fill_on_it():
+    area = 612.0 * 792.0
+    background = _fill(0, 0, 612, 792, 1.0)
+    cells = [_fill(100, 100, 200, 120, 1.0), _fill(200, 100, 300, 120, 1.0)]
+    assert covered_fills([background, *cells]) == {1, 2}   # the page is unknown
+    assert covered_fills([background, *cells], area) == set()
+    # A panel of half the page is a background too; a smaller one still covers.
+    assert covered_fills([_fill(0, 0, 612, 396, 1.0), *cells], area) == set()
+    assert covered_fills([_fill(0, 0, 612, 395, 1.0), *cells], area) == {1, 2}
+
+
+def test_a_page_background_leaves_the_cells_of_a_table_alone():
+    # Each cell is a fill, the rows alternating grey and white, on a white page: no rules.
+    white, grey = (1, 1, 1), (0.9, 0.9, 0.9)
+    cells = [_fill(100 + 100 * c, 100 + 20 * r, 200 + 100 * c, 120 + 20 * r,
+                   grey if r % 2 == 0 else white) for r in range(6) for c in range(3)]
+    page = _Rects([_fill(0, 0, 612, 792, white), *cells])
+    [table] = RuledFinder(page).tables
+    assert [len(row.cells) for row in table.rows] == [3] * 6
+
+
 def _cell(x0: float, top: float, x1: float, bottom: float, colour: object = 0.0) -> list[dict]:
     """A cell's four rules, each a thin black fill, as Word draws a border."""
     return [_fill(x0, top, x1, top + 0.5, colour), _fill(x0, bottom, x1, bottom + 0.5, colour),
@@ -175,12 +196,26 @@ def _banded(names: tuple[str, str]) -> _Rects:
 
 
 def test_a_bar_over_a_table_is_no_row_and_the_column_names_again_start_a_table():
-    page = _banded(("Other", "Needs"))
+    page = _banded(("Item", "Needs"))
     [whole] = RuledFinder(page).tables
     assert len(whole.rows) == 6   # pdfplumber: each bar is a row of one cell
     upper, lower = _between_bands(page, [whole])
     assert _extract(page, upper) == [["Item", "Needs"], ["crown", "chart"]]
-    assert _extract(page, lower) == [["Other", "Needs"], ["graft", "film"]]
+    assert _extract(page, lower) == [["Item", "Needs"], ["graft", "film"]]
+
+
+def test_a_column_name_again_in_other_words_starts_a_table():
+    page = _banded(("Item list", "Needs"))
+    assert len(_between_bands(page, RuledFinder(page).tables)) == 2
+
+
+def test_one_value_again_under_a_bar_is_no_second_table():
+    # No header: a value of the first row is in its column again, under a bar; that is a value
+    # again, not the column names.
+    page = _banded(("Crowns", "Needs"))
+    [table] = _between_bands(page, RuledFinder(page).tables)
+    assert _extract(page, table) == [["Item", "Needs"], ["crown", "chart"],
+                                     ["Crowns", "Needs"], ["graft", "film"]]
 
 
 def test_a_bar_between_the_groups_of_one_table_leaves_one_table():
