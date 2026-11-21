@@ -38,8 +38,8 @@ describe("the demo site", () => {
     expect(site.key).toBe(DEMO_SITE_KEY);
     expect(site.origins).toEqual([DEMO]);
     expect([...site.documents]).toEqual([
-      [`${DEMO}/files/fw9.pdf`, "fw9"],
-      [`${DEMO}/files/accident-insurance-flyer.pdf`, "az-accident-insurance-flyer"],
+      [`${DEMO}/demo-site/files/fw9.pdf`, "fw9"],
+      [`${DEMO}/demo-site/files/accident-insurance-flyer.pdf`, "az-accident-insurance-flyer"],
     ]);
   });
 
@@ -98,14 +98,14 @@ describe("the demo site through the resolver and the framing rule", () => {
     });
 
   test("a registered link is ready, and its CORS header is the demo origin", async () => {
-    const res = await ask(`${DEMO}/files/fw9.pdf`, { Origin: DEMO });
+    const res = await ask(`${DEMO}/demo-site/files/fw9.pdf`, { Origin: DEMO });
     expect(await res.json()).toEqual({ status: "ready", viewer: "http://127.0.0.1:3200/embed/fw9?site=demo" });
     expect(res.headers.get("access-control-allow-origin")).toBe(DEMO);
   });
 
   test("another origin is told nothing, and the unregistered link is unknown", async () => {
     for (const origin of ["http://localhost:3401", "https://evil.test", "null"]) {
-      const res = await ask(`${DEMO}/files/fw9.pdf`, { Origin: origin });
+      const res = await ask(`${DEMO}/demo-site/files/fw9.pdf`, { Origin: origin });
       expect(await res.json()).toEqual({ status: "unknown" });
       expect(res.headers.get("access-control-allow-origin")).toBeNull();
     }
@@ -172,12 +172,12 @@ describe("publicOrigin", () => {
   test("the resolver's viewer URL is on the public origin", async () => {
     const store = withDemo(fileStore(join(dir, "none.json"), () => {}), DEMO);
     const res = await resolveRequest(
-      new Request(`http://localhost:3200/v1/resolve?${new URLSearchParams({ site: "demo", url: `${DEMO}/files/fw9.pdf` })}`, { headers: { host: "127.0.0.1:3200" } }),
+      new Request(`http://localhost:3200/v1/resolve?${new URLSearchParams({ site: "demo", url: `${DEMO}/demo-site/files/fw9.pdf` })}`, { headers: { host: "127.0.0.1:3200" } }),
       { store, isReady: (id) => manifestIsReady(id, docs) },
     );
     expect(await res.json()).toEqual({ status: "ready", viewer: "http://127.0.0.1:3200/embed/fw9?site=demo" });
     const behind = await resolveRequest(
-      new Request(`http://localhost:3200/v1/resolve?${new URLSearchParams({ site: "demo", url: `${DEMO}/files/fw9.pdf` })}`),
+      new Request(`http://localhost:3200/v1/resolve?${new URLSearchParams({ site: "demo", url: `${DEMO}/demo-site/files/fw9.pdf` })}`),
       { store, isReady: (id) => manifestIsReady(id, docs), env: { REFLOW_PUBLIC_ORIGIN: "https://reflow.example" } },
     );
     expect(await behind.json()).toEqual({ status: "ready", viewer: "https://reflow.example/embed/fw9?site=demo" });

@@ -5,7 +5,7 @@ import { removeDir, tempDir } from "@/lib/builds/testkit";
 import { DEMO_DOCUMENTS, DEMO_SITE_KEY, DEMO_UNREGISTERED } from "@/lib/resolver/demo";
 import { DEMO_FILES, demoCsp, demoResponse } from "./server";
 
-// The demo customer page's server, called with a Request as scripts/demo-site.ts calls it.
+// The demo customer page's server, called with a Request as its route (src/app/demo-site) calls it.
 
 const REFLOW = "http://127.0.0.1:3200";
 let pdfs: string;
@@ -21,11 +21,11 @@ beforeAll(async () => {
 afterAll(() => removeDir(pdfs));
 
 const get = (path: string, method = "GET") => demoResponse(new Request(`http://127.0.0.1:3401${path}`, { method }), { reflowOrigin: REFLOW, pdfsDir: pdfs });
-const page = async () => (await get("/").text());
+const page = async () => (await get("/demo-site/").text());
 
 describe("the page", () => {
   test("is the real snippet, with reflow's origin and the demo site's key", async () => {
-    const res = get("/");
+    const res = get("/demo-site/");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toStartWith("text/html");
     const html = await res.text();
@@ -38,7 +38,7 @@ describe("the page", () => {
     const registered = hrefs.filter((h) => Object.hasOwn(DEMO_DOCUMENTS, h));
     expect(registered.sort()).toEqual(Object.keys(DEMO_DOCUMENTS).sort());
     expect(hrefs.filter((h) => !Object.hasOwn(DEMO_DOCUMENTS, h))).toEqual(Object.keys(DEMO_UNREGISTERED));
-    for (const h of hrefs) expect(h.startsWith("/files/") && h.endsWith(".pdf")).toBe(true);
+    for (const h of hrefs) expect(h.startsWith("/demo-site/files/") && h.endsWith(".pdf")).toBe(true);
   });
 
   test("has no other script, style or origin than reflow's", async () => {
@@ -50,7 +50,7 @@ describe("the page", () => {
   });
 
   test("its CSP is the customer's: reflow's origin for script, connect and frame, and nothing else", () => {
-    const csp = get("/").headers.get("content-security-policy")!;
+    const csp = get("/demo-site/").headers.get("content-security-policy")!;
     expect(csp).toBe(demoCsp(REFLOW));
     const directives = Object.fromEntries(csp.split("; ").map((d) => [d.split(" ")[0], d.split(" ").slice(1)]));
     expect(directives["default-src"]).toEqual(["'none'"]);
@@ -63,8 +63,8 @@ describe("the page", () => {
   });
 
   test("/index.html is the page too; HEAD has headers and no body", async () => {
-    expect((await get("/index.html").text())).toBe(await page());
-    const head = get("/", "HEAD");
+    expect((await get("/demo-site/index.html").text())).toBe(await page());
+    const head = get("/demo-site/", "HEAD");
     expect(head.status).toBe(200);
     expect(head.headers.get("content-security-policy")).toBe(demoCsp(REFLOW));
     expect(await head.text()).toBe("");
@@ -84,10 +84,10 @@ describe("the files", () => {
 
   test("nothing else is: another document, other spellings of a demo file, other paths and a path out of the folder", () => {
     const paths = [
-      "/files/az-audit-compliance-and-risk-committee-charter.pdf", "/pdfs/fw9.pdf", "/files/fw9", "/files/fw9.pdf/", "/files/FW9.pdf",
-      "/files/%66w9.pdf", "/files//fw9.pdf", "/files/fw9.pdf%00", "/files/../files/fw9.pdf.bak", "/files/..%2fpackage.json", "/files/%2e%2e/fw9.pdf",
-      "/files/..\\fw9.pdf", "/files/", "/files", "/files/__proto__", "/files/constructor", "/package.json", "/../package.json", "/%2e%2e/package.json",
-      "/demo-site/index.html", "/embed/loader.js", "/robots.txt",
+      "/demo-site/files/az-audit-compliance-and-risk-committee-charter.pdf", "/pdfs/fw9.pdf", "/demo-site/files/fw9", "/demo-site/files/fw9.pdf/", "/demo-site/files/FW9.pdf",
+      "/demo-site/files/%66w9.pdf", "/demo-site/files//fw9.pdf", "/demo-site/files/fw9.pdf%00", "/demo-site/files/../files/fw9.pdf.bak", "/demo-site/files/..%2fpackage.json", "/demo-site/files/%2e%2e/fw9.pdf",
+      "/demo-site/files/..\\fw9.pdf", "/demo-site/files/", "/demo-site/files", "/demo-site/files/__proto__", "/demo-site/files/constructor", "/package.json", "/../package.json", "/%2e%2e/package.json",
+      "/index.html", "/files/fw9.pdf", "/demo-site/../package.json", "/embed/loader.js", "/robots.txt",
     ];
     for (const path of paths) {
       const res = get(path);
@@ -97,17 +97,17 @@ describe("the files", () => {
   });
 
   test("a registered file that is not on disk is a 404", () => {
-    const res = demoResponse(new Request("http://127.0.0.1:3401/files/fw9.pdf"), { reflowOrigin: REFLOW, pdfsDir: join(pdfs, "missing") });
+    const res = demoResponse(new Request("http://127.0.0.1:3401/demo-site/files/fw9.pdf"), { reflowOrigin: REFLOW, pdfsDir: join(pdfs, "missing") });
     expect(res.status).toBe(404);
   });
 
   test("only GET and HEAD", () => {
-    for (const method of ["POST", "PUT", "DELETE"]) expect(get("/", method).status).toBe(405);
+    for (const method of ["POST", "PUT", "DELETE"]) expect(get("/demo-site/", method).status).toBe(405);
   });
 });
 
 describe("the reflow origin", () => {
   test.each(["", "reflow", "http://127.0.0.1:3200/", `http://a.test"><script>`, "*", "null", "ftp://a.test", "http://a.test/x"])(
     "%j is refused, since it goes into the page and its policy",
-    (reflowOrigin) => expect(() => demoResponse(new Request("http://127.0.0.1:3401/"), { reflowOrigin })).toThrow());
+    (reflowOrigin) => expect(() => demoResponse(new Request("http://127.0.0.1:3401/demo-site/"), { reflowOrigin })).toThrow());
 });
