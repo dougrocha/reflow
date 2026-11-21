@@ -442,10 +442,18 @@ def _logical_rows(trs: list[Node]) -> list[dict[int, Node]]:
     return rows
 
 
+def _is_col_header(tr: Node, text: str) -> bool:
+    """Whether the row has a cell with this text that is a th[scope=col]."""
+    return any(c.tag == "th" and c.attrs.get("scope") == "col" and norm(text_of(c)) == norm(text)
+               for c in _cells_of(tr))
+
+
 def _table(spec, pg, pdf_text):
     """`rows` and `cols` are minimums: some table has at least that many rows and cols. With
     "exact": true they are equalities on the logical grid: the table has exactly `rows` rows and
-    every row covers exactly `cols` columns, counting colspan and rowspan."""
+    every row covers exactly `cols` columns, counting colspan and rowspan. `row_headers` requires
+    every tbody row to start with a th[scope=row]. `col_headers` lists cell texts that head the
+    table's columns: each a th[scope=col] in the table's first row, which is in a thead."""
     rows_min, cols_min = spec.get("rows", 1), spec.get("cols", 1)
     exact = bool(spec.get("exact", False))
     cells = [norm(c) for c in spec.get("cells", [])]
@@ -477,7 +485,11 @@ def _table(spec, pg, pdf_text):
         row_headers = not spec.get("row_headers") or (bool(body_rows) and all(
             (cs := _cells_of(tr)) and cs[0].tag == "th" and cs[0].attrs.get("scope") == "row"
             for tr in body_rows))
-        if ok_shape and not missing and row_headers:
+        head_trs = [tr for head in t.find_all("thead") for tr in head.find_all("tr")]
+        col_headers = not spec.get("col_headers") or (
+            bool(trs) and any(trs[0] is tr for tr in head_trs)
+            and all(_is_col_header(trs[0], name) for name in spec["col_headers"]))
+        if ok_shape and not missing and row_headers and col_headers:
             return
         if best is None or len(missing) < len(best[2]):
             best = (len(trs), cols, missing, widths)
@@ -489,6 +501,9 @@ def _table(spec, pg, pdf_text):
         msg += f", row widths {widths}"
     if spec.get("row_headers"):
         msg += "; requires tbody rows whose first cell is th[scope=row]"
+    if spec.get("col_headers"):
+        msg += (f"; requires {spec['col_headers']} as th[scope=col] cells of the first row, "
+                "which is in a thead")
     _fail(msg)
 
 

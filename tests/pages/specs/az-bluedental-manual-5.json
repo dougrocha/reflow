@@ -21,6 +21,11 @@
         "rows": 3,
         "cols": 3,
         "exact": true,
+        "col_headers": [
+          "Directory for:",
+          "Type of Provider",
+          "Network"
+        ],
         "cells": [
           "Directory for:",
           "Type of Provider",
