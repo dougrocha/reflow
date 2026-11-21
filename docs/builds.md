@@ -143,7 +143,14 @@ run after a restart even if nobody opens the page.
   one `cli` job per slug and takes their claims. Progress comes from
   `reflow convert-many --progress-json` as JSON lines on stdout, such as
   `{"event":"progress","out":"<dir>","stage":"Rendering page images","done":12,"total":52}`. The
-  script writes progress to the job at most about four times a second.
+  script writes progress to the job at most about four times a second. A document that converted
+  also gets one `{"event":"timings","out":"<dir>","seconds":{"extract":1.2,...},"gpuWait":{...}}`
+  line before its `ok` line: the seconds each stage took (`Summary.seconds`) and the part of each
+  spent waiting for the GPU lease. The script does not print it. It passes the timings to
+  `reflow.provenance`, and they are published as `timings` in the document's `build-info.json`
+  ("How this transcript was made"), so a reader can see where a build's time went. A build from before
+  this change has none. `reflow convert-many` also prints the stages that took 0.1 s or more to
+  stderr, one line per document.
 - **Applying decisions without a build.** `reflow rerender <out> --decisions FILE
   --progress-json` replays a decisions store on the conversion in `<out>` without converting the
   PDF again, and prints the same `start`, `ok`, `FAILED` and progress lines as `convert-many`; it
