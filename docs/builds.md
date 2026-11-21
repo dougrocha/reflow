@@ -82,7 +82,9 @@ returns the existing job with `created: false`.
 
 The claim stays while the job is queued, and while its script or its recorded worker lives. A
 converter that survives its killed script therefore still keeps the document. The runner checks
-the claim before dispatch. Before the script adopts a job, it checks the claim, the state, the
+the claim before dispatch. Dispatch reads the jobs, the claims and the cancel markers under the lock,
+asks `schedule()` (`web/src/lib/builds/schedule.ts`, a function of plain data) which queued page jobs
+to start, cancel or interrupt, and applies that plan. Before the script adopts a job, it checks the claim, the state, the
 pid, and the start time. A duplicate script exits before it can start a converter.
 
 ## A job is a build or a rerender
