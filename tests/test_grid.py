@@ -11,8 +11,13 @@ from pdfplumber.utils import rect_to_edges
 
 from reflow.extract.grid import RuledFinder, cells_of, covered_fills
 from reflow.extract.pagecontent import WORD_GAP
-from reflow.extract.tables.ruled import (_between_bands, _complete_open_sides, _extract,
-                                         _header_block, _join_block_rows)
+from reflow.extract.tables.ruled import (
+    _between_bands,
+    _complete_open_sides,
+    _extract,
+    _header_block,
+    _join_block_rows,
+)
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
