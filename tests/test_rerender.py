@@ -335,8 +335,10 @@ def test_the_cli_prints_the_decisions_line_and_the_progress_lines(built, tmp_pat
     assert lines[0].split("\t")[:2] == ["start", str(out)]
     ok = [line for line in lines if line.startswith("ok\t")]
     assert len(ok) == 1 and ok[0].split("\t")[1] == str(out)
-    events = [json.loads(line) for line in lines if line.startswith("{")]
-    assert events and all(e["event"] == "progress" and e["out"] == str(out) for e in events)
+    everything = [json.loads(line) for line in lines if line.startswith("{")]
+    events = [e for e in everything if e["event"] == "progress"]
+    assert events and all(e["out"] == str(out) for e in everything)
+    assert [e["event"] for e in everything if e["event"] != "progress"] == ["timings"]
     assert "decisions: 0 applied, 1 dismissed, 0 orphaned" in " ".join(result.stdout.split())
 
 

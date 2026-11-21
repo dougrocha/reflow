@@ -205,9 +205,12 @@ def test_convert_many_progress_json_adds_json_lines_and_keeps_the_rest(tmp_path)
                                 "--progress-json"])
     assert plain.exit_code == 0 and asked.exit_code == 0, asked.output
     assert not any(line.startswith("{") for line in _stdout_lines(plain))
-    events = [json.loads(line) for line in _stdout_lines(asked) if line.startswith("{")]
+    everything = [json.loads(line) for line in _stdout_lines(asked) if line.startswith("{")]
+    events = [e for e in everything if e["event"] == "progress"]
     assert events, asked.stdout
     out = str(tmp_path / "b")
+    timings = [e for e in everything if e["event"] == "timings"]
+    assert len(timings) == 1 and timings[0]["out"] == out and timings[0]["seconds"]
     for event in events:
         assert event["event"] == "progress" and event["out"] == out
         assert isinstance(event["stage"], str) and event["stage"]

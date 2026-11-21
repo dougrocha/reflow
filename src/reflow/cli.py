@@ -127,6 +127,15 @@ def _ok_detail(summary: Summary) -> str:
             + (f", model: {summary.model}" if summary.model else ""))
 
 
+def _stage_times(summary: Summary, floor: float = 0.1) -> str:
+    """The stages of a conversion that took `floor` seconds or more, in order, on one line
+    ("extract 0.9s, publish 1s"). Empty when none did."""
+    return ", ".join(
+        f"{stage} {seconds:.1f}s" + (f" ({summary.gpu_wait[stage]:.1f}s on the GPU lease)"
+                                     if summary.gpu_wait.get(stage, 0) >= floor else "")
+        for stage, seconds in summary.seconds.items() if seconds >= floor)
+
+
 @app.command(cls=PasswordCommand)
 def inspect(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
@@ -445,6 +454,8 @@ def rerender(
     except Exception as e:  # noqa: BLE001 - reported on the progress channel, then raised
         say(progress_lines.FAILED, str(out_dir), f"{type(e).__name__}: {e}")
         raise
+    if progress_json:
+        print(progress_lines.timings_line(str(out_dir), summary.seconds, summary.gpu_wait), flush=True)
     say(progress_lines.OK, str(out_dir), _ok_detail(summary))
     report(summary, out_dir, Console(), err)
 
@@ -553,15 +564,25 @@ def convert_many_cmd(
             emit(docs[i][1], stage, done, total)
 
     def on_done(i: int, r: DocResult) -> None:
-        if r.ok:
-            say(progress_lines.OK, str(r.out_dir), _ok_detail(r.summary))
+        if r.ok and (summary := r.summary) is not None:
+            if progress_json:
+                with lock:
+                    print(progress_lines.timings_line(str(r.out_dir), summary.seconds,
+                                                      summary.gpu_wait), flush=True)
+            if times := _stage_times(summary):
+                with lock:
+                    print(f"  {r.out_dir.name}: {times}", file=sys.stderr, flush=True)
+            say(progress_lines.OK, str(r.out_dir), _ok_detail(summary))
         else:
             say(progress_lines.FAILED, str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
             with lock:   # stderr: stdout holds only the protocol lines
                 print(r.traceback_text, file=sys.stderr, end="", flush=True)
 
     with budget.lease() as lease:   # the shared pool, within the machine's worker budget
-        results = convert_many(docs, jobs=lease.pool(jobs), max_docs=max_docs,
+        # Its tasks take slots as they run (convert_many, `lease`), so it starts at full size and
+        # a later agent still gets its share. A budget of 1 is serial.
+        results = convert_many(docs, jobs=min(jobs, lease.size) if lease.size else jobs,
+                               lease=lease, max_docs=max_docs,
                                on_start=lambda i: say(progress_lines.START, str(docs[i][1]), docs[i][0].name),
                                on_done=on_done, on_progress=on_progress, password=password,
                                decisions_dir=decisions_dir, **_convert_options(options))

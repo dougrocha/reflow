@@ -171,9 +171,9 @@ describe("the runner", () => {
 
 describe("the build program's command line", () => {
   const job = (kind: "build" | "rerender") => newJob("fw9", "ui", 1, { kind });
-  test("--rerender for a rerender job and for no other", () => {
-    expect(buildArgs(job("build"), "bun")).toEqual(["-n", "19", "bun", "scripts/build-docs.ts", "fw9"]);
-    expect(buildArgs(job("rerender"), "bun")).toEqual(["-n", "19", "bun", "scripts/build-docs.ts", "--rerender", "fw9"]);
+  test("the stage cache for every job, and --rerender for a rerender job and for no other", () => {
+    expect(buildArgs(job("build"), "bun")).toEqual(["-n", "19", "bun", "scripts/build-docs.ts", "--stage-cache", "fw9"]);
+    expect(buildArgs(job("rerender"), "bun")).toEqual(["-n", "19", "bun", "scripts/build-docs.ts", "--stage-cache", "--rerender", "fw9"]);
   });
 
   test("the runner starts a rerender job the same way as a build and keeps its kind", async () => {

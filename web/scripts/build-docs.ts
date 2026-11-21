@@ -71,7 +71,7 @@ import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 import { recover, swapIn } from "./lib/swap";
 import { PIPELINES, ollamaPipeline, pipelineOf, variantKey } from "../src/pipelines";
-import { CANNOT_RERENDER, parseLine } from "../src/lib/builds/lines";
+import { CANNOT_RERENDER, parseLine, type StageTimings } from "../src/lib/builds/lines";
 import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir, dataRoot, decisionsDir, docsRoot, pdfsRoot } from "../src/lib/paths";
 import { realProcs } from "../src/lib/builds/proc";
@@ -318,6 +318,7 @@ const byOut = new Map(jobs.map((j) => [j.out, j]));
 
 let failed = 0;
 const settled = new Set<string>();
+const timings = new Map<string, StageTimings>(); // by slug: the converter's seconds per stage, for build-info.json
 const publishing: Promise<void>[] = [];
 
 function fail(j: (typeof jobs)[number], why = "The conversion failed; the previous output is kept.") {
@@ -505,7 +506,9 @@ async function convert() {
   // Without one, a document reads as unverifiable, never as current.
   const converted = jobs.filter((j) => endings.get(j.doc.slug)?.state === "done").map((j) => j.doc.slug);
   if (stopping || !before || converted.length === 0) return;
-  const written = await provenance("record", converted, { before, ...(stageCache ? { stageCache: true } : {}) });
+  const written = await provenance("record", converted, {
+    before, ...(stageCache ? { stageCache: true } : {}), timings: Object.fromEntries(timings),
+  });
   for (const slug of converted) {
     const r = (written as Record<string, { changed?: string[]; error?: string; info?: object }> | null)?.[slug];
     if (!r || r.error) console.error(`!! ${slug}: no provenance recorded${r?.error ? `: ${r.error}` : ""}`);
@@ -555,6 +558,11 @@ async function runConverter(args: string[], rerender: boolean, set = jobs, extra
     const line = parseLine(text);
     if (line.kind === "other") {
       console.log(text);
+      return;
+    }
+    if (line.kind === "timings") {   // kept for the build record; not printed
+      const j = byOut.get(line.out);
+      if (j) timings.set(j.doc.slug, line.timings);
       return;
     }
     if (line.kind === "progress") {
