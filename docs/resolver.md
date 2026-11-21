@@ -22,8 +22,21 @@ see another site's documents. A missing or malformed `site` or `url` is a 400.
   list the page. A request with no `Origin` (curl, the same origin) is answered. Never `*`.
 - **The viewer URL** is the embeddable viewer for that site (`docs/embed.md`). The loader adds
   `parent` and `instance` before it opens it in a frame.
-- **Caching.** `public, max-age=60`, varying by `Origin`. The viewer URL is not versioned yet, so
-  the answer is kept short.
+- **The public origin.** The viewer URL is absolute, on the origin the request was made to, and the
+  loader takes an answer only when that is the origin its own script came from. Next gives
+  `req.url` the host the server listens as (`localhost`), not the one the client used, so
+  `publicOrigin` (`src/lib/resolver/origin.ts`) is the one place that decides, in this order:
+  1. `REFLOW_PUBLIC_ORIGIN`, when it is an exact origin (scheme, host, port, no path). Set it in
+     any deployment behind a proxy or CDN that terminates TLS or rewrites `Host`.
+  2. The request's `Host` header with the scheme of `req.url`, when `Host` is a plain host name or
+     IP address with an optional port (anything else is ignored).
+  3. `req.url`'s own origin.
+
+  `Host` is the client's word. That is safe here because the origin shapes only the answer to the
+  client that sent it (a loader refuses an answer for any origin but its script's), and the answer
+  varies by `Host` for shared caches. Forwarding headers (`X-Forwarded-*`, `Forwarded`) are never read.
+- **Caching.** `public, max-age=60`, varying by `Origin` and `Host`. The viewer URL is not versioned
+  yet, so the answer is kept short.
 - **No rate limit here.** The endpoint is read-only and cheap, and a URL is capped at 2048
   characters. A per-client limit belongs with #353 A6b, which owns how a client is told apart.
 
@@ -50,4 +63,15 @@ again when its size or modification time changes. Without it every link is `unkn
   pages. A document published by an older converter is `unknown` until it is built again.
 
 `src/lib/resolver/index.ts` has the one read interface the route needs (`ResolverStore.site`);
-the file is its only backend.
+the file is its only backend. `resolverStore()` in the same file is the one constructor, used by the
+resolver route and by the embed proxy (`src/proxy.ts`), so they cannot read different indexes.
+
+### The demo site
+
+`resolverStore()` adds one built-in site behind the file: `demo` (`src/lib/resolver/demo.ts`), for
+trying the loader end to end (`docs/embed.md`, "Trying it"). Its only origin is
+`REFLOW_DEMO_ORIGIN`, read from the environment and never from a request, and it has no site unless
+that is an exact origin. Its documents are `DEMO_DOCUMENTS`: `<origin>/files/fw9.pdf` and
+`<origin>/files/accident-insurance-flyer.pdf`. A site `demo` in the owner's `resolver.json` wins, whole.
+`scripts/dev` sets the variable for the dev server it starts. A production deployment leaves it
+unset, so `demo` is an unknown site there.

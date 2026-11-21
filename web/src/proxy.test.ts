@@ -182,6 +182,26 @@ describe("the embeddable viewer, /embed/<id>", () => {
     expect(other.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
   });
 
+  test("the demo site (REFLOW_DEMO_ORIGIN) may frame its documents from its origin and no other", async () => {
+    const DEMO = "http://127.0.0.1:3499";
+    process.env.REFLOW_DEMO_ORIGIN = DEMO;
+    const ok = await embed(`/embed/fw9${query({ site: "demo", parent: DEMO, instance: INSTANCE })}`);
+    expect(ok.headers.get("content-security-policy")).toEndWith(`; frame-ancestors ${DEMO}`);
+    for (const q of [
+      { site: "demo", parent: "http://localhost:3499", instance: INSTANCE },
+      { site: "demo", parent: PARENT, instance: INSTANCE },
+    ]) {
+      const r = await embed(`/embed/fw9${query(q)}`);
+      expect(r.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
+    }
+    // A catalogue document the demo did not register.
+    const other = await embed(`/embed/resnet${query({ site: "demo", parent: DEMO, instance: INSTANCE })}`);
+    expect(other.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
+    delete process.env.REFLOW_DEMO_ORIGIN;
+    const off = await embed(`/embed/fw9${query({ site: "demo", parent: DEMO, instance: INSTANCE })}`);
+    expect(off.headers.get("content-security-policy")).toEndWith("; frame-ancestors 'none'");
+  });
+
   test("only a catalogue document is an id: a variant, a path or an unknown name is a 404 no one may frame", async () => {
     for (const id of ["nope", "fw9~haiku", "fw9%2F..%2Fx", "%E0%A4%A", "..%2Fview%2Ffw9"]) {
       const r = await embed(`/embed/${id}${query({ site: "acme", parent: PARENT, instance: INSTANCE })}`);
