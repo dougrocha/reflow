@@ -5,7 +5,7 @@
 // For each converted document (its public/docs/<slug>/manifest.json is served) it opens the
 // transcript page /view/<slug> and the document page /docs/<slug> in headless Chromium, runs
 // axe-core with the WCAG 2.0/2.1 A and AA rule tags, and reports the violations per document
-// and per rule. The home page and /about are checked once each. Unconverted documents are
+// and per rule. The home page, /about and /demo are checked once each. Unconverted documents are
 // listed as skipped.
 //
 // Budgets (SPEC §6, measured on each converted document), all counted as the compressed body
@@ -294,7 +294,7 @@ async function main() {
   const shared: PageResult[] = [];
 
   try {
-    for (const path of ["/", "/about"]) {
+    for (const path of ["/", "/about", "/demo"]) {
       const { result } = await scanPage(browser, args.base, path);
       shared.push(result);
       console.log(`${path}: ${result.error ? `ERROR ${result.error}` : `${result.violations.length} rule(s)`}`);
