@@ -71,6 +71,7 @@ import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 import { recover, swapIn } from "./lib/swap";
 import { PIPELINES, ollamaPipeline, pipelineOf, variantKey } from "../src/pipelines";
+import { parseBuildInfo } from "../src/lib/build-info";
 import { CANNOT_RERENDER, parseLine, type StageTimings } from "../src/lib/builds/lines";
 import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir, dataRoot, decisionsDir, docsRoot, pdfsRoot } from "../src/lib/paths";
@@ -443,8 +444,15 @@ async function convert() {
       if (stageCache) args.push("--stage-cache", stageRoot());
       args.push("--progress-json");
       console.log(`\n== rerender ${j.doc.slug}`);
+      const kept = await recordedTimings(j.site);
       const refusal = await runConverter(args, true);
-      if (refusal === null) rerendered = true;
+      if (refusal === null) {
+        rerendered = true;
+        // The rerender's own seconds say nothing about the conversion: the record keeps the
+        // conversion's (none, for a build that recorded none) rather than a rerender's.
+        if (kept) timings.set(j.doc.slug, kept);
+        else timings.delete(j.doc.slug);
+      }
       else await say(j, "The converter changed; running a full build", refusal);
     }
   }
@@ -539,6 +547,17 @@ function optionsMoved(j: (typeof jobs)[number]): boolean {
 async function say(j: (typeof jobs)[number], stage: string, why?: string) {
   console.log(`-- ${j.doc.slug}: ${stage}${why ? ` (${why})` : ""}`);
   await record(j.doc.slug, { stage, done: null, total: null });
+}
+
+/** The timings the document's published build-info.json holds (those of the conversion that made
+ *  it), or undefined when it has none or no readable record. */
+async function recordedTimings(site: string): Promise<StageTimings | undefined> {
+  try {
+    const info = parseBuildInfo(JSON.parse(await Bun.file(join(site, "build-info.json")).text()));
+    return info?.timings ? { seconds: info.timings.seconds, gpuWait: info.timings.gpuWait ?? {} } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Run a converter process (`reflow convert-many`, or `reflow rerender` when `rerender`) and publish
