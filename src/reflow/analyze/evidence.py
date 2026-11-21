@@ -536,7 +536,7 @@ def fuse(doc: Document, witnesses: Iterable[Witness], *,
       * a header cell takes the /Scope of the tagged header at its position (geometry inside
         the matched table, the text as a check; none when two tagged headers could be it)
         when that scope is "row" or "both" (Fact "tag-scope"); "col" is what the renderer
-        assumes already.
+        assumes already; a cell in the table's header rows keeps it, as it names a column.
     A node on a page where a trusted tag tree exists but that no claim covers gets "untagged".
     The reading-order comparison is analyze.order_evidence's."""
     report = FusionReport()
@@ -732,8 +732,14 @@ def _fill_scopes(report: FusionReport, witness: Witness, nodes: list[Node],
         return
     for table in (n for n in nodes if n.role == Role.TABLE):
         inside = [c for c in headers if geometry.share(c.bbox, table.bbox) >= MATCH_SHARE]
+        # A cell of the header rows names a column, whatever the tags say: a tagger who calls
+        # a table's first column its row headers tags the corner cell ("Directory for:") the
+        # same, and a header band with a row header in it is no band (render.tables.header_rows).
+        rows = [tr for tr in table.children if tr.role == Role.TR]
+        in_header = {id(cell) for tr in rows[:int(table.attrs.get("header_rows", 0))]
+                     for cell in tr.children}
         for cell in table.walk():
-            if cell.role != Role.TH or "scope" in cell.attrs:
+            if cell.role != Role.TH or "scope" in cell.attrs or id(cell) in in_header:
                 continue
             claim = _header_claim(cell, inside)
             if claim is not None and claim.attrs["scope"] in ("row", "both"):
