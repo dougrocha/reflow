@@ -350,7 +350,7 @@ def no_gpu(monkeypatch):
 
 def test_auto_device_resolves_to_cpu_and_named_gpu_fails_without_one(tmp_path, monkeypatch):
     from reflow.device import resolve_device
-    from reflow.run import Options
+    from reflow.run import Options, with_device
     no_gpu(monkeypatch)
     assert [resolve_device(d) for d in ("auto", "cpu")] == ["cpu"] * 2
     for named in ("cuda", "mps"):
@@ -360,8 +360,10 @@ def test_auto_device_resolves_to_cpu_and_named_gpu_fails_without_one(tmp_path, m
         convert(tmp_path / "missing.pdf", tmp_path / "out", engine="hybrid", device="cuda")
     assert not (tmp_path / "out").exists()
     opts = Options(engine="hybrid")
-    assert (opts.device_requested, opts.device) == ("auto", "cpu")
-    assert Options().device == "auto"          # no model: torch is never consulted
+    assert (opts.device_requested, opts.device) == ("auto", "auto")   # a value: nothing probed
+    resolved = with_device(opts)
+    assert (resolved.device_requested, resolved.device) == ("auto", "cpu")
+    assert with_device(Options()).device == "auto"      # no model: torch is never consulted
 
 
 def test_local_alt_text_runs_without_cuda_and_assist_asks_ollama(tmp_path, monkeypatch):
