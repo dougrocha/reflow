@@ -56,25 +56,32 @@ async function Compare({ params, searchParams }: {
     readPage(originalKey, page),
     ...names.map(async (name) => {
       const key = variantKey(slug, name);
-      const [data, pageData] = await Promise.all([readDocument(key), readPage(key, page)]);
-      // A block's sidecar text is cut; compare its whole text.
-      const cut = pageData.sidecar?.nodes.some((n) => (n.text?.length ?? 0) >= SIDECAR_TEXT_LIMIT);
-      const full = cut ? await readFullTexts(key, page) : {};
-      return { name, key, data, pageData, full };
+      try {
+        const [data, pageData] = await Promise.all([readDocument(key), readPage(key, page)]);
+        if (data.outdated) throw new Error(data.outdated);
+        // A block's sidecar text is cut; compare its whole text.
+        const cut = pageData.sidecar?.nodes.some((n) => (n.text?.length ?? 0) >= SIDECAR_TEXT_LIMIT);
+        const full = cut ? await readFullTexts(key, page) : {};
+        return { name, key, data, pageData, full, error: null };
+      } catch (e) {
+        // One build that does not read leaves the others on screen, with its column saying why.
+        return { name, key, data: null, pageData: null, full: {}, error: e instanceof Error ? e.message : String(e) };
+      }
     }),
   ]);
-  const columns: CompareColumn[] = reads.map(({ name, key, data, pageData, full }) => ({
+  const columns: CompareColumn[] = reads.map(({ name, key, data, pageData, full, error }) => ({
     name,
     key,
     label: built.find((b) => b.name === name)!.label,
-    build: data.build,
-    blocks: pageData.sidecar ? blocksOf(pageData.sidecar.nodes.map((n) => (full[n.id] ? { ...n, text: full[n.id] } : n))) : null,
+    build: data?.build ?? null,
+    blocks: pageData?.sidecar ? blocksOf(pageData.sidecar.nodes.map((n) => (full[n.id] ? { ...n, text: full[n.id] } : n))) : null,
+    error,
   }));
   const base = docBase(originalKey);
 
   return (
     <>
-      <RenderedFrom reads={[original, originalPage, ...reads.flatMap((r) => [r.data, r.pageData])]} />
+      <RenderedFrom reads={[original, originalPage, ...reads.flatMap((r) => (r.data && r.pageData ? [r.data, r.pageData] : []))]} />
       <CompareScreen
         slug={slug}
         title={shownTitle(original, doc)}

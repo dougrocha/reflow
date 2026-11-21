@@ -113,6 +113,15 @@ export function variantOf(key: string): Variant | null {
   return doc && pipeline ? { key, doc, pipeline } : null;
 }
 
+/** The terminal command that builds the document or variant of `key`: `--model <id>` for an Ollama
+ *  variant, `--variant <name>` for another, so no one has to type the `~` of a storage key. */
+export function buildCommand(key: string): string {
+  const v = variantOf(key);
+  if (!v || v.pipeline.name === DEFAULT_PIPELINE) return `bun run docs:build ${key}`;
+  const flag = isFixedPipeline(v.pipeline) ? `--variant ${v.pipeline.name}` : `--model ${v.pipeline.label}`;
+  return `bun run docs:build ${flag} ${v.doc.slug}`;
+}
+
 export const isVariantKey = (key: string) => variantOf(key) !== null;
 
 /** "Dental Claim Form (Haiku)" for a variant's key; the title alone for the default; null for no variant. */

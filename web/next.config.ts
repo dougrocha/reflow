@@ -70,9 +70,10 @@ const nextConfig: NextConfig = {
       },
       // Every path but /embed/<id>, whose headers src/proxy.ts sets per request: it is the one page
       // another site may frame, so it has frame-ancestors from the resolver's index and no
-      // X-Frame-Options.
+      // X-Frame-Options. And but /demo-site, the demo customer page (src/demo-site/server.ts), which
+      // sends a customer's own policy, as a site of its own would.
       {
-        source: "/:path((?!embed/[^/]+/?$).*)",
+        source: "/:path((?!embed/[^/]+/?$|demo-site(?:/|$)).*)",
         headers: SECURITY_HEADERS,
       },
       // A document's own published pages (index.html, the chunk pages, and any SVG, the files a

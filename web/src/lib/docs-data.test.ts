@@ -113,7 +113,7 @@ describe("a stamped read", () => {
     await expect(data.readDocument("../fw9")).rejects.toThrow("unknown document");
   });
 
-  test("the title is the manifest's: it disagrees with the registry, is null when it is empty, and a manifest that is not one is an error", async () => {
+  test("the title is the manifest's: it disagrees with the registry, is null when it is empty, and a manifest that is not one reads as outdated", async () => {
     const doc = await data.readDocument("fw9");
     expect(doc.title).toBe(`Title ${doc.pages}`);
     expect(data.shownTitle(doc, { title: "Registry label" })).toBe(`Title ${doc.pages}`);
@@ -121,7 +121,10 @@ describe("a stamped read", () => {
     await writeFile(join(docs(), "manifest.json"), manifestJson(9, { title: "" }));
     expect((await data.readDocument("fw9")).title).toBeNull();
     await writeFile(join(docs(), "manifest.json"), JSON.stringify({ pageCount: 9, v: "v9" }));
-    await expect(data.readDocument("fw9")).rejects.toThrow('manifest.json does not match its schema: (root): missing "title"');
+    expect(doc.outdated).toBeNull();
+    const outdated = await data.readDocument("fw9");
+    expect(outdated.outdated).toContain('manifest.json does not match its schema: (root): missing "title"');
+    expect({ pages: outdated.pages, title: outdated.title, review: outdated.review }).toEqual({ pages: null, title: null, review: null });
     await writeFiles(1);
   });
 

@@ -126,7 +126,7 @@ describe("GET /v1/resolve", () => {
   test("CORS: the site's own origin is echoed; any other origin gets unknown and no CORS header", async () => {
     const own = await ask({ site: "acme", url: W9 }, { Origin: ORIGIN });
     expect(own.headers.get("access-control-allow-origin")).toBe(ORIGIN);
-    expect(own.headers.get("vary")).toBe("Origin");
+    expect(own.headers.get("vary")).toBe("Origin, Host");
     expect((await body(own)).status).toBe("ready");
     for (const origin of ["https://evil.test", "https://other.test", "null"]) {
       const res = await ask({ site: "acme", url: W9 }, { Origin: origin });
@@ -140,7 +140,7 @@ describe("GET /v1/resolve", () => {
       const res = await ask({ site: "acme", url }, { Origin: ORIGIN });
       expect(await body(res)).toEqual({ status: "unknown" });
       expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
-      expect(res.headers.get("vary")).toBe("Origin");
+      expect(res.headers.get("vary")).toBe("Origin, Host");
     }
   });
 
