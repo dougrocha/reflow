@@ -20,7 +20,6 @@
       "tables": 2
     },
     {
-      "xfail": "The ruled SBC question table is split into line-height rows instead of its three source rows.",
       "table": {
         "rows": 3,
         "cols": 3,
