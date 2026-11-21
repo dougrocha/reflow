@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import {
   altTextLine, answersLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, engineLabel, ocrLine,
-  pdfMadeLine, perThousandLabel, polishCostLine, polishLine, providerLabel, usedAi, type BuildInfo, type DirectRun,
-  type PolishRun,
+  pdfMadeLine, perThousandLabel, polishCostLine, polishLine, providerLabel, timingLine, timingsView, usedAi,
+  type BuildInfo, type DirectRun, type PolishRun,
 } from "@/lib/build-info";
 import { plural, secondsLabel } from "@/lib/format";
 import { variantOf } from "@/pipelines";
@@ -92,6 +92,23 @@ function PolishDetails({ run }: { run: PolishRun }) {
   );
 }
 
+/** Where the build's time went: the total, then each stage, largest first. Nothing for a build that
+ *  recorded no timings. */
+function Timings({ timings }: { timings: BuildInfo["timings"] }) {
+  const view = timingsView(timings);
+  if (!view) return null;
+  return (
+    <Row term="Time">
+      <div className="font-medium tabular-nums" data-testid="build-total">{secondsLabel(view.total)} in all</div>
+      {view.rows.length ? (
+        <ul aria-label="Time per stage" className="type-caption text-muted-foreground tabular-nums" data-testid="build-stages">
+          {view.rows.map((r) => <li key={r.stage}>{timingLine(r)}</li>)}
+        </ul>
+      ) : null}
+    </Row>
+  );
+}
+
 const OLD_BUILD = "This document was built before builds recorded how they were made. Build it again to see the engine, OCR and models.";
 
 /** The panel's content: what made the transcript, from its build record. Outside a popover too
@@ -133,6 +150,7 @@ export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slu
       <Row term="Review">
         {build.decisionsApplied ? `${plural(build.decisionsApplied, "reviewer decision")} applied` : "No reviewer decisions applied"}
       </Row>
+      <Timings timings={build.timings} />
       <Row term="Converter">
         {build.converter ? <code className="type-mono">{commitLabel(build.converter)}</code> : "Unknown commit"}
         <div className="type-caption text-muted-foreground">Built {builtAt(build.built)}</div>
