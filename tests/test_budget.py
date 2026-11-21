@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from conftest import make_pdf
+
 from reflow import budget
 from reflow.convert import convert_many
 
@@ -109,6 +110,169 @@ def test_a_broken_pool_fails_the_documents_not_yet_started(tmp_path, monkeypatch
                                max_docs=1, lease=lease, page_images=False)
         assert lease.held == 0
     assert [type(r.error) for r in results] == [BrokenProcessPool] * 3
+
+
+# Metered pools: a task holds a slot only while it runs, so a late arrival gets its share.
+
+class Tasks:
+    """Tasks that run on threads until the test lets them end, and the number running."""
+
+    def __init__(self):
+        import threading
+        self.lock = threading.Lock()
+        self.release = threading.Event()
+        self.running = 0
+        self.peak = 0
+
+    def swap(self):
+        """Let the tasks running now end; the ones that start later wait for a new event."""
+        old, self.release = self.release, type(self.release)()
+        old.set()
+
+    def run(self):
+        release = self.release
+        with self.lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+        release.wait(10)
+        with self.lock:
+            self.running -= 1
+        return "done"
+
+
+def until(condition, timeout=10.0):
+    import time
+    end = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.01)
+
+
+def metered(lease, workers=8):
+    from concurrent.futures import ThreadPoolExecutor
+    return lease.meter(ThreadPoolExecutor(max_workers=workers))
+
+
+def test_a_lone_pool_uses_every_slot_and_gives_them_back(tmp_path):
+    tasks = Tasks()
+    with budget.lease(tmp_path, 4) as lease:
+        pool = metered(lease)
+        futures = [pool.submit(tasks.run) for _ in range(10)]
+        until(lambda: tasks.running == 4)
+        assert lease.held == 4
+        tasks.release.set()
+        assert [f.result(10) for f in futures] == ["done"] * 10
+        assert tasks.peak == 4
+        pool.shutdown()
+        assert lease.held == 0
+
+
+def test_a_late_arrival_gets_its_share_from_a_pool_that_was_alone(tmp_path):
+    first, second = Tasks(), Tasks()
+    with budget.lease(tmp_path, 4) as a:
+        pool_a = metered(a)
+        done_a = [pool_a.submit(first.run) for _ in range(12)]
+        until(lambda: first.running == 4)           # alone: every slot
+        with budget.lease(tmp_path, 4) as b:
+            pool_b = metered(b)
+            done_b = [pool_b.submit(second.run) for _ in range(12)]
+            # Let a's running tasks end, one batch of four. a's share is now 2, so b gets 2.
+            first.swap()
+            until(lambda: first.running == 2 and second.running == 2)
+            assert (a.held, b.held) == (2, 2)
+            first.release.set()
+            second.release.set()
+            for f in done_a + done_b:
+                assert f.result(10) == "done"
+            assert second.peak <= 4
+            pool_b.shutdown()
+        pool_a.shutdown()
+        assert a.held == 0
+
+
+def test_three_pools_share_the_budget_and_never_exceed_it(tmp_path):
+    tasks = [Tasks() for _ in range(3)]
+    with budget.lease(tmp_path, 6) as a, budget.lease(tmp_path, 6) as b, \
+            budget.lease(tmp_path, 6) as c:
+        pools = [metered(lease) for lease in (a, b, c)]
+        futures = [[pool.submit(t.run) for _ in range(9)] for pool, t in zip(pools, tasks, strict=True)]
+        until(lambda: [t.running for t in tasks] == [2, 2, 2])
+        assert (a.held, b.held, c.held) == (2, 2, 2)
+        assert sum(t.running for t in tasks) <= 6
+        for t in tasks:
+            t.release.set()
+        for group in futures:
+            assert [f.result(10) for f in group] == ["done"] * 9
+        assert max(t.peak for t in tasks) <= 2
+        for pool in pools:
+            pool.shutdown()
+
+
+def test_a_pool_with_no_free_slot_still_runs_one_task_at_a_time(tmp_path):
+    tasks = Tasks()
+    tasks.release.set()
+    with budget.lease(tmp_path, 3) as other, budget.lease(tmp_path, 3) as lease:
+        assert other.take(3) == 2 and lease.take(3) == 1   # shares of 2: one slot left...
+        lease.give(1)
+        other.take(1)                                       # ...and now every slot is held
+        pool = metered(lease)
+        assert [pool.submit(tasks.run).result(10) for _ in range(3)] == ["done"] * 3
+        pool.shutdown()
+        assert tasks.peak == 1 and lease.held == 0
+
+
+def test_a_metered_pool_relays_results_errors_and_cancellation(tmp_path):
+    import pytest
+    tasks = Tasks()
+    with budget.lease(tmp_path, 1) as lease:
+        pool = metered(lease)
+        blocker = pool.submit(tasks.run)
+        until(lambda: tasks.running == 1)
+        queued = pool.submit(tasks.run)
+        assert queued.cancel()                  # not started: one slot, and the blocker has it
+        tasks.release.set()
+        assert blocker.result(10) == "done"
+        with pytest.raises(ZeroDivisionError):
+            pool.submit(lambda: 1 / 0).result(10)
+        assert list(pool.map(abs, [-1, -2])) == [1, 2]
+        until(lambda: lease.held == 0)
+        pool.shutdown()
+        with pytest.raises(RuntimeError):
+            pool.submit(abs, 1)
+
+
+def test_shutdown_can_cancel_what_has_not_started(tmp_path):
+    from concurrent.futures import CancelledError
+
+    import pytest
+    tasks = Tasks()
+    with budget.lease(tmp_path, 1) as lease:
+        pool = metered(lease)
+        running = pool.submit(tasks.run)
+        until(lambda: tasks.running == 1)
+        waiting = pool.submit(tasks.run)
+        tasks.release.set()
+        pool.shutdown(cancel_futures=True)
+        assert running.result(10) == "done"
+        with pytest.raises(CancelledError):
+            waiting.result(10)
+        assert lease.held == 0
+
+
+def test_with_the_budget_off_the_executor_is_not_wrapped(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    monkeypatch.setenv("REFLOW_WORKER_BUDGET", "0")
+    with budget.lease(tmp_path) as lease, ThreadPoolExecutor(1) as inner:
+        assert lease.size == 0 and lease.meter(inner) is inner
+
+
+def test_convert_many_on_a_busy_budget_still_converts_every_document(tmp_path):
+    pdfs = [make_pdf(tmp_path / f"{n}.pdf", [f"{n} page"]) for n in "ab"]
+    with budget.lease(tmp_path / "slots", 4) as other, budget.lease(tmp_path / "slots", 4) as lease:
+        other.take(4)
+        results = convert_many([(p, tmp_path / p.stem) for p in pdfs], jobs=2, max_docs=2,
+                               lease=lease, page_images=False)
+        assert [r.ok for r in results] == [True] * 2 and lease.held == 0
 
 
 # The GPU lease: slots that wait, a whole-card holder, and the wait reported per stage.

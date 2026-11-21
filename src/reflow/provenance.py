@@ -357,13 +357,29 @@ def model_run(data: Path, key: str = "direct") -> dict[str, Any] | None:
     return out
 
 
-def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = None) -> dict[str, Any]:
+def stage_timings(timings: Any) -> dict[str, dict[str, float]] | None:
+    """`timings` ({"seconds": {stage: s}, "gpuWait": {stage: s}}, from the converter's `timings`
+    progress line) cleaned to numbers only, or None when it holds no stage."""
+    if not isinstance(timings, dict):
+        return None
+
+    def numbers(value: Any) -> dict[str, float]:
+        return {k: round(float(v), 2) for k, v in value.items()
+                if isinstance(k, str) and isinstance(v, int | float) and not isinstance(v, bool)
+                } if isinstance(value, dict) else {}
+    seconds = numbers(timings.get("seconds"))
+    return {"seconds": seconds, "gpuWait": numbers(timings.get("gpuWait"))} if seconds else None
+
+
+def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = None,
+               timings: Any = None) -> dict[str, Any]:
     """The public facts of the build `record` describes, whose conversion is in `data`: the
     engine, the pages OCR ran on, each AI step with its provider, resolved model, the answers it
     gave and the questions it was sent against the cap, the alt text, the reviewer's decisions
     applied, the converter commit ("+edits" when its tree was dirty) and the build time, and the
     tools that made the source PDF (its /Producer and /Creator), so a reviewer sees which tool's
-    quirks to expect."""
+    quirks to expect. With `timings` (see `stage_timings`) it also holds the seconds each stage of
+    the build took, under "timings"; a build whose timings were not seen has none."""
     opts = record["options"]
     model = read_json(data / MODEL_JSON) or {}
     meta = _document_meta(data / DOCUMENT_JSON)
@@ -398,6 +414,8 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
     for step in STEPS:
         if step.run and (made := model_run(data, step.key)) is not None:
             info[step.key] = made
+    if (stages := stage_timings(timings)) is not None:
+        info["timings"] = stages
     return info
 
 
@@ -408,7 +426,8 @@ USAGE = """usage: python -m reflow.provenance check|snapshot|record SPEC
 SPEC is a JSON file: {"src": <the reflow package a rebuild here runs>, "options": {<reflow.run.Options
 keywords>}, "docs": [{"slug", "pdf", "data", "record", "site"?, "pdfCopy"?, "options"?: {<the
 document's own keywords, over the spec's>}}], "before"?: {...},
-"stageCache"?: true when the build read the PDFs through the stage cache}
+"stageCache"?: true when the build read the PDFs through the stage cache,
+"timings"?: {slug: {"seconds": {stage: s}, "gpuWait": {stage: s}}} from the converter's timings lines}
   check     prints [{"slug", "status", "reasons"}], one verdict per document
   snapshot  prints {slug: inputs} of the documents whose PDF is here: the start of a build
   record    writes each document's record from SPEC's "before" (a snapshot) and the inputs now,
@@ -459,7 +478,8 @@ def _dispatch(command: str, spec: dict) -> Any:
                     made[step.key] = ran
             write_record(doc.record, made)
             out[doc.slug] = {"written": True, "changed": made.get("changed_during_build", []),
-                             "info": build_info(made, doc.data)}
+                             "info": build_info(made, doc.data,
+                                                timings=(spec.get("timings") or {}).get(doc.slug))}
         return out
     raise SystemExit(USAGE)
 

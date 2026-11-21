@@ -18,7 +18,7 @@ Builds need Linux with pidfd support, and `python3` 3.9 or newer with only the s
 cd web
 bun run dev                               # builds are on in development
 REFLOW_BUILDS=1 bun run start -H 127.0.0.1 -p 3447   # or a production build, explicitly (never port 3000)
-REFLOW_BUILDS_CONCURRENCY=2 ...           # two page builds at once (default 1)
+REFLOW_BUILDS_CONCURRENCY=2 ...           # two page builds at once (default 3, from 1 to 8)
 bun run docs:build fw9                    # shows up in the page as a "cli" job
 ```
 
@@ -121,8 +121,12 @@ conversion saved, without converting again. The page labels it "Applying decisio
 lives on `globalThis`, and `web/src/instrumentation.ts` starts it at boot. Queued jobs therefore
 run after a restart even if nobody opens the page.
 
-- **Concurrency.** `REFLOW_BUILDS_CONCURRENCY` sets the number of page builds at once. The default
-  is 1. The runner fills free slots from the front of the queue when a job is added or finishes,
+- **Concurrency.** `REFLOW_BUILDS_CONCURRENCY` sets the number of page builds at once, from 1 to 8.
+  The default is 3. Each build is one `reflow convert-many` process, and they share the machine's
+  worker budget (`src/reflow/budget.py`): a pool's tasks hold its slots only while they run, so a
+  build that starts while another runs still gets its share of the workers. Every build passes
+  `--stage-cache`, so a document's OCR and extraction are read from the cache in the main checkout
+  when its inputs have not changed; the published output is the same. The runner fills free slots from the front of the queue when a job is added or finishes,
   on each page poll, and on a one-second timer. Servers that share a data root must use the same
   setting. A command-line build does not count against it. The GPU is not part of this limit:
   each conversion takes the machine's GPU lease (`src/reflow/budget.py`) around its stages that
@@ -139,7 +143,14 @@ run after a restart even if nobody opens the page.
   one `cli` job per slug and takes their claims. Progress comes from
   `reflow convert-many --progress-json` as JSON lines on stdout, such as
   `{"event":"progress","out":"<dir>","stage":"Rendering page images","done":12,"total":52}`. The
-  script writes progress to the job at most about four times a second.
+  script writes progress to the job at most about four times a second. A document that converted
+  also gets one `{"event":"timings","out":"<dir>","seconds":{"extract":1.2,...},"gpuWait":{...}}`
+  line before its `ok` line: the seconds each stage took (`Summary.seconds`) and the part of each
+  spent waiting for the GPU lease. The script does not print it. It passes the timings to
+  `reflow.provenance`, and they are published as `timings` in the document's `build-info.json`
+  ("How this transcript was made"), so a reader can see where a build's time went. A build from before
+  this change has none. `reflow convert-many` also prints the stages that took 0.1 s or more to
+  stderr, one line per document.
 - **Applying decisions without a build.** `reflow rerender <out> --decisions FILE
   --progress-json` replays a decisions store on the conversion in `<out>` without converting the
   PDF again, and prints the same `start`, `ok`, `FAILED` and progress lines as `convert-many`; it
