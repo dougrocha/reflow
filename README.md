@@ -151,6 +151,16 @@ uv run reflow audit samples/fw9.pdf --json
 uv run reflow audit samples/fw9.pdf --verapdf --format html > fw9-audit.html
 ```
 
+### Verify an accessible version
+
+To check that an accessible version of a PDF, from reflow or any vendor, has the PDF's content
+unchanged (nothing dropped, altered or invented, no form field the PDF lacks), run
+`reflow verify SOURCE.pdf CANDIDATE` (docs/verify.md). It exits 1 on a fault.
+
+```sh
+uv run reflow verify samples/fw9.pdf out/fw9
+```
+
 ### Convert several PDFs
 
 To convert several PDFs on one shared process pool, run `reflow convert-many`. Its arguments
@@ -311,6 +321,7 @@ settings are in `pyproject.toml`. Mypy is advisory until the existing code passe
 - [docs/assist.md](docs/assist.md): the opt-in AI assist and what it sends
 - [docs/builds.md](docs/builds.md): the conversion jobs in the web app
 - [docs/corpus-scorecard.md](docs/corpus-scorecard.md): the corpus scorecard
+- [docs/verify.md](docs/verify.md): `reflow verify`, the faithfulness check for any accessible version of a PDF
 - [docs/project-guide.html](docs/project-guide.html): a visual guide to the project
 - [docs/research/](docs/research/): research notes
 - [tests/pages/README.md](tests/pages/README.md): the page-check suite
