@@ -222,6 +222,11 @@ html, body { margin: 0; }
     @apply font-sans;
     scroll-padding-top: 4.5rem; /* the sticky site header is 3.5rem */
   }
+  /* Content pages keep room for the scrollbar, so a page that grows past the viewport doesn't
+     shift sideways. The workspace (viewer, inspector) never scrolls the page, so it gets none. */
+  html:has([data-site-shell]) {
+    scrollbar-gutter: stable;
+  }
   body {
     @apply bg-background text-foreground;
     font-size: 1rem;
