@@ -445,7 +445,7 @@
   "src/reflow/analyze/worksheets.py index": 2,
   "src/reflow/budget.py operator": 1,
   "src/reflow/cachedir.py var-annotated": 2,
-  "src/reflow/cli.py arg-type": 2,
+  "src/reflow/cli.py arg-type": 1,
   "src/reflow/cli.py assignment": 1,
   "src/reflow/cli.py override": 1,
   "src/reflow/cli.py valid-type": 1,

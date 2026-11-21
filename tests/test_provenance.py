@@ -397,6 +397,31 @@ def test_build_info_of_a_build_with_no_ai_says_so(tmp_path):
     assert info["ai"] == [] and info["altText"] is None
     assert info["ocr"]["pages"] == [] and info["decisionsApplied"] == 0 and info["converter"] is None
     assert info["pdf"] == {"producer": None, "creator": None}
+    assert "timings" not in info   # no timings seen: none claimed
+
+
+def test_build_info_holds_the_seconds_each_stage_took(tmp_path):
+    record = {"options": steps.options_record(Options()), "source": {"git": None}}
+    seen = {"seconds": {"extract": 0.854, "publish": 1.03, "bad": "x", "flag": True},
+            "gpuWait": {"extract": 0.2}}
+    info = provenance.build_info(record, tmp_path, timings=seen)
+    assert info["timings"] == {"seconds": {"extract": 0.85, "publish": 1.03}, "gpuWait": {"extract": 0.2}}
+    for nothing in (None, {}, {"seconds": {}}, {"seconds": "x"}, "x"):
+        assert "timings" not in provenance.build_info(record, tmp_path, timings=nothing)
+
+
+def test_record_publishes_the_timings_the_build_saw(tmp_path):
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
+    data = tmp_path / ".reflow"
+    docs = [{"slug": "a", "pdf": str(pdf), "data": str(data / "a"), "record": str(record_path(data, "a"))}]
+    spec = {"src": str(provenance.PACKAGE_DIR), "options": {}, "docs": docs}
+    before = _main("snapshot", spec, tmp_path)
+    (data / "a").mkdir(parents=True)
+    (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
+    timings = {"a": {"seconds": {"extract": 1.5}, "gpuWait": {}}}
+    written = _main("record", {**spec, "before": before, "timings": timings}, tmp_path)
+    assert written["a"]["info"]["timings"] == timings["a"]
 
 
 def test_record_returns_each_document_s_build_info(tmp_path):

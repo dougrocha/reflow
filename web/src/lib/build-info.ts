@@ -55,6 +55,9 @@ export type BuildInfo = {
   polish?: PolishRun;
   /** The source PDF's /Producer and /Creator. Builds before 2026-11 did not record them. */
   pdf?: { producer: string | null; creator: string | null };
+  /** Seconds each stage of the conversion took, in the converter's order, and the part of each spent
+   *  waiting for the GPU lease. Builds before 2026-11 did not record them. */
+  timings?: { seconds: Record<string, number>; gpuWait: Record<string, number> };
 };
 
 /** The record, when it is one this app can show; null otherwise. */
