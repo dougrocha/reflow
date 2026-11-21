@@ -61,7 +61,7 @@ def test_the_defaults_on_the_command_line_are_the_defaults_of_options(tmp_path, 
     monkeypatch.setattr(cli, "run_convert", lambda *a, **kw: seen.update(kw) or (_ for _ in ()).throw(
         typer.Exit(0)))
     runner.invoke(cli.app, ["convert", str(pdf), "-o", str(tmp_path / "out")])
-    for key in ("jobs", "on_progress"):
+    for key in ("jobs", "lease", "on_progress"):
         seen.pop(key)
     assert Options(**seen) == Options()
     seen.clear()
