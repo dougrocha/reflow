@@ -58,6 +58,7 @@ async function Compare({ params, searchParams }: {
       const key = variantKey(slug, name);
       try {
         const [data, pageData] = await Promise.all([readDocument(key), readPage(key, page)]);
+        if (data.outdated) throw new Error(data.outdated);
         // A block's sidecar text is cut; compare its whole text.
         const cut = pageData.sidecar?.nodes.some((n) => (n.text?.length ?? 0) >= SIDECAR_TEXT_LIMIT);
         const full = cut ? await readFullTexts(key, page) : {};

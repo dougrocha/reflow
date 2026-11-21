@@ -91,6 +91,9 @@ export type DocumentData = Stamp & {
   /** How the transcript was made (public/docs/<slug>/build-info.json, written by docs:build), or
    *  null for a build from before it was published. */
   build: BuildInfo | null;
+  /** Why the published manifest no longer reads (a build by an older reflow, in a format since
+   *  changed), or null. Such a document shows as not converted until it is built again. */
+  outdated: string | null;
 };
 
 /** One document as the pages show it, stamped (see the top of this file). Throws for a slug that is
@@ -106,14 +109,19 @@ export async function readDocument(slug: string): Promise<DocumentData> {
   let title: string | null = null;
   let labels: string[] = [];
   let images: PageImages = {};
-  if (manifest !== null) { // a manifest that is not one throws, naming its wrong fields
-    const normal = normalizeManifest(manifest);
-    pages = normal.pageCount || null;
-    title = normal.title || null;
-    labels = normal.pages.map((p) => p.label);
-    images = { widths: normal.imageWidths, version: normal.version };
+  let outdated: string | null = null;
+  if (manifest !== null) {
+    try { // a manifest that is not one throws, naming its wrong fields
+      const normal = normalizeManifest(manifest);
+      pages = normal.pageCount || null;
+      title = normal.title || null;
+      labels = normal.pages.map((p) => p.label);
+      images = { widths: normal.imageWidths, version: normal.version };
+    } catch (e) {
+      outdated = e instanceof Error ? e.message : String(e);
+    }
   }
-  const review = Array.isArray(rawReview)
+  const review = !outdated && Array.isArray(rawReview)
     ? (rawReview as ReviewItem[]).map((item) => ({
         ...item,
         bbox: item.bbox ?? null,
@@ -122,7 +130,7 @@ export async function readDocument(slug: string): Promise<DocumentData> {
         pageLabel: item.page ? (labels[item.page - 1] ?? null) : null,
       }))
     : null;
-  return { slug, generation, pages, title, labels, images, review, audit: audit as AuditReport | null, build: parseBuildInfo(build) };
+  return { slug, generation, pages, title, labels, images, review, audit: audit as AuditReport | null, build: parseBuildInfo(build), outdated };
 }
 
 /** The title the workspace shows for a document: the one reflow published, else the catalogue's
