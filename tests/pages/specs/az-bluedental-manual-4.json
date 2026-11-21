@@ -1,7 +1,7 @@
 {
   "doc": "az-bluedental-manual",
   "page": 4,
-  "description": "Dental quick-reference table: each product retains its ID prefix, network, and administrator.",
+  "description": "Dental quick-reference table: each product retains its ID prefix, network, and administrator. A header cell's shading (the cell and the text area inside its padding, in one colour) does not cut its wrapped name into two rows.",
   "assertions": [
     {
       "min_recall": 95.5
@@ -24,7 +24,6 @@
       }
     },
     {
-      "xfail": "The wrapped ID prefix and network column headers split into multiple rows instead of whole cells.",
       "table": {
         "cells": [
           "MEMBER ID PREFIX",

@@ -15,6 +15,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 
 import pdfplumber
+from pdfplumber.table import Table
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
@@ -91,7 +92,7 @@ def find_tables(path: Path, pages: Iterable[int],
             try:
                 if contents is not None:
                     contents[n] = pagecontent.PlumberPage.from_page(page, words=bool(page.page_obj.annots))
-                for table in find_ruled_tables(page):
+                for table in _between_bands(page, find_ruled_tables(page)):
                     complete = _complete_open_sides(page, table)
                     if text_pdf is None:
                         text_pdf = stack.enter_context(pdfium.PdfDocument(path))
@@ -134,6 +135,64 @@ def find_tables(path: Path, pages: Iterable[int],
             finally:
                 page.close()
     return found
+
+
+def _names(a: str, b: str) -> bool:
+    """Whether two cell texts are one name: equal, or one is a run of whole words of the
+    other ("Procedures" under a bar, "Periodontal Procedures" under the next)."""
+    short, long = sorted((a.split(), b.split()), key=len)
+    return any(long[k:k + len(short)] == short for k in range(len(long) - len(short) + 1))
+
+
+def _repeats(first: dict[int, str], row: dict[int, str]) -> bool:
+    """Whether `row` names two columns as `first` does, or is `first` whole. One shared value
+    is no sign (a "$0" under a band, in a table with no header)."""
+    shared = sum(x in first and _names(first[x], name) for x, name in row.items())
+    return shared >= 2 or (shared == 1 and row == first)
+
+
+def _between_bands(page, tables: Iterable[Table]) -> list[Table]:
+    """The tables without their bands. A band is a row of one empty cell across the whole
+    table, lower than the smallest glyph in the table, so no line of its text fits in it: a
+    coloured bar drawn over a table or between its groups of rows, which the finder reads as
+    a row because the bar's edges are rules to it. A band is no row. Under a band, a row that
+    names two columns as the table's first row does (or repeats a first row of one name) starts
+    a second table (the same columns again, under their own bar), when each part keeps two rows
+    or more."""
+    out: list[Table] = []
+    for table in tables:
+        x0, top, x1, bottom = table.bbox
+        rows = table.rows
+        wide = [len(cells := [c for c in row.cells if c is not None]) == 1
+                and cells[0][0] <= x0 + 1 and cells[0][2] >= x1 - 1 for row in rows]
+        if not any(wide) or all(wide):
+            out.append(table)
+            continue
+        inside = [((c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2, c["bottom"] - c["top"])
+                  for c in page.chars if not c["text"].isspace()]
+        inside = [m for m in inside if x0 <= m[0] < x1 and top <= m[1] < bottom]
+        glyph = min((m[2] for m in inside), default=0.0)
+        band = [spans and row.bbox[3] - row.bbox[1] < glyph
+                and not any(row.bbox[1] <= m[1] < row.bbox[3] for m in inside)
+                for row, spans in zip(rows, wide, strict=True)]
+        kept = [i for i in range(len(rows)) if not band[i]]
+        if len(kept) == len(rows) or not kept:
+            out.append(table)
+            continue
+        names = [{round(box[0]): squash(text) for box, text in zip(row.cells, texts, strict=True)
+                  if box is not None and text and text.strip()}
+                 for row, texts in zip(rows, _extract(page, table), strict=True)]
+        parts: list[list[int]] = []
+        for i in kept:
+            again = i and band[i - 1] and parts and _repeats(names[parts[0][0]], names[i])
+            if again or not parts:
+                parts.append([])
+            parts[-1].append(i)
+        if any(len(part) < 2 for part in parts):
+            parts = [kept]
+        out.extend(Table(table.page, [c for i in part for c in rows[i].cells if c is not None])
+                   for part in parts)
+    return out
 
 
 # Two origins this close (points) are one glyph's: pdfium's and pdfminer's arithmetic differ

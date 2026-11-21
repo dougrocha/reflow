@@ -9,15 +9,21 @@ intersections spends seconds there: about 2.4 s of the 21 s that p17 takes to ex
 `cells_of` returns the same cells in the same order. It indexes the points by column and by
 row once, keeps each point's edge boxes as sets, and walks the same pairs in the same order, so
 the first rectangle it finds is the one pdfplumber finds. `RuledFinder` is `TableFinder` with
-that function in the one place `TableFinder.__init__` calls it. Everything else (the edges, the
+that function in the one place `TableFinder.__init__` calls it. Everything else (the
 intersections, the grouping of cells into tables, the text of a cell) is pdfplumber's.
+
+So are the edges, less the ones nobody can see (`shown_edges`): pdfplumber takes every side of
+every filled rectangle for a rule, also the sides of a fill painted on a larger fill of its own
+colour.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
+from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 from pdfplumber.table import (
     Table,
     TableFinder,
@@ -25,7 +31,7 @@ from pdfplumber.table import (
     cells_to_tables,
     edges_to_intersections,
 )
-from pdfplumber.utils import obj_to_bbox
+from pdfplumber.utils import line_to_edge, obj_to_bbox, rect_to_edges
 
 type Point = tuple[float, float]
 type Cell = tuple[float, float, float, float]
@@ -73,13 +79,88 @@ def cells_of(intersections: Mapping[Point, Mapping[str, Any]]) -> list[Cell]:
     return cells
 
 
+COVER_SLACK = 0.01  # points: two edges this close are one edge
+COVER_CHUNK = 256   # fills compared with all the others at a time, to bound the memory
+# A fill of at least this share of the page is the page's background, or a panel under the whole
+# layout, not a cell's shading: every cell filled with that colour would lie "on its own colour"
+# and lose its edges, and with them its rows and columns. It covers nothing.
+BACKGROUND_SHARE = 0.5
+
+
+def _colour(colour: object) -> object:
+    return tuple(colour) if isinstance(colour, (list, tuple)) else colour
+
+
+def covered_fills(rects: Sequence[Mapping[str, Any]], page_area: float = 0.0) -> set[int]:
+    """The indexes of the filled, unstroked rectangles that paint nothing anyone can see:
+    each lies wholly on a fill of its own colour, with no fill of another colour painted on
+    that one before it (`rects` is in paint order). Word shades a cell with two such fills,
+    the cell and the text area inside its padding. Of two fills with one box, the later is
+    the covered one. A fill of `BACKGROUND_SHARE` of `page_area` or more covers nothing."""
+    filled = [k for k, r in enumerate(rects) if r.get("fill")]
+    if len(filled) < 2:
+        return set()
+    at = np.array(filled)
+    box = np.array([[rects[k][side] for side in ("x0", "top", "x1", "bottom")] for k in filled],
+                   dtype=float)
+    names: dict[object, int] = {}
+    colour = np.array([names.setdefault(_colour(rects[k].get("non_stroking_color")), len(names))
+                       for k in filled])
+    # Whether each fill may cover another: not a background (area 0 means the page is unknown).
+    may_cover = ((box[:, 2] - box[:, 0]) * (box[:, 3] - box[:, 1]) < BACKGROUND_SHARE * page_area
+                 if page_area > 0 else np.ones(len(filled), dtype=bool))
+    covered: set[int] = set()
+    for start in range(0, len(filled), COVER_CHUNK):
+        inner = slice(start, start + COVER_CHUNK)
+        on = ((colour[inner, None] == colour[None, :]) & may_cover[None, :]
+              & (box[None, :, 0] <= box[inner, None, 0] + COVER_SLACK)
+              & (box[None, :, 1] <= box[inner, None, 1] + COVER_SLACK)
+              & (box[None, :, 2] >= box[inner, None, 2] - COVER_SLACK)
+              & (box[None, :, 3] >= box[inner, None, 3] - COVER_SLACK))
+        for i, j in zip(*np.nonzero(on), strict=True):
+            i += start
+            if i == j or rects[at[i]].get("stroke") or int(at[i]) in covered:
+                continue
+            if j > i:
+                # Painted after it. With the same box it is the covered one; a larger one
+                # hides this fill, whatever was painted in between.
+                if np.all(np.abs(box[i] - box[j]) <= COVER_SLACK):
+                    continue
+            else:
+                between = slice(j + 1, i)
+                if np.any((colour[between] != colour[i])
+                          & (box[between, 0] < box[i, 2]) & (box[between, 2] > box[i, 0])
+                          & (box[between, 1] < box[i, 3]) & (box[between, 3] > box[i, 1])):
+                    continue  # it shows again on what was painted over the larger fill
+            covered.add(int(at[i]))
+    return covered
+
+
+def shown_edges(page: Any) -> list[Mapping[str, Any]]:
+    """`page.edges`, without the sides of the fills that `covered_fills` names: the border of
+    one colour inside itself is no rule. A page without rectangles of its own (the stand-in
+    of reflow.extract.rulings) keeps its edges."""
+    rects: Sequence[dict[str, Any]] = getattr(page, "rects", ())
+    x0, top, x1, bottom = page.bbox
+    covered = covered_fills(rects, (x1 - x0) * (bottom - top))
+    if not covered:
+        return page.edges
+    return [*map(line_to_edge, page.lines),
+            *(e for k, r in enumerate(rects) if k not in covered for e in rect_to_edges(r)),
+            *page.curve_edges]
+
+
 class RuledFinder(TableFinder):
-    """pdfplumber's TableFinder, with `cells_of` finding the cells."""
+    """pdfplumber's TableFinder, with `cells_of` finding the cells and `shown_edges` its
+    rules."""
 
     def __init__(self, page: Any, settings: Any = None) -> None:
-        self.page = page
         self.settings = TableSettings.resolve(settings)
+        # get_edges reads the edges and the box of `self.page`.
+        shown: Any = SimpleNamespace(edges=shown_edges(page), bbox=page.bbox)
+        self.page = shown
         self.edges = self.get_edges()
+        self.page = page
         self.intersections = edges_to_intersections(
             self.edges, self.settings.intersection_x_tolerance,
             self.settings.intersection_y_tolerance)

@@ -53,7 +53,6 @@
       }
     },
     {
-      "xfail": "The two-line tier column header is split into a header row and a separate body row.",
       "table": {
         "cells": [
           "Nivel del medicamento"
