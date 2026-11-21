@@ -1,6 +1,7 @@
 """extract.grid: the cell search returns the cells pdfplumber's returns, in the same order."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pdfplumber
 from hypothesis import given, settings
@@ -10,8 +11,8 @@ from pdfplumber.utils import rect_to_edges
 
 from reflow.extract.grid import RuledFinder, cells_of, covered_fills
 from reflow.extract.pagecontent import WORD_GAP
-from reflow.extract.tables.ruled import (_between_bands, _extract, _header_block,
-                                         _join_block_rows)
+from reflow.extract.tables.ruled import (_between_bands, _complete_open_sides, _extract,
+                                         _header_block, _join_block_rows)
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
@@ -271,6 +272,16 @@ def test_a_header_that_runs_up_through_a_cut_bar_starts_where_the_bar_ends():
     assert _extract(page, table) == [["Item", "Needs", "Example"], ["crown", "chart", "graft"]]
     assert len(table.rows) == 2 and len(table.rows[0].cells) == 3
     assert all(abs(c[1] - 105.25) < 0.01 for c in table.rows[0].cells)
+
+
+def test_open_sides_are_read_from_the_edges_the_finder_reads():
+    # Three wide rules, each the border of a fill lying on a larger fill of its own colour (Word
+    # shades a cell twice): the finder ignores them, so they are no group of rules running out
+    # past the table. Read from page.edges, they would be (and the stand-in page cannot crop).
+    page = _Rects([_fill(50, 95, 350, 145), _fill(50, 100, 350, 102), _fill(50, 120, 350, 122),
+                   _fill(50, 138, 350, 140)])
+    table = SimpleNamespace(bbox=(100.0, 100.0, 300.0, 140.0))
+    assert _complete_open_sides(page, table) is table
 
 
 def _box(x0: float, top: float, x1: float, bottom: float) -> tuple[float, float, float, float]:

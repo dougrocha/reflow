@@ -23,7 +23,7 @@ from reflow import geometry
 from reflow.extract import pagecontent
 from reflow.extract.chars import font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
-from reflow.extract.grid import find_ruled_tables, wider_rule_groups
+from reflow.extract.grid import find_ruled_tables, shown_edges, wider_rule_groups
 from reflow.extract.redraws import Redraws
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.extract.text import hidden_indices
@@ -89,11 +89,14 @@ def find_tables(path: Path, pages: Iterable[int],
         for n in pages:
             page = pdf.pages[n - 1]
             hidden: _Hidden | None = None   # read when the page has a table
+            edges = None                    # the page's shown edges, read for its first table
             try:
                 if contents is not None:
                     contents[n] = pagecontent.PlumberPage.from_page(page, words=bool(page.page_obj.annots))
                 for table in _between_bands(page, find_ruled_tables(page)):
-                    complete = _complete_open_sides(page, table)
+                    if edges is None:
+                        edges = shown_edges(page)
+                    complete = _complete_open_sides(page, table, edges)
                     if text_pdf is None:
                         text_pdf = stack.enter_context(pdfium.PdfDocument(path))
                     if hidden is None:
@@ -348,10 +351,13 @@ def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
     return "".join(out)
 
 
-def _complete_open_sides(page, table):
-    """Recover borderless outside columns from repeated horizontal-rule endpoints."""
+def _complete_open_sides(page, table, edges=None):
+    """Recover borderless outside columns from repeated horizontal-rule endpoints. The rules
+    are the ones the finder reads (grid.shown_edges), not every side of every fill: the border
+    of a fill lying on its own colour is no rule."""
     _, top, _, bottom = table.bbox
-    for _, _, group in wider_rule_groups(page.edges, table.bbox):
+    for _, _, group in wider_rule_groups(shown_edges(page) if edges is None else edges,
+                                         table.bbox):
         if abs(min(e["top"] for e in group) - top) > 1 \
                 or abs(max(e["top"] for e in group) - bottom) > 1:
             continue
