@@ -436,7 +436,7 @@ These checks are meant to block publishing. None of them runs inside the pipelin
 
 ```
 src/reflow/
-  cli.py              # typer: inspect | convert | rerender | review | convert-many | audit | doctor
+  cli.py              # typer: inspect | convert | rerender | review | convert-many | audit | verify | doctor
   convert.py          # convert and convert_many: prepare, the model passes, publish, Summary
   pipeline.py         # the order of the model passes (§3): read_pages, finish, Model
   saved.py rerender.py   # reuse of a saved model, and decisions applied without a full conversion
@@ -481,6 +481,8 @@ src/reflow/
   checks/
     source.py         # Phase 1 PDF checks (SRC-*)
     doctor.py         # which optional tools this machine has
+  verify/             # `reflow verify` (docs/verify.md): what a candidate dropped, altered or invented
+                      # against the PDF, read with Poppler and Tesseract; imports no converter stage
   render/
     site.py           # render_html: writes the shell, the chunk pages, toc.json and the assets
     shell.py          # the shell and the standalone chunk page, built as escaped f-strings

@@ -89,7 +89,7 @@ and keeps a record keyed by the commit in `~/.cache/reflow/gate/<commit>/`. Merg
 | scan-field eval | `.venv/bin/python scripts/eval_scan_fields.py` | 2 min | compare the accuracy it prints with main's |
 | robustness suite | `.venv/bin/python -m pytest -o pythonpath=src -q -m pages --robustness tests/robustness` | 5 min 4 s | converts every damaged copy whole; writes scorecard.md and run.json |
 | captures | `cd web && bun run capture` | 21 s | needs this worktree's dev server (`scripts/dev start`) and its five documents current (see Testing). `docs:build --stale --stage-cache` of the five took 9 s |
-| unit tests, one file | `.venv/bin/python -m pytest -o pythonpath=src -q <file>` | test_affected.py 2 s, test_checks.py 2 s, test_label_eval.py 4 s, test_structure_eval.py 2 s, test_scan_eval.py under 1 s, test_build_process.py 1 s, test_long_run.py 2 s, test_nightly.py 9 s, test_complexity_eval.py 2 s, test_direct_eval.py under 1 s, test_gate.py under 1 s, test_heldout.py under 1 s | |
+| unit tests, one file | `.venv/bin/python -m pytest -o pythonpath=src -q <file>` | test_affected.py 2 s, test_checks.py 2 s, test_label_eval.py 4 s, test_structure_eval.py 2 s, test_scan_eval.py under 1 s, test_build_process.py 1 s, test_long_run.py 2 s, test_nightly.py 9 s, test_complexity_eval.py 2 s, test_direct_eval.py under 1 s, test_gate.py under 1 s, test_heldout.py under 1 s, test_verify_boundary.py 1 s, test_verify_candidate.py under 1 s, test_verify_cli.py 1 s, test_verify_core.py under 1 s, test_verify_real.py 6 s, test_score_heldout.py under 1 s | |
 | page checks, one file | `.venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick <file>` | test_calendar_page.py under 1 s, test_calibration.py 6 s, test_docling_order.py 9 s, test_mark_layer.py 12 s, test_page_scan_calibration.py 6 s, test_pages.py 31 s, test_stage_equivalence.py 59 s | warm |
 | page checks, -k | `.venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick -k "test_page[<spec>-"` | fw9-1 3 s, p17-138 (an excerpt of a long document) 19 s | warm |
 
@@ -105,6 +105,7 @@ and keeps a record keyed by the commit in `~/.cache/reflow/gate/<commit>/`. Merg
 | Models, transcription, vision, page vision and polish (opt-in) | `src/reflow/analyze/assist.py`, `src/reflow/analyze/vision.py`, `src/reflow/analyze/vision_gates.py`, `src/reflow/analyze/ask.py`, `src/reflow/analyze/local_model.py`, `src/reflow/analyze/direct.py`, `src/reflow/analyze/direct_html.py`, `src/reflow/analyze/form_repair.py`, `src/reflow/analyze/page_vision.py`, `src/reflow/analyze/proposals.py`, `src/reflow/analyze/polish.py` | unit tests |
 | Progress-line protocol (read by the web build) | `src/reflow/progress_lines.py` | unit tests, web typecheck and lint, web unit tests |
 | CLI, audit, worker budget, caches, provenance | `src/reflow/cli.py`, `src/reflow/checks/**`, `src/reflow/budget.py`, `src/reflow/cachedir.py`, `src/reflow/provenance.py` | unit tests |
+| reflow verify, the faithfulness check | `src/reflow/verify/**` | unit tests, `tests/verify/test_verify_boundary.py`, `tests/verify/test_verify_candidate.py`, `tests/verify/test_verify_cli.py`, `tests/verify/test_verify_core.py`, `tests/verify/test_verify_real.py`, `tests/verify/test_score_heldout.py` |
 | Stage cache | `src/reflow/stagecache.py`, `tests/stage_equivalence.py` | unit tests, `tests/pages/test_stage_equivalence.py` |
 | Viewer CSS and JS | `src/reflow/viewer/**` | captures |
 | Converter | `src/reflow/**` | unit tests, page checks, quick |
@@ -122,6 +123,7 @@ and keeps a record keyed by the commit in `~/.cache/reflow/gate/<commit>/`. Merg
 | Other test helpers | `tests/**` | the test files that import it, else unit tests |
 | Lint and its baseline | `scripts/lint`, `lint-baseline.json` | ruff and mypy |
 | Held-out corpus and its fetch | `samples/heldout/**`, `scripts/fetch_heldout.py` | `tests/test_heldout.py` |
+| Held-out scorer | `scripts/score_heldout.py` | `tests/verify/test_score_heldout.py` |
 | Long-run jobs | `scripts/long-run` | `tests/test_long_run.py`, `tests/test_nightly.py`, `tests/test_gate.py` |
 | Local gate | `scripts/gate` | `tests/test_gate.py` |
 | Nightly runner | `scripts/nightly` | `tests/test_nightly.py` |
