@@ -4,6 +4,7 @@ import { normalizeManifest } from "@/reflow/core";
 import { embedUrl } from "@/lib/urls";
 import { MAX_URL_CHARS, normalizeSourceUrl } from "./url";
 import { SITE_KEY, type ResolverStore } from "./index";
+import { publicOrigin } from "./origin";
 
 // GET /v1/resolve?site=<key>&url=<pdf url>: does this PDF link of this site have a conversion that
 // is ready? A loader on the customer's page asks at click time, so the answer has two parts only:
@@ -20,15 +21,20 @@ import { SITE_KEY, type ResolverStore } from "./index";
 // the response varies by Origin). A request with no Origin header (the same origin, curl) is
 // answered; `site=` is an identifier, not authentication.
 //
-// Caching: a minute, shared. The viewer URL is not versioned, so a longer life would keep a
-// link on the PDF after its conversion is ready.
+// The viewer URL is absolute, on the origin the request was made to (./origin, publicOrigin).
+//
+// Caching: a minute, shared, varying by Origin and by Host (the viewer URL names the host). The
+// viewer URL is not versioned, so a longer life would keep a link on the PDF after its
+// conversion is ready.
 
-const CACHE = { "Cache-Control": "public, max-age=60", Vary: "Origin" };
+const CACHE = { "Cache-Control": "public, max-age=60", Vary: "Origin, Host" };
 
 export type ResolverDeps = {
   store: ResolverStore;
   /** Whether a registered document has a published conversion. */
   isReady: (id: string) => Promise<boolean>;
+  /** The environment publicOrigin reads (REFLOW_PUBLIC_ORIGIN); the process's by default. */
+  env?: Record<string, string | undefined>;
 };
 
 /** Whether `public/docs/<id>/manifest.json` is a manifest the viewer can read. */
@@ -69,6 +75,6 @@ export async function resolveRequest(req: Request, deps: ResolverDeps): Promise<
   if (origin !== null) headers.set("Access-Control-Allow-Origin", origin);
   const id = site.documents.get(source);
   if (id === undefined || !(await deps.isReady(id))) return Response.json({ status: "unknown" }, { headers });
-  const viewer = new URL(embedUrl(id, site.key), req.url).href;
+  const viewer = new URL(embedUrl(id, site.key), publicOrigin(req, deps.env)).href;
   return Response.json({ status: "ready", viewer }, { headers });
 }

@@ -149,6 +149,35 @@ max-age=3600`, `Access-Control-Allow-Origin: *` (for a page that includes it wit
 and the usual `nosniff`. The path is not versioned and the file changes with releases, so a page
 should not pin it with `integrity=`.
 
+## Trying it
+
+To see the loader work on a page that is not reflow's, `scripts/dev start` runs two servers: the
+app, and a small customer page on an origin of its own, a second port from 3400 up. It prints
+both, and records `REFLOW_PORT` and `REFLOW_DEMO_PORT` in `.worktree/env`. `scripts/dev stop` and
+`status` cover both. The app's `/demo` tab explains the snippet and links to the customer page. (It
+links out: the app's CSP keeps it from framing another origin, and the viewer may be framed only
+by the origins its site lists.)
+
+- **The customer page** (`web/demo-site/index.html`, served by `src/demo-site/server.ts` through
+  `scripts/demo-site.ts`, bound to 127.0.0.1) has the snippet with `data-site="demo"`, links to
+  `/files/fw9.pdf` and `/files/accident-insurance-flyer.pdf`, and one link the site did not
+  register (`/files/resnet.pdf`), whose click goes to the PDF. It serves those files from
+  `public/pdfs`, nothing else, and its CSP is the one above: `default-src 'none'` with reflow's
+  origin for `script-src`, `connect-src` and `frame-src`. The demo needs those documents
+  converted (`bun run docs:build fw9 az-accident-insurance-flyer`) and `resnet.pdf` in `public/pdfs`.
+- **The `demo` site** is built in (`src/lib/resolver/demo.ts`, see `docs/resolver.md`): the
+  resolver, the CORS answer and `frame-ancestors` are the real ones, for the origin that
+  `scripts/dev` gives the dev server as `REFLOW_DEMO_ORIGIN`. Without that variable there is no
+  `demo` site. A `demo` site in `resolver.json` replaces it.
+- **Run it by hand** with `REFLOW_DEMO_ORIGIN=http://127.0.0.1:3401 bun run dev -p 3200` and, in
+  another terminal, `cd web && bun scripts/demo-site.ts --port 3401 --reflow http://127.0.0.1:3200`.
+  The two origins must be spelled exactly as the browser reaches them: `127.0.0.1` and `localhost`
+  are different origins.
+- **The public origin.** The resolver names the viewer on the origin the request was made to
+  (`docs/resolver.md`, "The public origin"), so the loader accepts the answer whichever name you
+  reached the app by. Behind a proxy that rewrites `Host` or terminates TLS, set
+  `REFLOW_PUBLIC_ORIGIN`.
+
 ## The raw published files
 
 A document's own pages (`/docs/<slug>/index.html`, `/docs/<slug>/chunks/*.html` and any SVG) are
