@@ -99,7 +99,9 @@ conversion saved, without converting again. The page labels it "Applying decisio
   --source <sample PDF> [--engine E] [--alt-text P] --progress-json` (with `--stage-cache`
   when the script has it), publishes the public names, and
   writes the saved audit back as a publication. The PDF is the one the audit was made from, so it
-  is not run again.
+  is not run again. The rerender's own stage seconds are not published: `build-info.json` keeps the
+  `timings` of the conversion it replaces (none, when that build recorded none), since a rerender
+  converts nothing.
 - **Fallback to a full build.** Every build passes the decisions store, so every build records a
   `build.json` that its own output can be rerendered from, with or without the stage cache. When
   there is no saved model (a document built before this, or by hand without a store) or
@@ -152,8 +154,9 @@ run after a restart even if nobody opens the page.
   line before its `ok` line: the seconds each stage took (`Summary.seconds`) and the part of each
   spent waiting for the GPU lease. The script does not print it. It passes the timings to
   `reflow.provenance`, and they are published as `timings` in the document's `build-info.json`
-  ("How this transcript was made"), so a reader can see where a build's time went. A build from before
-  this change has none. `reflow convert-many` also prints the stages that took 0.1 s or more to
+  ("How this transcript was made"), and the panel lists them: the total, then each stage of 0.1 s or
+  more, largest first, with the GPU wait noted and the rest summed as "other". A build from before
+  this change has none, and the panel shows no time row for it. `reflow convert-many` also prints the stages that took 0.1 s or more to
   stderr, one line per document.
 - **Applying decisions without a build.** `reflow rerender <out> --decisions FILE
   --progress-json` replays a decisions store on the conversion in `<out>` without converting the

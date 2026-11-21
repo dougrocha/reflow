@@ -171,3 +171,33 @@ export function polishLine(p: PolishRun): string {
 /** "33,021 tokens in, 15,289 out; $0.0109 for this document, $0.007 spent by this build; 15.7 s
  *  of model time": the exact numbers under a polish run's headline. */
 export const polishCostLine = (d: DirectRun) => directCostLine(d).replace(" to transcribe", " for this document");
+
+/** One line of the time breakdown: a stage, its seconds, and the part of them spent waiting for the
+ *  GPU lease (0 when it did not wait, or waited under a tenth of a second). */
+export type TimingRow = { stage: string; seconds: number; gpuWait: number };
+
+/** Stages shorter than this are summed as "other", the floor `reflow convert-many` prints at too. */
+export const STAGE_FLOOR = 0.1;
+
+/** The build's total seconds and its stages, largest first: those of 0.1 s or more by name, the rest
+ *  summed as "other" (last, whatever its size). No rows when no stage reached 0.1 s. Null when the
+ *  build recorded no timings. */
+export function timingsView(timings: BuildInfo["timings"]): { total: number; rows: TimingRow[] } | null {
+  if (!timings) return null;
+  const stages = Object.entries(timings.seconds ?? {}).filter(([, s]) => Number.isFinite(s) && s >= 0);
+  if (!stages.length) return null;
+  const waited = (stage: string) => {
+    const w = timings.gpuWait?.[stage];
+    return typeof w === "number" && w >= STAGE_FLOOR ? w : 0;
+  };
+  const rows = stages.filter(([, s]) => s >= STAGE_FLOOR).map(([stage, seconds]) => ({ stage, seconds, gpuWait: waited(stage) }));
+  rows.sort((a, b) => b.seconds - a.seconds);
+  const rest = stages.filter(([, s]) => s < STAGE_FLOOR).reduce((sum, [, s]) => sum + s, 0);
+  // Alone it would repeat the total, and under 0.05 s it would read "0 s".
+  if (rows.length && rest >= 0.05) rows.push({ stage: "other", seconds: rest, gpuWait: 0 });
+  return { total: stages.reduce((sum, [, s]) => sum + s, 0), rows };
+}
+
+/** "docling 14 s (9 s waiting for the GPU)": the CLI's style for a stage. */
+export const timingLine = (row: TimingRow) =>
+  `${row.stage} ${secondsLabel(row.seconds)}${row.gpuWait ? ` (${secondsLabel(row.gpuWait)} waiting for the GPU)` : ""}`;

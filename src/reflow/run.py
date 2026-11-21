@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Executor
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -149,7 +149,7 @@ class Options:
         "auto",
         help=(f"Device for docling and local models: {', '.join(DEVICES)}. "
             "auto picks cuda, then mps, else cpu."),
-    )   # resolved to a concrete device when a model needs one
+    )   # as asked for; `with_device` names the concrete device a model will run on
     alt_text: str = option(
         "none",
         help=('none (default): figures without alt text are listed in review.json for you to '
@@ -463,13 +463,7 @@ class Options:
         if not widths or list(widths) != sorted(set(widths)) or min(widths) <= 0:
             raise OptionsError(f"page widths must be distinct, ascending and positive: {widths!r}")
         object.__setattr__(self, "page_widths", widths)
-        # torch is imported only when a model will run; the heuristic path never pays for it.
         object.__setattr__(self, "device_requested", self.device)
-        if self.uses_model:
-            try:
-                object.__setattr__(self, "device", resolve_device(self.device))
-            except ValueError as e:   # a named GPU that is not there
-                raise OptionsError(str(e)) from None
 
     def written_widths(self, page_count: int) -> tuple[int, ...]:
         """The page image widths a document of `page_count` pages gets: `page_widths`, less the
@@ -489,6 +483,23 @@ class Options:
     def uses_model(self) -> bool:
         """Whether a model runs in this process, on a device."""
         return self.engine_info.loads_model or self.alt_text == "local"
+
+
+def with_device(options: Options) -> Options:
+    """`options` with `device` the concrete device ("cuda", "mps" or "cpu") a model will run on,
+    when one runs in this process (Options.uses_model); `options` itself otherwise. The one
+    place the machine is probed (reflow.device.resolve_device, which imports torch), so building
+    an Options touches nothing. `device_requested` keeps what was asked for. Raises OptionsError
+    for a named GPU that is not there."""
+    if not options.uses_model:
+        return options
+    try:
+        device = resolve_device(options.device)
+    except ValueError as e:   # a named GPU that is not there
+        raise OptionsError(str(e)) from None
+    resolved = replace(options, device=device)
+    object.__setattr__(resolved, "device_requested", options.device_requested)
+    return resolved
 
 
 @dataclass(frozen=True)
