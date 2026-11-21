@@ -7,7 +7,7 @@ import type { SampleDoc } from "@/docs";
 import type { DocumentData } from "@/lib/docs-data";
 import { inspectUrl, pdfHref as pdfUrl, viewerUrl } from "@/lib/urls";
 import type { VariantTab } from "@/lib/variants/view";
-import { DEFAULT_PIPELINE, variantOf } from "@/pipelines";
+import { DEFAULT_PIPELINE, buildCommand, variantOf } from "@/pipelines";
 import { WorkspaceHeader } from "./workspace-header";
 import type { WorkspaceView } from "./view-switch";
 
@@ -37,7 +37,7 @@ export function NotConvertedNotice({ slug, pdfHref, title, outdated = null }: {
               ? `There is no ${variant.label} transcript of this PDF yet. While its build runs, its progress shows here, and the transcript opens when it is done. To build it from a terminal, run:`
               : "reflow has not converted this PDF, so there is no transcript or review to show. To convert it, run:"}
         </p>
-        <code className="rounded-md bg-muted px-2 py-1 type-mono text-foreground">bun run docs:build {slug}</code>
+        <code className="rounded-md bg-muted px-2 py-1 type-mono text-foreground">{buildCommand(slug)}</code>
         {/* With builds on, the page can convert it: the button, then the status; when the build is published the page refreshes. */}
         <ConvertNow slug={slug} title={title} />
         <a href={pdfHref} download className={buttonVariants({ variant: "outline" })}>

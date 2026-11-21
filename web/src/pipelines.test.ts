@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SAMPLE_DOCS } from "./docs";
 import {
-  PIPELINES, isVariantKey, ollamaPipeline, pipelineOf, variantKey, variantKeysIn, variantOf, variantOptions,
+  PIPELINES, buildCommand, isVariantKey, ollamaPipeline, pipelineOf, variantKey, variantKeysIn, variantOf, variantOptions,
 } from "./pipelines";
 import { buildDocOf, buildOptions, convertArgs, docOptions, provenanceSpec, reflowEnv, usesAnthropic } from "../scripts/freshness";
 
@@ -25,6 +25,12 @@ describe("variants of a document", () => {
     expect(pipelineOf("ollama-llama3.2-vision_11b")?.options.alt_text_model).toBe("llama3.2-vision:11b");
     expect(ollamaPipeline("hf.co/x/y")).toBeNull();
     expect(pipelineOf("ollama-")).toBeNull();
+  });
+
+  test("the build command names a variant by flag, never by its ~ key", () => {
+    expect(buildCommand("fw9")).toBe("bun run docs:build fw9");
+    expect(buildCommand("fw9~docling")).toBe("bun run docs:build --variant docling fw9");
+    expect(buildCommand("fw9~ollama-gemma4_e4b")).toBe("bun run docs:build --model gemma4:e4b fw9");
   });
 
   test("only variant folders count as variant keys", () => {
