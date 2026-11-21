@@ -32,7 +32,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,6 +44,8 @@ from robustness.kinds import KINDS, WATCHED_CODES, Damage, Pixels, Unsupported, 
 from robustness.oracle import Outcome, Verdict
 from robustness.real import RealResult, Row
 from stage_equivalence import ConversionFailed, convert_in_child
+
+from reflow import budget
 
 REPO = Path(__file__).resolve().parents[2]
 SAMPLES = REPO / "samples"
@@ -270,12 +272,15 @@ def tool_versions() -> dict[str, str]:
 
 class Run:
     """The cells of one pytest session, worked out together on first use so the conversions run
-    side by side: `workers` child processes at once."""
+    side by side: up to `workers` child processes at once. With a `lease` (reflow.budget) each
+    child holds one of its slots only while it runs, so the run shrinks to its fair share when
+    another agent starts converting."""
 
     def __init__(self, root: Path, wanted: list[tuple[str, str]], workers: int = 1,
-                 real_rows: list[Row] = ()):
+                 real_rows: list[Row] = (), lease: budget.Lease | None = None):
         self.root = root
         self.workers = max(1, workers)
+        self.lease = lease
         self.cells = {(b, k): Cell(b, k, cell_seed(b, k)) for b, k in wanted}
         self.real_rows = {r.id: r for r in real_rows}
         self.real: dict[str, RealResult] = {}
@@ -388,8 +393,7 @@ class Run:
                 self.real[row.id] = found
             else:
                 jobs.append((row.id, found, self.root / "real" / row.id, row))
-        with ThreadPoolExecutor(self.workers) as pool:
-            results = list(pool.map(lambda j: self._convert(j[1], j[2]), jobs))
+        results = self._convert_all(jobs)
         for (name, _, _, cell), (error, _) in zip(jobs, results, strict=True):
             if cell is None:
                 self.bases[name]["error"] = error
@@ -400,6 +404,18 @@ class Run:
             elif isinstance(job, Row):
                 self._score_real(job, out, error, seconds)
         self.ended = datetime.datetime.now().isoformat(timespec="seconds")
+
+    def _convert_all(self, jobs: list[tuple[str, Path, Path, Cell | Row | None]]
+                     ) -> list[tuple[str | None, float]]:
+        """Each job's (error, seconds), on up to `workers` threads, each holding a slot of the
+        lease (when there is one) while its child process runs."""
+        pool: Executor = ThreadPoolExecutor(self.workers)
+        if self.lease is not None:
+            pool = self.lease.meter(pool)
+        try:
+            return list(pool.map(lambda j: self._convert(j[1], j[2]), jobs))
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
 
     def real_result(self, row_id: str) -> RealResult:
         self.ensure()

@@ -17,7 +17,11 @@ allows. A lone agent still uses every slot while it has tasks to run, but it giv
 between tasks and stages, and when a second agent arrives its running tasks end, the share falls
 to half, and the newcomer gets the other half. (A pool that took its slots up front and held them
 to the end left a late arrival with none, so it ran serially.) The floor stays: a pool with no task
-running and no free slot starts one task without a slot.
+running and no free slot starts one task without a slot. Every pool of worker processes is metered
+this way: `reflow convert`, `rerender` and `audit` (through `convert`'s `lease`, and the tag-tree
+pool), `convert-many` (one shared pool, or with `isolate` a process per document, a big one a
+member of its own) and the robustness harness. The one fleet that is not is pytest-xdist's: it
+starts its workers up front, so tests/conftest.py takes slots for the session with `take`.
 
 REFLOW_WORKER_BUDGET sets the size (0 turns the budget off); REFLOW_WORKER_DIR moves the slots.
 
@@ -159,20 +163,20 @@ class Lease:
         for _ in range(n):
             os.close(self._held.pop())
 
-    def pool(self, jobs: int) -> int:
-        """Slots for one pool of up to `jobs` workers, held until `give`: the pool's size, or 1
-        (run serially, holding nothing) when fewer than 2 are free."""
-        if jobs <= 1:
-            return 1
-        got = self.take(jobs)
-        if got < 2:
-            self.give(got)
-            return 1
-        return got
+    def cap(self, jobs: int) -> int:
+        """`jobs` workers, no more than the budget has slots (what a pool of this size can use
+        at once); `jobs` itself when the budget is off."""
+        return min(jobs, self.size) if self.size else jobs
+
+    def where(self) -> tuple[Path, int] | None:
+        """The folder and size of the budget this lease is a member of, or None when it is off:
+        what another process passes to `lease` to join the same budget."""
+        return None if self._folder is None else (self._folder, self._size)
 
     def meter(self, executor: Executor) -> Executor:
         """`executor` with its tasks metered by this lease (`Metered`); `executor` itself when the
-        budget is off."""
+        budget is off. Every pool of worker processes goes through this: none holds slots for its
+        whole life."""
         return executor if self._folder is None else Metered(executor, self)
 
     def close(self) -> None:
@@ -193,7 +197,7 @@ class Metered(Executor):
     on `inner` as the lease gives slots (`Lease.take`, within its fair share), and a task gives its
     slot back when it ends. So the slots follow the work: an agent that has nothing to run holds
     none, and one that holds more than its share gets down to it as its tasks end. When no task is
-    running and none can get a slot, one runs without a slot (the floor of `Lease.pool`: no agent
+    running and none can get a slot, one runs without a slot (the floor: no agent
     waits for another's whole run). `shutdown` stops the dispatcher after the queue has run (or
     cancels it) and shuts `inner` down. The lease is used only under `_lock`."""
 
