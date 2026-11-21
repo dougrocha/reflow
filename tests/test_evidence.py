@@ -84,10 +84,10 @@ def test_garbage_heading_falls_back_to_the_filename_and_is_suspect(tmp_path):
     assert nodes[0].role is Role.H2   # nothing promoted
 
 
-def test_promote_title_without_a_matching_heading_changes_nothing():
+def test_title_apply_without_a_matching_heading_changes_nothing():
     nodes = [heading("Other", 18.0), Node(Role.P, page=1, text="Title Text")]
     choice = evidence.title.TitleChoice(text="Title Text", origin="heading", score=0.5)
-    assert evidence.promote_title(nodes, choice) is None
+    assert evidence.title_apply(nodes, choice) is None
     assert [n.role for n in nodes] == [Role.H2, Role.P]
 
 
