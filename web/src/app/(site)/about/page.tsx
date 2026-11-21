@@ -1,7 +1,7 @@
+import Link from "next/link";
 import { PageHeader } from "@/components/app/page-header";
 import { Kbd } from "@/components/ui/kbd";
 import { VIEWER_SHORTCUTS, shortcutKeys } from "@/reflow/react/shortcuts";
-import { ReflowLinks } from "@/reflow/react";
 
 export const metadata = { title: "About" };
 
@@ -116,13 +116,7 @@ export default function AboutPage() {
 
         <section aria-labelledby="embed-demo" className="flex flex-col gap-4">
           <h2 id="embed-demo">Open PDF links in place</h2>
-          <p>These PDF links open accessible transcripts in a dialog, so you can read a document without leaving this page.</p>
-          <ReflowLinks documents={{ "/pdfs/fw9.pdf": "/docs/fw9/", "/pdfs/resnet.pdf": "/docs/resnet/" }}>
-            <ul className="list-disc space-y-2 pl-6">
-              <li><a href="/pdfs/fw9.pdf" className="underline underline-offset-4">Form W-9 (PDF)</a></li>
-              <li><a href="/pdfs/resnet.pdf" className="underline underline-offset-4">Deep Residual Learning for Image Recognition (PDF)</a></li>
-            </ul>
-          </ReflowLinks>
+          <p>A site can open its PDF links as accessible transcripts in a dialog, so readers do not leave the page. <Link href="/demo" className="underline underline-offset-4">Try it on the demo page.</Link></p>
         </section>
 
         <section id="production" aria-labelledby="prod" className="flex flex-col gap-4">

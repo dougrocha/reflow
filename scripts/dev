@@ -5,6 +5,13 @@
 # the background, and retries on the next port if another server took it first. The port goes into
 # .worktree/env as REFLOW_PORT, beside the verify-reflow-web settings from scripts/worktree-setup;
 # the PID, its start time and the log go in .worktree/. REFLOW_PORT in the environment pins the port.
+#
+# The demo customer page (docs/embed.md, "Trying it") is a route of the same server, /demo-site/,
+# reached at http://127.0.0.1:<port>: another origin than the app at http://localhost:<port>, so the
+# loader runs its real cross-origin path with one server. The server gets
+# REFLOW_DEMO_ORIGIN=http://127.0.0.1:<port> (the resolver's `demo` site) and
+# REFLOW_PUBLIC_ORIGIN=http://localhost:<port> (reflow's origin, where the loader, the resolver and
+# the viewer are).
 set -euo pipefail
 here="$(git rev-parse --show-toplevel)"
 dir="$here/.worktree"; envf="$dir/env"; pidf="$dir/dev.pid"; log="$dir/dev.log"
@@ -23,7 +30,7 @@ free() { [[ -z "$(ss -ltnH "sport = :$1")" ]]; }
 set_port() { { rg -v '^REFLOW_PORT=' "$envf" || true; echo "REFLOW_PORT=$1"; } >"$envf.new"; mv "$envf.new" "$envf"; }
 
 status() {
-  if ours; then echo "up: pid $(cut -d' ' -f1 "$pidf") at http://localhost:$(port_of)"; else echo "down"; return 1; fi
+  if ours; then echo "up: pid $(cut -d' ' -f1 "$pidf") at http://localhost:$(port_of), demo customer page at http://127.0.0.1:$(port_of)/demo-site"; else echo "down"; return 1; fi
 }
 
 start() {
@@ -33,7 +40,7 @@ start() {
   else candidates="$(port_of) $(seq 3200 3399)"; fi
   for port in $candidates; do
     free "$port" || continue
-    (cd "$here/web" && exec setsid bun run dev -p "$port" >"$log" 2>&1) &
+    (cd "$here/web" && REFLOW_DEMO_ORIGIN="http://127.0.0.1:$port" REFLOW_PUBLIC_ORIGIN="http://localhost:$port" exec setsid bun run dev -p "$port" >"$log" 2>&1) &
     local pid=$!
     echo "$pid $(started "$pid")" >"$pidf"
     for _ in $(seq 1 120); do

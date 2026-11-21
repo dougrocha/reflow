@@ -3,8 +3,7 @@ import { sampleDoc } from "@/docs";
 import { buildsEnabled } from "@/lib/builds/gate";
 import { isVariantKey } from "@/pipelines";
 import { COMMON_HEADERS, embedCsp } from "@/lib/csp";
-import { dataRoot, resolverFile } from "@/lib/paths";
-import { fileStore, type ResolverStore } from "@/lib/resolver";
+import { resolverStore } from "@/lib/resolver";
 import { frameAncestor, NO_FRAMING } from "@/lib/resolver/embed";
 import { LOADER_PATH } from "@/embed/loader-rules";
 
@@ -87,15 +86,6 @@ function documentExists(pathname: string): boolean | null {
   return sampleDoc(slug) !== undefined || (m[1] !== "docs" && isVariantKey(slug));
 }
 
-// One store per index file, made on first use, so a test can point REFLOW_DATA_ROOT elsewhere.
-const stores = new Map<string, ResolverStore>();
-function store(): ResolverStore {
-  const file = resolverFile(dataRoot());
-  let s = stores.get(file);
-  if (!s) stores.set(file, (s = fileStore(file)));
-  return s;
-}
-
 const notFound = (request: NextRequest) => NextResponse.rewrite(new URL("/not-found-by-proxy", request.url));
 
 async function embed(request: NextRequest, encoded: string): Promise<NextResponse> {
@@ -106,7 +96,7 @@ async function embed(request: NextRequest, encoded: string): Promise<NextRespons
     // Not a name: a 404.
   }
   const known = sampleDoc(id) !== undefined;
-  const ancestor = known ? await frameAncestor(store(), id, request.nextUrl.searchParams) : NO_FRAMING;
+  const ancestor = known ? await frameAncestor(resolverStore(), id, request.nextUrl.searchParams) : NO_FRAMING;
   const response = known ? NextResponse.next() : notFound(request);
   for (const { key, value } of COMMON_HEADERS) response.headers.set(key, value);
   response.headers.set("Content-Security-Policy", embedCsp(ancestor));

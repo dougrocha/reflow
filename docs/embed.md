@@ -149,6 +149,38 @@ max-age=3600`, `Access-Control-Allow-Origin: *` (for a page that includes it wit
 and the usual `nosniff`. The path is not versioned and the file changes with releases, so a page
 should not pin it with `integrity=`.
 
+## Trying it
+
+To see the loader work on a page that is not reflow's, `scripts/dev start` runs one server that
+is both: the app at `http://localhost:<port>`, and a small customer page at
+`http://127.0.0.1:<port>/demo-site`. `localhost` and `127.0.0.1` are different origins, so the
+page loads the loader, calls the resolver and frames the viewer across origins, as a real site
+does, with no second process. `scripts/dev status` prints both addresses. The app's `/demo` tab
+explains the snippet and links to the customer page. (It links out: the app's CSP keeps it from
+framing another origin, and the viewer may be framed only by the origins its site lists.)
+
+- **The customer page** (`web/demo-site/index.html`, served by `src/demo-site/server.ts` through
+  the route `src/app/demo-site/[[...path]]/route.ts`) has the snippet with `data-site="demo"`,
+  links to `/demo-site/files/fw9.pdf` and `/demo-site/files/accident-insurance-flyer.pdf`, and one
+  link the site did not register (`/demo-site/files/resnet.pdf`), whose click goes to the PDF. It
+  serves those files from `public/pdfs`, nothing else, and its CSP is the one above:
+  `default-src 'none'` with reflow's origin for `script-src`, `connect-src` and `frame-src`
+  (`next.config.ts` leaves `/demo-site` out of the app's own headers). A request that reaches the
+  route on any host but the demo origin is redirected there. The demo needs those documents
+  converted (`bun run docs:build fw9 az-accident-insurance-flyer`) and `resnet.pdf` in `public/pdfs`.
+- **The `demo` site** is built in (`src/lib/resolver/demo.ts`, see `docs/resolver.md`): the
+  resolver, the CORS answer and `frame-ancestors` are the real ones, for the origin that
+  `scripts/dev` gives the server as `REFLOW_DEMO_ORIGIN`. Without that variable there is no
+  `demo` site and the route is a 404. A `demo` site in `resolver.json` replaces it.
+- **Run it by hand** with
+  `REFLOW_DEMO_ORIGIN=http://127.0.0.1:3200 REFLOW_PUBLIC_ORIGIN=http://localhost:3200 bun run dev -p 3200`.
+  The two origins must be spelled exactly as the browser reaches them. On a deployment, give the
+  demo origin a second hostname that reaches the same server.
+- **The public origin.** The resolver names the viewer on the origin the request was made to
+  (`docs/resolver.md`, "The public origin"), so the loader accepts the answer whichever name you
+  reached the app by. Behind a proxy that rewrites `Host` or terminates TLS, set
+  `REFLOW_PUBLIC_ORIGIN`.
+
 ## The raw published files
 
 A document's own pages (`/docs/<slug>/index.html`, `/docs/<slug>/chunks/*.html` and any SVG) are
