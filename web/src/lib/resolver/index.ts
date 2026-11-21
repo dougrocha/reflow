@@ -2,6 +2,8 @@ import { readFile, stat } from "node:fs/promises";
 import { sampleDoc } from "@/docs";
 import { exactOrigin } from "@/embed/protocol";
 import { isRecord } from "@/lib/guards";
+import { dataRoot, resolverFile } from "@/lib/paths";
+import { DEMO_SITE_KEY, demoSite } from "./demo";
 import { normalizeSourceUrl } from "./url";
 
 // The resolver's index: which sites exist, which origins may frame the viewer for each, and which
@@ -14,8 +16,9 @@ import { normalizeSourceUrl } from "./url";
 // A site key is an identifier, not a secret: anyone who sees a page of the site sees it. So the
 // only things behind it are public by intent, and each site sees only its own documents.
 //
-// The routes read it through ResolverStore, the one method they need. There is one backend, a
-// file; a second one (a database) would implement the same method.
+// The routes read it through ResolverStore, the one method they need. The backend is a file; a
+// second one (a database) would implement the same method. `resolverStore()` is the one place
+// the routes get their store from: the file, with the built-in demo site (./demo) behind it.
 
 /** One site: where its pages are, and the documents its links may open. */
 export type Site = {
@@ -92,4 +95,27 @@ export function fileStore(path: string, report: (problem: string) => void = (p) 
       return sites.get(key) ?? null;
     },
   };
+}
+
+/** The store behind the file of sites: `demo` is the built-in demo site (./demo) when
+ *  `demoOrigin` is an exact origin, unless the owner's file has a site `demo` of its own. */
+export function withDemo(files: ResolverStore, demoOrigin: string | undefined): ResolverStore {
+  return {
+    async site(key) {
+      const site = await files.site(key);
+      if (site !== null || key !== DEMO_SITE_KEY) return site;
+      return demoSite(demoOrigin);
+    },
+  };
+}
+
+// One file store per index file, made on first use, so a test can point REFLOW_DATA_ROOT elsewhere.
+const fileStores = new Map<string, ResolverStore>();
+
+/** The resolver's store, the one that both the resolver route and the embed proxy read. */
+export function resolverStore(env: Record<string, string | undefined> = process.env): ResolverStore {
+  const file = resolverFile(dataRoot(env));
+  let files = fileStores.get(file);
+  if (!files) fileStores.set(file, (files = fileStore(file)));
+  return withDemo(files, env.REFLOW_DEMO_ORIGIN);
 }
