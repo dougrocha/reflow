@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Executor, ThreadPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -29,7 +30,7 @@ __all__ = ["DocResult", "Summary", "convert", "convert_many"]
 
 
 def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | None = None,
-            on_progress: Progress | None = None,
+            lease: budget.Lease | None = None, on_progress: Progress | None = None,
             label_provider: ask.ChoiceProvider | None = None,
             page_vision_provider: page_vision.PageProvider | None = None,
             direct_reader: direct.Reader | None = None,
@@ -40,6 +41,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     `options` are the fields of reflow.run.Options. `jobs` > 1 runs the page work (text,
     tables, page images) in that many worker processes, with the same output as jobs=1; with
     `executor` (a process pool, see convert_many) that pool is used and `jobs` is its size.
+    With a `lease` (reflow.budget) and no `executor`, the pool made here is metered: its tasks
+    hold slots only while they run, within the lease's fair share.
     The output is built beside `out_dir` and replaces it only once the conversion succeeds
     (reflow.output.staged). With the stage cache on, a saved model whose identity is proved
     (reflow.saved: the previous output, or the stage root) is rendered instead of built again.
@@ -59,7 +62,7 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     output.check_replaceable(out_dir)
     reuse = saved.Reuse.open(pdf, out_dir, opts)     # reads only; inert without the stage cache
 
-    with output.staged(out_dir) as stage, workers_for(executor, jobs) as workers:
+    with output.staged(out_dir) as stage, workers_for(executor, jobs, lease) as workers:
         restored = reuse.restore(stage, workers, on_progress)   # the saved model, proved, or None
         if restored is None and must_reuse:
             raise saved.NotReusable("the saved model was not found or does not match its record")
@@ -231,10 +234,15 @@ class DocResult:
         return self.error is None
 
 
-def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict) -> DocResult:
-    """One document of convert_many(isolate=True), run in its own worker process."""
+def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict,
+                        budget_at: tuple[Path, int] | None = None) -> DocResult:
+    """One document of convert_many(isolate=True), run in its own worker process. With
+    `budget_at` (Lease.where) it joins that budget, so its page workers hold slots only while
+    they run."""
     try:
-        return DocResult(pdf, out_dir, summary=convert(pdf, out_dir, jobs=jobs, **options))
+        with budget.lease(*budget_at) if budget_at else nullcontext() as lease:
+            return DocResult(pdf, out_dir,
+                             summary=convert(pdf, out_dir, jobs=jobs, lease=lease, **options))
     except Exception as e:  # noqa: BLE001 - reported per document
         text = "".join(traceback.format_exception(e))
         try:
@@ -274,11 +282,13 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
     """convert_many with every document in its own process. The serial steps (layout, review,
     publishing) are plain Python, so documents on threads of one process take turns on the GIL;
     separate processes run them side by side. A document of more than `big_pages` pages also
-    gets `jobs` page workers of its own; shorter ones convert serially in their process.
+    gets a pool of `jobs` page workers of its own; shorter ones convert serially in their process.
 
-    With a `lease` (reflow.budget), a document starts only with a slot for its process, and its
-    page workers only with slots of their own; with none free, a lone document still runs, so the
-    run never waits on another's. Its slots go back when it ends. The output is the same."""
+    With a `lease` (reflow.budget), a short document starts only with a slot for its process (it
+    is the worker), and gives it back when it ends. A big one holds no slot for its process, which
+    only asks for work: it joins the budget as a member of its own (`Lease.where`) and its page
+    workers hold slots only while they run. With none free, a lone document still runs, so the
+    run never waits on another's. The output is the same."""
     import pikepdf
 
     def pages(pdf: Path) -> int:
@@ -288,6 +298,13 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
         except Exception:  # noqa: BLE001 - convert reports the real error
             return 0
 
+    big: dict[int, bool] = {}
+
+    def is_big(i: int) -> bool:
+        if i not in big:
+            big[i] = pages(docs[i][0]) > big_pages
+        return big[i]
+
     results: list[DocResult | None] = [None] * len(docs)
     waiting = list(range(len(docs)))
     running: dict = {}   # future -> (document, slots it holds)
@@ -295,21 +312,22 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
                              mp_context=multiprocessing.get_context("spawn")) as pool:
         while waiting or running:
             while waiting and len(running) < max(1, max_docs):
-                slots = lease.take(1) if lease else 1
-                if not slots and running:
+                pdf, out_dir = docs[waiting[0]]
+                page_jobs = (lease.cap(jobs) if lease else jobs) if jobs > 1 else 1
+                if page_jobs > 1 and not is_big(waiting[0]):
+                    page_jobs = 1
+                # A short document is a worker and takes a slot. A big one asks for workers.
+                slots = lease.take(1) if lease and page_jobs == 1 else 0
+                if lease and page_jobs == 1 and not slots and running:
                     break
                 i = waiting.pop(0)
-                pdf, out_dir = docs[i]
-                page_jobs = 1
-                if pages(pdf) > big_pages:
-                    page_jobs = lease.pool(jobs) if lease else jobs
-                    if lease and page_jobs > 1:
-                        slots += page_jobs
+                budget_at = lease.where() if lease and page_jobs > 1 else None
                 if on_start:
                     on_start(i)
                 try:
                     running[pool.submit(_convert_in_process, pdf, out_dir, page_jobs,
-                                        _options_of(options, decisions_dir, out_dir))] = (i, slots)
+                                        _options_of(options, decisions_dir, out_dir),
+                                        budget_at)] = (i, slots)
                 except BrokenProcessPool as e:   # a worker crashed: this one fails as it would have
                     if lease:
                         lease.give(slots)
@@ -353,9 +371,9 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
     `on_progress(i, stage, done, total)` are called from the document threads.
 
     `isolate=True` instead gives every document a process of its own, `max_docs` at a time
-    (documents over `big_pages` pages also get `jobs` page workers; no shared pool, and
-    `on_progress` is not called). Output is the same. With a `lease` (reflow.budget) the
-    documents and their page workers start only within it.
+    (documents over `big_pages` pages also get a pool of `jobs` page workers of their own; no
+    shared pool, and `on_progress` is not called). Output is the same. With a `lease`
+    (reflow.budget) the documents and their page workers hold slots only while they run.
 
     `decisions_dir` gives each document the decisions file <decisions_dir>/<output folder
     name>.jsonl (reflow.analyze.decisions); a document with no file there reads an empty store."""
