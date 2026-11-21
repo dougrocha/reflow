@@ -81,18 +81,22 @@ def cells_of(intersections: Mapping[Point, Mapping[str, Any]]) -> list[Cell]:
 
 COVER_SLACK = 0.01  # points: two edges this close are one edge
 COVER_CHUNK = 256   # fills compared with all the others at a time, to bound the memory
+# A fill of at least this share of the page is the page's background, or a panel under the whole
+# layout, not a cell's shading: every cell filled with that colour would lie "on its own colour"
+# and lose its edges, and with them its rows and columns. It covers nothing.
+BACKGROUND_SHARE = 0.5
 
 
 def _colour(colour: object) -> object:
     return tuple(colour) if isinstance(colour, (list, tuple)) else colour
 
 
-def covered_fills(rects: Sequence[Mapping[str, Any]]) -> set[int]:
+def covered_fills(rects: Sequence[Mapping[str, Any]], page_area: float = 0.0) -> set[int]:
     """The indexes of the filled, unstroked rectangles that paint nothing anyone can see:
     each lies wholly on a fill of its own colour, with no fill of another colour painted on
     that one before it (`rects` is in paint order). Word shades a cell with two such fills,
     the cell and the text area inside its padding. Of two fills with one box, the later is
-    the covered one."""
+    the covered one. A fill of `BACKGROUND_SHARE` of `page_area` or more covers nothing."""
     filled = [k for k, r in enumerate(rects) if r.get("fill")]
     if len(filled) < 2:
         return set()
@@ -102,10 +106,13 @@ def covered_fills(rects: Sequence[Mapping[str, Any]]) -> set[int]:
     names: dict[object, int] = {}
     colour = np.array([names.setdefault(_colour(rects[k].get("non_stroking_color")), len(names))
                        for k in filled])
+    # Whether each fill may cover another: not a background (area 0 means the page is unknown).
+    may_cover = ((box[:, 2] - box[:, 0]) * (box[:, 3] - box[:, 1]) < BACKGROUND_SHARE * page_area
+                 if page_area > 0 else np.ones(len(filled), dtype=bool))
     covered: set[int] = set()
     for start in range(0, len(filled), COVER_CHUNK):
         inner = slice(start, start + COVER_CHUNK)
-        on = ((colour[inner, None] == colour[None, :])
+        on = ((colour[inner, None] == colour[None, :]) & may_cover[None, :]
               & (box[None, :, 0] <= box[inner, None, 0] + COVER_SLACK)
               & (box[None, :, 1] <= box[inner, None, 1] + COVER_SLACK)
               & (box[None, :, 2] >= box[inner, None, 2] - COVER_SLACK)
@@ -134,7 +141,8 @@ def shown_edges(page: Any) -> list[Mapping[str, Any]]:
     one colour inside itself is no rule. A page without rectangles of its own (the stand-in
     of reflow.extract.rulings) keeps its edges."""
     rects: Sequence[dict[str, Any]] = getattr(page, "rects", ())
-    covered = covered_fills(rects)
+    x0, top, x1, bottom = page.bbox
+    covered = covered_fills(rects, (x1 - x0) * (bottom - top))
     if not covered:
         return page.edges
     return [*map(line_to_edge, page.lines),
