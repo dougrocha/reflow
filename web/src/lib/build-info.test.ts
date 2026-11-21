@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   answersLine, altTextLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, ocrLine, pageRanges,
-  parseBuildInfo, pdfMadeLine, perThousandLabel, perThousandPages, polishCostLine, polishLine, usedAi, type BuildInfo,
+  parseBuildInfo, pdfMadeLine, perThousandLabel, perThousandPages, polishCostLine, polishLine, timingLine, timingsView, usedAi,
+  type BuildInfo,
   type DirectRun, type PolishRun,
 } from "./build-info";
 
@@ -86,5 +87,28 @@ describe("build info", () => {
     expect(altTextLine({ provider: "anthropic", model: "claude-haiku-5-5", described: 3, cached: 1 })).toBe("4 figures described (1 from the previous build)");
     expect(commitLabel({ commit: "8d36858b7fb8", edits: true })).toBe("8d36858b7fb8+edits");
     expect(commitLabel({ commit: "8d36858b7fb8", edits: false })).toBe("8d36858b7fb8");
+  });
+
+  test("the time breakdown: total, stages largest first, the small ones summed as other", () => {
+    expect(timingsView(undefined)).toBeNull();
+    expect(timingsView({ seconds: {}, gpuWait: {} })).toBeNull();
+    const view = timingsView({
+      seconds: { extract: 1.2, docling: 14, publish: 0.04, render: 3.5, audit: 0.03, tiny: 0.1 },
+      gpuWait: { docling: 9, render: 0.05 },
+    });
+    expect(view?.total).toBeCloseTo(18.87, 5);
+    expect(view?.rows.map(timingLine)).toEqual([
+      "docling 14 s (9 s waiting for the GPU)", "render 3.5 s", "extract 1.2 s", "tiny 0.1 s", "other 0.1 s",
+    ]);
+  });
+
+  test("a stage is named even when it is the only one, and no other row appears without small stages", () => {
+    const view = timingsView({ seconds: { extract: 2 }, gpuWait: {} });
+    expect(view).toEqual({ total: 2, rows: [{ stage: "extract", seconds: 2, gpuWait: 0 }] });
+    expect(timingLine({ stage: "docling", seconds: 75, gpuWait: 62 })).toBe("docling 1 min 15 s (1 min 2 s waiting for the GPU)");
+    // Leftovers that round to 0 s are not listed.
+    expect(timingsView({ seconds: { extract: 2, a: 0.02, b: 0.01 }, gpuWait: {} })?.rows.map(timingLine)).toEqual(["extract 2 s"]);
+    // Every stage under the floor: the total says it all, and "other" would only repeat it.
+    expect(timingsView({ seconds: { a: 0.02, b: 0.03 }, gpuWait: {} })).toEqual({ total: 0.05, rows: [] });
   });
 });

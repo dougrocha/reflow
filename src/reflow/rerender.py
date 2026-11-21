@@ -18,7 +18,7 @@ from pathlib import Path
 from reflow import budget, identity, saved
 from reflow.convert import Summary, convert
 from reflow.names import DOCUMENT_JSON, ORIGINAL_PDF
-from reflow.run import Options, Progress
+from reflow.run import Options, Progress, with_device
 
 # The options a caller can say a full conversion would run with (`reflow rerender --source`):
 # the ones docs:build sets (REFLOW_ENGINE, REFLOW_ALT_TEXT).
@@ -45,7 +45,7 @@ def _options(recorded: dict, store: Path, cache: Path | None) -> dict:
         raise CannotRerender("options", "the conversion needed a password")
     kwargs.update(decisions=store, stage_cache=cache)
     try:
-        Options(**kwargs)
+        with_device(Options(**kwargs))
     except (TypeError, ValueError) as e:
         raise CannotRerender("options", f"the recorded options are not the converter's ({e})")
     return kwargs
@@ -55,7 +55,7 @@ def _refusal(record: dict, kwargs: dict, pdf: Path) -> CannotRerender | None:
     """What differs between the recorded model and the one a conversion would build now."""
     if identity.file_sha256(pdf) != record["source"]["sha256"]:
         return CannotRerender("pdf", f"{ORIGINAL_PDF} is not the PDF that was converted")
-    now = saved.identify(pdf, Options(**kwargs))
+    now = saved.identify(pdf, with_device(Options(**kwargs)))
     if now.model is None:
         return CannotRerender("options", "; ".join(now.unprovable))
     if now.model == record["model"]["key"]:

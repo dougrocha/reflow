@@ -158,16 +158,20 @@ const orphan: Keep = {
 };
 const ledger = () => JSON.parse(readFileSync(join(root, "docs", "fw9", "decisions.json"), "utf8"));
 const auditFile = () => join(root, ".reflow", "fw9", "audit.json");
+const buildInfo = () => JSON.parse(readFileSync(join(root, "docs", "fw9", "build-info.json"), "utf8"));
 
 test("--rerender replays the store on the saved model, carries the audit and records a rerender job", async () => {
   const first = await run(["--stage-cache", "fw9"], cached());
   expect(first.code).toBe(0);
   expect(ledger().store.id).toBeNull();
+  const converted = buildInfo().timings;
+  expect(Object.keys(converted.seconds).length).toBeGreaterThan(0);
   writeFileSync(auditFile(), '{"carried": "marker"}'); // a new audit would replace it
   await append("fw9", orphan, join(root, ".reflow"));
   const r = await run(["--stage-cache", "--rerender", "fw9"], cached());
   expect(r.code).toBe(0);
   expect(r.out).toContain("== rerender fw9");
+  expect(buildInfo().timings).toEqual(converted); // the conversion's seconds, not the rerender's
   expect(r.out).not.toContain("running a full build");
   expect(ledger().store).toMatchObject({ lines: 2, error: null });
   expect(readFileSync(auditFile(), "utf8")).toBe('{"carried": "marker"}');
