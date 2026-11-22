@@ -34,7 +34,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from reflow.analyze.constants import CALLOUT_LABEL, DOCLING_TITLE_SIZE
-from reflow.analyze.headings import demote, is_numbered_heading, is_section_heading
+from reflow.analyze.headings import is_numbered_heading, is_section_heading
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_ROLES, Node, Role, SUBHEADING_ROLES, Source, is_ocr
@@ -141,7 +141,7 @@ class TitleChoice:
     text: str
     origin: str
     score: float
-    lead: str | None = None  # promote_title merges this line into the heading
+    lead: str | None = None  # title_apply merges this line into the heading
     facts: list[Fact] = field(default_factory=list)   # to append to doc.root.facts
     rejected: list[tuple[Candidate, str]] = field(default_factory=list)
     lines: tuple[TitleLine, ...] = ()
@@ -551,19 +551,23 @@ def _same_line(a: TitleLine, b: TitleLine) -> bool:
 TITLE_PAGE_WORDS = 12   # the longest text block a title page prints: names and dates, no prose
 
 
-def demote_title_page(nodes: list[Node], choice: TitleChoice) -> bool:
-    """Make the headings of a title page paragraphs when the page repeats the cover's title. A
+# Why a title page's headings are paragraphs (the `why` that reflow.analyze.headings.demote writes).
+TITLE_PAGE_WHY = "a title page: it repeats the cover's title, it opens no section"
+
+
+def title_page_headings(nodes: Sequence[Node], choice: TitleChoice) -> list[Node]:
+    """The headings of a title page that become paragraphs: pure, it changes no node. A
     report prints its title on a picture cover and again, in plain capitals with the date and
     the names that sign it, on the page behind ("SAN MATEO COUNTY MOSQUITO ... DISTRICT" / "ANNUAL
     COMPREHENSIVE FINANCIAL REPORT" / "FOR FISCAL YEAR ENDED JUNE 30, 2023"): those lines are the
     cover again, not sections, and the outline lists the title once. Only a cover page behind the
-    title's own, whose text is all short blocks; the headings keep their words as paragraphs.
-    True when any changed (the levels beneath need to be set again)."""
+    title's own, whose text is all short blocks, has its headings listed; they keep their words as
+    paragraphs (reflow.analyze.headings.demote), and the levels beneath need to be set again."""
     pages = set(choice.pages)
     if not pages:
-        return False
+        return []
     words = _plain_words(choice.text)
-    changed = False
+    found: list[Node] = []
     for number in COVER_PAGES:
         if number <= min(pages) or number in pages:
             continue
@@ -571,10 +575,8 @@ def demote_title_page(nodes: list[Node], choice: TitleChoice) -> bool:
         heads = [n for n in on_page if n.role in SUBHEADING_ROLES]
         if (any(_plain_words(n.text) == words for n in heads)
                 and all(len(n.text.split()) <= TITLE_PAGE_WORDS for n in on_page)):
-            for n in heads:
-                demote(n, "a title page: it repeats the cover's title, it opens no section")
-            changed = True
-    return changed
+            found += heads
+    return found
 
 
 def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str | None,
@@ -668,7 +670,7 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
                           f"on page {page.number}, out of reading order, so its title is not "
                           f"known; published {winner.text!r}", data))
 
-    # What promote_title makes the H1: the winner's own heading, or the one heading that prints
+    # What title_apply makes the H1: the winner's own heading, or the one heading that prints
     # a cover title's words.
     holder = winner
     if winner.origin == "cover":

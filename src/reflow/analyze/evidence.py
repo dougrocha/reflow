@@ -2,15 +2,27 @@
 
 The heuristic engine owns the text and the backbone of the tree (reading order, blocks,
 tables, figures). Other sources are *witnesses*: each one states, per page, what it saw,
-as a sequence of claims in its own reading order. `fuse` matches those claims to the
-heuristic nodes by geometry and records the agreement or disagreement as Facts on the nodes
-and pages. It never rewrites the tree; it only:
+as a sequence of claims in its own reading order. This module matches those claims to the
+heuristic nodes by geometry and settles what they change.
 
-  * appends Facts (reflow.model.Fact), which reflow.analyze.confidence scores and
-    reflow.analyze.review reports;
-  * fills attributes the heuristics cannot know and a witness is authoritative on, when the
-    node has none: `alt` from a tag tree's /Alt, `scope` from /TH, link `spans` from link
-    annotations, heading `level` from a bookmark that names the same text.
+Each step is split in two. A *decision* is a pure function of the tree and the evidence: it
+returns frozen records (`Promote`, `Demote`, `Retag`, `Note`, `Annotation`) and touches no
+node. The tree is edited in one place per kind of edit, which applies the records in the
+order they were decided: `apply_outline` for the roles, joins and removals of the title and
+the headings, `apply_fusion` for the facts and the attributes a witness fills. `witness` is
+the shell that reads the PDF's own structure (bookmarks, tag tree, link annotations) and
+calls the steps in the order they depend on each other.
+
+  * `title_apply` (decides with `decide_title` and `title.title_page_headings`): the winning
+    heading becomes the H1, a cover line joined to it is merged in, a title page that repeats
+    the cover has its headings made paragraphs;
+  * `tag_headings` (decides with `plan_tag_headings`): a trusted tag tree sets heading roles
+    and levels, joins the pieces of a split heading and demotes headings it calls body text;
+  * `outline_toc`: marks the headings the bookmarks name (attributes only);
+  * `fuse` (decides with `plan_fusion`): appends Facts (reflow.model.Fact), which
+    reflow.analyze.confidence scores and reflow.analyze.review reports, and fills attributes
+    the heuristics cannot know and a witness is authoritative on, when the node has none:
+    `alt` from a tag tree's /Alt, `scope` from /TH. It changes no role.
 
 Witnesses: the tag tree (reflow.extract.tags) and the bookmarks (headings only). Adding a
 witness is one class with `claims()`; no consumer changes. Link annotations are not fused: they
@@ -27,7 +39,7 @@ from typing import TYPE_CHECKING
 from reflow import geometry
 from reflow.analyze import title
 from reflow.analyze.marks import drop_emphasis
-from reflow.analyze.headings import fix_heading_levels, is_section_heading, is_sentence
+from reflow.analyze.headings import demote, fix_heading_levels, is_section_heading, is_sentence
 from reflow.text_quality import fold, node_gate, squash
 from reflow.extract.claims import Claim, PageClaims, Witness, WitnessKind
 from reflow.extract.links import attach_links, read_links
@@ -73,15 +85,22 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
 
     The tag tree and the bookmarks are then fused into the tree (`fuse`): facts on the nodes
     they confirm or dispute, and the alt text and header scopes they state. The link
-    annotations become inline spans."""
+    annotations become inline spans.
+
+    The steps run in the one order their data dependence allows, as reflow.analyze.structure
+    does for the passes after it: choose_title reads the tree as the engine left it →
+    title_apply before every step below (the H1 and the levels it sets are what the tag
+    tree's decisions start from) → attach_links after title_apply, which may join the
+    heading's text (a span is an offset in it) → tag_headings before outline_toc and fuse,
+    which read the final roles (outline_toc also reads the headings' text after a join) →
+    outline_toc → fuse last, so every fact compares a witness with the tree as it is
+    published."""
     doc = run.doc
     bookmarks = read_bookmarks(run.working)   # pikepdf: no pdfium lock
     first = bookmarks[0].title if bookmarks and bookmarks[0].page == 1 else None
     choice = title.choose_title(doc.root.children, doc.meta.get("title"), first, run.pdf.stem,
                                 backbone.pages or ())
-    promote_title(doc.root.children, choice)
-    if title.demote_title_page(doc.root.children, choice):
-        fix_heading_levels(doc.root.children)
+    title_apply(doc.root.children, choice)
     doc.root.attrs["title"] = choice.text
     doc.root.attrs["title_evidence"] = choice.evidence()
     scanned, run.state.links_scan = run.state.links_scan, None
@@ -105,37 +124,125 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     return fuse(doc, witnesses)
 
 
-def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
-    """Make the heading the title came from the document's H1 (the renderer prints it once,
-    in the shell) and re-level the headings beneath it. The heading is `choice.nodes` (the
-    last node; the one before it is the line joined in front of it): the winning heading, or the
+# Edits to the outline. A decision returns these and changes nothing; `apply_outline` makes them.
+
+@dataclass(frozen=True)
+class Promote:
+    """The heading the title came from becomes the H1 (the renderer prints it once, in the
+    shell). A title joined from two lines (`lead` is the one above) is merged into the heading,
+    with the text `joined`, and the lead is removed so it is read once."""
+    node: Node
+    lead: Node | None
+    joined: str
+
+
+@dataclass(frozen=True)
+class Demote:
+    """A heading becomes a paragraph (reflow.analyze.headings.demote), for `reason`."""
+    node: Node
+    reason: str
+
+
+@dataclass(frozen=True)
+class Retag:
+    """A tag tree's verdict on a block: its new role, the blocks folded into it (`join`, the
+    block first; the others are removed), whether its emphasis is dropped (a heading's style
+    is its level), and the "tag-heading" fact that records the change."""
+    node: Node
+    role: Role
+    join: tuple[Node, ...] = ()
+    plain: bool = False
+    fact: Fact | None = None
+
+
+@dataclass(frozen=True)
+class Note:
+    """Why a block the tag tree calls a heading stays a paragraph (an entry in its `why`)."""
+    node: Node
+    why: str
+
+
+OutlineEdit = Promote | Demote | Retag | Note
+
+
+def apply_outline(nodes: list[Node], edits: Sequence[OutlineEdit], *, relevel: bool) -> None:
+    """Make the decided edits in the order they were decided, then (when `relevel`) make the
+    heading levels gap-free again (fix_heading_levels). This is the one place that changes a
+    role, joins or removes nodes in the outline, and the one that calls fix_heading_levels.
+
+    Each stage that decides from the levels the one before it left (the title, the title page,
+    the tag tree) applies its edits and levels them once. Levelling two stages once does not
+    keep the output: a heading demoted between two passes changes the stack the second starts
+    from, and fix_heading_levels is not idempotent over its own result, so the passes are not
+    merged."""
+    gone: set[int] = set()
+    for edit in edits:
+        if isinstance(edit, Promote):
+            node = edit.node
+            if edit.lead is not None:
+                # The heading takes the lead's text, spans and marks, then the joined title (a
+                # no-op unless whitespace was normalized). It traces to both printed lines.
+                node.join_inline([edit.lead, node])
+                node.set_text(edit.joined)
+                merge_ocr(node, [edit.lead, node])
+                node.facts += edit.lead.facts
+                node.bbox = geometry.union([b for b in (edit.lead.bbox, node.bbox) if b])
+                gone.add(id(edit.lead))
+            node.role = Role.H1
+            drop_emphasis(node)
+        elif isinstance(edit, Demote):
+            demote(edit.node, edit.reason)
+        elif isinstance(edit, Retag):
+            if edit.join:
+                _join(list(edit.join))
+                gone.update(id(p) for p in edit.join[1:])
+            edit.node.role = edit.role
+            if edit.plain:
+                drop_emphasis(edit.node)
+            if edit.fact is not None:
+                edit.node.facts.append(edit.fact)
+        else:
+            edit.node.attrs.setdefault("why", []).append(edit.why)
+    if gone:
+        nodes[:] = [n for n in nodes if id(n) not in gone]
+    if relevel:
+        fix_heading_levels(nodes)
+
+
+def decide_title(nodes: Sequence[Node], choice: title.TitleChoice) -> Promote | None:
+    """The heading the title came from, to make the document's H1. The heading is `choice.nodes`
+    (the last node; the one before it is the line joined in front of it): the winning heading, or the
     one heading that prints a cover title's words. None when the title came from no heading (a
     metadata title, a cover joined from lines that are not one heading) or the heading is a
-    section heading. A title joined from two lines is merged into the heading, and the line above
-    it is removed, so it is read once."""
+    section heading."""
     if not choice.nodes:
         return None
     node = choice.nodes[-1]
     if (not any(n is node for n in nodes) or node.role not in HEADING_ROLES
             or is_section_heading(node.text)):
         return None
+    lead = None
+    joined = ""
     if len(choice.nodes) > 1:
         lead = choice.nodes[0]
         if not any(n is lead for n in nodes):
             return None
-        # The heading takes the lead's text, spans and marks, then the joined title (a no-op
-        # unless whitespace was normalized). It traces to both printed lines.
         joined = " ".join((n.text or "").strip() for n in choice.nodes)
-        node.join_inline([lead, node])
-        node.set_text(joined)
-        merge_ocr(node, [lead, node])
-        node.facts += lead.facts
-        node.bbox = geometry.union([b for b in (lead.bbox, node.bbox) if b])
-        nodes[:] = [n for n in nodes if n is not lead]
-    node.role = Role.H1
-    drop_emphasis(node)
-    fix_heading_levels(nodes)
-    return node
+    return Promote(node, lead, joined)
+
+
+def title_apply(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
+    """Make the heading the title came from the document's H1 (`decide_title`) and re-level the
+    headings beneath it, then make the headings of a title page that repeats the cover's title
+    paragraphs (`title.title_page_headings`, decided on the tree the promotion left) and
+    re-level again. Returns the promoted heading, None when none was."""
+    promotion = decide_title(nodes, choice)
+    if promotion is not None:
+        apply_outline(nodes, [promotion], relevel=True)
+    demotions = [Demote(n, title.TITLE_PAGE_WHY) for n in title.title_page_headings(nodes, choice)]
+    if demotions:
+        apply_outline(nodes, demotions, relevel=True)
+    return promotion.node if promotion is not None else None
 
 
 # Tagged headings. A tag tree is believed about headings when, over the blocks it covers
@@ -165,7 +272,7 @@ OUTLINE_MIN = 3
 OUTLINE_MATCH_SHARE = 0.7
 
 
-@dataclass
+@dataclass(frozen=True)
 class TagHeadings:
     """What `tag_headings` did: whether the tree was believed, and the changes made."""
     trusted: bool = False
@@ -177,11 +284,21 @@ class TagHeadings:
     releveled: int = 0
 
 
-def _tag_pairs(doc: Document, tags) -> list[tuple[Node, Claim]]:
+@dataclass(frozen=True)
+class TagHeadingPlan:
+    """The decision of `plan_tag_headings`: the report and the edits that make it true, in the
+    order `apply_outline` makes them. A tree that is not believed still demotes the headings it
+    calls part of a list item or a paragraph (`_body_line_demotions`), and its levels are left
+    as they are; `report.trusted` says whether the levels are made gap-free."""
+    report: TagHeadings
+    edits: tuple[OutlineEdit, ...]
+
+
+def _tag_pairs(nodes: Sequence[Node], tags) -> list[tuple[Node, Claim]]:
     """Each heading or paragraph with a box and the best tagged claim that has a role and
     covers it, for every page the tag tree reads, in reading order."""
     by_page: dict[int, list[Node]] = {}
-    for node in doc.root.children:
+    for node in nodes:
         if node.page is not None and node.bbox is not None and (
                 node.role in HEADING_ROLES or node.role == Role.P):
             by_page.setdefault(node.page, []).append(node)
@@ -197,16 +314,16 @@ def _tag_pairs(doc: Document, tags) -> list[tuple[Node, Claim]]:
     return pairs
 
 
-def _believe_tags(pairs: Sequence[tuple[Node, Claim]]) -> tuple[bool, str]:
+def _believe_tags(pairs: Sequence[tuple[Node, Claim]], role_of) -> tuple[bool, str]:
     """Whether the tag tree's headings are to be believed, and why not or why. A tree that
     gives every heading one level still says which blocks are headings, so it is believed
-    for that (see `_flat`) but not for their levels."""
+    for that (see `_flat`) but not for their levels. `role_of` is a block's role at this point."""
     heading_claims = [c for _, c in pairs if KIND.get(c.role) == "heading"]
     if not heading_claims:
         return False, "the tag tree names no heading"
     if len(pairs) < TAG_COMPARED_MIN:
         return False, "too few tagged blocks to compare"
-    agree = sum(KIND.get(n.role) == KIND.get(c.role) for n, c in pairs)
+    agree = sum(KIND.get(role_of(n)) == KIND.get(c.role) for n, c in pairs)
     if agree < TAG_AGREE_SHARE * len(pairs):
         return False, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
     if _flat(heading_claims):
@@ -221,7 +338,17 @@ def _flat(heading_claims: Sequence[Claim]) -> bool:
 
 
 def tag_headings(doc: Document, tags) -> TagHeadings:
-    """Set heading role and level from the tag tree when it is believed (`_believe_tags`).
+    """Set heading role and level from the tag tree when it is believed: decide
+    (`plan_tag_headings`), apply the decisions and, when the tree was believed, make the levels
+    gap-free like every outline (`apply_outline`, which calls fix_heading_levels)."""
+    plan = plan_tag_headings(doc.root.children, tags)
+    apply_outline(doc.root.children, plan.edits, relevel=plan.report.trusted)
+    return plan.report
+
+
+def plan_tag_headings(nodes: Sequence[Node], tags) -> TagHeadingPlan:
+    """What the tag tree says about the headings, when it is believed (`_believe_tags`): pure, it
+    changes no node (`nodes` is the root's children).
 
     Only headings are touched, on the pages the tree covers, block by block:
       * a paragraph inside a tagged heading becomes a heading at the tagged level; several of
@@ -231,42 +358,50 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
     A bare /H gives the role but not the level (the /Sect nesting it is read from is a
     guess): a block it promotes takes the level of the heading before it. Tagged level 1 is
     the title's, so when the tree uses /H1 on more than one page every level moves down one. The
-    document's title (our one H1) is never demoted or re-levelled. The levels are then made
-    gap-free like every outline (fix_heading_levels). Each change leaves a "tag-heading"
-    fact on the block. A tree that gives every heading one level (`flat`) is believed for which
-    blocks are headings, not for their levels or for which are not: it promotes and joins, it
-    does not demote."""
-    report = TagHeadings()
-    pairs = _tag_pairs(doc, tags)
-    report.demoted += _demote_body_lines(doc, tags)
-    report.trusted, report.why = _believe_tags(pairs)
-    if not report.trusted:
-        return report
-    report.flat = _flat([c for _, c in pairs if KIND.get(c.role) == "heading"])
-    nodes = doc.root.children
+    document's title (our one H1) is never demoted or re-levelled. Each change leaves a
+    "tag-heading" fact on the block. A tree that gives every heading one level (`flat`) is
+    believed for which blocks are headings, not for their levels or for which are not: it
+    promotes and joins, it does not demote.
+
+    The decisions are made one block after another and each reads the ones before it (the
+    level of the heading before a block, the roles of a heading's pieces), so the roles those
+    decisions give are kept in `now` while the tree stays as it was."""
+    pairs = _tag_pairs(nodes, tags)
+    edits: list[OutlineEdit] = list(_body_line_demotions(nodes, tags))
+    now: dict[int, Role] = {id(e.node): e.role for e in edits if isinstance(e, Retag)}
+
+    def role_of(node: Node) -> Role:
+        return now.get(id(node), node.role)
+
+    demoted = len(edits)
+    promoted = merged = releveled = 0
+    trusted, why = _believe_tags(pairs, role_of)
+    if not trusted:
+        return TagHeadingPlan(TagHeadings(False, why, demoted=demoted), tuple(edits))
+    flat = _flat([c for _, c in pairs if KIND.get(c.role) == "heading"])
     order = {id(n): i for i, n in enumerate(nodes)}
     pairs.sort(key=lambda pair: order[id(pair[0])])
-    title = next((n for n in nodes if n.role == Role.H1), None)
+    h1 = next((n for n in nodes if role_of(n) == Role.H1), None)
     h1_pages = {n.page for n, c in pairs if c.attrs.get("level") == 1
                 and not c.attrs.get("generic") and KIND.get(c.role) == "heading"}
-    shift = int(len(h1_pages) > 1 and not report.flat)      # /H1 on several pages: sections, not just the title
+    shift = int(len(h1_pages) > 1 and not flat)      # /H1 on several pages: sections, not just the title
     covered: dict[int, list[Node]] = {}
     inside: set[int] = set()
     loose: dict[int, list[Node]] = {}
     for node, claim in pairs:
-        if node is title:
+        if node is h1:
             continue
         if _within(node.bbox, claim.bbox):
             covered.setdefault(id(claim), []).append(node)
             inside.add(id(node))
         elif _within(node.bbox, claim.bbox, centred=True):
             loose.setdefault(id(claim), []).append(node)
-    for key, nodes_ in loose.items():       # only the pieces of a heading the layout split in blocks
-        pieces = sorted(covered.get(key, []) + nodes_, key=lambda n: order[id(n)])
+    for key, pieces_in in loose.items():       # only the pieces of a heading the layout split in blocks
+        pieces = sorted(covered.get(key, []) + pieces_in, key=lambda n: order[id(n)])
         if (len(pieces) > 1 and _adjacent(order, pieces)
                 and len({p.attrs.get("font_size") for p in pieces}) == 1):
             covered[key] = pieces
-            inside.update(id(n) for n in nodes_)
+            inside.update(id(n) for n in pieces_in)
     # A style whose tagged headings all carry one tagged level is only echoed by the tags: they
     # rank it exactly as we do, but cannot see the chapters above it (every section in Pub 17 is
     # an /H1), and re-levelling just the blocks that lie inside their element would split
@@ -274,21 +409,23 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
     # re-levelled as the tags say.
     tagged: dict[object, set] = {}
     for node, claim in pairs:
-        if (id(node) in inside and node.role in HEADING_ROLES and KIND.get(claim.role) == "heading"
+        if (id(node) in inside and role_of(node) in HEADING_ROLES and KIND.get(claim.role) == "heading"
                 and not claim.attrs.get("generic") and "style_level" in node.attrs):
             tagged.setdefault(node.attrs["style_level"], set()).add(claim.attrs.get("level"))
     gone: set[int] = set()
     last = 2
-    sizes = sorted(n.attrs["font_size"] for n in nodes if n.role == Role.P
+    sizes = sorted(n.attrs["font_size"] for n in nodes if role_of(n) == Role.P
                    and n.attrs.get("font_size"))
     body = sizes[len(sizes) // 2] if sizes else 0.0
     for node, claim in pairs:
-        if node is title or id(node) in gone or id(node) not in inside:
+        if node is h1 or id(node) in gone or id(node) not in inside:
             continue
-        was = node.role
+        was = role_of(node)
         if (KIND.get(claim.role) == "heading" and was in HEADING_ROLES and len(covered[id(claim)]) == 1
                 and len(tagged.get(node.attrs.get("style_level"), ())) == 1):
             continue
+        role, plain = was, False
+        join: tuple[Node, ...] = ()
         if KIND.get(claim.role) == "heading":
             said = claim.attrs.get("level")
             parts = covered[id(claim)]
@@ -296,51 +433,52 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
             # fails it is not promoted, and the pieces of a heading are not joined when one does.
             if (was == Role.P or len(parts) > 1) and any(node_gate(p) for p in parts):
                 if was == Role.P and (reason := node_gate(node)):
-                    node.attrs.setdefault("why", []).append(
-                        f"paragraph: {reason} (the tag tree has it as a heading)")
+                    edits.append(Note(node, f"paragraph: {reason} (the tag tree has it as a heading)"))
                 continue
             # Nor a sentence: a flyer's offer tagged /H3 is not navigation.
             if was == Role.P and is_sentence(node.text):
-                node.attrs.setdefault("why", []).append(
-                    "paragraph: a sentence (the tag tree has it as a heading)")
+                edits.append(Note(node, "paragraph: a sentence (the tag tree has it as a heading)"))
                 continue
-            if claim.attrs.get("generic") or said is None or report.flat:
+            if claim.attrs.get("generic") or said is None or flat:
                 # The tags give no level: keep ours, the deepest of the pieces of the heading that
                 # already were one, or else the level of the heading before it.
-                level = max((_level(p.role) or 0 for p in parts), default=0) or last
+                level = max((_level(role_of(p)) or 0 for p in parts), default=0) or last
             else:
                 level = min(max(said + shift, 2), 6)
             if len(parts) > 1:
                 if not _adjacent(order, parts):
                     continue            # pieces of one heading with other blocks between
                 if parts[0] is node:
-                    _join(parts)
+                    join = tuple(parts)
                     gone.update(id(p) for p in parts[1:])
-                    report.merged += len(parts) - 1
-            node.role = HEADING_BY_LEVEL[level - 1]
-            drop_emphasis(node)
+                    merged += len(parts) - 1
+            role, plain = HEADING_BY_LEVEL[level - 1], True
             if was == Role.P:
-                report.promoted += 1
-            elif was != node.role:
-                report.releveled += 1
-        elif (claim.role == Role.P and was in HEADING_ROLES and not report.flat
+                promoted += 1
+            elif was != role:
+                releveled += 1
+        elif (claim.role == Role.P and was in HEADING_ROLES and not flat
               and (node.attrs.get("font_size") or 0) <= TAG_BODY_SIZE * body
               and geometry.area(claim.bbox) <= TAG_WHOLE * geometry.area(node.bbox)):
-            node.role = Role.P
-            report.demoted += 1
-        if node.role in HEADING_ROLES:
-            last = _level(node.role)
-        if node.role != was:
-            node.facts.append(Fact("tag-heading", Source.TAGS,
-                                   f"the tag tree has this as {claim.role.value}",
-                                   {"was": was.value, "now": node.role.value}))
-    if gone:
-        nodes[:] = [n for n in nodes if id(n) not in gone]
-    fix_heading_levels(nodes)
-    return report
+            role = Role.P
+            demoted += 1
+        else:
+            if role in HEADING_ROLES:
+                last = _level(role) or last
+            continue
+        now[id(node)] = role
+        if role in HEADING_ROLES:
+            last = _level(role) or last
+        fact = None
+        if role != was:
+            fact = Fact("tag-heading", Source.TAGS, f"the tag tree has this as {claim.role.value}",
+                        {"was": was.value, "now": role.value})
+        edits.append(Retag(node, role, join, plain, fact))
+    report = TagHeadings(True, why, flat, promoted, demoted, merged, releveled)
+    return TagHeadingPlan(report, tuple(edits))
 
 
-def _demote_body_lines(doc: Document, tags) -> int:
+def _body_line_demotions(nodes: Sequence[Node], tags) -> list[Retag]:
     """A heading the tag tree has as part of a list item or as the end of a paragraph (the
     layout took a bullet's line, or the top of a column that continues a paragraph, for a
     heading) is body text, whether or not the tree is believed in general: authors who tag
@@ -348,15 +486,14 @@ def _demote_body_lines(doc: Document, tags) -> int:
     case is considered (a numbered form label tagged /LI is a heading; a line that continues a
     sentence is not). It must lie inside the element and either fill it (a list item not much
     larger than the block) or be what the element ends with and not what it opens with. The
-    document's title is never demoted."""
-    nodes = doc.root.children
+    document's title is never demoted. Pure: the paragraphs it decides are returned as edits."""
     title = next((n for n in nodes if n.role == Role.H1), None)
     by_page: dict[int, list[Node]] = {}
     for node in nodes:
         if node.page is not None and node.bbox is not None and node.role in HEADING_ROLES \
                 and node is not title:
             by_page.setdefault(node.page, []).append(node)
-    demoted = 0
+    found: list[Retag] = []
     for number in sorted(tags.pages()):
         claims = tags.claims(number)
         if claims is None or not by_page.get(number):
@@ -373,16 +510,13 @@ def _demote_body_lines(doc: Document, tags) -> int:
                         and text[-TAG_TAIL_MIN:] == claim.text[-TAG_TAIL_MIN:]
                         and text[:TAG_TAIL_MIN] != claim.text[:TAG_TAIL_MIN])
                 if (whole and claim.role == Role.LI) or tail:
-                    was = node.role
-                    node.role = Role.P
-                    node.facts.append(Fact(
+                    found.append(Retag(node, Role.P, fact=Fact(
                         "tag-heading", Source.TAGS,
                         "the tag tree has this as " + ("a list item" if whole else "the end of "
                                                        + ("an item" if claim.role == Role.LI else "a paragraph")),
-                        {"was": was.value, "now": node.role.value}))
-                    demoted += 1
+                        {"was": node.role.value, "now": Role.P.value})))
                     break
-    return demoted
+    return found
 
 
 def _within(box: BBox, claim: BBox, *, centred: bool = False) -> bool:
@@ -514,12 +648,42 @@ def _outline_key(text: str) -> str:
     return re.sub(r"[\s\u2010-\u2015]", lambda m: "" if m[0].isspace() else "-", text).casefold()
 
 
+@dataclass(frozen=True)
+class Annotation:
+    """A Fact to append to a node and, with it, the attributes a witness fills on it (`filled`
+    names the one the report counts)."""
+    node: Node
+    fact: Fact
+    attrs: tuple[tuple[str, object], ...] = ()
+    filled: str | None = None
+
+
+@dataclass(frozen=True)
+class FusionPlan:
+    """The decision of `plan_fusion`: the annotations, in the order `apply_fusion` makes them."""
+    annotations: tuple[Annotation, ...]
+    pages_compared: int
+
+
+def apply_fusion(plan: FusionPlan) -> FusionReport:
+    """Append the planned facts and fill the planned attributes, in order: the one place `fuse`
+    changes the tree. Returns what it did."""
+    report = FusionReport(pages_compared=plan.pages_compared)
+    for note in plan.annotations:
+        note.node.attrs.update(dict(note.attrs))  # type: ignore[typeddict-item]
+        note.node.facts.append(note.fact)
+        report.facts[note.fact.code] = report.facts.get(note.fact.code, 0) + 1
+        if note.filled is not None:
+            report.filled[note.filled] = report.filled.get(note.filled, 0) + 1
+    return report
+
+
 def fuse(doc: Document, witnesses: Iterable[Witness], *,
          pages: Iterable[int] | None = None) -> FusionReport:
     """Record every witness' agreement with the tree as Facts, and fill the attributes a
-    trusted witness is authoritative on. `pages` limits the work; by default every page a
-    witness knows about. Nothing here changes node.confidence (that is confidence.apply's
-    job) or a node's role.
+    trusted witness is authoritative on: `plan_fusion` decides, `apply_fusion` appends and
+    fills. `pages` limits the work; by default every page a witness knows about. Nothing here
+    changes node.confidence (that is confidence.apply's job) or a node's role.
 
     Per page and witness, the page's nodes with a box are matched to its claims by geometry
     (`match_claims`), then for each node and the best claim that has a role:
@@ -539,7 +703,17 @@ def fuse(doc: Document, witnesses: Iterable[Witness], *,
         assumes already; a cell in the table's header rows keeps it, as it names a column.
     A node on a page where a trusted tag tree exists but that no claim covers gets "untagged".
     The reading-order comparison is analyze.order_evidence's."""
-    report = FusionReport()
+    return apply_fusion(plan_fusion(doc, witnesses, pages=pages))
+
+
+def plan_fusion(doc: Document, witnesses: Iterable[Witness], *,
+                pages: Iterable[int] | None = None) -> FusionPlan:
+    """What `fuse` says about the tree, as annotations: pure, it changes no node. A figure's alt
+    and a header's scope are filled only where the node has none, so the nodes a witness has
+    filled are remembered (`filled`) for the witnesses after it."""
+    edits: list[Annotation] = []
+    filled: set[tuple[int, str]] = set()
+    pages_compared = 0
     wanted = None if pages is None else set(pages)
     by_page: dict[int, list[Node]] = {}
     for node in doc.root.walk():
@@ -554,7 +728,7 @@ def fuse(doc: Document, witnesses: Iterable[Witness], *,
             claims = witness.claims(number)
             if claims is None or not claims.order:
                 continue
-            report.pages_compared += 1
+            pages_compared += 1
             nodes = by_page.get(number, [])
             matches = match_claims(nodes, claims.order)
             matched = {id(m.node) for m in matches}
@@ -563,28 +737,26 @@ def fuse(doc: Document, witnesses: Iterable[Witness], *,
             if claims.trusted and witness.kind is WitnessKind.TAG_TREE:
                 for node in nodes:
                     if id(node) not in matched and node.role in KIND:
-                        _note(report, node, Fact("untagged", witness.source,
-                                                 "no tag covers this block"))
-            _fill_scopes(report, witness, nodes, claims)
+                        edits.append(Annotation(node, Fact("untagged", witness.source,
+                                                           "no tag covers this block")))
+            _fill_scopes(edits, filled, witness, nodes, claims)
         offset = _level_offset(found)
         conflicts, compared = _level_conflicts(found, offset)
         if compared >= LEVEL_DOC_MIN and len(conflicts) > LEVEL_DOC_SHARE * compared:
             # The two outlines are built on different schemes: say so once, not per heading.
-            doc.root.facts.append(Fact(
+            edits.append(Annotation(doc.root, Fact(
                 "levels-unreliable", witness.source,
                 f"the {witness.kind} and this outline disagree on {len(conflicts)} of "
                 f"{compared} heading levels; levels were not compared one by one",
-                {"disagree": len(conflicts), "compared": compared}))
-            report.facts["levels-unreliable"] = report.facts.get("levels-unreliable", 0) + 1
+                {"disagree": len(conflicts), "compared": compared})))
             conflicts = set()
         for node, match, claims in found:
-            _compare(report, witness, node, match, claims, offset, conflicts)
-    return report
+            _compare(edits, witness, node, match, claims, offset, conflicts)
+    return FusionPlan(tuple(edits), pages_compared)
 
 
-def _note(report: FusionReport, node: Node, fact: Fact) -> None:
-    node.facts.append(fact)
-    report.facts[fact.code] = report.facts.get(fact.code, 0) + 1
+def _note(edits: list[Annotation], node: Node, fact: Fact) -> None:
+    edits.append(Annotation(node, fact))
 
 
 def _role_claim(match: Match) -> Claim | None:
@@ -631,7 +803,7 @@ def _level_conflicts(found: list[tuple[Node, Match, PageClaims]],
     return conflicts, max(len(pairs) - 1, 0)
 
 
-def _compare(report: FusionReport, witness: Witness, node: Node, match: Match,
+def _compare(edits: list[Annotation], witness: Witness, node: Node, match: Match,
              claims: PageClaims, offset: int, conflicts: set[int]) -> None:
     claim = _role_claim(match)
     if claim is None or not claims.trusted:
@@ -646,26 +818,26 @@ def _compare(report: FusionReport, witness: Witness, node: Node, match: Match,
             return                  # a /LI, /P or /TD inside our list or table is a member, not a rival
         if theirs in ("list", "table", "figure") and match.share < MATCH_SHARE:
             return                  # our block lies inside a tagged list, table or figure (a chart's labels)
-        _note(report, node, Fact("role-disagreement", witness.source,
+        _note(edits, node, Fact("role-disagreement", witness.source,
                                  f"the {witness.kind} says {claim.role.value}, not {node.role.value}",
                                  {"ours": node.role.value, "theirs": claim.role.value}))
         return
     level, said = _level(node.role), claim.attrs.get("level")
     if level is None or said is None:
-        _note(report, node, Fact("role-agreement", witness.source,
+        _note(edits, node, Fact("role-agreement", witness.source,
                                  f"the {witness.kind} agrees it is {claim.role.value}"))
         return
     data = {"ours": level, "theirs": said, "offset": offset}
     if level - said == offset:
         code = "bookmark-level" if witness.kind is WitnessKind.BOOKMARKS else "role-agreement"
-        _note(report, node, Fact(code, witness.source,
+        _note(edits, node, Fact(code, witness.source,
                                  f"the {witness.kind} give level {said}", data))
     elif id(node) in conflicts:
-        _note(report, node, Fact("level-disagreement", witness.source,
+        _note(edits, node, Fact("level-disagreement", witness.source,
                                  f"the {witness.kind} give level {said}, this is level {level}",
                                  data))
     else:       # off the usual offset, but nested the way the witness nests it
-        _note(report, node, Fact("role-agreement", witness.source,
+        _note(edits, node, Fact("role-agreement", witness.source,
                                  f"the {witness.kind} agrees it is {claim.role.value}"))
 
 
@@ -711,21 +883,24 @@ def _header_claim(cell: Node, scoped: list[Claim]) -> Claim | None:
     return same[0] if text and len(same) == 1 else None
 
 
-def _fill_scopes(report: FusionReport, witness: Witness, nodes: list[Node],
-                 claims: PageClaims) -> None:
-    """Alt text for figures, /Scope for header cells. Only a trusted witness fills."""
+def _fill_scopes(edits: list[Annotation], filled: set[tuple[int, str]], witness: Witness,
+                 nodes: list[Node], claims: PageClaims) -> None:
+    """Alt text for figures, /Scope for header cells, as annotations. Only a trusted witness
+    fills. `filled` holds the (node, attribute) pairs already planned, which are no longer
+    empty."""
     if not claims.trusted:
         return
-    figures = [n for n in nodes if n.role == Role.FIGURE and not n.attrs.get("alt")]
+    figures = [n for n in nodes if n.role == Role.FIGURE and not n.attrs.get("alt")
+               and (id(n), "alt") not in filled]
     for figure in figures:
         for claim in claims.order:
             alt = useful_alt(claim.attrs.get("alt"))
             if (alt and claim.role == Role.FIGURE
                     and geometry.iou(figure.bbox, claim.bbox) >= MATCH_SHARE):
-                figure.attrs["alt"] = alt
-                figure.attrs["alt-source"] = "tags"
-                report.filled["alt"] = report.filled.get("alt", 0) + 1
-                _note(report, figure, Fact("tag-alt", witness.source, "alt text from the tag tree"))
+                filled.add((id(figure), "alt"))
+                edits.append(Annotation(
+                    figure, Fact("tag-alt", witness.source, "alt text from the tag tree"),
+                    (("alt", alt), ("alt-source", "tags")), "alt"))
                 break
     headers = [c for c in claims.order if c.role == Role.TH and c.attrs.get("scope")]
     if not headers:
@@ -739,11 +914,13 @@ def _fill_scopes(report: FusionReport, witness: Witness, nodes: list[Node],
         in_header = {id(cell) for tr in rows[:int(table.attrs.get("header_rows", 0))]
                      for cell in tr.children}
         for cell in table.walk():
-            if cell.role != Role.TH or "scope" in cell.attrs or id(cell) in in_header:
+            if (cell.role != Role.TH or "scope" in cell.attrs or id(cell) in in_header
+                    or (id(cell), "scope") in filled):
                 continue
-            claim = _header_claim(cell, inside)
-            if claim is not None and claim.attrs["scope"] in ("row", "both"):
-                cell.attrs["scope"] = claim.attrs["scope"]
-                report.filled["scope"] = report.filled.get("scope", 0) + 1
-                _note(report, cell, Fact("tag-scope", witness.source,
-                                         f"scope {claim.attrs['scope']} from the tag tree"))
+            header = _header_claim(cell, inside)
+            if header is not None and header.attrs["scope"] in ("row", "both"):
+                filled.add((id(cell), "scope"))
+                edits.append(Annotation(
+                    cell, Fact("tag-scope", witness.source,
+                               f"scope {header.attrs['scope']} from the tag tree"),
+                    (("scope", header.attrs["scope"]),), "scope"))

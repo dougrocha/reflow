@@ -213,19 +213,19 @@ def test_line_above_is_not_joined_without_a_run_on(above):
     assert choose_title(nodes, None, None, "file").text == "Medications and Devices"
 
 
-def test_promote_title_merges_the_joined_line_into_the_heading():
-    from reflow.analyze.evidence import promote_title
+def test_title_apply_merges_the_joined_line_into_the_heading():
+    from reflow.analyze.evidence import title_apply
     lead = heading("Prior Authorization Request for", 21.0)
     top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
     nodes = [lead, top, heading("Optional Information", 13.0)]
     choice = choose_title(nodes, None, None, "prior-auth")
-    assert promote_title(nodes, choice) is top
+    assert title_apply(nodes, choice) is top
     assert top.role == Role.H1 and top.text == choice.text
     assert lead not in nodes
 
 
 def test_joined_title_keeps_the_marks_spans_facts_and_box_of_both_lines():
-    from reflow.analyze.evidence import promote_title
+    from reflow.analyze.evidence import title_apply
     from reflow.model import Mark, Span
     lead = heading("Prior Authorization Request for", 21.0)
     lead.bbox = (72.0, 40.0, 300.0, 60.0)
@@ -239,7 +239,7 @@ def test_joined_title_keeps_the_marks_spans_facts_and_box_of_both_lines():
     nodes = [lead, top, heading("Optional Information", 13.0)]
     choice = choose_title(nodes, None, None, "prior-auth")
 
-    assert promote_title(nodes, choice) is top
+    assert title_apply(nodes, choice) is top
 
     shift = len("Prior Authorization Request for ")
     assert top.text == "Prior Authorization Request for Medications, DME, and Medical Devices"
@@ -571,7 +571,7 @@ def test_a_joined_title_whose_only_ocr_part_is_the_lead_is_an_ocr_title():
 
 
 def test_a_gated_lead_is_not_joined_and_stays_a_paragraph():
-    from reflow.analyze.evidence import promote_title
+    from reflow.analyze.evidence import title_apply
     lead = paragraph("Prior Authorizat1on Request for")
     lead.source = Source.OCR
     top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
@@ -580,7 +580,7 @@ def test_a_gated_lead_is_not_joined_and_stays_a_paragraph():
     assert choice.text == "Medications, DME, and Medical Devices"
     assert choice.lead is None
     assert any(c.lead and r == "digits inside OCR words" for c, r in choice.rejected)
-    assert promote_title(nodes, choice) is top
+    assert title_apply(nodes, choice) is top
     assert lead in nodes and top.text == "Medications, DME, and Medical Devices"
 
 
@@ -596,7 +596,7 @@ def test_a_joined_title_lists_both_contributors_boxes_lead_first():
 
 
 def test_cover_and_a_joined_heading_with_the_same_words_promote_one_h1():
-    from reflow.analyze.evidence import promote_title
+    from reflow.analyze.evidence import title_apply
     lead = heading("Prior Authorization Request for", 21.0)
     lead.bbox = (50.0, 40.0, 400.0, 60.0)
     top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
@@ -608,7 +608,7 @@ def test_cover_and_a_joined_heading_with_the_same_words_promote_one_h1():
     choice = choose_title(nodes, None, None, "prior-auth", [p])
     assert choice.origin == "cover"
     assert choice.nodes == (lead, top) and choice.lead == "Prior Authorization Request for"
-    assert promote_title(nodes, choice) is top
+    assert title_apply(nodes, choice) is top
     assert top.role == Role.H1 and top.text == choice.text and lead not in nodes
 
 
@@ -644,11 +644,11 @@ def test_title_evidence_round_trips_through_the_document():
 
 
 def test_a_meta_winner_promotes_no_heading():
-    from reflow.analyze.evidence import promote_title
+    from reflow.analyze.evidence import title_apply
     nodes = [heading("Annual Report", 18.0)]
     choice = choose_title(nodes, "Annual Report 2024", None, "file")
     assert choice.origin == "meta" and choice.nodes == ()
-    assert promote_title(nodes, choice) is None and nodes[0].role == Role.H2
+    assert title_apply(nodes, choice) is None and nodes[0].role == Role.H2
 
 
 @pytest.mark.pages
@@ -669,7 +669,7 @@ def test_controls_keep_their_titles():
 
 def test_a_title_page_behind_the_cover_that_repeats_the_title_has_no_headings():
     # da-financial-audit-comprehensive p2: the title, the district and the year in plain capitals.
-    from reflow.analyze.title import demote_title_page
+    from reflow.analyze.title import title_page_headings
     nodes = [heading("Annual Comprehensive Financial Report", 30, page=1),
              heading("SAN MATEO COUNTY MOSQUITO", 14, page=2, role=Role.H3),
              heading("ANNUAL COMPREHENSIVE FINANCIAL REPORT", 14, page=2, role=Role.H3),
@@ -678,18 +678,18 @@ def test_a_title_page_behind_the_cover_that_repeats_the_title_has_no_headings():
     from reflow.analyze.title import TitleChoice, TitleLine
     choice = TitleChoice("Annual Comprehensive Financial Report", "cover", 0.55,
                          lines=(TitleLine(1, None, "Annual Comprehensive Financial Report", False),))
-    assert demote_title_page(nodes, choice) is True
-    assert [n.role for n in nodes] == [Role.H2, Role.P, Role.P, Role.P, Role.H2]
+    assert title_page_headings(nodes, choice) == nodes[1:3]
+    assert [n.role for n in nodes] == [Role.H2, Role.H3, Role.H3, Role.P, Role.H2]   # decided, not made
 
 
 def test_a_second_page_with_prose_keeps_its_headings():
-    from reflow.analyze.title import TitleChoice, TitleLine, demote_title_page
+    from reflow.analyze.title import TitleChoice, TitleLine, title_page_headings
     prose = paragraph(" ".join(["word"] * 40), page=2)
     nodes = [heading("Annual Report", 30, page=1),
              heading("ANNUAL REPORT", 14, page=2, role=Role.H3), prose]
     choice = TitleChoice("Annual Report", "cover", 0.55,
                          lines=(TitleLine(1, None, "Annual Report", False),))
-    assert demote_title_page(nodes, choice) is False
+    assert title_page_headings(nodes, choice) == []
     assert nodes[1].role == Role.H3
 
 
