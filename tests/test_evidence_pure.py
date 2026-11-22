@@ -205,3 +205,16 @@ def test_fuse_is_the_plan_applied():
     assert report == apply_fusion(plan_fusion(twin, [Fake(twin_pages)]))
     assert [[f.code for f in n.facts] for n in doc.root.children] == [
         [f.code for f in n.facts] for n in twin.root.children]
+
+
+def test_a_header_row_cell_takes_no_row_scope_in_the_plan():
+    corner = Node(Role.TH, page=1, bbox=(60, 110, 100, 130), text="Directory for:")
+    row = Node(Role.TH, page=1, bbox=(60, 150, 100, 170), text="Wages")
+    table = Node(Role.TABLE, page=1, bbox=(50, 100, 550, 200), attrs={"header_rows": 1}, children=[
+        Node(Role.TR, children=[corner]), Node(Role.TR, children=[row])])
+    doc = Document(root=Node(Role.DOC, children=[table]), pages=[PageInfo(1, 600, 800)])
+    claims = {1: PageClaims(1, [Claim((60, 110, 100, 130), Role.TH, "Directory for:", {"scope": "row"}),
+                                Claim((60, 150, 100, 170), Role.TH, "Wages", {"scope": "row"})], True)}
+    plan = plan_fusion(doc, [Fake(claims)])
+    assert [(a.node, a.filled) for a in plan.annotations if a.filled] == [(row, "scope")]
+    assert "scope" not in corner.attrs and "scope" not in row.attrs      # planned, not made

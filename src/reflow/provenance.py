@@ -444,7 +444,7 @@ def _published(spec: dict) -> list[Published]:
 
 
 def _dispatch(command: str, spec: dict) -> Any:
-    from reflow.run import Options
+    from reflow.run import Options, with_device
     expected = spec.get("src")
     if expected and Path(expected).resolve() != PACKAGE_DIR:
         raise SystemExit(f"provenance: this Python imports reflow from {PACKAGE_DIR}, not "
@@ -455,7 +455,7 @@ def _dispatch(command: str, spec: dict) -> Any:
     env = environment()
 
     def now(doc: Published) -> dict[str, Any] | None:
-        return inputs(doc.pdf, options[doc.slug], env) if doc.pdf.is_file() else None
+        return inputs(doc.pdf, with_device(options[doc.slug]), env) if doc.pdf.is_file() else None
 
     if command == "check":
         return [check(doc, now(doc)).to_json() for doc in docs]
