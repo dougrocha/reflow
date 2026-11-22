@@ -5,9 +5,9 @@ everything to the pure core (reflow.verify.core).
 - never: nowhere. A page with no text layer is not checked.
 - always: on every checked page.
 - auto: on pages with no text layer, on a few sampled pages (a cheap check that the text layer
-  and OCR agree; if a sampled page disagrees, on every page), and then on the pages where the
-  text layer's alignment left words unmatched, since those are the findings that OCR's reading
-  decides (at most MAX_FOLLOW_UP pages).
+  and OCR agree; a disagreement is noted in the report), and then on the pages where the text
+  layer's alignment left words unmatched, since those are the findings that OCR's reading decides
+  (at most MAX_FOLLOW_UP pages).
 """
 
 from __future__ import annotations
@@ -170,20 +170,17 @@ def verify(pdf: Path, candidate: Path, options: Options | None = None,
                    if n in aligned.info]
         bad = [n for n in sampled if aligned.info[n].disagree]
         if bad:
-            rest = [n for n in aligned.pages if n not in ocr]
             notes.append(f"the text layer and OCR disagree on sampled page(s) "
-                         f"{', '.join(map(str, bad))}: OCR was run on every page")
-            say(f"sampled page(s) {bad} disagree; OCR on {len(rest)} more page(s)")
-            ocr.update(read_ocr(pdf, rest, langs))
-        else:
-            todo = [n for n in core.implicated_pages(aligned) if n not in ocr]
-            if len(todo) > MAX_FOLLOW_UP:
-                notes.append(f"OCR read {MAX_FOLLOW_UP} of the {len(todo)} pages with unmatched "
-                             "words; findings on the others have one witness")
-                todo = todo[:MAX_FOLLOW_UP]
-            if todo:
-                say(f"OCR on {len(todo)} page(s) with unmatched words")
-                ocr.update(read_ocr(pdf, todo, langs))
+                         f"{', '.join(map(str, bad))}: the text layer may be wrong or garbled "
+                         "there and elsewhere; see the pages marked witnesses-disagree")
+        todo = [n for n in core.implicated_pages(aligned) if n not in ocr]
+        if len(todo) > MAX_FOLLOW_UP:
+            notes.append(f"OCR read {MAX_FOLLOW_UP} of the {len(todo)} pages with unmatched "
+                         "words; findings on the others have one witness")
+            todo = todo[:MAX_FOLLOW_UP]
+        if todo:
+            say(f"OCR on {len(todo)} page(s) with unmatched words")
+            ocr.update(read_ocr(pdf, todo, langs))
         aligned = core.prepare(pages, cand, ocr, selected)
     for n, page in sorted(ocr.items()):
         if page.error:

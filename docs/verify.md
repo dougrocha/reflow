@@ -102,7 +102,7 @@ layer's words: a wrong or garbled layer), the page is flagged `witnesses-disagre
 neither is trusted, and its findings are low.
 
 `--ocr auto` (the default) reads OCR where it matters: the pages with no text layer, three sampled
-pages as a cheap agreement check (every page if one disagrees), and then the pages where the text
+pages as a cheap agreement check (a disagreement is a note in the report), and then the pages where the text
 layer's alignment left words unmatched, at most 150 of them. `always` reads every page; `never`
 none (a page with no text layer is then not checked, and the report says so).
 
