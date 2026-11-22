@@ -18,10 +18,10 @@ def layout(tmp_path, pages):
 
 def publish_title(nodes, meta=None):
     """The title as the pipeline publishes it: chosen by analyze.title, its heading made the H1."""
-    from reflow.analyze.evidence import promote_title
+    from reflow.analyze.evidence import title_apply
     from reflow.analyze.title import choose_title
     choice = choose_title(nodes, meta, None, "doc")
-    promote_title(nodes, choice)
+    title_apply(nodes, choice)
     return choice.text
 
 
