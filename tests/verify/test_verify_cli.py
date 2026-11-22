@@ -110,6 +110,7 @@ def test_usage_errors_exit_2(tmp_path):
     assert no_pages.exit_code == 2 and "page" in no_pages.output
     assert run(tmp_path, pdf, tmp_path / "missing.html").exit_code == 2
     assert run(tmp_path, pdf, plain, "--min-confidence", "sure").exit_code == 2
+    assert run(tmp_path, pdf, plain, "--vendor", "acme").exit_code == 2
     page = tmp_path / "c.html"
     page.write_text("<p>x</p>")
     assert run(tmp_path, pdf, page, "--content-selector", "a b").exit_code == 2
