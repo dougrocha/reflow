@@ -1214,3 +1214,34 @@ def test_labels_in_names_fails_a_box_that_took_its_neighbours_caption():
     bad = _controls('<label for="a">Member ID</label><input id="a" aria-label="First Name">')
     with pytest.raises(CheckFailed):
         run_check(Assertion("labels_in_names", True), bad, lambda: "", None, 1)
+
+
+_HEADED = ("<thead><tr><th scope='col'>Directory for:</th><th scope='col'>Network</th></tr></thead>"
+           "<tbody><tr><th scope='row'>1. Stand-alone</th><td>Prime</td></tr></tbody>")
+
+
+def test_col_headers_wants_th_col_cells_in_the_first_row_of_the_thead():
+    spec = {"rows": 2, "cols": 2, "col_headers": ["Directory for:", "Network"]}
+    _table(spec, f"<table>{_HEADED}</table>")
+    # A name that is not in the first row, or only some of the names.
+    with pytest.raises(CheckFailed, match="as th.scope=col. cells of the first row"):
+        _table({**spec, "col_headers": ["Prime"]}, f"<table>{_HEADED}</table>")
+    with pytest.raises(CheckFailed, match="as th.scope=col."):
+        _table({**spec, "col_headers": ["Directory for:", "Absent"]}, f"<table>{_HEADED}</table>")
+
+
+def test_col_headers_fails_a_header_row_in_the_tbody_with_a_row_header():
+    # What bluedental p5 came out as: the names in the tbody, the first one a row header.
+    body = ("<tbody><tr><th scope='row'>Directory for:</th><td>Network</td></tr>"
+            "<tr><th scope='row'>1. Stand-alone</th><td>Prime</td></tr></tbody>")
+    with pytest.raises(CheckFailed, match="as th.scope=col."):
+        _table({"col_headers": ["Directory for:", "Network"]}, f"<table>{body}</table>")
+    # A th scoped row in the thead, or td cells there, are not column headers either.
+    row_scoped = ("<thead><tr><th scope='row'>Directory for:</th><th scope='col'>Network</th></tr>"
+                  "</thead><tbody><tr><td>x</td><td>y</td></tr></tbody>")
+    with pytest.raises(CheckFailed):
+        _table({"col_headers": ["Directory for:"]}, f"<table>{row_scoped}</table>")
+    cells = ("<thead><tr><td>Directory for:</td><td>Network</td></tr></thead>"
+             "<tbody><tr><td>x</td><td>y</td></tr></tbody>")
+    with pytest.raises(CheckFailed):
+        _table({"col_headers": ["Directory for:"]}, f"<table>{cells}</table>")

@@ -1,6 +1,7 @@
 """extract.grid: the cell search returns the cells pdfplumber's returns, in the same order."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pdfplumber
 from hypothesis import given, settings
@@ -10,7 +11,13 @@ from pdfplumber.utils import rect_to_edges
 
 from reflow.extract.grid import RuledFinder, cells_of, covered_fills
 from reflow.extract.pagecontent import WORD_GAP
-from reflow.extract.tables.ruled import _between_bands, _extract
+from reflow.extract.tables.ruled import (
+    _between_bands,
+    _complete_open_sides,
+    _extract,
+    _header_block,
+    _join_block_rows,
+)
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
@@ -234,3 +241,74 @@ def test_an_empty_row_that_holds_a_line_of_text_is_kept():
                   for c in _word(text, x, top)]
     [table] = _between_bands(page, RuledFinder(page).tables)
     assert len(table.rows) == 3
+
+
+def _cut_bar(tall_example: bool) -> _Rects:
+    """A bar 5 pt high over two rows of three columns, a rule through it cutting it into three
+    cells; with `tall_example`, the third column's header runs up through the bar."""
+    rects = []
+    for x in (100, 200):
+        rects += _cell(x, 100, x + 100, 105)
+    rects += _cell(300, 100 if tall_example else 105, 400, 125)
+    if not tall_example:
+        rects += _cell(300, 100, 400, 105)
+    for top in (105, 125):
+        for x in (100, 200):
+            rects += _cell(x, top, x + 100, top + 20)
+    rects += _cell(300, 125, 400, 145)
+    page = _Rects(rects)
+    page.chars = [c for text, x, top in (
+        ("Item", 110, 110), ("Needs", 210, 110), ("Example", 310, 110 if tall_example else 110),
+        ("crown", 110, 130), ("chart", 210, 130), ("graft", 310, 130)) for c in _word(text, x, top)]
+    return page
+
+
+def test_a_bar_the_grid_cuts_into_cells_is_no_row():
+    page = _cut_bar(False)
+    [whole] = RuledFinder(page).tables
+    assert len(whole.rows) == 3 and len(whole.rows[0].cells) == 3
+    [table] = _between_bands(page, [whole])
+    assert _extract(page, table) == [["Item", "Needs", "Example"], ["crown", "chart", "graft"]]
+
+
+def test_a_header_that_runs_up_through_a_cut_bar_starts_where_the_bar_ends():
+    page = _cut_bar(True)
+    [table] = _between_bands(page, RuledFinder(page).tables)
+    assert _extract(page, table) == [["Item", "Needs", "Example"], ["crown", "chart", "graft"]]
+    assert len(table.rows) == 2 and len(table.rows[0].cells) == 3
+    assert all(abs(c[1] - 105.25) < 0.01 for c in table.rows[0].cells)
+
+
+def test_open_sides_are_read_from_the_edges_the_finder_reads():
+    # Three wide rules, each the border of a fill lying on a larger fill of its own colour (Word
+    # shades a cell twice): the finder ignores them, so they are no group of rules running out
+    # past the table. Read from page.edges, they would be (and the stand-in page cannot crop).
+    page = _Rects([_fill(50, 95, 350, 145), _fill(50, 100, 350, 102), _fill(50, 120, 350, 122),
+                   _fill(50, 138, 350, 140)])
+    table = SimpleNamespace(bbox=(100.0, 100.0, 300.0, 140.0))
+    assert _complete_open_sides(page, table) is table
+
+
+def _box(x0: float, top: float, x1: float, bottom: float) -> tuple[float, float, float, float]:
+    return (x0, top, x1, bottom)
+
+
+def test_a_heading_over_the_names_of_its_columns_is_two_header_rows():
+    # "User Roles" stands beside both rows; "Areas" spans three columns over their names.
+    rows = [["User Roles", None, "Areas", None, None], [None, None, "Eligibility", "Training", "Claims"],
+            ["1", "General", "x", "x", ""], ["2", "Other", "x", "", ""]]
+    grid = [[_box(0, 0, 100, 30), None, _box(100, 0, 250, 15), None, None],
+            [None, None, _box(100, 15, 150, 30), _box(150, 15, 200, 30), _box(200, 15, 250, 30)],
+            [_box(0, 30, 20, 45), _box(20, 30, 100, 45), _box(100, 30, 150, 45),
+             _box(150, 30, 200, 45), _box(200, 30, 250, 45)],
+            [_box(0, 45, 20, 60), _box(20, 45, 100, 60), _box(100, 45, 150, 60),
+             _box(150, 45, 200, 60), _box(200, 45, 250, 60)]]
+    assert _header_block(rows, grid) == 2
+    joined, _ = _join_block_rows(rows[2:], grid[2:])
+    assert joined == rows[2:]
+    # With a figure among the names it is a record, and stays one row.
+    rows[1][3] = "12"
+    assert _header_block(rows, grid) == 0
+    # With an empty cell it is no header either.
+    rows[1][3] = ""
+    assert _header_block(rows, grid) == 0

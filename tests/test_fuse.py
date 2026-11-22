@@ -154,6 +154,23 @@ def test_a_row_header_takes_its_scope_from_the_tags():
     assert report.filled == {"scope": 1}
 
 
+def test_a_cell_of_the_header_rows_is_no_row_header_whatever_the_tags_say():
+    # The tagger calls the first column its row headers, the corner cell "Directory for:" too;
+    # in the header row it names a column, and a header row with a row header is no thead.
+    corner = Node(Role.TH, text="Directory for:")
+    name = Node(Role.TH, text="Network")
+    stub = Node(Role.TH, text="1. Stand-alone")
+    data = Node(Role.TD, text="Prime")
+    table = Node(Role.TABLE, page=1, bbox=(50, 100, 550, 300), attrs={"header_rows": 1}, children=[
+        Node(Role.TR, children=[corner, name]), Node(Role.TR, children=[stub, data])])
+    claims = page(Claim((60, 110, 130, 130), Role.TH, "Directory for:", {"scope": "row"}),
+                  Claim((60, 150, 130, 170), Role.TH, "1. Stand-alone", {"scope": "row"}))
+    report = fuse(doc(table), [Fake(claims)])
+    assert "scope" not in corner.attrs and "tag-scope" not in codes(corner)
+    assert stub.attrs["scope"] == "row"
+    assert report.filled == {"scope": 1}
+
+
 def test_pages_limits_the_work():
     a = block(Role.P, "x", 100)
     report = fuse(doc(a), [Fake(page(claim(Role.P, 100)))], pages=[2])
