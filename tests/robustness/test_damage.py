@@ -43,7 +43,7 @@ def run(request, tmp_path_factory):
     root = tmp_path_factory.mktemp("robustness")
     jobs = len(wanted) + len(rows)
     with budget.lease() as lease:
-        held = Run(root, wanted, lease.pool(min(jobs, budget.size() or os.cpu_count() or 1)), rows)
+        held = Run(root, wanted, min(jobs, budget.size() or os.cpu_count() or 1), rows, lease)
         held.ensure()
     yield held
     out = request.config.getoption("--robustness-out")

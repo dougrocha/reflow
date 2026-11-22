@@ -223,8 +223,9 @@ def _tag_checks(pdf: Path, meta: dict, jobs: int = 1) -> list[Finding]:
 
 def _read_tags(pdf: Path, jobs: int):
     """The tag tree's pages, parsed on a pool of up to `jobs` workers when the tree spans enough
-    pages to use one. The workers come out of the machine's budget (reflow.budget), which this
-    joins only then, so a short document neither holds slots nor shrinks another's share."""
+    pages to use one. The pool's tasks hold slots of the machine's budget (reflow.budget) only
+    while they run, and the budget is joined only then, so a short document neither holds slots
+    nor shrinks another's share."""
     from reflow.extract.pagecontent import pool_workers
     from reflow.extract.tags import read_tags, walk_tags
     walked = walk_tags(pdf)
@@ -232,8 +233,16 @@ def _read_tags(pdf: Path, jobs: int):
     if want <= 1:
         return read_tags(pdf, jobs=1, walked=walked)
     from reflow import budget
+    from reflow.extract.parallel import make_pool
     with budget.lease() as lease:
-        return read_tags(pdf, jobs=lease.pool(want), walked=walked)
+        want = lease.cap(want)
+        if want <= 1:
+            return read_tags(pdf, jobs=1, walked=walked)
+        pool = lease.meter(make_pool(want))
+        try:
+            return read_tags(pdf, jobs=want, executor=pool, walked=walked)
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
 
 
 # ---- FRM --------------------------------------------------------------------------------------

@@ -15,7 +15,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from reflow import identity, saved
+from reflow import budget, identity, saved
 from reflow.convert import Summary, convert
 from reflow.names import DOCUMENT_JSON, ORIGINAL_PDF
 from reflow.run import Options, Progress, with_device
@@ -90,12 +90,13 @@ def _expected(record: dict, recorded: dict, source: Path, options: dict[str, str
 
 
 def rerender(out: Path, store: Path, *, stage_cache: Path | None = None, jobs: int = 1,
-             on_progress: Progress | None = None, source: Path | None = None,
+             lease: budget.Lease | None = None, on_progress: Progress | None = None, source: Path | None = None,
              options: dict[str, str] | None = None) -> Summary:
     """Replay `store` on the conversion in `out`. With `source`, it runs only when a full
     conversion of that PDF with `options` (EXPECTED's keys; one not given is Options' default)
     would be the conversion recorded. Raises NoConversion, CannotRerender, ValueError (the store
-    or the source is not a readable file, or `out` holds foreign files)."""
+    or the source is not a readable file, or `out` holds foreign files). With a `lease`
+    (reflow.budget) the render's page workers hold slots only while they run."""
     out, store = Path(out), Path(store)
     if not store.is_file() or not os.access(store, os.R_OK):
         raise ValueError(f"{store} is not a readable file")
@@ -132,7 +133,8 @@ def rerender(out: Path, store: Path, *, stage_cache: Path | None = None, jobs: i
         if (refusal := _refusal(record, kwargs, pdf)) is not None:
             raise refusal
         try:
-            return convert(pdf, out, jobs=jobs, on_progress=on_progress, must_reuse=True, **kwargs)
+            return convert(pdf, out, jobs=jobs, lease=lease, on_progress=on_progress,
+                           must_reuse=True, **kwargs)
         except saved.NotReusable as e:
             raise CannotRerender("model", e.reason) from e
     finally:

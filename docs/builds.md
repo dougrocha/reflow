@@ -128,7 +128,11 @@ run after a restart even if nobody opens the page.
 - **Concurrency.** `REFLOW_BUILDS_CONCURRENCY` sets the number of page builds at once, from 1 to 8.
   The default is 3. Each build is one `reflow convert-many` process, and they share the machine's
   worker budget (`src/reflow/budget.py`): a pool's tasks hold its slots only while they run, so a
-  build that starts while another runs still gets its share of the workers. Every build passes
+  build that starts while another runs still gets its share of the workers. That holds for every
+  pool of worker processes, not only `convert-many`'s: `reflow convert --jobs`, `rerender`, the
+  source audit and the page-check and robustness harnesses meter theirs the same way, so none of
+  them can leave a later build with one worker. (pytest-xdist's workers, started up front, are
+  the one fleet that holds its slots for the session.) Every build passes
   `--stage-cache`, so a document's OCR and extraction are read from the cache in the main checkout
   when its inputs have not changed; the published output is the same. The runner fills free slots from the front of the queue when a job is added or finishes,
   on each page poll, and on a one-second timer. Servers that share a data root must use the same

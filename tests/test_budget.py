@@ -27,7 +27,7 @@ def test_slots_never_exceed_the_budget_across_leases(tmp_path):
             budget.lease(tmp_path, 5) as c:
         got = [lease.take(5) for lease in (a, b, c)]
         assert got == [2, 2, 1]   # shares of 2; c gets what is left
-        assert a.pool(4) == 1 and a.held == 2   # nothing free: serial, holding no more
+        assert a.take(4) == 0 and a.held == 2   # nothing free: nothing more taken
 
 
 def test_a_dead_process_frees_its_slots_and_its_membership(tmp_path):
@@ -44,10 +44,10 @@ def test_a_dead_process_frees_its_slots_and_its_membership(tmp_path):
 def test_off_or_unusable_grants_what_is_asked(tmp_path, monkeypatch):
     monkeypatch.setenv("REFLOW_WORKER_BUDGET", "0")
     with budget.lease(tmp_path) as lease:
-        assert lease.take(99) == 99 and lease.pool(7) == 7
+        assert lease.take(99) == 99 and lease.cap(7) == 7 and lease.where() is None
     (tmp_path / "file").write_text("")
     with budget.lease(tmp_path / "file" / "sub", 4) as lease:
-        assert lease.pool(7) == 7
+        assert lease.take(7) == 7 and lease.cap(7) == 7 and lease.where() is None
 
 
 def test_isolated_documents_with_no_free_slot_run_one_at_a_time(tmp_path):
