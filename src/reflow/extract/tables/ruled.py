@@ -23,7 +23,7 @@ from reflow import geometry
 from reflow.extract import pagecontent
 from reflow.extract.chars import font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
-from reflow.extract.grid import find_ruled_tables, wider_rule_groups
+from reflow.extract.grid import find_ruled_tables, shown_edges, wider_rule_groups
 from reflow.extract.redraws import Redraws
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.extract.text import hidden_indices
@@ -89,11 +89,14 @@ def find_tables(path: Path, pages: Iterable[int],
         for n in pages:
             page = pdf.pages[n - 1]
             hidden: _Hidden | None = None   # read when the page has a table
+            edges = None                    # the page's shown edges, read for its first table
             try:
                 if contents is not None:
                     contents[n] = pagecontent.PlumberPage.from_page(page, words=bool(page.page_obj.annots))
                 for table in _between_bands(page, find_ruled_tables(page)):
-                    complete = _complete_open_sides(page, table)
+                    if edges is None:
+                        edges = shown_edges(page)
+                    complete = _complete_open_sides(page, table, edges)
                     if text_pdf is None:
                         text_pdf = stack.enter_context(pdfium.PdfDocument(path))
                     if hidden is None:
@@ -123,8 +126,10 @@ def find_tables(path: Path, pages: Iterable[int],
                     cols = max(len(r) for r in rows)
                     grid = [[None if c is None else tuple(round(v, 2) for v in c) for c in row.cells]
                             for row in table.rows]
-                    rows, grid = _join_block_rows(rows, grid)
-                    heads = ruled_header_rows(rows)
+                    lead = _header_block(rows, grid)
+                    rows_, grid_ = _join_block_rows(rows[lead:], grid[lead:])
+                    rows, grid = rows[:lead] + rows_, grid[:lead] + grid_
+                    heads = lead or ruled_header_rows(rows)
                     found.setdefault(n, []).append(TableData(
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
                         method=TableMethod.RULED, header_rows=heads, grid=grid,
@@ -151,30 +156,38 @@ def _repeats(first: dict[int, str], row: dict[int, str]) -> bool:
     return shared >= 2 or (shared == 1 and row == first)
 
 
+def _past_band(row, is_band: bool, end: float) -> list[BBox]:
+    """The cells of a row that stay in the table: all of them, or for a band only those that run
+    on below it, cut to start where the band ends."""
+    cells = [c for c in row.cells if c is not None]
+    if not is_band:
+        return cells
+    return [(c[0], end, c[2], c[3]) for c in cells if c[3] > end + 0.01]
+
+
 def _between_bands(page, tables: Iterable[Table]) -> list[Table]:
-    """The tables without their bands. A band is a row of one empty cell across the whole
-    table, lower than the smallest glyph in the table, so no line of its text fits in it: a
-    coloured bar drawn over a table or between its groups of rows, which the finder reads as
-    a row because the bar's edges are rules to it. A band is no row. Under a band, a row that
-    names two columns as the table's first row does (or repeats a first row of one name) starts
-    a second table (the same columns again, under their own bar), when each part keeps two rows
-    or more."""
+    """The tables without their bands. A band is a row with no text in any of its cells, lower
+    than the smallest glyph in the table, so no line of its text fits in it: a coloured bar
+    drawn over a table or between its groups of rows, which the finder reads as a row because
+    the bar's edges are rules to it. The grid may cut the bar into several cells (where a rule
+    meets it) or leave it one cell across the table; either way a band is no row. Under a band,
+    a row that names two columns as the table's first row does (or repeats a first row of one
+    name) starts a second table (the same columns again, under their own bar), when each part
+    keeps two rows or more."""
     out: list[Table] = []
     for table in tables:
         x0, top, x1, bottom = table.bbox
         rows = table.rows
-        wide = [len(cells := [c for c in row.cells if c is not None]) == 1
-                and cells[0][0] <= x0 + 1 and cells[0][2] >= x1 - 1 for row in rows]
-        if not any(wide) or all(wide):
-            out.append(table)
-            continue
         inside = [((c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2, c["bottom"] - c["top"])
                   for c in page.chars if not c["text"].isspace()]
         inside = [m for m in inside if x0 <= m[0] < x1 and top <= m[1] < bottom]
         glyph = min((m[2] for m in inside), default=0.0)
-        band = [spans and row.bbox[3] - row.bbox[1] < glyph
-                and not any(row.bbox[1] <= m[1] < row.bbox[3] for m in inside)
-                for row, spans in zip(rows, wide, strict=True)]
+        # A band's extent is as far down as its shortest cell goes: a cell of the row that runs
+        # on below it (a header over two rows, beside a bar over the rest) is not part of it.
+        ends = [min(c[3] for c in row.cells if c is not None) for row in rows]
+        band = [ends[i] - row.bbox[1] < glyph
+                and not any(row.bbox[1] <= m[1] < ends[i] for m in inside)
+                for i, row in enumerate(rows)]
         kept = [i for i in range(len(rows)) if not band[i]]
         if len(kept) == len(rows) or not kept:
             out.append(table)
@@ -190,8 +203,12 @@ def _between_bands(page, tables: Iterable[Table]) -> list[Table]:
             parts[-1].append(i)
         if any(len(part) < 2 for part in parts):
             parts = [kept]
-        out.extend(Table(table.page, [c for i in part for c in rows[i].cells if c is not None])
-                   for part in parts)
+        for part in parts:
+            first = part[0]
+            while first and band[first - 1]:
+                first -= 1
+            out.append(Table(table.page, [
+                c for i in range(first, part[-1] + 1) for c in _past_band(rows[i], band[i], ends[i])]))
     return out
 
 
@@ -334,10 +351,13 @@ def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
     return "".join(out)
 
 
-def _complete_open_sides(page, table):
-    """Recover borderless outside columns from repeated horizontal-rule endpoints."""
+def _complete_open_sides(page, table, edges=None):
+    """Recover borderless outside columns from repeated horizontal-rule endpoints. The rules
+    are the ones the finder reads (grid.shown_edges), not every side of every fill: the border
+    of a fill lying on its own colour is no rule."""
     _, top, _, bottom = table.bbox
-    for _, _, group in wider_rule_groups(page.edges, table.bbox):
+    for _, _, group in wider_rule_groups(shown_edges(page) if edges is None else edges,
+                                         table.bbox):
         if abs(min(e["top"] for e in group) - top) > 1 \
                 or abs(max(e["top"] for e in group) - bottom) > 1:
             continue
@@ -377,6 +397,21 @@ def _stacked_block(above: Sequence[BBox | None], below: Sequence[BBox | None]) -
         return bool(beside) and all(o[3] >= end - 0.01 for o in beside) \
             and len(beside) == len(a) - 1
     return any(spans(box) for box in a)
+
+
+def _header_block(rows: list[list[str | None]], grid: list[list[BBox | None]]) -> int:
+    """2 when the table's first two rows are a header of two levels: a heading over several
+    columns ("Areas of Access", "What You Will Pay") above the names of those columns, beside
+    stubs ("User Roles") as tall as both rows. Every cell of both rows has text, and none of
+    the names is a figure. The rows stay two, each cell with its own box and the spans that
+    follow from the grid (colspan across the columns, rowspan for the stubs): joined into one
+    row, the heading would be the first column's name and span nothing. Else 0."""
+    if len(rows) < 3 or not _stacked_block(grid[0], grid[1]):
+        return 0
+    texts = [t for row, boxes in zip(rows[:2], grid[:2], strict=True)
+             for t, box in zip(row, boxes, strict=True) if box is not None]
+    names = [t for t, box in zip(rows[1], grid[1], strict=True) if box is not None]
+    return 2 if all(texts) and not any(looks_numeric(t) for t in names if t) else 0
 
 
 def _join_block_rows(rows: list[list[str | None]], grid: list[list[BBox | None]]

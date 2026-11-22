@@ -10,6 +10,7 @@ import { claimsDir, publicationsFile } from "../paths";
 import { transaction } from "./lock";
 import { realProcs, type Procs, type ProcRef } from "./proc";
 import type { Child, Spawn } from "./runner";
+import { schedule } from "./schedule";
 
 const HISTORY_LIMIT = 50;
 export type Snapshot = { active: JobRecord[]; recent: JobRecord[] };
@@ -187,16 +188,24 @@ export class BuildStore {
     return transaction(this.dir, async () => {
       await this.settle();
       const { active } = await this.snapshot();
-      let free = concurrency - active.filter((j) => j.who === "ui" && j.state === "running").length;
+      // The lock is held, so what is read here is what the plan is applied to.
+      const claims = new Map<string, string>();
+      const cancels = new Set<string>();
+      for (const job of active.filter((j) => j.who === "ui" && j.state === "queued")) {
+        const holder = await this.claimHolder(job.slug);
+        if (holder !== null) claims.set(job.slug, holder);
+        if (await this.cancelRequested(job.id)) cancels.add(job.id);
+      }
+      const plan = schedule({ jobs: active, claims, cancelRequested: cancels, concurrency });
+      let free = plan.free;
       const started: { job: JobRecord; child: Child }[] = [];
-      for (const job of active) {
+      for (const { job, action } of plan.steps) {
         if (free <= 0) break;
-        if (job.who !== "ui" || job.state !== "queued") continue;
-        if (await this.claimHolder(job.slug) !== job.id) {
+        if (action === "interrupt") {
           await this.change(job.id, { state: "interrupted", error: "The build no longer owns its document claim." });
           continue;
         }
-        if (await this.cancelRequested(job.id)) { await this.change(job.id, { state: "cancelled" }); continue; }
+        if (action === "cancel") { await this.change(job.id, { state: "cancelled" }); continue; }
         await this.change(job.id, { state: "running", startedAt: this.now(), runnerPid: process.pid, runnerStart: await realProcs.start(process.pid) });
         try {
           const child = spawn(job);
