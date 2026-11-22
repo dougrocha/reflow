@@ -108,7 +108,7 @@ def test_figure_without_alt_and_table_without_th_fail(tmp_path):
 
 
 def test_the_tag_tree_parsed_on_a_pool_gives_the_same_report(tmp_path, monkeypatch):
-    from reflow.extract import pagecontent
+    from reflow.extract import pagecontent, parallel
     path = make_tagged_pdf(tmp_path / "tagged.pdf")
     with pikepdf.open(path, allow_overwriting_input=True) as pdf:
         for elem in pdf.Root.StructTreeRoot.K.K:
@@ -120,12 +120,12 @@ def test_the_tag_tree_parsed_on_a_pool_gives_the_same_report(tmp_path, monkeypat
     monkeypatch.setattr(pagecontent, "PAGES_PER_WORKER", 1)   # a pool even for two pages
     pools = []
 
-    class Pool(pagecontent.ProcessPoolExecutor):
+    class Pool(parallel.ProcessPoolExecutor):
         def __init__(self, *args, **kwargs):
             pools.append(kwargs.get("max_workers", args[0] if args else None))
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(pagecontent, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(parallel, "ProcessPoolExecutor", Pool)
     assert audit(path, jobs=2).to_dict() == serial
     assert pools == [2]
 

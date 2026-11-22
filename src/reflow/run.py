@@ -518,17 +518,22 @@ class Workers:
 
 
 @contextmanager
-def workers_for(executor: Executor | None, jobs: int) -> Iterator[Workers]:
+def workers_for(executor: Executor | None, jobs: int,
+                lease: budget.Lease | None = None) -> Iterator[Workers]:
     """The shared pool as Workers when given (convert_many); else one private spawn pool of
     `jobs` workers for the whole run when jobs > 1 (one pool, not one per stage); else serial.
-    A private pool is shut down on exit."""
+    A private pool is shut down on exit. With a `lease` (reflow.budget) its tasks hold slots only
+    while they run (`Lease.meter`), so the pool shrinks to the lease's fair share when another
+    agent arrives."""
     if executor is not None:
         yield Workers(pool=executor, jobs=max(1, jobs))
         return
     if jobs <= 1:
         yield Workers.serial()
         return
-    pool = make_pool(jobs)
+    pool: Executor = make_pool(jobs)
+    if lease is not None:
+        pool = lease.meter(pool)
     try:
         yield Workers(pool=pool, jobs=jobs)
     finally:

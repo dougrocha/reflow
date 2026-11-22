@@ -260,7 +260,14 @@ def pytest_cmdline_main(config: pytest.Config) -> None:
     from reflow import budget
     held = ExitStack()
     config.add_cleanup(held.close)
-    workers = held.enter_context(budget.lease()).pool(budget.size() or os.cpu_count() or 1)
+    # pytest-xdist starts its workers up front and keeps them for the session, so they cannot be
+    # metered task by task as a pool of reflow's is (`Lease.meter`): they hold their slots until
+    # the session ends. With fewer than 2 free, the suite runs serially and holds nothing.
+    lease = held.enter_context(budget.lease())
+    workers = lease.take(budget.size() or os.cpu_count() or 1)
+    if workers < 2:
+        lease.give(workers)
+        workers = 1
     config.stash[FAST_SUITE_WORKERS] = workers
     if workers > 1:   # set what xdist's own pytest_cmdline_main would for -n <workers>
         config.option.numprocesses, config.option.dist = workers, "load"

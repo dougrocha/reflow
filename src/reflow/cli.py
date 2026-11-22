@@ -224,7 +224,8 @@ JobsOpt = Annotated[int, typer.Option(
     help="Worker processes for text extraction, table finding and page images (default: CPU "
          "count minus 2, at least 1). 1 runs everything in this process. Every conversion "
          "on the machine shares one budget of workers (REFLOW_WORKER_BUDGET, default CPU count "
-         "minus 2; 0 turns it off), so with others running this gets its fair share or fewer.")]
+         "minus 2; 0 turns it off): a worker holds a slot only while it runs a task, so with "
+         "others running this gets its fair share or fewer, and more when they finish.")]
 
 AuditJobsOpt = Annotated[int, typer.Option(
     "--jobs", "-j", min=1,
@@ -376,7 +377,6 @@ def convert(
     """Convert a PDF into an accessible HTML site in the output directory."""
     try:
         with Progress(console=err, transient=True) as progress, budget.lease() as lease:
-            jobs = lease.pool(jobs)   # within the machine's worker budget
             tasks: dict[str, int] = {}
 
             def update(stage: str, done: int, total: int | None) -> None:
@@ -384,8 +384,9 @@ def convert(
                     tasks[stage] = progress.add_task(stage, total=total)
                 progress.update(tasks[stage], completed=done, total=total)
 
-            summary = run_convert(pdf, output, password=password, jobs=jobs, on_progress=update,
-                                  **_convert_options(options))
+            # The pool's tasks hold slots of the machine's worker budget only while they run.
+            summary = run_convert(pdf, output, password=password, jobs=lease.cap(jobs),
+                                  lease=lease, on_progress=update, **_convert_options(options))
     except SourceUnreadable as e:
         raise _unreadable(pdf, e.__cause__) from None
     except RestrictedPdf as e:
@@ -441,7 +442,7 @@ def rerender(
         with budget.lease() as lease:
             expected = {k: v for k, v in (("engine", engine), ("alt_text", alt_text)) if v}
             summary = replay(out_dir, decisions, stage_cache=stage_cache,
-                             jobs=lease.pool(jobs), on_progress=on_progress,
+                             jobs=lease.cap(jobs), lease=lease, on_progress=on_progress,
                              source=source, options=expected)
     except (NoConversion, ValueError) as e:
         say(progress_lines.FAILED, str(out_dir), f"{type(e).__name__}: {e}")
@@ -581,7 +582,7 @@ def convert_many_cmd(
     with budget.lease() as lease:   # the shared pool, within the machine's worker budget
         # Its tasks take slots as they run (convert_many, `lease`), so it starts at full size and
         # a later agent still gets its share. A budget of 1 is serial.
-        results = convert_many(docs, jobs=min(jobs, lease.size) if lease.size else jobs,
+        results = convert_many(docs, jobs=lease.cap(jobs),
                                lease=lease, max_docs=max_docs,
                                on_start=lambda i: say(progress_lines.START, str(docs[i][1]), docs[i][0].name),
                                on_done=on_done, on_progress=on_progress, password=password,
