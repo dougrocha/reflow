@@ -74,7 +74,7 @@ def fetch(row: Row, folder: Path) -> str:
         got = hashlib.sha256(dest.read_bytes()).hexdigest()
         return "here" if got == row.sha256 else (
             f"mismatch: {dest} has sha256 {got}, the manifest has {row.sha256}")
-    # irs.gov refuses any client it does not know, so it gets urllib's own default.
+    # irs.gov is sent urllib's own default user agent.
     host = urllib.parse.urlsplit(row.url).hostname or ""
     req = urllib.request.Request(row.url, headers={} if host.endswith("irs.gov") else {"User-Agent": AGENT})
     with urllib.request.urlopen(req, timeout=120) as r:

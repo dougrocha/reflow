@@ -29,8 +29,8 @@ def attribute(name: str, *parts: object) -> str:
 
 # Patterns for what linkify turns into a link. URLs: http(s):// or www., up to whitespace or a
 # closing paren (trailing punctuation is cut off the link). Emails. US phone numbers, formatted
-# only, so plain 10-digit figures (budget amounts, IDs) stay text: (480) 827-5780,
-# 480-827-5780, 1-800-555-1212. Groups of the phone pattern are 4/5 = area (with or without
+# only, so plain 10-digit figures (budget amounts, IDs) stay text: (480) 555-0142,
+# 480-555-0142, 1-800-555-1212. Groups of the phone pattern are 4/5 = area (with or without
 # parentheses), 6 = exchange, 7 = subscriber.
 _URL = r'https?://[^\s)]+|www\.[^\s)]*[^\s).,;:?!]'
 

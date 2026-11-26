@@ -137,8 +137,8 @@ def test_a_torn_tail_or_an_unreadable_line_is_the_same_warning(tmp_path):
 
 def test_the_ledger_is_written_from_explicit_fields_so_a_reviewer_name_never_reaches_it(tmp_path):
     doc = build(zip_node())
-    other = rec("dismiss", OTHER, findings=["f" * 16], by="doug@example.com", email="x@y.z")
-    future = rec("future", by="doug@example.com")
+    other = rec("dismiss", OTHER, findings=["f" * 16], by="reviewer@example.com", email="x@y.z")
+    future = rec("future", by="reviewer@example.com")
     future["v"] = 2
     da.apply(doc, store(tmp_path, other, future))
     text = json.dumps(doc.meta["decisions"]["ledger"])

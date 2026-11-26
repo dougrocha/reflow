@@ -51,6 +51,8 @@ markers = [
 ]
 # The page-check suite converts the sample PDFs, which takes minutes, so it is opt-in.
 addopts = "-m 'not pages'"
+# verify/parallel-conversion has its own runner (mise run verify-parallel).
+testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100

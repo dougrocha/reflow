@@ -1,10 +1,10 @@
 {
- "about": "Labels for #220, from the definitions in docs/research/complexity-labels.md, read on the rendered pages. Pages the definitions left open were decided by the owner (noted). Held out: do not tune page_vision thresholds on this set.",
+ "about": "Labels for #220, from the definitions in docs/research/complexity-labels.md, read on the rendered pages. Pages the definitions left open were decided by a person (noted). Held out: do not tune page_vision thresholds on this set.",
  "pages": [
   {
    "pdf": "docaccess/01-chem-math.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": false,
    "poor_scan": false,
@@ -15,7 +15,7 @@
   {
    "pdf": "docaccess/02-building-permit-applications.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": false,
    "poor_scan": false,
@@ -26,18 +26,18 @@
   {
    "pdf": "docaccess/02-building-permit-applications.pdf",
    "page": 2,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": false,
    "poor_scan": false,
    "dense_table": true,
    "diagram": false,
-   "note": "handwritten ledger; bitonal photocopy: print is crisp, some strokes thickened (owner: not a poor scan, the flaws are in the handwriting)"
+   "note": "handwritten ledger; bitonal photocopy: print is crisp, some strokes thickened (a person: not a poor scan, the flaws are in the handwriting)"
   },
   {
    "pdf": "docaccess/02-building-permit-applications.pdf",
    "page": 3,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": false,
    "poor_scan": false,
@@ -48,7 +48,7 @@
   {
    "pdf": "docaccess/02-building-permit-applications.pdf",
    "page": 6,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": false,
    "poor_scan": false,
@@ -59,7 +59,7 @@
   {
    "pdf": "docaccess/02-building-permit-applications.pdf",
    "page": 7,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": false,
    "poor_scan": false,
@@ -70,7 +70,7 @@
   {
    "pdf": "docaccess/02-building-permit-applications.pdf",
    "page": 8,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": false,
    "poor_scan": false,
@@ -81,18 +81,18 @@
   {
    "pdf": "docaccess/03-assessment-appeal-application.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
    "dense_table": false,
    "diagram": false,
-   "note": "born-digital form; #210 false handwriting flag"
+   "note": "born-digital form; vision study false handwriting flag"
   },
   {
    "pdf": "docaccess/03-assessment-appeal-application.pdf",
    "page": 2,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -103,7 +103,7 @@
   {
    "pdf": "docaccess/04-school-district-calendar.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -114,7 +114,7 @@
   {
    "pdf": "docaccess/05-legislation-tracked-changes.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": false,
    "poor_scan": false,
@@ -125,7 +125,7 @@
   {
    "pdf": "docaccess/05-legislation-tracked-changes.pdf",
    "page": 3,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -136,7 +136,7 @@
   {
    "pdf": "docaccess/05-legislation-tracked-changes.pdf",
    "page": 12,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -147,7 +147,7 @@
   {
    "pdf": "docaccess/05-legislation-tracked-changes.pdf",
    "page": 25,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -158,7 +158,7 @@
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -169,7 +169,7 @@
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 2,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -180,7 +180,7 @@
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 3,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -191,7 +191,7 @@
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 4,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -202,7 +202,7 @@
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 6,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -213,7 +213,7 @@
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 7,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -224,7 +224,7 @@
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 8,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -235,7 +235,7 @@
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 9,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -246,18 +246,18 @@
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 10,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
    "dense_table": false,
    "diagram": false,
-   "note": "UI screenshot; grids inside a screenshot don't count (owner)"
+   "note": "UI screenshot; grids inside a screenshot don't count (a person)"
   },
   {
    "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
    "page": 12,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -268,7 +268,7 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -279,7 +279,7 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 2,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -290,7 +290,7 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 6,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -301,18 +301,18 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 9,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
    "dense_table": false,
    "diagram": true,
-   "note": "two charts; #210 false handwriting flag"
+   "note": "two charts; vision study false handwriting flag"
   },
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 12,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": true,
    "poor_scan": false,
@@ -323,7 +323,7 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 14,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -334,29 +334,29 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 15,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": true,
    "poor_scan": false,
    "dense_table": false,
    "diagram": false,
-   "note": "GFOA certificate signature; #210 counted the flag false"
+   "note": "GFOA certificate signature; vision study counted the flag false"
   },
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 18,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": true,
    "poor_scan": false,
    "dense_table": false,
    "diagram": false,
-   "note": "auditor's signature; #210 counted the flag false"
+   "note": "auditor's signature; vision study counted the flag false"
   },
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 19,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -367,7 +367,7 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 21,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -378,7 +378,7 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 23,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -389,7 +389,7 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 25,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -400,7 +400,7 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 27,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -411,7 +411,7 @@
   {
    "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
    "page": 29,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -422,7 +422,7 @@
   {
    "pdf": "docaccess/08-multi-column-brochure.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": true,
@@ -433,7 +433,7 @@
   {
    "pdf": "docaccess/08-multi-column-brochure.pdf",
    "page": 2,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -444,7 +444,7 @@
   {
    "pdf": "docaccess/08-multi-column-brochure.pdf",
    "page": 3,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": false,
    "poor_scan": true,
@@ -455,7 +455,7 @@
   {
    "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -466,18 +466,18 @@
   {
    "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
    "page": 2,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
    "dense_table": false,
    "diagram": false,
-   "note": "clean scan; '$-0-' is typed; #210 false flag on a mixed page"
+   "note": "clean scan; '$-0-' is typed; vision study false flag on a mixed page"
   },
   {
    "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
    "page": 4,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": true,
    "poor_scan": false,
@@ -488,18 +488,18 @@
   {
    "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
    "page": 5,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": true,
    "poor_scan": false,
    "dense_table": false,
    "diagram": false,
-   "note": "publisher's signature; notary stamp excluded; #210 'handwriting missed'"
+   "note": "publisher's signature; notary stamp excluded; vision study 'handwriting missed'"
   },
   {
    "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
    "page": 8,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -510,7 +510,7 @@
   {
    "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
    "page": 11,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": true,
    "signature_only": true,
    "poor_scan": false,
@@ -521,7 +521,7 @@
   {
    "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
    "page": 12,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -532,7 +532,7 @@
   {
    "pdf": "docaccess/10-directory-providers.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -543,7 +543,7 @@
   {
    "pdf": "docaccess/10-directory-providers.pdf",
    "page": 10,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -554,7 +554,7 @@
   {
    "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
    "page": 1,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -565,7 +565,7 @@
   {
    "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
    "page": 3,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -576,7 +576,7 @@
   {
    "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
    "page": 8,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -587,18 +587,18 @@
   {
    "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
    "page": 10,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
    "dense_table": false,
    "diagram": true,
-   "note": "timeline graphic on a scanned page; its small print is soft but readable at full size: not a poor scan (owner)"
+   "note": "timeline graphic on a scanned page; its small print is soft but readable at full size: not a poor scan (a person)"
   },
   {
    "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
    "page": 11,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -609,7 +609,7 @@
   {
    "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
    "page": 12,
-   "seen": "#210,#219",
+   "seen": "vision study, first measurement",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
@@ -637,7 +637,7 @@
    "poor_scan": true,
    "dense_table": false,
    "diagram": false,
-   "note": "grey paper lowers contrast; #210 missed this poor scan"
+   "note": "grey paper lowers contrast; vision study missed this poor scan"
   },
   {
    "pdf": "scan-census-1970.pdf",
@@ -692,7 +692,7 @@
    "poor_scan": false,
    "dense_table": false,
    "diagram": false,
-   "note": "faint pencil number along the left edge, partly cut off (owner, after a Haiku and Sonnet reading)"
+   "note": "faint pencil number along the left edge, partly cut off (a person, after a Haiku and Sonnet reading)"
   },
   {
    "pdf": "naca-ocr.pdf",
@@ -895,13 +895,13 @@
   {
    "pdf": "corpus/nasa-se-handbook.pdf",
    "page": 1,
-   "seen": "#210",
+   "seen": "vision study",
    "handwriting": false,
    "signature_only": false,
    "poor_scan": false,
    "dense_table": false,
    "diagram": false,
-   "note": "cover photos; #210 false handwriting flag"
+   "note": "cover photos; vision study false handwriting flag"
   },
   {
    "pdf": "corpus/nasa-se-handbook.pdf",

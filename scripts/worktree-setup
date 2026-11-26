@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Set up a new worktree once, from inside it: web dependencies, main's gitignored local config
-# (.worktreeinclude), main's published documents and how fresh they are here, and this worktree's
-# own verify ports.
+# (.worktreeinclude, when the repository has one) and main's published documents and how fresh they are here.
 # Safe to run again: it never replaces what the worktree already has.
 #   scripts/worktree-setup [SLUG...]
 # With slugs, only those documents are seeded. Without them, every document main has.
@@ -24,7 +23,7 @@ if [[ -L "$here/web/node_modules" ]]; then
 fi
 (cd "$here/web" && bun install --frozen-lockfile --silent)
 
-# 2. Gitignored local config from main, as listed in .worktreeinclude. Each line is a path glob
+# 2. Gitignored local config from main, as listed in .worktreeinclude, if the repository has one. Each line is a path glob
 # relative to the repo root. A file is copied only while it is still gitignored, and never over one
 # the worktree already has.
 if [[ -f "$here/.worktreeinclude" ]]; then
@@ -137,21 +136,5 @@ if [[ -n "$fresh" ]]; then
   echo "  cd web && bun run docs:check <slug>...            # why each is current, stale, missing or unverifiable"
   echo "  cd web && bun run docs:build --stale <slug>...    # rebuild here only the ones that are not current"
 fi
-
-# 4. This worktree's own verify-reflow-web browser port and evidence folder, in .worktree/env,
-# which the skill's env.sh reads. scripts/dev adds REFLOW_PORT when it starts the server.
-envf="$local_dir/env"
-touch "$envf"
-if ! rg -q '^REFLOW_CDP_PORT=' "$envf"; then
-  # A port no other worktree has taken and nothing listens on.
-  taken="$(git worktree list --porcelain | rg '^worktree ' -r '' | while read -r wt; do
-    [[ -f "$wt/.worktree/env" ]] && rg -o '^REFLOW_CDP_PORT=(\d+)' -r '$1' "$wt/.worktree/env"; done || true)"
-  for p in $(seq 9400 9599); do
-    printf '%s\n' "$taken" | rg -qx "$p" && continue
-    [[ -z "$(ss -ltnH "sport = :$p")" ]] && { echo "REFLOW_CDP_PORT=$p" >>"$envf"; break; }
-  done
-fi
-rg -q '^REFLOW_VERIFY_DIR=' "$envf" || echo "REFLOW_VERIFY_DIR=$local_dir/verify" >>"$envf"
-echo "verify-reflow-web: $(rg '^REFLOW_(CDP_PORT|VERIFY_DIR)=' "$envf" | tr '\n' ' ')(in .worktree/env)"
 
 echo "worktree-setup done in $(( ($(date +%s%N) - start) / 1000000 )) ms. Start the server with scripts/dev start."

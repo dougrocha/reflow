@@ -48,7 +48,6 @@ from stage_equivalence import ConversionFailed, convert_in_child
 from reflow import budget
 
 REPO = Path(__file__).resolve().parents[2]
-SAMPLES = REPO / "samples"
 SEED = 305
 CONTROL = "clean"     # the kind id of a base's control cell
 PIXEL_SCALE = 1.5     # 108 dpi
@@ -75,10 +74,14 @@ SCAN = [[(72, "Scanned letter of the county office"), (100, "The clerk filed the
 
 def _sample(rel: str, pages: list[int] | None = None) -> Callable[[Path], Path]:
     def make(dst: Path) -> Path:
+        src = sample(REPO, f"samples/{rel}")
+        if not src.exists():   # gitignored or fetched: not in a fresh clone, so its cells skip
+            hint = "; run scripts/fetch_samples.py" if rel == "arxiv.pdf" else ""
+            raise Unsupported(f"{src} is not here{hint}")
         if pages is None:
-            shutil.copyfile(SAMPLES / rel, dst)
+            shutil.copyfile(src, dst)
             return dst
-        with pikepdf.open(SAMPLES / rel) as pdf:
+        with pikepdf.open(src) as pdf:
             for i in reversed(range(len(pdf.pages))):
                 if i + 1 not in pages:
                     del pdf.pages[i]
@@ -274,7 +277,7 @@ class Run:
     """The cells of one pytest session, worked out together on first use so the conversions run
     side by side: up to `workers` child processes at once. With a `lease` (reflow.budget) each
     child holds one of its slots only while it runs, so the run shrinks to its fair share when
-    another agent starts converting."""
+    another run starts converting."""
 
     def __init__(self, root: Path, wanted: list[tuple[str, str]], workers: int = 1,
                  real_rows: list[Row] = (), lease: budget.Lease | None = None):
@@ -302,7 +305,10 @@ class Run:
         return self.bases[name]
 
     def _mutate(self, cell: Cell) -> None:
-        base = self._base(cell.base)
+        try:
+            base = self._base(cell.base)
+        except Unsupported as e:
+            return cell.end(Outcome.UNSUPPORTED, str(e))
         if cell.kind == CONTROL:
             cell.pdf, cell.damage = base["control"], Damage(frozenset())
             return

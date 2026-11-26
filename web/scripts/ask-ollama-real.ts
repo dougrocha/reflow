@@ -9,7 +9,7 @@
 // Needs `bun run docs:build resnet` (the Next scenarios ask about it). Never port 3000. About
 // 35 s. It stops only processes it makes: by their recorded PIDs, including runner
 // descendants and watchdogs. Standalone workers probe an unused port; a Node preload rejects
-// Next's localhost:11434 probe without opening a socket, so the owner's existing Ollama is never
+// Next's localhost:11434 probe without opening a socket, so the operator's existing Ollama is never
 // contacted or stopped. OLLAMA_HOST is unset. Run it at normal niceness: one check reads the fake
 // server's nice value as exactly 10.
 

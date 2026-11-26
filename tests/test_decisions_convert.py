@@ -253,9 +253,9 @@ def test_a_reviewers_name_in_the_store_reaches_no_published_file(tmp_path):
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "a")
     kit.append(path, kit.record(sha_of(first), "dismiss", findings=[language_finding(first)],
-                            by="doug@example.com", email="doug@example.com"))
-    kit.append(path, kit.record("f" * 64, "dismiss", findings=["e" * 16], by="doug@example.com"))
-    future = kit.record(sha_of(first), "future", by="doug@example.com")
+                            by="reviewer@example.com", email="reviewer@example.com"))
+    kit.append(path, kit.record("f" * 64, "dismiss", findings=["e" * 16], by="reviewer@example.com"))
+    future = kit.record(sha_of(first), "future", by="reviewer@example.com")
     future["v"] = 2
     kit.append(path, future)
     out = tmp_path / "out"
@@ -263,8 +263,8 @@ def test_a_reviewers_name_in_the_store_reaches_no_published_file(tmp_path):
     ledger = (out / DECISIONS_LEDGER).read_text(encoding="utf-8")
     assert "@" not in ledger and '"by"' not in ledger and '"email"' not in ledger
     for name in ("review.json", "manifest.json", "passages.jsonl", "toc.json", "index.html"):
-        assert "doug@example.com" not in (out / name).read_text(encoding="utf-8")
-    assert not any("doug@example.com" in p.read_text(encoding="utf-8") for p in
+        assert "reviewer@example.com" not in (out / name).read_text(encoding="utf-8")
+    assert not any("reviewer@example.com" in p.read_text(encoding="utf-8") for p in
                    (out / "chunks").iterdir())
 
 

@@ -1,6 +1,6 @@
 # Real badly made PDFs
 
-`MANIFEST.tsv` lists real PDFs that tools made badly, grouped by the tool that made them (#307).
+`MANIFEST.tsv` lists real PDFs that tools made badly, grouped by the tool that made them.
 The robustness harness (`tests/robustness/`, `docs/robustness-scorecard.md`) converts each one
 and reports it by that tool's family. Its damage kinds say how reflow handles damage we can
 imagine. These files say which quirks real tools produce.
@@ -50,11 +50,11 @@ raised on it, and it moves no failure rate.
   reads the zip's directory and the one member with HTTP range requests, so it never downloads
   a whole zip (each is 1 to 3 GB).
 - Rows may also point at samples the repository already has: committed ones in `samples/` and
-  gitignored ones in `samples/azblue/site/`.
+  ones in `samples/azblue/site/`, which are not redistributed here.
 
 ```sh
 .venv/bin/python scripts/fetch_robustness_corpus.py --list   # each row, and whether it is here
-.venv/bin/python scripts/fetch_robustness_corpus.py          # fetch every missing file
+.venv/bin/python scripts/fetch_robustness_corpus.py          # fetch missing files that have a recorded URL
 ```
 
 ## Sources and licences
@@ -76,8 +76,8 @@ raised on it, and it moves no failure rate.
   0.85 or more over 200 tokens. The `license` column names each file's original URL from
   `cc-provenance-20230303.csv.gz`. Their copyright belongs to whoever published them, so they
   are not committed. Common Crawl's terms of use apply: https://commoncrawl.org/terms-of-use.
-- **Samples already in the repository**: the Navajo notice from #124
-  (`samples/azblue/site/`, gitignored), and committed public-domain files from `samples/` and
+- **Samples already in the repository**: the Navajo notice
+  (`samples/azblue/site/`, not redistributed here), and committed public-domain files from `samples/` and
   `samples/corpus/` (see `samples/README.md` for their sources).
 
 ## What the sources did not yield

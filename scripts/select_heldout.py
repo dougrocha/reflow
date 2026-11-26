@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Choose the held-out corpus by blind, seeded sampling. Nobody reads a document to choose it.
 
-The owner delegated the choice on 2026-11-21 to this procedure (samples/heldout/README.md). The
+The choice was handed to this procedure on 2026-11-21 (samples/heldout/README.md). The
 script reads only listings and HTTP headers, and for each file its size, its SHA-256, its first
 five bytes and its page count. It never reads a PDF's text, title, metadata or pictures, and it
 prints no document title.
@@ -72,8 +72,8 @@ FR_LAST_SCANNED_YEAR = 1993
 
 
 def request(url: str) -> urllib.request.Request:
-    """A GET request that names this tool, except at irs.gov, which refuses any client it does not
-    know and serves urllib's own default."""
+    """A GET request that names this tool, except at irs.gov, which is sent urllib's own
+    default."""
     host = urllib.parse.urlsplit(url).hostname or ""
     return urllib.request.Request(url, headers={} if host.endswith("irs.gov") else {"User-Agent": AGENT})
 
@@ -102,13 +102,6 @@ def get_text(url: str, **kw: float) -> str:
 
 
 # --- Collectors: each returns the URLs a listing names, and reads nothing else. -------------
-
-
-def collect_azblue() -> list[str]:
-    xml = get_text("https://www.azblue.com/sitemap.xml", timeout=300)
-    locs = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", xml)
-    return [html.unescape(u) for u in locs
-            if u.lower().endswith(".pdf") and urllib.parse.urlsplit(u).hostname == "edge.sitecorecloud.io"]
 
 
 def collect_irs() -> list[str]:
@@ -203,7 +196,6 @@ class Stratum:
 
 
 STRATA: dict[str, Stratum] = {
-    "azblue": Stratum(15, "publicly posted by the publisher; used only for local evaluation", collect_azblue),
     "us-forms": Stratum(10, PUBLIC_DOMAIN, lambda: collect_irs() + collect_cms(), forms=True),
     "us-reports": Stratum(8, PUBLIC_DOMAIN, collect_gao),
     "papers": Stratum(5, "CC BY 4.0", collect_arxiv),
@@ -220,14 +212,10 @@ TEXT_SUFFIXES = {".json", ".tsv", ".md", ".txt", ".csv"}
 
 def url_key(url: str) -> str:
     """A URL reduced to what names the document: host and path, lowercase, without `www.`, the
-    query, the fragment, a trailing slash, the tenant folder of a Sitecore edge URL or an arXiv
-    version."""
+    query, the fragment, a trailing slash or an arXiv version."""
     u = urllib.parse.urlsplit(url.strip().rstrip(".;"))
     host = (u.hostname or "").lower().removeprefix("www.")
     path = urllib.parse.unquote(u.path).lower().rstrip("/")
-    if host == "edge.sitecorecloud.io":
-        m = re.search(r"/media/project/.*", path)
-        path = m.group(0) if m else path
     if host in ("arxiv.org", "export.arxiv.org"):
         m = re.fullmatch(r"/(?:pdf|abs)/(.+?)(?:v\d+)?(?:\.pdf)?", path)
         if m:

@@ -18,7 +18,7 @@ from reflow.convert import convert
 from reflow.model import Document, Role, Source
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, PAGES_DIR
 from reflow.run import Options
-from testkit import no_build, ocr_available
+from testkit import NOT_COMMITTED, no_build, ocr_available, sample
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 SAME = ("document.json", "review.json", "decisions.json", "passages.jsonl", "index.html",
@@ -54,12 +54,14 @@ def figure_alts(doc: Document) -> dict[str, tuple[str, str]]:
 
 # -- the born-digital document, with figures -----------------------------------------------------
 
-RESNET = SAMPLES / "resnet.pdf"
+RESNET = sample("resnet.pdf")
 
 
 @pytest.fixture(scope="module")
 def resnet(tmp_path_factory):
     """S0 = one alt text. S = S0, a dismissal, another alt, and an undo of S0's alt."""
+    if not RESNET.exists():
+        pytest.skip(f"samples/resnet.pdf {NOT_COMMITTED}")
     work = tmp_path_factory.mktemp("resnet")
     plain = work / "plain"
     convert(RESNET, plain, page_images=False)
@@ -143,7 +145,7 @@ def test_a_model_saved_with_decisions_restored_without_any_equals_a_build_withou
 
 def test_the_decisions_file_is_not_in_the_model_key(tmp_path):
     opts = Options(decisions=tmp_path / "a.jsonl")
-    assert saved.identify(RESNET, opts).model == saved.identify(RESNET, Options()).model
+    assert saved.identify(FW9, opts).model == saved.identify(FW9, Options()).model
 
 
 # -- a scanned page ------------------------------------------------------------------------------
@@ -364,7 +366,7 @@ def test_a_conversion_the_current_build_would_not_make_is_refused_and_left_as_it
         record["options"]["chunk_pages"] = 3
         (out / BUILD_JSON).write_text(json.dumps(record))
     else:
-        (out / "original.pdf").write_bytes(SAMPLES.joinpath("resnet.pdf").read_bytes())
+        (out / "original.pdf").write_bytes(SAMPLES.joinpath("scan.pdf").read_bytes())
     before = tree(out)
     result = CliRunner().invoke(app, ["rerender", str(out), "--decisions", str(built[3]),
                                       "--progress-json"])
@@ -383,7 +385,7 @@ def test_with_a_source_it_runs_only_for_the_pdf_and_options_a_full_build_would_u
     assert rerender(out, store, source=pdf, options={"engine": "heuristic"}).decisions[
         "dismissed"] == 1
     changed = tmp_path / pdf.name           # the sample was replaced since the conversion
-    changed.write_bytes(SAMPLES.joinpath("resnet.pdf").read_bytes())
+    changed.write_bytes(SAMPLES.joinpath("scan.pdf").read_bytes())
     renamed = tmp_path / "fw9.pdf"
     shutil.copyfile(pdf, renamed)
     before = tree(out)

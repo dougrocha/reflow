@@ -32,18 +32,18 @@ and `footer`, form fields as `label` with `input`, `select` or `fieldset`, and `
 
 ### Prompt variants
 
-`--direct-prompt` picks one of four variants of the prompt (`PROMPTS` in `direct.py`, #280). Each
+`--direct-prompt` picks one of four variants of the prompt (`PROMPTS` in `direct.py`). Each
 is the base rules with one addition:
 
 | `--direct-prompt` | adds | its id |
 | --- | --- | --- |
-| `base` (the default) | nothing: the prompt #276 measured | `html-1` |
+| `base` (the default) | nothing: the prompt first measured | `html-1` |
 | `complete` | transcribe every entry (every row, item and index entry), never abbreviate, sample or summarize | `html-complete-1` |
 | `forms` | stricter form rules: one control per place to fill in, a label holds only its caption, a fieldset for every question with choices and every titled group of fields | `html-forms-1` |
 | `example` | a short example of the HTML wanted, with a heading, a list, a table and a fieldset | `html-example-1` |
 
 The id is in the answer cache's key and in `meta.direct.prompt`, and `direct_prompt` is in the
-provenance record's options. The base keeps #276's id, so the answers cached then are still used.
+provenance record's options. The base keeps the first prompt's id, so the answers cached then are still used.
 On the site, `<slug>~direct-haiku-complete`, `~direct-haiku-forms` and `~direct-haiku-example` are
 Haiku with each variant. glm-ocr has its own task prompt and ignores the variant.
 
@@ -164,7 +164,7 @@ What the numbers say:
 - Opus is the most even of the models, but not better overall than Sonnet, at twice the price and
   1.3 times the time.
 
-### Haiku experiments (measured 2026-11-04, #280)
+### Haiku experiments (measured 2026-11-04)
 
 Every way to make a transcript with Haiku (claude-haiku-5-5), on the same 64-spec sample as the
 table above (403 checks on 49 documents, 64 pages). No page was left unread. The rows:

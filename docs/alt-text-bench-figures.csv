@@ -203,12 +203,12 @@ ollama:minicpm-v4.6,da-financial-audit-comprehensive,15:5fbec75fa667,15,0.33,sug
 ollama:openbmb/minicpm-v4.7:1b,da-financial-audit-comprehensive,15:5fbec75fa667,15,0.49,suggested-alt,logo,False,wrong,Names it the 'GFA' logo though it lists the O; it is GFOA.
 ollama:openbmb/minicpm-v4.7:35b-a3b,da-financial-audit-comprehensive,15:5fbec75fa667,15,0.94,suggested-alt,logo,False,wrong,"Calls it GFA logo; letters are G, F, O, A (GFOA)."
 ollama:qwen3-vl:8b,da-financial-audit-comprehensive,15:5fbec75fa667,15,1.75,suggested-alt,logo,False,wrong,Reads 'GFA'; logo has an O too (GFOA).
-local,da-financial-audit-comprehensive,15:d91e9eca0048,15,1.75,suggested-description,other,False,partly,Name close but misspelled 'Morill' (signature reads Morrill).
-ollama:gemma4:e4b,da-financial-audit-comprehensive,15:d91e9eca0048,15,0.51,suggested-alt,text,False,wrong,"Signature reads Morrill, not 'Merrill'."
-ollama:minicpm-v4.6,da-financial-audit-comprehensive,15:d91e9eca0048,15,0.32,suggested-alt,text,False,partly,Misspelled 'Christophe P. Morill'; suggests it may be a title.
-ollama:openbmb/minicpm-v4.7:1b,da-financial-audit-comprehensive,15:d91e9eca0048,15,0.45,suggested-alt,text,False,partly,'Christophe P. Morill' misspells Christopher P. Morrill.
-ollama:openbmb/minicpm-v4.7:35b-a3b,da-financial-audit-comprehensive,15:d91e9eca0048,15,0.87,suggested-alt,text,False,wrong,'Christophe P. Monnell' misreads the signature.
-ollama:qwen3-vl:8b,da-financial-audit-comprehensive,15:d91e9eca0048,15,1.47,suggested-alt,text,False,partly,Close read but 'Morill' misspells Morrill.
+local,da-financial-audit-comprehensive,15:d91e9eca0048,15,1.75,suggested-description,other,False,partly,Name close but misspells the signer's surname by one letter.
+ollama:gemma4:e4b,da-financial-audit-comprehensive,15:d91e9eca0048,15,0.51,suggested-alt,text,False,wrong,Misreads one letter of the signer's surname.
+ollama:minicpm-v4.6,da-financial-audit-comprehensive,15:d91e9eca0048,15,0.32,suggested-alt,text,False,partly,Misspells the signer's first name and surname; suggests it may be a title.
+ollama:openbmb/minicpm-v4.7:1b,da-financial-audit-comprehensive,15:d91e9eca0048,15,0.45,suggested-alt,text,False,partly,Misspells the signer's first name and surname.
+ollama:openbmb/minicpm-v4.7:35b-a3b,da-financial-audit-comprehensive,15:d91e9eca0048,15,0.87,suggested-alt,text,False,wrong,Misreads the signer's surname.
+ollama:qwen3-vl:8b,da-financial-audit-comprehensive,15:d91e9eca0048,15,1.47,suggested-alt,text,False,partly,Close read but misspells the signer's surname by one letter.
 local,da-financial-audit-comprehensive,16:cbb83ca07bac,16,3.14,suggested-alt,logo,False,right,"Blue square initials, text colors and gray diamond shapes match."
 ollama:gemma4:e4b,da-financial-audit-comprehensive,16:cbb83ca07bac,16,0.51,suggested-alt,logo,False,right,b&a monogram and text match.
 ollama:minicpm-v4.6,da-financial-audit-comprehensive,16:cbb83ca07bac,16,0.36,suggested-alt,logo,False,right,Names the firm and CPA role; vague but true.
@@ -366,9 +366,9 @@ ollama:openbmb/minicpm-v4.7:1b,da-financial-audit-comprehensive,93:a3316313c121,
 ollama:openbmb/minicpm-v4.7:35b-a3b,da-financial-audit-comprehensive,93:a3316313c121,93,1.50,suggested-alt-uncertain,chart,False,right,Low 2017 ~140k and peak 2020 ~350k match.
 ollama:qwen3-vl:8b,da-financial-audit-comprehensive,93:a3316313c121,93,3.35,suggested-alt-uncertain,chart,False,right,Per-year estimates match the bars.
 local,da-scanned-budget-handwriting,5:0846ffbfc5ba,5,2.98,suggested-alt-uncertain,logo,False,right,"Name, state, visible ID and expiry correct."
-ollama:gemma4:e4b,da-scanned-budget-handwriting,5:0846ffbfc5ba,5,0.64,suggested-alt-uncertain,text,False,wrong,Treats commission expiry as Linda Shapley signing date.
+ollama:gemma4:e4b,da-scanned-budget-handwriting,5:0846ffbfc5ba,5,0.64,suggested-alt-uncertain,text,False,wrong,Treats the notary's commission expiry as the signing date.
 ollama:minicpm-v4.6,da-scanned-budget-handwriting,5:0846ffbfc5ba,5,0.45,suggested-alt-uncertain,text,False,right,Visible stamp text correct.
-ollama:openbmb/minicpm-v4.7:1b,da-scanned-budget-handwriting,5:0846ffbfc5ba,5,0.53,suggested-alt-uncertain,text,False,wrong,ID given as 1134029363; stamp reads 20134029363 (crop 134029363).
+ollama:openbmb/minicpm-v4.7:1b,da-scanned-budget-handwriting,5:0846ffbfc5ba,5,0.53,suggested-alt-uncertain,text,False,wrong,Misreads the notary's ID number on the stamp.
 ollama:openbmb/minicpm-v4.7:35b-a3b,da-scanned-budget-handwriting,5:0846ffbfc5ba,5,1.03,suggested-alt-uncertain,other,False,right,Accurate.
 ollama:qwen3-vl:8b,da-scanned-budget-handwriting,5:0846ffbfc5ba,5,1.71,suggested-alt-uncertain,text,False,right,Accurate reading of partial stamp.
 local,da-timelines-difficult-graphics,1:bfc2578cb820,1,4.62,suggested-alt-uncertain,other,False,right,"Sign 3945, 1908, vacuum truck, plant walkways, pumps, sludge all correct"

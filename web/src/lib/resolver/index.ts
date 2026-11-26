@@ -7,7 +7,7 @@ import { DEMO_SITE_KEY, demoSite } from "./demo";
 import { normalizeSourceUrl } from "./url";
 
 // The resolver's index: which sites exist, which origins may frame the viewer for each, and which
-// converted document each source URL of a site stands for. The owner writes it (`resolver.json`
+// converted document each source URL of a site stands for. The operator writes it (`resolver.json`
 // in DATA_ROOT, paths.ts); nothing the resolver receives ever adds to it.
 //
 //   { "sites": { "<key>": { "origins": ["https://example.org"],
@@ -98,7 +98,7 @@ export function fileStore(path: string, report: (problem: string) => void = (p) 
 }
 
 /** The store behind the file of sites: `demo` is the built-in demo site (./demo) when
- *  `demoOrigin` is an exact origin, unless the owner's file has a site `demo` of its own. */
+ *  `demoOrigin` is an exact origin, unless the operator's file has a site `demo` of its own. */
 export function withDemo(files: ResolverStore, demoOrigin: string | undefined): ResolverStore {
   return {
     async site(key) {

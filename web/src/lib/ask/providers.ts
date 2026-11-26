@@ -1,5 +1,4 @@
-// Model providers over plain fetch: local Ollama, or Anthropic with the operator's key. No SDK,
-// never `claude -p` or Claude Code.
+// Model providers over plain fetch: local Ollama, or Anthropic with the operator's key. No SDK.
 
 import type { AskConfig } from "./config";
 import type { Prompt } from "./prompt";

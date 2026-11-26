@@ -4,10 +4,14 @@ This folder holds real-world PDFs for trying out `reflow` and for the page check
 
 ## Samples at the top of the folder
 
+`arxiv.pdf` and `resnet.pdf` are not committed (they are gitignored).
+Run `scripts/fetch_samples.py` to download the two arXiv papers, which it checks against pinned
+SHA-256 hashes.
+
 | File | Source | Why it's here |
 |---|---|---|
 | `fw9.pdf` | IRS Form W-9, https://www.irs.gov/pub/irs-pdf/fw9.pdf | Tagged government form |
-| `arxiv.pdf` | "Attention Is All You Need", https://arxiv.org/pdf/1706.03762 | Untagged LaTeX paper with no title or language |
+| `arxiv.pdf` (not committed; `scripts/fetch_samples.py`) | "Attention Is All You Need", https://arxiv.org/pdf/1706.03762 | Untagged LaTeX paper with no title or language |
 | `scan.pdf` | `fw9.pdf` rendered at 150 DPI grayscale and saved as images with Pillow | Image-only "scanned" document. Pillow set `/Title` to the filename. |
 | `scan-i9.pdf` | Pages 1, 3 and 4 of `corpus/uscis-i9.pdf`, made with `scripts/make_scan.py` (150 DPI grayscale JPEG pages, fixed dates) | Scanned form with no AcroForm. The 130 widgets in the source are the field ground truth. |
 | `scan-w4.pdf` | Pages 1, 3 and 4 of `corpus/irs-w4-2026.pdf`, made with `scripts/make_scan.py` | Scanned form with no AcroForm. The widgets on those pages of the source are the field ground truth. |
@@ -16,30 +20,26 @@ This folder holds real-world PDFs for trying out `reflow` and for the page check
 | `p17.pdf` | IRS Publication 17, https://www.irs.gov/pub/irs-pdf/p17.pdf | Long (142 pages) and tagged |
 | `budget-app.pdf` | FY2025 Budget Appendix, https://www.govinfo.gov/content/pkg/BUDGET-2025-APP/pdf/BUDGET-2025-APP.pdf | 1,298 pages, 21 of them blank. It has a structure tree but isn't marked as tagged. |
 | `naca-ocr.pdf` | NACA report via NASA NTRS, https://ntrs.nasa.gov/api/citations/19930091979/downloads/19930091979.pdf | Scan with a poor Acrobat "Paper Capture" OCR layer, which makes "mixed" pages with words such as "Tirne" and "rnile". The file is kept byte for byte. It has 436 bytes of wrapper before `%PDF-` and is linearized, so pikepdf and pdfium read it but pdfplumber sees 0 pages. |
-| `resnet.pdf` | "Deep Residual Learning for Image Recognition", https://arxiv.org/pdf/1512.03385 | Two-column CVPR layout, for reading order |
-| `azblue/provider-guide-05-admin.pdf` | AZ Blue 2025 provider operating guide, section 05, https://edge.sitecorecloud.io/bluecross-b59c6e25/media/project/bcbs-az/azblue/data/media/files/providers/provider-operating-guide/sections/05-administrative-requirements-2025-az-blue-provider-guide.pdf | Untagged, with no title. It is encrypted with only an owner password (RC4-128), so it opens without a password but blocks editing and form filling. |
-| `azblue/practitioner-data-form.pdf` | AZ Blue practitioner data form CYE 2023, https://edge.sitecorecloud.io/bluecross-b59c6e25/media/project/bcbs-az/azblue/data/media/files/standard-health/azahp-practitioner-data-form-cye-2023.pdf | Fillable form with 479 fields. It is tagged and set to show the title in the window, but it has no title. |
-| `azblue/ma-provider-directory-pima.pdf` | AZ Blue 2026 Medicare Advantage provider and pharmacy directory, Pima County, https://edge.sitecorecloud.io/bluecross-6f8ea2ea/media/project/bcbs-az/azblue/data/media/files/medicare/resources/medicare-advantage-plan-documents/2026/pima-county/provider-directory/ma-provider-directory-classic-pima-508-en.pdf | 684 pages of directory listings. Tagged, with a title and language set. |
-| `azblue/ma-provider-directory-maricopa-pinal.pdf` | AZ Blue 2025 Medicare Advantage HMO provider and pharmacy directory, Maricopa and Pinal counties, https://edge.sitecorecloud.io/bluecross-6f8ea2ea/media/project/bcbs-az/azblue/data/media/files/medicare/resources/medicare-advantage-plan-documents/2025/maricopa-pinal-counties/provider-directory/2025-ma-provider-directory-hmo-maricopa-pinal-508-en.pdf | 2,616 pages, 2 of them blank. A real-world scale test. Tagged, with a title and language set. |
-| `azblue/ma-provider-directory-bluejourney-sp.pdf` | AZ Blue BlueJourney (PPO) provider and pharmacy directory, Maricopa and Pima, https://edge.sitecorecloud.io/bluecross-6f8ea2ea/media/project/bcbs-az/azblue/data/media/files/medicare/resources/medicare-advantage-plan-documents/2025/pima-county/provider-directory/2025-ma-provider-directory-bluejourney-maricopa-pima-508-sp.pdf | 2,640 pages, the largest sample. The URL has `-sp` and `2025` in it, but the title says 2024, and the listings and `/Lang` (`EN-US`) are English. It is not a Spanish sample. It has 5 "intentionally blank" pages that carry only a page number. |
+| `resnet.pdf` (not committed; `scripts/fetch_samples.py`) | "Deep Residual Learning for Image Recognition", https://arxiv.org/pdf/1512.03385 | Two-column CVPR layout, for reading order |
 
 ## Real badly made PDFs in `robustness/`
 
 `robustness/MANIFEST.tsv` lists real PDFs that tools made badly, for the robustness harness. Small
-files we may redistribute are committed in `robustness/files/`; the rest are fetched into the main
-checkout's gitignored `robustness/fetched/`. `robustness/README.md` has the sources and licences.
+files we may redistribute are committed in `robustness/files/`; the rest are fetched into the
+gitignored `robustness/fetched/`. `robustness/README.md` has the sources and licences.
 
-## Gitignored samples come from the main checkout
+## Gitignored samples
 
-Three folders are not committed. A worktree reads them from the main checkout, so it needs no copy.
+These paths are not committed (see `.gitignore`).
 
-- `samples/azblue/site/` holds more AZ Blue PDFs from azblue.com. The `az-*` page checks and the
-  sample list of the web app use them. `SOURCES.tsv` in that folder records the URL, download
-  date, page count and SHA-256 of each file.
-- `samples/docaccess/` holds the DocAccess demo PDFs. The comparison in `docs/research/` and the
-  `docaccess-*` page checks use them.
+- `samples/arxiv.pdf` and `samples/resnet.pdf` are the two arXiv papers. `scripts/fetch_samples.py`
+  downloads them from arxiv.org and checks their pinned SHA-256 hashes.
+- Some page checks (`az-*` and `docaccess-*`) look for PDFs under `samples/azblue/` and
+  `samples/docaccess/`. Those PDFs are not redistributed here, and the checks skip without them.
 - `samples/robustness/fetched/` holds the real badly made PDFs we may not redistribute.
   `scripts/fetch_robustness_corpus.py` downloads them (see `robustness/README.md`).
+- `samples/heldout/files/` holds the held-out PDFs. `scripts/fetch_heldout.py` downloads them (see
+  `heldout/README.md`).
 
 ## Public-domain test PDFs in `samples/corpus/`
 

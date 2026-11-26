@@ -126,8 +126,8 @@ describe("the boundary", () => {
   });
 
   test("a reviewer's name is refused, not stored", async () => {
-    expect((await post({ ...accept, by: "Doug" })).status).toBe(400);
-    expect((await post({ ...accept, name: "Doug" })).status).toBe(400);
+    expect((await post({ ...accept, by: "Sam" })).status).toBe(400);
+    expect((await post({ ...accept, name: "Sam" })).status).toBe(400);
     expect(await dataExists()).toBe(false);
   });
 });

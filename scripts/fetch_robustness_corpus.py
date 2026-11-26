@@ -5,7 +5,7 @@ its retrieval URL in the manifest. This script downloads each such file into the
 where every worktree reads it (checkout.sample), and keeps it only when its SHA-256 is the
 manifest's.
 
-    .venv/bin/python scripts/fetch_robustness_corpus.py           # every missing file
+    .venv/bin/python scripts/fetch_robustness_corpus.py           # missing files that have a recorded URL
     .venv/bin/python scripts/fetch_robustness_corpus.py ID...     # only these rows
     .venv/bin/python scripts/fetch_robustness_corpus.py --list    # each row and whether it is here
 
@@ -87,6 +87,8 @@ def fetch(row: Row) -> str:
     if (have := sample(REPO, row.path)).exists():
         ok = hashlib.sha256(have.read_bytes()).hexdigest() == row.sha256
         return "here" if ok else f"here, but its SHA-256 is not the manifest's: {have}"
+    if row.source_url == "-":
+        return f"no source URL recorded: put the file at {row.path} yourself"
     try:
         data = download(row.source_url)
     except OSError as e:

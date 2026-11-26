@@ -6,7 +6,7 @@ import { readDocument, shownTitle } from "@/lib/docs-data";
 import { parsePage } from "@/lib/pages";
 import { docBase } from "@/lib/urls";
 
-// /embed/<id>: the viewer that another site frames, opened by the loader (#355 D4) from the
+// /embed/<id>: the viewer that another site frames, opened by the loader from the
 // resolver's answer (/v1/resolve), and the same document's shareable hosted page when it is not
 // framed. docs/embed.md.
 //

@@ -143,7 +143,7 @@ def test_declared_widths_are_measured_at_the_scale_the_fonts_letters_are_drawn()
     # Too few letters to fix the scale: nothing is measured against a declared width.
     assert _wide_f(_chars("of fled", {"f": 4.5}), _declared) == set()
     # One text object set with its own Tz beside the page's text at the same drawn size: its
-    # letters are not at the page's scale, so its f is not measured (sol's second case).
+    # letters are not at the page's scale, so its f is not measured (a second case).
     page = _chars("the deed held the clerk", {})
     stretched = _chars("of", {"f": 2.5 * 2.5}, run=2)
     stretched[0].x1 = stretched[0].x0 + 3.0 * 2.5
@@ -156,7 +156,7 @@ def test_declared_widths_are_measured_at_the_scale_the_fonts_letters_are_drawn()
 
 
 def test_a_horizontally_scaled_page_raises_no_dropped_ligature(tmp_path):
-    # sol's reproduction on the first draft of #342: Helvetica at 12 pt with 250 Tz, where
+    # a reproduction on the first draft of #342: Helvetica at 12 pt with 250 Tz, where
     # "of" measured against the declared "f" alone reads as a dropped ligature.
     import pikepdf
     from pikepdf import Dictionary, Name
@@ -171,7 +171,7 @@ def test_a_horizontally_scaled_page_raises_no_dropped_ligature(tmp_path):
     pdf.save(tmp_path / "wide.pdf")
     (content,) = extract_pages(tmp_path / "wide.pdf")
     assert [line.ligature_words for line in content.lines] == [()]
-    # sol's second case: ordinary text at 19 pt, and "of" at 12 pt with 250 Tz, which pdfium
+    # a second case: ordinary text at 19 pt, and "of" at 12 pt with 250 Tz, which pdfium
     # sizes the same, so the page's letters would calibrate the stretched f.
     page.Contents = pdf.make_stream(b"BT /F1 19 Tf 72 700 Td (the deed held by the clerk) Tj ET "
                                     b"BT /F1 12 Tf 250 Tz 72 650 Td (of) Tj ET")

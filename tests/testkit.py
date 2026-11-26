@@ -14,6 +14,23 @@ from reflow.extract.pages import extract_pages
 from reflow.model import Mark, Node, Role
 
 
+REPO = Path(__file__).resolve().parents[1]
+NOT_COMMITTED = "is not here: run scripts/fetch_samples.py"
+
+
+def sample(name: str) -> Path:
+    """A PDF of samples/, from this checkout or else the main one. resnet.pdf and arxiv.pdf are
+    not committed: scripts/fetch_samples.py downloads them into the main checkout."""
+    import checkout   # scripts/checkout.py, on the path from tests/conftest.py
+    return checkout.sample(REPO, f"samples/{name}")
+
+
+def needs(pdf: Path):
+    """A skip mark for the tests that read a sample which is not committed."""
+    import pytest
+    return pytest.mark.skipif(not pdf.exists(), reason=f"samples/{pdf.name} {NOT_COMMITTED}")
+
+
 class FakeHttp:
     """Stands in for reflow.analyze.vision.send: records the request and whether it could
     connect only to this machine (`loopback`), and returns or raises."""

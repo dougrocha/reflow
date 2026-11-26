@@ -2,7 +2,6 @@
 the pooled ingest, figure crops and early page images)."""
 
 import pickle
-from pathlib import Path
 
 import pytest
 
@@ -11,17 +10,15 @@ from reflow.analyze.blocks import Block
 from reflow.convert import convert
 from reflow.extract.lines import Line
 from reflow.ingest import pages as ingest_pages
-from testkit import digests
-
-SAMPLES = Path(__file__).parent.parent / "samples"
+from testkit import digests, needs, sample
 
 
-@pytest.mark.parametrize("name", ["fw9", "resnet"])
+@pytest.mark.parametrize("name", ["fw9", pytest.param("resnet", marks=needs(sample("resnet.pdf")))])
 def test_pooled_page_work_matches_serial(tmp_path, monkeypatch, name):
     """Even a short document takes the pooled paths when the thresholds are lowered."""
     monkeypatch.setattr(pageplan, "MIN_PAGES", 1)
     monkeypatch.setattr(ingest_pages, "PARALLEL_MIN_PAGES", 1)
-    pdf = SAMPLES / f"{name}.pdf"
+    pdf = sample(f"{name}.pdf")
     convert(pdf, tmp_path / "one", jobs=1)
     convert(pdf, tmp_path / "two", jobs=2)
     one, two = digests(tmp_path / "one"), digests(tmp_path / "two")

@@ -1,5 +1,5 @@
 // The message protocol between a page that frames reflow's viewer (the parent: a customer's page,
-// through the loader of #355 D4) and the viewer in the frame (/embed/<id>). docs/embed.md.
+// through the loader) and the viewer in the frame (/embed/<id>). docs/embed.md.
 //
 // No imports and no DOM: the loader is built to one dependency-free file, and the viewer's side
 // and the parent's side (./viewer, ./parent) both read messages through `parseMessage` here, so

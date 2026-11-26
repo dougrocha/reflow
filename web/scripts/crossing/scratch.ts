@@ -35,9 +35,9 @@ export type Scratch = {
 
 type Phase = "build" | "serve" | "cli" | "browser";
 
-/** Ports the check never uses: the owner's dev server, Ollama, and the shared services. */
+/** Ports the check never uses: the operator's dev server, Ollama, and the shared services. */
 const FORBIDDEN_PORTS = [3000, 11434, 11999];
-/** The default candidates (3447 is the owner's production server, 3457 ask:ollama, 3417 the Ask docs). */
+/** The default candidates (3447 is the operator's production server, 3457 ask:ollama, 3417 the Ask docs). */
 export const PORTS = Array.from({ length: 19 }, (_, i) => 3481 + i);
 
 export function parsePort(text: string): number {
@@ -84,8 +84,8 @@ export function childEnv(s: Scratch, phase: Phase, parent: Record<string, string
   return env;
 }
 
-/** Skipped by the copy of web/: outputs, dependencies, agent folders, and (at any depth) .env files. */
-const SKIP = new Set(["node_modules", ".next", ".reflow", "public", "tsconfig.tsbuildinfo", ".claude", ".agents", ".dev-bg.log"]);
+/** Skipped by the copy of web/: outputs, dependencies, and (at any depth) .env files. */
+const SKIP = new Set(["node_modules", ".next", ".reflow", "public", "tsconfig.tsbuildinfo", ".dev-bg.log"]);
 
 /** Copies the working tree's web/ (committed or not), refusing any symlink in what it copies. */
 export function copyWeb(from: string, to: string, top = true): void {

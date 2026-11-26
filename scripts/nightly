@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the slow jobs (the full page checks, the robustness suite, the full docs:build, the evals
 and a benchmark) on one commit of main, and keep one report per commit. systemd starts it
-(ops/systemd/); agents read the report instead of running these jobs.
+(ops/systemd/); read the report instead of running these jobs.
 
     scripts/nightly [--ref REF] [--jobs a,b,...]   run the jobs that REF (default origin/main) lacks
     scripts/nightly status                         the latest report, and a run in progress
@@ -19,7 +19,7 @@ A run converges, so a timer can start it as often as it likes:
   running when its runner died, runs again, at most MAX_ATTEMPTS times in all.
 - The jobs run in their own worktree (checkout/), reset to the commit, with the commit's own
   scripts/nightly and scripts/long-run. The conversions in the jobs take the machine's CPU budget
-  and GPU lease (src/reflow/budget.py) like any agent's, so they share the machine fairly.
+  and GPU lease (src/reflow/budget.py) like any other conversion, so they share the machine fairly.
 
 REFLOW_NIGHTLY_JOBS, a JSON object {name: [cwd, [argv...]]}, replaces the job table (for tests).
 """

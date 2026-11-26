@@ -100,7 +100,7 @@ async function embed(request: NextRequest, encoded: string): Promise<NextRespons
   const response = known ? NextResponse.next() : notFound(request);
   for (const { key, value } of COMMON_HEADERS) response.headers.set(key, value);
   response.headers.set("Content-Security-Policy", embedCsp(ancestor));
-  // The answer depends on the query and on the index, which the owner may edit at any time.
+  // The answer depends on the query and on the index, which the operator may edit at any time.
   response.headers.set("Cache-Control", "no-store");
   return response;
 }

@@ -1,18 +1,18 @@
 # Review decisions
 
-A reviewer's answers to the review queue (#103): a correction of an OCR word that reflow flagged,
+A reviewer's answers to the review queue: a correction of an OCR word that reflow flagged,
 a "keep OCR's reading", a figure's alt text, a dismissed warning, and an accept or reject of a
-page-vision proposal (#218, #221). They live in a **decision store**, a JSONL file outside the
+page-vision proposal. They live in a **decision store**, a JSONL file outside the
 output folder. The converter reads it once per conversion, matches every decision to the page
 again, and applies only what still matches exactly one target. A decision that no longer matches
 never changes the output. It goes to review instead.
 
-The converter never writes the store. Writers follow the protocol below: the web app (#104) and
+The converter never writes the store. Writers follow the protocol below: the web app and
 the test helper `tests/decisions_kit.py`.
 
 ## The store file
 
-- **Where.** The web keeps it at `<data root>/.decisions/<slug>.jsonl` (#104). The converter
+- **Where.** The web keeps it at `<data root>/.decisions/<slug>.jsonl`. The converter
   reads only the file it is given: `reflow convert --decisions FILE`, or
   `reflow convert-many --decisions-dir DIR`, which reads `DIR/<output folder name>.jsonl` for
   each document. A missing file is an empty store. A path that exists and is not a file is an
@@ -202,7 +202,7 @@ enrich.describe → flag_empty → confidence.apply → decisions.apply → revi
 - **Print only what the page says.** A correction changes only a span reflow itself flagged.
 - **OCR's reading is kept** in the `fix` mark's `alt` (the page shows it), the fact, the ledger and
   the store.
-- **A font map** (#309) is a decision on the whole repair, not on a word: its id is the
+- **A font map** is a decision on the whole repair, not on a word: its id is the
   `font-map` fact's `map`, a hash of the patched codes. When the repair changed nothing, or
   changed other codes, the record is `stale`. A reject restores only nodes whose text layer
   reading has the same length as the decoded text, which is every node the patch changed, since
@@ -261,7 +261,7 @@ fail a conversion.
 
 ## Recording decisions from the web
 
-The web app (#104) records decisions through `GET` and `POST /api/decisions/<slug>`
+The web app records decisions through `GET` and `POST /api/decisions/<slug>`
 (`web/src/lib/decisions/`). It follows the write protocol and the fold above in TypeScript, and
 `web/src/lib/decisions/fold.test.ts` folds every file in `tests/fixtures/decisions/` and compares
 the result with its `.expected.json`, as the converter's test does, so the two cannot drift.
@@ -320,7 +320,7 @@ every result goes to a polite live region.
 - **Items with no node.** An orphaned decision has role `decision`, a page and a box. The
   inspector draws the box and selects no node; the page preview draws the box alone.
 
-The browser checks of #104 ran on a scratch data root (`REFLOW_DATA_ROOT`): accepting ‘80110’
+The web app's browser checks ran on a scratch data root (`REFLOW_DATA_ROOT`): accepting ‘80110’
 wrote one line, a rebuild showed `.reviewed-fix` `80110` with `data-was="8011O"` and the note "OCR
 read ‘8011O’", an undo and a rebuild brought back `8011O` with its doubt mark, a tab that was open
 before a rebuild got the reload sentence and wrote nothing, and an alt text became the figure's
@@ -386,7 +386,7 @@ layout 0.2 s, figures 0.5 s, publish 0.1 s, 5.6 s in all); `reflow rerender` wit
 store took 2.1 s, of which the stages are restore 0.02 s, decisions 0.03 s, review 0.03 s and
 publish 0.07 s. What is left is starting Python and loading the converter.
 
-### From the web app (#105)
+### From the web app
 
 The document's Decisions section has an *Apply decisions* button beside *Rebuild*, shown only when
 builds are on and a decision is waiting. It queues a `rerender` job (`POST /api/builds {slug,
@@ -403,23 +403,23 @@ own stages: restore 0.01 s, decisions 0.0 s, review 0.01 s, publish 0.03 s), and
 `/view/da-scanned-budget-handwriting?page=5` then showed `.reviewed-fix` `80110` with
 `data-was="8011O"`.
 
-## Changes from the plan in #103
+## Changes from the first plan
 
-Main moved after #103 was planned. #104 and #105 follow these:
+The code moved after the store was first planned. The web app's recording and applying follow these:
 
-- **The saved model (#184).** The decisions pass is a model pass, so a model built with decisions
+- **The saved model.** The decisions pass is a model pass, so a model built with decisions
   holds them. A store is not a model input, so a conversion given `--decisions` saves and reuses a
   model like any other; a reused model is made a valid base again by `revert` and then takes the
   store (see "Applying decisions without a full conversion").
-- **Proposal decisions (#218, #221)** are one more record kind, `proposal`, so the web can record
+- **Proposal decisions** are one more record kind, `proposal`, so the web can record
   an accept or reject in the same store. `reflow review --accept/--reject` still writes the carried
   `proposal-decisions.json`; the store's decision wins for the same proposal.
-- **Anchor tolerances, measured** (step 1 of #103). 1,795 decisions minted on two older builds
-  of eight OCR documents (`7eef712b` and `8694d836`) and matched against `2393acc3`: 1,203 exact,
+- **Anchor tolerances, measured** (step 1 of the plan). 1,795 decisions minted on two older builds
+  of eight OCR documents and matched against a newer one: 1,203 exact,
   2 moved, 56 rebased, 27 figures; 367 `no-node`, 48 `range-missing`, 5 `not-ocr`, 19
   `figure-changed`, none ambiguous. All 56 rebased matches and 50 exact or moved ones were
   checked by eye against the page images: no false application. The closest same-text pair on a
   page sits 3.26 pt apart, so the 3 pt edge tolerance must not grow.
 - **Figure identity.** The crop's hash is stored on the figure as `attrs["crop_sha"]` when the crop
   is made, so the review queue can publish a figure's anchor without reading files.
-- `build.json` and `publish(run, model)` already exist (#184); #105 builds on them.
+- `build.json` and `publish(run, model)` already exist; the web app's *Apply decisions* builds on them.

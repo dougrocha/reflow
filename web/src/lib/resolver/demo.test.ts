@@ -70,7 +70,7 @@ describe("resolverStore", () => {
     for (const key of ["Demo", "demo2", "acme", ""]) expect(await store.site(key)).toBeNull();
   });
 
-  test("a site `demo` in the owner's file wins, whole", async () => {
+  test("a site `demo` in the operator's file wins, whole", async () => {
     const own = await tempDir();
     try {
       await writeFile(join(own, "resolver.json"), JSON.stringify({

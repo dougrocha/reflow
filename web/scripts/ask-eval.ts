@@ -32,9 +32,9 @@
 //   error        the provider failed, or its reply was unusable
 // Five questions have no answer in the document: "refused" when no answer is shown, "invented" when
 // a validated answer is.
-// "found" is right + mis-cited + unverified; "validated" is right + mis-cited. It never uses
-// `claude -p`. With the anthropic provider it sends passages to the Anthropic API, so it refuses
-// to run unless you also pass --send-to-anthropic.
+// "found" is right + mis-cited + unverified; "validated" is right + mis-cited.
+// With the anthropic provider it sends passages to the Anthropic API, so it refuses to run
+// unless you also pass --send-to-anthropic.
 //
 // Lint: web/.oxlintrc.json keeps @/lib/ask/* private to the folder. This script needs the
 // retrieval top 8 (corpus.retrieve) and the retrievers (retriever.ts), which the public surface

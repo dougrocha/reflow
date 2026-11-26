@@ -11,7 +11,7 @@ export type Pipeline = {
   /** The variant's short name: [a-z0-9_-], unique per document. */
   name: string;
   label: string;
-  /** Where it runs: nothing leaves the machine, or the Anthropic API (the owner's key). */
+  /** Where it runs: nothing leaves the machine, or the Anthropic API (the operator's key). */
   where: "local" | "api";
   options: ConvertOptions;
 };

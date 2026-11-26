@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from corpus import source
+from corpus import absent_reason, source
 from reflow.analyze.calendar import find_calendars
 from reflow.extract.pages import extract_pages
 
@@ -25,6 +25,8 @@ OUTSIDE = ["COLOR KEY:", "DATES TO REMEMBER", "September 2: Labor Day",
 
 @pytest.fixture(scope="module")
 def page():
+    if reason := absent_reason("docaccess-calendar"):
+        pytest.skip(reason)
     return next(iter(extract_pages(source("docaccess-calendar"), 1, 1)))
 
 

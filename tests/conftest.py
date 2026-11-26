@@ -250,7 +250,7 @@ FAST_SUITE_WORKERS = pytest.StashKey[int]()
 @pytest.hookimpl(tryfirst=True)
 def pytest_cmdline_main(config: pytest.Config) -> None:
     """The whole fast suite (no paths, no -m, no -n) runs on pytest-xdist workers, as many as
-    the machine's worker budget (reflow.budget) gives this agent now, held until the session
+    the machine's worker budget (reflow.budget) gives this run now, held until the session
     ends. A narrower run, the page checks, or a budget share under 2 stays in one process."""
     if (not config.pluginmanager.hasplugin("xdist") or config.option.numprocesses is not None
             or config.args_source == pytest.Config.ArgsSource.ARGS
@@ -314,7 +314,7 @@ def strict_html_attributes(monkeypatch):
 @pytest.fixture(autouse=True)
 def private_gpu_lease(request, monkeypatch):
     """Unit tests talk to fake model servers on localhost, so they never wait for the machine's
-    GPU lease (reflow.budget.gpu) behind another agent's real model. Page checks run real models
+    GPU lease (reflow.budget.gpu) behind another run's real model. Page checks run real models
     and take the real lease."""
     if request.node.get_closest_marker("pages") is None:
         monkeypatch.setenv("REFLOW_GPU_HOLDERS", "0")

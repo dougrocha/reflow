@@ -1,6 +1,10 @@
 from types import SimpleNamespace
 
-from docling_core.types.doc import DocItemLabel
+import pytest
+
+pytest.importorskip("docling_core")
+
+from docling_core.types.doc import DocItemLabel  # noqa: E402
 
 from conftest import make_text_pdf
 from reflow.analyze import docling_layout, hybrid

@@ -1,14 +1,13 @@
 # Document builds in the web app
 
-The owner can see every document build and start one from the documents list. The owner can also
+An operator can see every document build and start one from the documents list. An operator can also
 watch a build's progress, queue several builds, and cancel or retry them. A build started from the
 command line (`bun run docs:build resnet`) shows up in the same list as a build started from the
 page.
 
 Builds are an operator tool. They start processes on the machine that runs the server, so they are
 **off unless the server is a development server or `REFLOW_BUILDS=1`**. See
-[Builds are off unless you turn them on](#builds-are-off-unless-you-turn-them-on). Nothing here
-calls `claude -p` or Claude Code.
+[Builds are off unless you turn them on](#builds-are-off-unless-you-turn-them-on).
 
 ## Turn builds on
 
@@ -420,7 +419,7 @@ bun run check:crossing           # production cache race, real Next and Chromium
 cd .. && .venv/bin/python -m pytest -o pythonpath=src -q tests/test_build_process.py   # the Python helper
 ```
 
-To check builds by hand, use the `verify-reflow-web` skill:
+To check builds by hand:
 
 1. Start a production build with `REFLOW_BUILDS=1 bun run start -H 127.0.0.1 -p 3447`.
 2. Rebuild a document from the list.

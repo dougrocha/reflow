@@ -253,7 +253,7 @@ outline matrix is on PDF page 3, page 44 of the employee booklet is a logo cover
 the Mandarin SBC is Chinese. The ACA guide has Spanish and English sections, and its checks test
 the English document tag and the Spanish block tags separately.
 
-The restricted `tsmc-ppo-mandarin.pdf` stays outside the corpus. The harness uses the normal
+The permission-restricted `tsmc-ppo-mandarin.pdf` stays outside the corpus. The harness uses the normal
 permission checks of the conversion and does not turn on restricted extraction.
 
 ## Why the reading-order threshold is 0.92 (#58)

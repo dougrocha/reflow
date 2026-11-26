@@ -58,9 +58,9 @@ describe("childEnv", () => {
 });
 
 describe("the copy of web/", () => {
-  test("skips outputs, dependencies, agent folders and every .env file", () => {
+  test("skips outputs, dependencies and every .env file", () => {
     const from = temp();
-    for (const f of ["src/a.ts", "src/.env", ".env.local", "public/docs/x", ".next/x", ".reflow/x", "node_modules/x", "src/node_modules/x", ".claude/x", ".agents/x", "tsconfig.tsbuildinfo", ".dev-bg.log"]) {
+    for (const f of ["src/a.ts", "src/.env", ".env.local", "public/docs/x", ".next/x", ".reflow/x", "node_modules/x", "src/node_modules/x", "tsconfig.tsbuildinfo", ".dev-bg.log"]) {
       mkdirSync(join(from, f, ".."), { recursive: true });
       writeFileSync(join(from, f), "x");
     }

@@ -8,6 +8,7 @@ import pikepdf
 import pypdfium2 as pdfium
 import pytest
 from conftest import make_text_pdf
+from testkit import NOT_COMMITTED, sample
 
 from reflow.extract.pagecontent import PlumberPage
 from reflow.extract.redraws import Redraws
@@ -113,7 +114,9 @@ def test_a_ruled_table_with_open_sides_drawn_twice_reads_once(tmp_path):
     (tables.ruled._complete_open_sides)."""
     from reflow.extract.tables.ruled import find_tables
 
-    resnet = Path(__file__).resolve().parent.parent / "samples" / "resnet.pdf"
+    resnet = sample("resnet.pdf")
+    if not resnet.exists():
+        pytest.skip(f"samples/resnet.pdf {NOT_COMMITTED}")
     with pikepdf.open(resnet) as pdf:
         for i in reversed(range(len(pdf.pages))):
             if i != 4:

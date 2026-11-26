@@ -12,14 +12,19 @@ web/.reflow/
 # Virtual environments
 .venv
 /research/
-/samples/azblue/site/
+/samples/azblue/
+/samples/arxiv.pdf
+/samples/resnet.pdf
 /samples/docaccess/
 /samples/robustness/fetched/
 /samples/heldout/files/
 
-# Local secrets and settings. .worktreeinclude copies them into new worktrees.
+# Local secrets and settings.
 .env
 .env.*
 
 # A worktree's ports, PIDs and logs, from scripts/worktree-setup and scripts/dev
 /.worktree/
+
+# Test caches
+.pytest_cache/

@@ -117,13 +117,13 @@ A **local targeted refresh** rebuilds only the documents your task reads, in you
 cd web && bun run docs:build --stale <slug>...
 ```
 
-Name the documents that your task reads, such as `GOLDEN_SLUGS` in `scripts/ask-golden.ts` for
-`ask:eval` or `DOCS` in `scripts/capture.ts` for captures. The refresh writes only this checkout's
+Name the documents that your task reads, such as `GOLDEN_SLUGS` in `web/scripts/ask-golden.ts` for
+`ask:eval` or `DOCS` in `web/scripts/capture.ts` for captures. The refresh writes only this checkout's
 `web/.reflow` and `web/public`. It changes nothing in main or in other worktrees. Don't rebuild the
 whole corpus because main moved.
 
 The **shared baseline** is the main checkout's documents, which every new worktree seeds. Rebuild
-it only when you are asked to maintain it. Then rebuild it in the main checkout, at a clean main
+it only when you maintain it, and then rebuild it in the main checkout, at a clean main
 that is up to date with origin/main:
 
 ```sh
@@ -173,7 +173,7 @@ walking the imports) and the package and OCR program versions:
 | extraction | the working copy after OCR | its sha256, the extraction code |
 | page reads | the working copy after OCR | its sha256, the pages and whether their words are read, the page-read code |
 
-### A render-only change renders the saved model (#184)
+### A render-only change renders the saved model
 
 With the stage cache on, a conversion also keeps its finished model, so a change that only the
 renderer reads (a stylesheet, a template, `render/html.py`, the page widths) renders it again
@@ -226,7 +226,7 @@ document with an OCR'd page, and these documents showed it too. Each was convert
 conversion has finished. It parsed the pages of `p17`'s tag tree in one process, 14.2 s. It now
 parses them on a pool within the machine's worker budget, joined only for a tree long enough to
 use one, in 7.0 s with the same report, and the warm `docs:build` of the three took 21.2 s and
-25.6 s on a machine shared with other agents.
+25.6 s on a machine busy with other work.
 
 A record says when its build used the stage cache, with the hash of the working copy that keyed
 it, and `docs:check` says so too. Such a build is current like any other: the keys hold the code

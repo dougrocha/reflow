@@ -60,7 +60,7 @@ if str(PAGES_DIR) not in sys.path:   # the page-check modules import each other 
     sys.path.insert(0, str(PAGES_DIR))
 
 from checks import CheckFailed  # noqa: E402
-from corpus import Corpus, DocOutput, source  # noqa: E402
+from corpus import Corpus, DocOutput, absent_reason, source  # noqa: E402
 from specs import PageSpec, load_specs, run_assertion  # noqa: E402
 
 SEED = 306
@@ -298,6 +298,8 @@ class Run:
             cell.seconds = time.monotonic() - start
 
     def _score(self, cell: Cell) -> None:
+        if reason := absent_reason(cell.doc):   # a sample that is not in this clone
+            return cell.end(Outcome.UNSUPPORTED, reason)
         info = self._base(cell.doc)
         if info["error"]:
             return cell.end(Outcome.INVALID, info["error"])

@@ -10,8 +10,8 @@ documents. For ADA Title II, the DOJ rule in 28 CFR Part 35 sets WCAG 2.1 AA as 
 Most published PDFs are untagged, badly tagged, or scanned images. A fix by hand in Acrobat Pro
 takes 15 minutes to several hours per document.
 
-reflow reads PDFs and makes an accessible HTML version of each one that conforms to WCAG 2.1 AA.
-The HTML
+reflow reads PDFs and makes an accessible HTML version of each one. It is built to meet
+WCAG 2.1 AA, and flags what a person must check. The HTML
 is fast to read on any device, also for documents of 1,000 pages or more. Automation does most
 of the work, and people review only the items that the machine is not confident about. A tagged
 PDF/UA file is a later phase.
@@ -584,7 +584,7 @@ reflow is a proof of concept (POC). These defaults hold until a decision changes
    forms, long reports, and financial statements. The answer sets which analyzers to build
    first.
 4. **Review staffing.** Do customers review their own documents, or do we provide specialists,
-   as DocAccess does?
+   as hosted remediation vendors do?
 5. **Legal.** Confirm the position of HTML alternates against remediated PDFs for the target
    customers.
 6. **Target standard.** The target is WCAG 2.1 AA now. Should it also be WCAG 2.2 AA?
