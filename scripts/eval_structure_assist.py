@@ -6,7 +6,7 @@ produced that the assist would be asked about, with what a person reading the pa
 A line is scored correct when the document's treatment agrees: a `heading` is still a heading,
 a `label` or a `value` is no longer one. The rules-only figure converts with the assist off; the
 assisted figure replays the committed cache tests/label_assist/structure-cache.json (model answers: reference
-answers recorded once with Claude (claude-haiku-5-5) during development with the owner's permission,
+answers recorded once with Claude (claude-haiku-5-5) during development,
 plus local models) and calls nothing. `--record` makes REAL calls through --provider (a local Ollama server by default) and rewrites that cache.
 
     .venv/bin/python scripts/eval_structure_assist.py [--record] [--form NAME] [--model ID]

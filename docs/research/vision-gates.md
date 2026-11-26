@@ -1,15 +1,15 @@
-# Checks on the page-vision model's heading and row-header disputes (#222)
+# Checks on the page-vision model's heading and row-header disputes
 
-Measured 2026-11-02 on main at a181fd7 with this change, by `tests/pages/vision_gates.py` over
+Measured 2026-11-02 by `tests/pages/vision_gates.py` over
 the page-check harness's quick conversions (heuristic engine, OCR on). No model ran: each case is
-an answer the #210 investigators recorded, so #213's GPU lease was not needed.
+an answer recorded in the page-vision study, so no GPU was needed.
 
 ## What is counted
 
 - **Wrong cases** (`tests/pages/fixtures/vision-gates.json`): every heading and row-header answer
-  in the #210 report's "Every confidently wrong case" list, from Sol's CSV and Fable's 20. That
+  in the page-vision report's "Every confidently wrong case" list (`vision-page-understanding.md`), from the recorded wrong answers. That
   is 28 paragraphs the model called headings, and the row-header columns of 12 calendar months
-  and audit p62. The legislation SECTION lines are scored by #223: a SECTION line that opens an
+  and audit p62. The legislation SECTION lines are scored by the heading policy for them: a SECTION line that opens an
   amendment sentence holds no title, so calling it a heading is wrong. 27 of the 28 are a block
   of their own in reflow's conversion. On legislation p8, reflow joins `Code, is amended to read
   as follows:` to its SECTION line, so the pass offers no such block.
@@ -18,7 +18,7 @@ an answer the #210 investigators recorded, so #213's GPU lease was not needed.
   headings of the two dental claim forms sit inside table cells, which the pass never offers, so
   they can't be disputed. Every required heading is judged as if the model proposed it,
   whatever role reflow gave it. Audit p30's `Requests for Information`, appeal p2's
-  `CERTIFICATION` and the two legislation section titles of #223 (pp30 and 39) are among them.
+  `CERTIFICATION` and the two legislation section titles (pp30 and 39) are among them.
   For row headers, the specs require only 2 (resnet pp5 and 6), so the rules' own row-header
   columns on the spec pages (22) are counted too.
 
@@ -44,17 +44,17 @@ required headings.
   legislation's SECTION amendment lines (4), the budget's column captions and resolution (4), the
   permit ledger's captions and running labels (7), audit p19's notice, and the run-in
   `Sec. 151.003.` paragraph. Only `no-witness` sees them, and it is off (next point). Two cases
-  have no check at all: `COLOR KEY:` is bold, so it has a witness, and `Sec. 151.003.` is caught
+  have no enabled check: `COLOR KEY:` is bold, so it has a witness, and `Sec. 151.003.` is caught
   only by `no-witness`.
 - **`no-witness` is off, with 4 false rejections.** These are the two legislation section titles
-  that #223 made headings (`Sec. 25A.0041. RULES RELATED TO …`, `Sec. 25A.021. ACTIONS COMMENCED
+  that the SECTION-line policy made headings (`Sec. 25A.0041. RULES RELATED TO …`, `Sec. 25A.021. ACTIONS COMMENCED
   …`) and NACA p2's `1. FUNDAMENTAL AND DERIVED UNITS`, all OCR text set at body size with no
   bold that OCR can see, plus `RECLAMOS DE BLACK LUNG Y FECA` on the Spanish medical claim form.
   On a scan the type is the weak witness, and those are the pages where the model is most
-  needed. Turning it on would reject 26 of 27 wrong answers. That is the owner's call, since it
+  needed. Turning it on would reject 26 of 27 wrong answers. That is a product decision, since it
   costs these 4.
 - **`runs-on` is off, with 44 false rejections,** almost all in provider directories: an address
-  paragraph ends with no stop ("… AZ 85705 (520) 955-1000"), and the next provider's name is a
+  paragraph ends with a phone number and no stop, and the next provider's name is a
   heading. The others are a title after a masthead line (NCHS, NACA) and form sections after a
   label (appeal pp1 and 2, audit p30). It also misses its own two targets (legislation pp4 and
   19), because each is the first block on its page and the sentence it finishes ends the page
@@ -65,10 +65,10 @@ required headings.
 - **`data-column` rejects all 14 wrong columns** (the Sunday column of each of the 12 months and
   audit p62's two numeric columns) and none of the 24 row-header columns. But the pass asks no
   row-header question yet (report issue 11), so there is no dispute for it to filter. It is in
-  the code and tested, ready for that question. Two of Sol's row-header cases can't be scored:
-  permit pp2 and 6 were tables only in Sol's hybrid run, and the heuristic engine's ledger is
+  the code and tested, ready for that question. Two of run A's row-header cases can't be scored:
+  permit pp2 and 6 were tables only in run A's hybrid run, and the heuristic engine's ledger is
   unread crops. Audit p62's column 0 is left out because reflow's table puts the row labels
-  there, where Sol's table had numbers.
+  there, where run A's table had numbers.
 
 ## What the numbers could be measuring instead
 

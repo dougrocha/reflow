@@ -45,7 +45,7 @@ const fakePort = Number(arg("--fake-port", "11999"));
 const out = resolve(arg("--out", `/tmp/reflow-ask-e2e/${new Date().toISOString().replace(/[:.]/g, "-")}`));
 const ownServer = !argv.includes("--no-server");
 if (appPort === 3000 || fakePort === 3000) {
-  console.error("ask-e2e: port 3000 is the owner's dev server; pick another");
+  console.error("ask-e2e: port 3000 is the operator's dev server; pick another");
   process.exit(2);
 }
 mkdirSync(out, { recursive: true });

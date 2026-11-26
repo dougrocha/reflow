@@ -9,7 +9,7 @@ import { normalizeSourceUrl } from "./url";
 //
 // It is a site of the resolver's index like any other, made in code instead of read from a file,
 // so the demo runs the real resolver, framing and CORS rules. Its one origin comes from the
-// owner's environment (REFLOW_DEMO_ORIGIN) and from nothing a request says; with it unset or not
+// operator's environment (REFLOW_DEMO_ORIGIN) and from nothing a request says; with it unset or not
 // an exact origin there is no demo site, and the key `demo` is an unknown site.
 
 export const DEMO_SITE_KEY = "demo";

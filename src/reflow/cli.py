@@ -581,7 +581,7 @@ def convert_many_cmd(
 
     with budget.lease() as lease:   # the shared pool, within the machine's worker budget
         # Its tasks take slots as they run (convert_many, `lease`), so it starts at full size and
-        # a later agent still gets its share. A budget of 1 is serial.
+        # a later run still gets its share. A budget of 1 is serial.
         results = convert_many(docs, jobs=lease.cap(jobs),
                                lease=lease, max_docs=max_docs,
                                on_start=lambda i: say(progress_lines.START, str(docs[i][1]), docs[i][0].name),

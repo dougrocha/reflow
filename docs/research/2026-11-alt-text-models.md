@@ -1,24 +1,23 @@
-# Local models for figure alt text (issues #208 and #192)
+# Local models for figure alt text
 
-Measured 2026-11-01 on the RTX 3090 (24 GB) of the dev machine, with Ollama 0.40.13 and
-`main` at ef550de. Everything ran locally. No route sent anything off the machine, and no
-`claude -p` or API model was called.
+Measured 2026-11-01 on an RTX 3090 (24 GB), with Ollama 0.40.13. Everything ran locally. No
+route sent anything off the machine, and no API model was called.
 
 ## Recommendation
 
 **Keep figure alt text off for the sample builds, and keep `qwen3-vl:8b` as the `--alt-text
-ollama` default.** No route passes #192's gate: every route has a draft graded wrong on 17 to 34
+ollama` default.** No route passes the sample builds' gate: every route has a draft graded wrong on 17 to 34
 of the 85 figures, and the gate asks for no number or name the page lacks on every figure. So the
 sample builds do not get the follow-up pass, and no default changes.
 
 - `qwen3-vl:8b` through Ollama is the best route to draft alt text by hand
-  (`--alt-text ollama`). It has the most drafts graded right (55 of 85) and as few wrong ones as
-  any route (21, against 20 for the in-process model). It takes 2.1 s a figure, half the time of
+  (`--alt-text ollama`). It has the most drafts graded right (55 of 85), with 21 graded wrong
+  against 20 for the in-process model. It takes 2.1 s a figure, half the time of
   the in-process model (4.7 s), with 11.3 GB of video memory instead of 17.5 GB.
 - MiniCPM-V 4.7 35B-A3B matches it on accuracy (54 right, 20 wrong) and is faster (1.3 s a
   figure). It is the only candidate that keeps up with the baseline, but it needs 18.8 GB, so it
-  does not run on a smaller GPU, which was the point of #208.
-- MiniCPM-V 4.6 meets #208's success criteria on paper: 17 wrong, no failures, 2.5 GB, and
+  does not run on a smaller GPU, which was the point of this comparison.
+- MiniCPM-V 4.6 meets this comparison's success criteria on paper: 17 wrong, no failures, 2.5 GB, and
   0.55 s a figure. But only 14 of its 85 drafts were graded right. 54 are true but too generic to
   replace the fallback alt ("The document shows total pension expense and other related financial
   figures."). Use it on a small GPU only if a generic draft is worth a reviewer's time.
@@ -27,14 +26,13 @@ sample builds do not get the follow-up pass, and no default changes.
 
 ## What was measured
 
-The baseline in #208 holds. `--alt-text local` runs `Qwen/Qwen3-VL-8B-Instruct` in-process
+The earlier baseline holds. `--alt-text local` runs `Qwen/Qwen3-VL-8B-Instruct` in-process
 (torch and transformers, bf16), and `--alt-text ollama` runs `qwen3-vl:8b`
 (`enrich.LOCAL_MODEL` and `enrich.ALT_OLLAMA_MODEL`). `gemma4:e4b` is the default only of the
-form questions, but #192 asks for it as a comparison, so it ran too.
+form questions, but it was asked for as a comparison, so it ran too.
 
 **Skipped: `minicpm-v:8b` (MiniCPM-V 2.6).** Its weights are under the MiniCPM Model License,
-which allows free commercial use only after registration. Reflow may become a business, so it was
-not benchmarked.
+which allows free commercial use only after registration, so it was not benchmarked.
 
 **Licence of the candidates.** The upstream model cards of MiniCPM-V 4.6 and 4.7 say Apache-2.0.
 The Ollama tags ship no licence text (`ollama show --license` prints nothing for all three), so
@@ -47,16 +45,16 @@ alt of its own, so the count is what reflow would send to a model:
 
 | Document | Figures drafted | What they are |
 | --- | --- | --- |
-| Carmel budget (`da-timelines-difficult-graphics`), named in #192 | 21 | photos, plaques, pie charts, timelines, small timeline icons |
-| Comprehensive financial audit (`da-financial-audit-comprehensive`), named in #192 | 37 | photos, logo, signatures, maps, bar charts, table snippets |
-| Scanned budget (`da-scanned-budget-handwriting`), named in #192 | 1 | a notary stamp |
+| Carmel budget (`da-timelines-difficult-graphics`), named in the plan | 21 | photos, plaques, pie charts, timelines, small timeline icons |
+| Comprehensive financial audit (`da-financial-audit-comprehensive`), named in the plan | 37 | photos, logo, signatures, maps, bar charts, table snippets |
+| Scanned budget (`da-scanned-budget-handwriting`), named in the plan | 1 | a notary stamp |
 | RFP with diagrams (`da-complex-rfp-diagrams`) | 12 | charts, map, flowcharts, screenshots of tables |
 | NCHS QuickStats (`nchs-bar-chart`) | 2 | a pie chart and a bar chart |
 | Project Firstline slides (`cdc-firstline-slides-es`) | 12 | photo crops, background fragments, a logo |
 | Accident insurance flyer (`az-accident-insurance-flyer`) | 0 | its one figure is the coloured band across the page edge, marked decorative before drafting |
 | Antibiotics tri-fold (`cdc-antibiotics-trifold`) | 0 | its three photos carry tagged alt, so they are never drafted |
 
-The flyer and the tri-fold give nothing to draft, so the photos #208 asks for come from the
+The flyer and the tri-fold give nothing to draft, so the photos the comparison asks for come from the
 Firstline slides.
 
 ### Method
@@ -71,8 +69,7 @@ It wraps the provider that convert makes to time each figure, and changes nothin
 - **Video memory.** nvidia-smi samples `memory.used` every 250 ms, and the figure is the peak
   above the idle reading taken before the load. For `local` it is the same as
   `torch.cuda.max_memory_reserved` (17.1 GB).
-- **GPU.** Before each route nvidia-smi listed only the desktop: voxtype 148 MiB, Discord 25 MiB,
-  Cider 181 MiB and T3 Code 200 to 300 MiB, so about 1.4 GB used at idle. No other benchmark ran.
+- **GPU.** Before each route nvidia-smi listed only desktop apps, about 1.4 GB used at idle. No other benchmark ran.
   The first MiniCPM-V 4.6 run left its model loaded, because the harness looked for the name
   `minicpm-v4.6` while Ollama reported `minicpm-v4.6:latest`. The model stayed loaded through the
   two MiniCPM-V 4.7 runs (2.5 GB, counted in their idle reading). The harness now matches the
@@ -95,7 +92,7 @@ It wraps the provider that convert makes to time each figure, and changes nothin
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `--alt-text local` (Qwen3-VL-8B, bf16) | 4.69, 7.79 s | 13.9 s | 17.5 GB | 50 | 15 | 20 | 42 | 0 |
 | `--alt-text ollama` `qwen3-vl:8b` | 2.09, 3.30 s | 2.7 s | 11.3 GB | **55** | 9 | 21 | 44 | 0 |
-| `gemma4:e4b` (#192's comparison) | 0.74, 1.18 s | 5.6 s | 5.7 GB | 38 | 22 | 25 | 38 | 0 |
+| `gemma4:e4b` (the comparison) | 0.74, 1.18 s | 5.6 s | 5.7 GB | 38 | 22 | 25 | 38 | 0 |
 | `minicpm-v4.6` | **0.55, 0.77 s** | 2.8 s | **2.5 GB** | 14 | 54 | **17** | 37 | 0 |
 | `openbmb/minicpm-v4.7:1b` | 0.74, 1.00 s | 1.8 s | 2.2 GB | 23 | 28 | 34 | 41 | 0 |
 | `openbmb/minicpm-v4.7:35b-a3b` | 1.30, 1.90 s | 15.4 s | 18.8 GB | 54 | 11 | 20 | 38 | 0 |
@@ -104,7 +101,7 @@ It wraps the provider that convert makes to time each figure, and changes nothin
   `docs/alt-text-bench-figures.csv` (no draft text). Every route drafted every figure: no failed
   draft, no figure left `alt-missing`, and every answer was valid JSON for the schema without
   changing `OllamaVision`.
-- MiniCPM-V 4.7 did not reason at length despite #208's worry. With `think: false` its answers
+- MiniCPM-V 4.7 did not reason at length despite the worry that it would. With `think: false` its answers
   are about 145 tokens, like the other models'.
 - Ollama's context was 32,768 tokens for `qwen3-vl:8b`, `gemma4:e4b` and `minicpm-v4.6`, and
   8,192 for the two MiniCPM-V 4.7 tags. These are their defaults. Part of each memory figure is the key-value cache.
@@ -186,9 +183,9 @@ category ("Revenue Tax"), or call Treatment Fees the second-largest source when 
 bigger. `minicpm-v4.7:35b-a3b` is partly right: its values are right, but it merges two labels
 and leaves one out.
 
-## The decision for #192
+## The decision for the sample builds
 
-#192 asked for these steps:
+The plan asked for these steps:
 
 1. **Speed gate.** The time per figure is in the table above. The gate is "no number or name the
    page lacks" on every figure, and no route passes it. The closest, `qwen3-vl:8b`, has 21 wrong
@@ -202,10 +199,9 @@ and leaves one out.
 3. **Sample builds**, and 4. **the follow-up pass.** Not done, because the gate did not pass. The
    builds keep alt text off unless `REFLOW_ALT_TEXT` is set. Nothing changes in
    `web/scripts/build-docs.ts`.
-5. **The owner-gated run.** The Carmel, budget and audit samples were converted with
+5. **The reviewed run.** The Carmel, budget and audit samples were converted with
    `--alt-text ollama` (`qwen3-vl:8b`), the same as `REFLOW_ALT_TEXT=ollama`. Three drafts per
-   document are in `research/alt-text-2026-11/three-alts-per-doc.md` (gitignored) for the owner
-   to judge. No generated output is committed. The drafts in this report are quoted as samples.
+   document were set aside for a person to judge. No generated output is committed. The drafts in this report are quoted as samples.
 
 A pass on the sample builds would put a wrong number or name on about one in four drafted charts,
 tables and photos. Each would be labelled AI-drafted and listed for review, but about half would

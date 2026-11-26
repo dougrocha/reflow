@@ -1,8 +1,8 @@
 # The embeddable viewer
 
 `/embed/<id>` is the viewer that another site opens in a frame when a visitor activates a link to
-a PDF that reflow has converted (#355 D3b). The resolver (`docs/resolver.md`) gives its URL; the
-loader (below, #355 D4) opens it. The same URL, opened directly, is the document's
+a PDF that reflow has converted. The resolver (`docs/resolver.md`) gives its URL; the
+loader (below) opens it. The same URL, opened directly, is the document's
 shareable hosted page.
 
 ```
@@ -78,13 +78,13 @@ cannot be named (`file:`, a sandboxed frame), does nothing, and every link stays
 
 - **What the page's CSP needs.** Three entries, all for reflow's origin: `script-src` for
   `/embed/loader.js`, `connect-src` for the resolver call (`GET /v1/resolve`), and `frame-src` for
-  the viewer. (#355 listed two. The resolver is a `fetch`, so a page with `connect-src` or
+  the viewer. (The first plan listed two. The resolver is a `fetch`, so a page with `connect-src` or
   `default-src` that does not name reflow blocks it, and then every link goes to its PDF.)
   **No `style-src` entry.** The loader never writes a `style` attribute, never adds a `<style>`
   element and never uses eval. It sizes the dialog and the frame through the CSSOM
   (`element.style.setProperty`) and tints the backdrop with a constructable stylesheet
   (`adoptedStyleSheets`), which a CSP does not govern. In a browser without constructable
-  stylesheets the backdrop is the browser's own. The proof for #355 D4 ran a page with
+  stylesheets the backdrop is the browser's own. The proof for the loader ran a page with
   `default-src 'none'; script-src <loader>; connect-src <reflow>; frame-src <reflow>`.
 - **A link is a PDF link** when its URL path ends in `.pdf` (any case, the query and the fragment
   ignored), it has `type="application/pdf"`, or it carries `data-reflow` (any value but `off`; this

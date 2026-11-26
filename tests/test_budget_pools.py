@@ -38,8 +38,8 @@ class Spy:
 
 # ---- reflow convert ---------------------------------------------------------------------------
 
-def test_a_conversions_pool_shrinks_to_its_share_when_another_agent_arrives(tmp_path, monkeypatch):
-    """`convert --jobs 4` alone runs 4 tasks; a second agent starts, the first's tasks end, and
+def test_a_conversions_pool_shrinks_to_its_share_when_another_run_arrives(tmp_path, monkeypatch):
+    """`convert --jobs 4` alone runs 4 tasks; a second run starts, the first's tasks end, and
     the pool is down to half while the newcomer has the other half."""
     monkeypatch.setattr("reflow.run.make_pool", lambda jobs: ThreadPoolExecutor(max_workers=jobs))
     first, second = Tasks(), Tasks()
@@ -247,7 +247,7 @@ def test_the_robustness_harness_runs_its_children_within_the_leases_share(tmp_pa
         thread = threading.Thread(target=lambda: out.append(
             run._convert_all([(str(i), tmp_path, tmp_path, None) for i in range(8)])))   # noqa: SLF001
         thread.start()
-        until(lambda: tasks.running == 2)   # two agents: half of four slots, not the six threads
+        until(lambda: tasks.running == 2)   # two runs: half of four slots, not the six threads
         assert lease.held == 2 and other.held == 0
         tasks.release.set()
         thread.join(10)

@@ -87,6 +87,9 @@
 <section class="section" id="usage"><span class="section-number">07 / TRY THE PROJECT</span><h2>From a local PDF to a browser.</h2><p class="intro">Run Python commands from the repository root. Start with a small text-based sample, then compare the transcript against its original pages.</p><div class="commands"><article class="card"><h3>Inspect and convert</h3><pre># Install the Python environment
 uv sync
 
+# Download samples/resnet.pdf from arxiv.org (once; it is not committed)
+uv run python scripts/fetch_samples.py
+
 # Inspect metadata and page types
 uv run reflow inspect samples/resnet.pdf
 

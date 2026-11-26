@@ -37,6 +37,7 @@ uv sync --extra anthropic  # optional Anthropic API provider for the AI assist (
 ## Convert a PDF
 
 ```sh
+uv run python scripts/fetch_samples.py    # once: downloads samples/resnet.pdf and samples/arxiv.pdf from arxiv.org
 uv run reflow convert samples/resnet.pdf -o out
 ```
 
@@ -191,7 +192,7 @@ to `web/public/docs/` and each PDF to `web/public/pdfs/`, where the web app read
 ```sh
 cd web
 bun install
-bun run docs:build resnet fw9   # convert some samples; no slugs converts all of them
+bun run docs:build resnet fw9   # convert some samples; no slugs converts every sample whose PDF is present
 bun run dev                     # development server
 ```
 
@@ -238,6 +239,9 @@ The default run holds the fast unit tests and leaves out the page-check suite:
 ```sh
 uv run pytest -q
 ```
+
+Tests of the optional docling engine and the local models are skipped unless you install
+them with `uv sync --extra docling`.
 
 ### Run the page checks
 
@@ -302,7 +306,7 @@ settings are in `pyproject.toml`. Mypy is advisory until the existing code passe
 
 - [SPEC.md](SPEC.md): the product and accessibility specification, and the conversion passes
 - [TODO.md](TODO.md): the open work
-- [AGENTS.md](AGENTS.md): the rules for contributors and coding agents
+- [CONTRIBUTING.md](CONTRIBUTING.md): the rules for contributors
 - [docs/ask.md](docs/ask.md): "Ask a question" in the web app
 - [docs/assist.md](docs/assist.md): the opt-in AI assist and what it sends
 - [docs/builds.md](docs/builds.md): the conversion jobs in the web app

@@ -57,6 +57,16 @@ def source(slug: str) -> Path:
     return checkout.sample(REPO, DOCUMENTS[slug])
 
 
+def absent_reason(slug: str) -> str | None:
+    """Why the document cannot be read here, or None when its PDF is present. The gitignored
+    samples are not in a fresh clone, and resnet and arxiv come from scripts/fetch_samples.py."""
+    path = source(slug)
+    if path.exists():
+        return None
+    hint = "; run scripts/fetch_samples.py" if path.name in ("resnet.pdf", "arxiv.pdf") else ""
+    return f"{path} is not here{hint}"
+
+
 # Entries are keyed by the code's hash, so branches with different code can share the cache.
 CACHE_ROOT = _shared_root() / "reflow-page-checks"
 QUICK_CACHE_ROOT = _shared_root() / "reflow-page-checks-quick"
@@ -115,7 +125,7 @@ DOCUMENTS = {
     "arxiv": "samples/arxiv.pdf",
     # Not on the site (web/src/docs.ts): kept as page checks only.
     "bluejourney-directory": "samples/azblue/ma-provider-directory-bluejourney-sp.pdf",
-    # samples/docaccess (gitignored): the DocAccess comparison, docs/research/docaccess-comparison.md.
+    # samples/docaccess (gitignored):
     "docaccess-chem-math": "samples/docaccess/01-chem-math.pdf",
     "docaccess-permit": "samples/docaccess/02-building-permit-applications.pdf",
     "docaccess-assessment-appeal": "samples/docaccess/03-assessment-appeal-application.pdf",
@@ -328,6 +338,11 @@ class Corpus:
 
     def doc(self, slug: str) -> DocOutput:
         if slug not in self._docs:
+            if reason := absent_reason(slug):   # `prepare` left it out: its tests skip
+                if "PYTEST_CURRENT_TEST" in os.environ:
+                    import pytest
+                    pytest.skip(reason)
+                raise FileNotFoundError(reason)
             for _ in range(3):   # an entry evicted between its conversion and its pin: again
                 if slug in self._errors or slug in self._unpublished or self._pin(slug):
                     break
@@ -442,7 +457,7 @@ class Corpus:
         key is still missing once it holds it: two runs never convert one key at once. A run
         that finds a key being converted elsewhere converts its other documents first, then
         waits and reads the result."""
-        slugs = list(dict.fromkeys(slugs))
+        slugs = [s for s in dict.fromkeys(slugs) if absent_reason(s) is None]
         if self.quick and pages:
             for slug in slugs:
                 if slug in pages and slug not in self._pages:
@@ -487,7 +502,7 @@ class Corpus:
                 src_dir = cachedir.temp_path(self._path(slug), "src")
                 src_dir.mkdir()
                 sources[slug] = self._write_excerpt(slug, excerpt, src_dir / sources[slug].name)
-        # Within the machine's worker budget, shared with every other agent converting now.
+        # Within the machine's worker budget, shared with every other conversion running now.
         with budget.lease() as lease:
             results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
                                    jobs=jobs or min(4, budget.cpu_slots()),

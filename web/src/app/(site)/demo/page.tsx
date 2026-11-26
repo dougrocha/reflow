@@ -26,7 +26,7 @@ async function TryIt() {
   if (origin === null) {
     return (
       <p>
-        The customer page is not running. Start this checkout&rsquo;s servers with{" "}
+        The customer page is not running. Start the demo servers with{" "}
         <code className="rounded-md bg-muted px-1.5 py-0.5 type-mono">scripts/dev start</code>; it
         tells this server the page&rsquo;s origin.
       </p>
@@ -57,7 +57,7 @@ export default function DemoPage() {
         <section aria-labelledby="snippet" className="flex flex-col gap-4">
           <h2 id="snippet">The snippet</h2>
           <p>
-            A customer adds this to a page, with the origin where reflow runs and the key the owner
+            A customer adds this to a page, with the origin where reflow runs and the key the operator
             registered for the site (<code className="type-mono">docs/resolver.md</code>):
           </p>
           <Snippet>{SNIPPET}</Snippet>

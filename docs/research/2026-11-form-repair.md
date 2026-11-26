@@ -1,7 +1,6 @@
-# Form repair: region reads against whole-page reads (#253)
+# Form repair: region reads against whole-page reads
 
-Measured on 2026-11-04 with `scripts/eval_form_repair.py` at commit 07626ee2 (main with #266,
-#269 and #271). Model `qwen3-vl:8b` through the local Ollama server, temperature 0, seed 0,
+Measured on 2026-11-04 with `scripts/eval_form_repair.py`. Model `qwen3-vl:8b` through the local Ollama server, temperature 0, seed 0,
 `num_ctx` 8192. The model was the only one on the GPU during the run. Each condition ran once,
 so these are one sample per page, not rates.
 

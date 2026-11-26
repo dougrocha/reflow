@@ -1,5 +1,5 @@
 // The form of a source URL the index is keyed by. A link on a customer's page and the entry the
-// owner wrote name the same PDF when this gives the same string for both. It never makes two
+// operator wrote name the same PDF when this gives the same string for both. It never makes two
 // different resources equal: it keeps the path and the query exactly as written (a `/download?id=3`
 // link is a different document from `?id=4`), and a link it cannot read is not a link at all.
 

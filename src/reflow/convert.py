@@ -362,7 +362,7 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
     The pool has up to `jobs` worker processes (spawn); every running document submits its page
     chunks and page images to it, so the process count stays at about `jobs` however many
     documents run. With a `lease` (reflow.budget), a task holds one of its slots while it runs, so
-    the pool's concurrency follows the lease's fair share as other agents come and go. Each document runs `convert` in a thread of this process (the serial steps
+    the pool's concurrency follows the lease's fair share as other runs come and go. Each document runs `convert` in a thread of this process (the serial steps
     are plain Python and share the GIL; the pool is what scales); pdfium in this process is
     guarded by PDFIUM_LOCK. `options` are the keyword options of `convert`. One document
     failing never stops the others: it comes back as a DocResult with `error`. Results are in

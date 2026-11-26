@@ -2,7 +2,6 @@
 //
 //   bun run capture [--base URL] [--label NAME] [--allow-stale] [slug ...]
 //   bun run capture compare BEFORE AFTER [--port N]
-//   bun run capture reference
 //
 // capture: opens /view/<slug> of every document in DOCS on a running server (default
 // http://localhost:$REFLOW_PORT, else :3417; --port picks another) and saves the transcript view at 1440x900 and at 390x844 (DPR 2), then
@@ -13,10 +12,7 @@
 // compare: puts two captures side by side (before | after) in .captures/compare/<before>-vs-<after>/.
 // BEFORE and AFTER are labels of earlier captures or git refs. A ref with no capture yet is
 // captured first, from a temporary worktree at that commit that runs its own dev server on --port
-// (default 3417). "docaccess" names DocAccess's view of the same documents (see reference).
-//
-// reference: copies DocAccess's view of the documents, taken from the local research folders,
-// into .captures/docaccess/. DocAccess has no standalone HTML, and only some 390 px views exist.
+// (default 3417).
 //
 // Every capture reads the converted output in public/docs, which the commits share. A change to
 // the Python renderer (its stylesheet included) shows only after `bun run docs:build --stale` of the
@@ -28,7 +24,7 @@
 // Requires a Chromium binary: $CHROME_PATH, else /usr/bin/chromium, else Playwright's own.
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Page } from "playwright";
@@ -42,25 +38,15 @@ import { waitFor } from "./lib/net";
 type Doc = {
   slug: string;
   covers: string;
-  // DocAccess's transcript view, by width, relative to the main checkout.
-  docaccess: Partial<Record<Width, string>>;
 };
 
-const AZ = "research/azblue-docaccess-2026-10-29";
-const DA = "research/compare-2026-11/raw";
-
 const DOCS: Doc[] = [
-  { slug: "az-accident-insurance-flyer", covers: "flyer: figures, footnote markers",
-    docaccess: { 1440: `${AZ}/az-accident-insurance-flyer/04-docaccess-transcript.png` } },
-  { slug: "da-complex-rfp-diagrams", covers: "headings, lists",
-    docaccess: { 1440: `${DA}/da-06-complex-rfp-transcript.png` } },
-  { slug: "da-assessment-appeal-application", covers: "form, fieldsets",
-    docaccess: { 1440: `${DA}/da-03-assessment-appeal-transcript.png`, 390: `${DA}/da-03-mobile-390.png` } },
-  { slug: "da-financial-audit-comprehensive", covers: "tables, long Contents",
-    docaccess: { 1440: `${DA}/da-07-financial-audit-transcript.png` } },
+  { slug: "az-accident-insurance-flyer", covers: "flyer: figures, footnote markers" },
+  { slug: "da-complex-rfp-diagrams", covers: "headings, lists" },
+  { slug: "da-assessment-appeal-application", covers: "form, fieldsets" },
+  { slug: "da-financial-audit-comprehensive", covers: "tables, long Contents" },
   // Page 1 was read by OCR: it has the OCR note and words OCR is unsure of.
-  { slug: "az-claim-form-instruction-booklet", covers: "scanned page with OCR marks",
-    docaccess: { 1440: `${AZ}/az-claim-form-instruction-booklet/04-docaccess-transcript.png` } },
+  { slug: "az-claim-form-instruction-booklet", covers: "scanned page with OCR marks" },
 ];
 
 type Width = 1440 | 390;
@@ -86,7 +72,7 @@ function git(args: string[], cwd = process.cwd()): string {
   return r.stdout.trim();
 }
 
-/** The main checkout: every worktree shares its captures and the local research folders. */
+/** The main checkout: every worktree shares its captures. */
 const MAIN = mainCheckout(resolve(import.meta.dir, "../.."));
 const ROOT = process.env.REFLOW_CAPTURES ?? join(MAIN, "web", ".captures");
 const WEB = resolve(import.meta.dir, "..");
@@ -96,7 +82,7 @@ function shotName(slug: string, view: (typeof VIEWS)[number], width: Width): str
 }
 
 /** Wait until the page's fonts and the images in view have loaded, so a shot is not half drawn.
- *  An image that is not drawn (in a `hidden` figure, #169) never loads lazily, so it is skipped. */
+ *  An image that is not drawn (in a `hidden` figure) never loads lazily, so it is skipped. */
 async function settle(page: Page) {
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -190,24 +176,6 @@ function checkoutLabel(): string {
   return git(["status", "--porcelain"], WEB) ? `${sha}-dirty` : sha;
 }
 
-/** DocAccess's view of the set, copied once from the local research folders. */
-function reference(): string {
-  const out = join(ROOT, "docaccess");
-  mkdirSync(out, { recursive: true });
-  let copied = 0;
-  for (const doc of DOCS) {
-    for (const [width, rel] of Object.entries(doc.docaccess)) {
-      const src = join(MAIN, rel);
-      if (!existsSync(src)) { console.error(`  missing: ${src}`); continue; }
-      copyFileSync(src, join(out, shotName(doc.slug, "view", Number(width) as Width)));
-      copied += 1;
-    }
-  }
-  if (!copied) fail(`none of DocAccess's screenshots are in ${join(MAIN, "research")}`);
-  console.log(`copied ${copied} DocAccess views: ${out}`);
-  return out;
-}
-
 /**
  * Capture a commit from a temporary worktree: its own dependencies, the converted output of the
  * main checkout, and its own dev server, which is stopped and removed afterwards.
@@ -249,7 +217,6 @@ async function stopGroup(pgid: number) {
 
 /** The capture folder for a label or a git ref, capturing the commit when it has none yet. */
 async function resolveCapture(name: string, port: number): Promise<{ label: string; dir: string }> {
-  if (name === "docaccess") return { label: name, dir: existsSync(join(ROOT, name)) ? join(ROOT, name) : reference() };
   if (existsSync(join(ROOT, name, "capture.json"))) return { label: name, dir: join(ROOT, name) };
   let sha: string;
   try {
@@ -352,9 +319,7 @@ async function main() {
   const { flags, rest } = parse(process.argv.slice(2));
   const port = Number(flags.port ?? DEFAULT_PORT);
   if (!Number.isInteger(port) || port <= 0) fail(`bad --port ${flags.port}`, 64);
-  if (rest[0] === "reference") {
-    reference();
-  } else if (rest[0] === "compare") {
+  if (rest[0] === "compare") {
     if (rest.length !== 3) fail("usage: bun run capture compare BEFORE AFTER [--port N]", 64);
     const before = await resolveCapture(rest[1], port);
     const after = await resolveCapture(rest[2], port);

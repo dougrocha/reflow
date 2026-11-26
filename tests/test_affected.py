@@ -1,6 +1,6 @@
-"""scripts/affected and the table in AGENTS.md that it generates.
+"""scripts/affected and the table in CONTRIBUTING.md that it generates.
 
-The script is the source of truth for which check a change needs. These tests keep AGENTS.md equal
+The script is the source of truth for which check a change needs. These tests keep CONTRIBUTING.md equal
 to its table, give every tracked file a rule, and keep its rules pointing at real files, specs and
 check kinds.
 """
@@ -33,12 +33,12 @@ def tracked() -> list[str]:
                           text=True).stdout.splitlines()
 
 
-def test_agents_md_holds_the_generated_table():
-    text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+def test_contributing_md_holds_the_generated_table():
+    text = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     begin = text.index(affected.TABLE_BEGIN) + len(affected.TABLE_BEGIN)
     end = text.index(affected.TABLE_END)
     assert text[begin:end].strip() == affected.table(), \
-        "AGENTS.md is out of date: run scripts/affected --write-table"
+        "CONTRIBUTING.md is out of date: run scripts/affected --write-table"
 
 
 def test_every_tracked_file_has_a_rule():
@@ -66,7 +66,7 @@ def test_named_files_kinds_and_checks_exist():
             assert (ROOT / f"tests/pages/{word}.py").is_file(), word
 
 
-def test_the_coverage_record_is_read_from_the_skill():
+def test_the_coverage_record_is_read_from_the_readme():
     files = affected.coverage_files()
     assert "src/reflow/convert.py" in files and "src/reflow/render/pages.py" in files
     for f in files:
@@ -122,6 +122,10 @@ def test_a_change_outside_the_check_functions_reaches_every_check():
 
 
 def test_a_commit_reads_the_specs_and_samples_at_that_commit():
+    known = subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", "99f25c9^{commit}"],
+                           capture_output=True)
+    if known.returncode:
+        pytest.skip("commit 99f25c9 is not in this repository's history")
     ch = affected.Change("99f25c9^1", "99f25c9")
     assert {s.id for s in affected.load_specs(ch)} >= {"fw9-1", "arxiv-1"}
     docs = affected.sample_docs(ch)

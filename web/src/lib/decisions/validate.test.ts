@@ -58,7 +58,7 @@ describe("parseRequest", () => {
 
   test("anything else is a 400: unknown choices and keys, a name, wrong types, missing fields", () => {
     const bad: Record<string, unknown>[] = [
-      {}, { choice: "nope" }, { choice: 5 }, { ...accept, by: "Doug" }, { ...accept, name: "Doug" }, { ...accept, extra: 1 },
+      {}, { choice: "nope" }, { choice: 5 }, { ...accept, by: "Sam" }, { ...accept, name: "Sam" }, { ...accept, extra: 1 },
       { ...accept, rev: 5 }, { ...accept, rev: "" }, { ...accept, suggestion: undefined }, { ...accept, item: "" }, { ...accept, supersedes: 5 },
       { ...accept, choice: "keep", now: "x" }, { ...accept, choice: "other" }, { ...accept, choice: "other", now: 5 },
       { rev: REV, item: ITEM, choice: "alt" }, { rev: REV, item: ITEM, choice: "alt", alt: { text: "x" } }, { rev: REV, item: ITEM, choice: "alt", alt: { text: 1, decorative: true } },

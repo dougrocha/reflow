@@ -17,8 +17,6 @@ _spec.loader.exec_module(sel)
     ("https://www.irs.gov/pub/irs-pdf/fw9.pdf", "http://irs.gov/pub/irs-pdf/FW9.pdf?x=1#top"),
     ("https://arxiv.org/pdf/1706.03762", "https://arxiv.org/pdf/1706.03762v7.pdf"),
     ("https://arxiv.org/abs/1706.03762v2", "https://export.arxiv.org/pdf/1706.03762"),
-    ("https://edge.sitecorecloud.io/bluecross-6f8ea2ea/media/project/bcbs-az/x/a%20b.pdf",
-     "https://edge.sitecorecloud.io/bluecross-b59c6e25/media/project/bcbs-az/x/a b.pdf"),
 ])
 def test_one_document_has_one_url_key(a, b):
     assert sel.url_key(a) == sel.url_key(b)
@@ -60,13 +58,13 @@ def test_a_stem_only_drops_a_form_in_a_forms_stratum():
 
 def test_the_shuffle_is_fixed_by_the_seed_and_the_stratum():
     urls = [f"https://x.gov/{n}.pdf" for n in range(50)]
-    assert sel.shuffled("azblue", urls) == sel.shuffled("azblue", urls)
-    assert sel.shuffled("azblue", urls) != sel.shuffled("papers", urls)
-    assert sel.shuffled("azblue", urls) != urls
-    assert sorted(sel.shuffled("azblue", urls)) == sorted(urls)
+    assert sel.shuffled("papers", urls) == sel.shuffled("papers", urls)
+    assert sel.shuffled("papers", urls) != sel.shuffled("other", urls)
+    assert sel.shuffled("papers", urls) != urls
+    assert sorted(sel.shuffled("papers", urls)) == sorted(urls)
     # Pinned: a change to SEED or to how the list is shuffled changes the choice.
     assert sel.SEED == "reflow-heldout-2026-11-21"
-    assert "".join(sel.shuffled("azblue", list("abcdefgh"))) == "ehgabfdc"
+    assert "".join(sel.shuffled("papers", list("abcdefgh"))) == "gbeahcfd"
 
 
 def pdf(n=1, tag=b""):

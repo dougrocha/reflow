@@ -1,20 +1,20 @@
 """A budget of worker processes for the whole machine, shared by every conversion that runs on it
 at once: the CLI (and so build-docs, which runs `reflow convert-many`) and the page-check harness,
-in any worktree. Without it, each agent sizes its pool by the CPU count, so N agents start N times
+in any worktree. Without it, each run sizes its pool by the CPU count, so N runs start N times
 the machine.
 
 The budget is `size()` slots, each a file `slot-<i>` under `root()`, held by an exclusive flock.
 A worker process needs a slot; the process that asks (the CLI, a pytest process) is not counted.
 A lock goes away with its process, so a run that is killed frees its slots. Each `lease` is a
 member while it is open (a locked file under `members/`), and takes at most its fair share,
-the size divided by the live members, rounded up: a lone agent may use every slot, and two get
-half each. Taking a slot never waits; a lease that gets none runs serially, so no agent waits for
-another's whole run, and the machine runs at most `size()` plus one worker per agent.
+the size divided by the live members, rounded up: a lone run may use every slot, and two get
+half each. Taking a slot never waits; a lease that gets none runs serially, so no run waits for
+another's whole run, and the machine runs at most `size()` plus one worker per run.
 
 A pool does not hold its slots for the whole run. `Lease.meter` wraps an executor so that a task
 holds a slot only while it runs: the tasks queue in the wrapper and start as the lease's share
-allows. A lone agent still uses every slot while it has tasks to run, but it gives them back
-between tasks and stages, and when a second agent arrives its running tasks end, the share falls
+allows. A lone run still uses every slot while it has tasks to run, but it gives them back
+between tasks and stages, and when a second run arrives its running tasks end, the share falls
 to half, and the newcomer gets the other half. (A pool that took its slots up front and held them
 to the end left a late arrival with none, so it ran serially.) The floor stays: a pool with no task
 running and no free slot starts one task without a slot. Every pool of worker processes is metered
@@ -88,7 +88,7 @@ def _try_flock(path: Path, *, create: bool = True) -> int | None:
 
 
 class Lease:
-    """One agent's slots, from `lease()` until it closes. Used from one thread."""
+    """One run's slots, from `lease()` until it closes. Used from one thread."""
 
     def __init__(self, folder: Path | None, slots: int) -> None:
         self._folder, self._size = folder, slots
@@ -148,7 +148,7 @@ class Lease:
         got = 0
         if want <= 0:
             return 0
-        for i in random.sample(range(self._size), self._size):   # spread the agents' probes
+        for i in random.sample(range(self._size), self._size):   # spread the runs' probes
             if got == want:
                 break
             if (fd := _try_flock(self._folder / f"slot-{i}")) is not None:
@@ -195,13 +195,13 @@ class Metered(Executor):
 
     `submit` queues the task and returns a future at once; a dispatcher thread starts queued tasks
     on `inner` as the lease gives slots (`Lease.take`, within its fair share), and a task gives its
-    slot back when it ends. So the slots follow the work: an agent that has nothing to run holds
+    slot back when it ends. So the slots follow the work: a run that has nothing to run holds
     none, and one that holds more than its share gets down to it as its tasks end. When no task is
-    running and none can get a slot, one runs without a slot (the floor: no agent
+    running and none can get a slot, one runs without a slot (the floor: no run
     waits for another's whole run). `shutdown` stops the dispatcher after the queue has run (or
     cancels it) and shuts `inner` down. The lease is used only under `_lock`."""
 
-    POLL = 0.1   # s between looks for a slot when none was given back (another agent may have left)
+    POLL = 0.1   # s between looks for a slot when none was given back (another run may have left)
 
     def __init__(self, inner: Executor, lease: Lease) -> None:
         self._inner, self._lease = inner, lease

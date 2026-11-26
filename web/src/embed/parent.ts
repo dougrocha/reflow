@@ -1,6 +1,6 @@
 import { envelope, exactOrigin, INSTANCE_ID, parseMessage } from "./protocol";
 
-// The parent's side of the embed protocol (./protocol): what the loader (#355 D4) runs on a
+// The parent's side of the embed protocol (./protocol): what the loader runs on a
 // customer's page around the <iframe> that holds reflow's viewer. Dependency-free, like the loader.
 //
 // A message is taken only when all of these hold:

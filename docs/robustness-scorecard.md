@@ -1,7 +1,7 @@
 # Robustness scorecard
 
-reflow does well on PDFs that are well made inside. This page measures how it does on the rest
-(tracker #303). The robustness harness in `tests/robustness/` damages good PDFs on purpose, the
+reflow does well on PDFs that are well made inside. This page measures how it does on the rest.
+The robustness harness in `tests/robustness/` damages good PDFs on purpose, the
 way badly made PDFs are damaged inside, converts each damaged copy whole, and scores what reflow
 publishes against the conversion of the clean file. It changes no converter behaviour.
 
@@ -42,7 +42,7 @@ expectation:
 - `flagged(code)`: a review fact with that code covers the damaged region, and the clean
   conversion did not raise it there. An unrelated warning never counts.
 - `repaired(code)`: both. A kind whose expectation is `flagged` names `repaired` as its target,
-  for the fixes of #303 to reach.
+  for later fixes to reach.
 
 The outcomes:
 
@@ -64,15 +64,15 @@ enforced. Every other miss is a scorecard entry, so the suite lands while most c
 invalid mutation always fails pytest, because it is a bug in the harness. When a fix makes a cell
 true, add its base to the kind's `enforced` set. The first enforced cells are the ones reflow
 already survives: one glyph per `Tj`, rotation, an offset CropBox, and the dropped-ligature flag. The
-text witness of #308 added `tounicode-shifted` on every base. The words-missing check of #310
+text witness added `tounicode-shifted` on every base. The words-missing check
 added `text-in-annotation` on every base but fw9 (the scan has no text to move).
 
-#311 enforced every cell that passed two full runs (on 2026-11-12, at 600c4687 and again with
-the change): `tounicode-missing`, `outlines`, `rasterized`, `shuffled-objects`, `tags-deleted`,
+The first baseline enforced every cell that passed two full runs (on 2026-11-12, before and
+after the change): `tounicode-missing`, `outlines`, `rasterized`, `shuffled-objects`, `tags-deleted`,
 `tags-wrong` and `all-artifact` on every base they apply to. A cell the kind can damage that is
 not enforced must say why: the kind's `unenforced` holds the reason, the scorecard prints it
 under "Cells that are not enforced, and why", and the session fails on a cell that has neither.
-#342 enforced the last three, each with a converter change: `tounicode-pua` on every base,
+A later change enforced the last three, each with a converter change: `tounicode-pua` on every base,
 `broken-ligature` on scan and `text-in-annotation` on fw9 (the notes below say how). Every kind
 is now enforced on every base it can damage. A clean control must be preserved: a false alarm
 on one fails pytest, here and in the defect injection.
@@ -85,13 +85,13 @@ on one fails pytest, here and in the defect injection.
 | tagged | synthetic: two tagged Courier pages with a table and an outline (`make_tagged_pdf`) |
 | scan | synthetic: a page image under an invisible OCR text layer (`make_scan_pdf`) |
 | fw9 | `samples/fw9.pdf`: a tagged IRS form, 6 pages, links and fields |
-| arxiv-p1-2 | `samples/arxiv.pdf` pages 1 and 2: an untagged pdfTeX paper |
+| arxiv-p1-2 | `samples/arxiv.pdf` (fetched by `scripts/fetch_samples.py`, not committed) pages 1 and 2: an untagged pdfTeX paper |
 | i9 | `samples/corpus/uscis-i9.pdf`: a tagged form, 4 pages, Type0 fonts |
 
 ## Notes on the kinds
 
-- `tounicode-shifted` expects `font-map`, the fact the font repair of #309 leaves
-  (`reflow.ingest.font_map`): the text witness of #308 reads the page, its words vote on what each
+- `tounicode-shifted` expects `font-map`, the fact the font repair leaves
+  (`reflow.ingest.font_map`): the text witness reads the page, its words vote on what each
   code of the shifted font is, and the decided codes are written into the font's /ToUnicode, so the
   page reads the decoded text everywhere. The pages it changed are judged again, and once the text
   agrees with OCR they lose `text-disputed`, so that fact is no longer the kind's expect; it stays
@@ -123,7 +123,7 @@ on one fails pytest, here and in the defect injection.
   no such run.
 - `text-in-annotation` is the partial loss: page 1's largest upright text object is drawn by a
   stamp annotation's appearance instead of the page, so the page looks the same and no text
-  reader sees those words. It expects `words-missing`, which `text_trust.flag_missing` (#310)
+  reader sees those words. It expects `words-missing`, which `text_trust.flag_missing`
   raises over words OCR reads in ink the text layer does not draw. The scan base has no visible
   text object to move. On fw9 the object moved is the title "Form W-9": OCR reads the large
   "W-9" as one token of two characters, which the word rule (three letters or digits) would not
@@ -157,10 +157,10 @@ converted Document records, not from the manifest.
 - The section names the families of `FAMILIES` (`tests/robustness/real.py`) that no row comes
   from, and claims nothing about them.
 
-The manifest holds 18 rows from 12 families (#329). Two have a hand transcript and are scored,
+The manifest holds 18 rows from 12 families. Two have a hand transcript and are scored,
 both veraPDF test files; the other 16 are inventory. 16 rows name a twin kind; the other two
 have a quirk no kind makes (an OCR layer that misreads words, and a font that is not embedded).
-#311 added no rows: every file in `samples/robustness/` and every file the fetch script takes
+The first baseline added no rows: every file in `samples/robustness/` and every file the fetch script takes
 already has one.
 
 ## Latest scorecard
@@ -291,7 +291,7 @@ No file here comes from pdfTeX, Skia, cairo, Quartz, Acrobat Distiller, Microsof
 
 ## Defect injection
 
-The damage kinds break the input. Defect injection (#306) breaks the output: it starts from a
+The damage kinds break the input. Defect injection breaks the output: it starts from a
 correct conversion, injects one known defect, and measures which page checks and which review
 items catch it. Equalify Iris calibrates its verifier the same way. The defects are the `DEFECTS`
 registry in `tests/robustness/defects.py`, the only list; the runner is
@@ -344,8 +344,8 @@ converter's own evidence. A defect made after that leaves no fact behind, so the
 see what `review.queue` derives again from the finished model. The one review catch, a swap on the
 trifold, is an `order-disagreement` the page already carried.
 
-The specs of the five documents' tested pages then gained assertions aimed at these defects
-(#330): a `contains_in_order` of each paragraph's, item's and heading's opening words, a
+The specs of the five documents' tested pages then gained assertions aimed at these defects:
+a `contains_in_order` of each paragraph's, item's and heading's opening words, a
 `contains_in_order` of every number with a word either side, a `heading` for each section
 heading, and a `table` that names each table's row count and the longest cell of each row. Each
 holds on the control, and the page checks now catch every cell. Over ten other seeds (1000 to
@@ -353,12 +353,12 @@ holds on the control, and the page checks now catch every cell. Over ten other s
 
 ### The first baseline, next to Iris
 
-The scorecard below is the first baseline of these catch rates (#311). Its conversions are this
+The scorecard below is the first baseline of these catch rates. Its conversions are this
 checkout's: the footer says where each came from, and a page-check cache entry is keyed by the
 converter source, the tool versions and the PDF. The same five documents' published copies were
 checked too: `bun run docs:check fw9 resnet uscis-i9 irs-w4-2026 cdc-antibiotics-trifold` said
 all five were stale (seeded from an older main), and after `docs:build --stale --stage-cache` of
-those five it said all five were current at 600c4687.
+those five it said all five were current.
 
 Equalify Iris published one calibration of its fidelity verifier, a vision model that compares a
 page's HTML with the page image: [docs/verifier-calibration.md, "First measurement"](https://github.com/EqualifyEverything/equalify-iris/blob/eb7fff76b796f48985b69c74f454b161cffa0da2/docs/verifier-calibration.md#L63-L73)
@@ -379,7 +379,7 @@ Iris states "100% each" for its dropped row and changed number, without their ow
 clean control is scored by its spec assertions only, so the review queue has no false-positive
 rate here (the clean trifold already carries an `order-disagreement`). The rows don't measure
 the same thing. Iris judges any page with one general check. reflow's page
-checks are assertions written for these pages, aimed at these defects (#330), so they catch only
+checks are assertions written for these pages, aimed at these defects, so they catch only
 on a page that has a spec. The review queue is reflow's check for any document, and it is the
 closer match to Iris's verifier: it catches 1 of 23, a swap whose `order-disagreement` the page
 already carried.

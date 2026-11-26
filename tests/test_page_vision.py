@@ -441,7 +441,7 @@ def test_review_lists_proposals_and_refuses_an_unknown_id(tmp_path):
     assert not (on / PROPOSAL_DECISIONS_JSON).exists()
 
 
-# -- review round 1: the reply text itself, and blocks apply can't reach --------------------------
+# -- the reply text itself, and blocks apply can't reach --------------------------
 
 
 @pytest.mark.parametrize("content", [

@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pdfplumber
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pdfplumber.table import TableFinder, edges_to_intersections, intersections_to_cells
@@ -18,6 +19,7 @@ from reflow.extract.tables.ruled import (
     _header_block,
     _join_block_rows,
 )
+from testkit import needs, sample
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
@@ -85,16 +87,16 @@ def test_a_page_of_a_real_document_has_the_same_tables():
             assert [t.bbox for t in ours.tables] == [t.bbox for t in theirs.tables]
 
 
-def test_the_text_of_a_table_is_what_table_extract_gives():
+@pytest.mark.parametrize("name", ["fw9", pytest.param("resnet", marks=needs(sample("resnet.pdf")))])
+def test_the_text_of_a_table_is_what_table_extract_gives(name):
     # With words split at WORD_GAP font sizes: resnet's pdfTeX cells space their words by
     # kerning, which pdfplumber's default 3 pt misses ("outputsize").
     seen = 0
-    for name in ("fw9", "resnet"):
-        with pdfplumber.open(SAMPLES / f"{name}.pdf") as pdf:
-            for page in pdf.pages[:6]:
-                for table in RuledFinder(page).tables:
-                    assert _extract(page, table) == table.extract(x_tolerance_ratio=WORD_GAP)
-                    seen += 1
+    with pdfplumber.open(sample(f"{name}.pdf")) as pdf:
+        for page in pdf.pages[:6]:
+            for table in RuledFinder(page).tables:
+                assert _extract(page, table) == table.extract(x_tolerance_ratio=WORD_GAP)
+                seen += 1
     assert seen
 
 

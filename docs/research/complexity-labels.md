@@ -1,17 +1,17 @@
-# Labelled page set for complexity routing (issue #220)
+# Labelled page set for complexity routing
 
-The page-vision pass (#219) flags a page as one or more of four kinds of complexity, and the
-rules have signals of their own. Neither has been scored against labels: #210's figures are
+The page-vision pass flags a page as one or more of four kinds of complexity, and the
+rules have signals of their own. Neither has been scored against labels: the page-vision study's figures (`vision-page-understanding.md`) are
 observations on a few known pages. This set gives each class a written definition, labels a
 held-out set of pages from those definitions, and scores both the pass and the rules on it.
 
 The labels come from these definitions, read against the rendered page. They never come from
-the model's answers. A page the definitions can't decide is listed for the owner, with a crop,
-and is labelled from the owner's answer.
+the model's answers. A page the definitions can't decide is listed for a reviewer, with a crop,
+and is labelled from the reviewer's answer.
 
-**Held out.** Nothing in this set tunes #219's thresholds (`SCAN_FLAGS`, `SCAN_KINDS`,
+**Held out.** Nothing in this set tunes the pass's thresholds (`SCAN_FLAGS`, `SCAN_KINDS`,
 `DENSE_SHARE`) or the prompt. The scorer reports; it changes nothing. Pages from the 11 DocAccess
-documents were seen by #210's investigators and by #219's measurement, so the scores are also
+documents were seen by the page-vision study and by the pass's first measurement, so the scores are also
 given for the pages that neither saw (`seen` in the set).
 
 ## The unit and the labels
@@ -42,7 +42,7 @@ signature image placed in a born-digital page counts).
 - a picture of handwriting that is part of a photo (a sign, a plaque).
 
 Each positive also records `signature_only`: true when the only handwriting on the page is
-signatures or initials. #210 counted audit pp15 and 18 as false handwriting flags, but each holds
+signatures or initials. The page-vision study counted audit pp15 and 18 as false handwriting flags, but each holds
 a signature image, so they are positives by this definition with `signature_only`. The scorer
 reports handwriting both ways: all handwriting, and handwriting other than signatures (where a
 `signature_only` page counts as a negative).
@@ -68,7 +68,7 @@ text layer), and at least one of these makes some of its print hard to read at n
 
 Paper colour alone (yellowed, grey paper) counts only when it lowers the contrast of the print.
 A bitonal photocopy whose print is crisp is a clean scan, even when its handwriting is thickened
-or speckled (owner's decision on the permit ledger).
+or speckled (a reviewer's decision on the permit ledger).
 
 ### dense_table
 
@@ -84,7 +84,7 @@ is being filled in (a ledger row) counts.
   of addresses: text that is not read across a row;
 - a form with fields scattered over the page, not in a grid;
 - a chart, even one with a data table drawn inside it, unless the table itself meets the count;
-- a grid inside a screenshot of a software screen (owner's decision on RFP p10).
+- a grid inside a screenshot of a software screen (a reviewer's decision on RFP p10).
 
 ### diagram
 
@@ -122,25 +122,25 @@ figure. That is part of what the scores show.
 ## The set
 
 `tests/complexity/labels.json` holds 95 pages from 24 documents, each with its four labels,
-`signature_only`, a note on the deciding detail, and `seen`: `#210,#219` for the 56 pages of the
-11 DocAccess documents, which #210's investigators and #219's measurement looked at, `#210` for
-the NASA cover, and empty for the 38 pages neither saw. The pages were picked from the rendered pages
-before any model run, to hold the hard cases of #220 and positives and hard negatives of each
-class. Four pages the definitions left open were put to the owner with a crop and labelled from the
-answers (noted on each page): permit p2 (not a poor scan), NACA p3 (handwriting: a faint pencil
-number along the edge), RFP p10 (not a dense table) and Carmel p10 (not a poor scan). For these
-four only, and with the owner's permission, Claude Haiku and Sonnet (`claude -p`, development
-reference only) were given the definitions and the crops. Both agreed on permit p2, both read
-NACA p3 as handwriting (the owner then changed that label), Sonnet called Carmel p10 a poor scan
-(the owner kept it as not), and RFP p10 turned on the screenshot rule the owner set. No model
-labelled any other page.
+`signature_only`, a note on the deciding detail, and `seen`: `vision study, first measurement` for the 56 pages of the
+11 DocAccess documents, which the page-vision study and the pass's first measurement looked at
+(`vision study` is the study, `first measurement` the measurement), `vision study` for the NASA cover, and empty for the 38
+pages neither saw. The pages were picked from the rendered pages before any model run, to hold
+the hard cases this set was built for and positives and hard negatives of each class. Four pages
+the definitions left open were put to a reviewer with a crop and labelled from the answers (noted
+on each page): permit p2 (not a poor scan), NACA p3 (handwriting: a faint pencil number along the
+edge), RFP p10 (not a dense table) and Carmel p10 (not a poor scan). For these four only, Claude
+Haiku and Sonnet were given the definitions and the crops as reference labellers. Both agreed on
+permit p2, both read NACA p3 as handwriting (the reviewer then changed that label), Sonnet called
+Carmel p10 a poor scan (the reviewer kept it as not), and RFP p10 turned on the screenshot rule
+the reviewer set. No model labelled any other page.
 
 `scripts/eval_complexity.py` scores the set. It replays `tests/complexity/answers-cache.json`
 and calls nothing; `--record` asks a local Ollama server for missing answers. See its docstring.
 
 ## Results
 
-Measured 2026-11-02 from main at 6d512f2 (with #233's GPU lease) on the RTX 3090: `qwen3-vl:8b`
+Measured 2026-11-02 on the RTX 3090: `qwen3-vl:8b`
 through local Ollama, prompt version 2, one answer per page, recorded once with
 `scripts/eval_complexity.py --record` (94 pages answered in 14 minutes, conversions included;
 naca p8 offers 91 blocks, one over `MAX_BLOCKS`, so the pass asks nothing and it counts as not
@@ -171,7 +171,7 @@ only), poor scan 5 and 90, dense table 19 and 76, diagram 24 and 71.
 | diagram | rules: vector-figure | 33% | 17% | 4 | 8 | 20 | 63 |
 | diagram | rules: figure (= any) | 40% | 96% | 23 | 35 | 1 | 36 |
 
-### The 38 pages #210 and #219 never saw
+### The 38 pages neither earlier measurement saw
 
 | Class | Predictor | Precision | Recall | TP | FP | FN | TN |
 |---|---|--:|--:|--:|--:|--:|--:|
@@ -210,8 +210,8 @@ here. `--pages` lists every page each predictor gets wrong.
   finds 8 of 13 and is right on 8 of 14. The rules' unread pen crops find 3 of 19: they see
   coloured or tall writing only.
 - **Poor scan is not measured well by either.** The pass flags 14 pages and 2 are poor scans
-  (brochure p3, NACA p12); it still misses both census 1960 pages, #220's hard case, and the
-  brochure cover. 6 of its 12 false flags are the permit ledger, which the owner labelled a clean
+  (brochure p3, NACA p12); it still misses both census 1960 pages, the hard case this set was built for, and the
+  brochure cover. 6 of its 12 false flags are the permit ledger, which the reviewer labelled a clean
   bitonal scan: had the ledger counted as poor, the pass would be right on 8 of 14 flags and find
   8 of 11. So this precision mostly measures that one decision. The rules have nothing: the
   `scan-noisy` fact never fires on these pages, and 15 of the 16 pages with an `unread-text`
@@ -227,12 +227,13 @@ Limits, which every figure above carries:
 - **Balance.** Negatives outnumber positives 3 to 1 or more in every class (18 to 1 for poor
   scan), so a few false flags move precision a lot.
 - **Not independent.** 57 pages were seen before: 56 from the 11 DocAccess documents, which
-  #210's investigators and #219's measurement looked at, and the NASA cover. #219's scan gate was
+  the page-vision study and the pass's first measurement looked at, and the NASA cover. The
+  pass's scan gate was
   built from their false flags (appeal p1, audit pp9, 15, 18, the NASA cover).
 - **One labeller, one run.** The labels are one reader's application of the definitions, with
-  four pages decided by the owner. The model answered each page once; a second run may differ.
+  four pages decided by a reviewer from a crop. The model answered each page once; a second run may differ.
 - **Clustered.** Pages of one document share a scanner and a layout: the 6 permit pages decide
   most of the poor-scan precision, and the audit decides most of the dense-table recall.
 
-The set is held out. These scores report on #219's thresholds (`SCAN_FLAGS`, `SCAN_KINDS`,
+The set is held out. These scores report on the pass's thresholds (`SCAN_FLAGS`, `SCAN_KINDS`,
 `DENSE_SHARE`) and change none of them.

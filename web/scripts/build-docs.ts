@@ -227,6 +227,16 @@ if (present) {
   wanted = wanted.filter((d) => existsSync(join(data, d.slug)));
   if (wanted.length === 0) process.exit(0);
 }
+// Without slugs, a sample whose source PDF is absent (most are, in a public clone) is skipped.
+if (!checkOnly && only.size === 0) {
+  const absent = wanted.filter((d) => !existsSync(samplePdf(d.source)));
+  for (const d of absent) console.log(`-- ${d.slug}: skipped, source PDF absent (samples/${d.source})`);
+  wanted = wanted.filter((d) => !absent.includes(d));
+  if (wanted.length === 0) {
+    console.error("!! no sample's source PDF is present; nothing to build");
+    process.exit(1);
+  }
+}
 
 // --check and --stale: compare each document with what a rebuild here would use. Read only.
 const MANY = 12;

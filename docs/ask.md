@@ -10,7 +10,7 @@ model wrote, labelled with the model's name.
 The browser never talks to a model. One server route does all the work: `POST /api/ask/<slug>`, in
 `web/src/app/api/ask/[slug]/route.ts`, with the logic in `web/src/lib/ask/`. The model gets each
 passage's text, page number, and section under a label such as `P1`, and it names a passage only
-by that label. It never sees node ids or boxes. Nothing in Ask calls `claude -p` or Claude Code.
+by that label. It never sees node ids or boxes.
 
 ## The reader sees a quote, its place, and a summary
 

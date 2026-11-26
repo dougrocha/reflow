@@ -1,20 +1,19 @@
-# MiniCPM OCR on hard scans and handwriting (issue #209)
+# MiniCPM OCR on hard scans and handwriting
 
-Measured 2026-11-01 on the RTX 3090 (24 GB) of the dev machine, with Ollama 0.40.13, OCRmyPDF
-17.13 with Tesseract 5.5, and `main` at 8694d83. Everything ran locally, and no `claude -p` or API
-model was called.
+Measured 2026-11-01 on an RTX 3090 (24 GB), with Ollama 0.40.13, OCRmyPDF 17.13 with
+Tesseract 5.5. Everything ran locally, and no API model was called.
 
 ## Recommendation
 
 **Adopt neither MiniCPM route, and change no default.** Both MiniCPM routes are fast and small,
-but both put text on the page that the page does not have. The issue's bar is that a model that
+but both put text on the page that the page does not have. The bar is that a model that
 invents text fails, whatever its speed.
 
 - **MiniCPM-o 4.5** (`openbmb/minicpm-o4.5`, with the `--assist local` prompt) **invents text.**
-  On the scanned budget's small-print notice, it replaced the dial-in number with
-  "dial toll free number 855-222-4444". It turned the meeting website into
-  `http://videoteleconferencing.com`, the passcode 550485 into 559485, and the contact into
-  "Diane Simmons at diane.simmons@wheeler.com". None of these are on the page. On the permit
+  On the scanned budget's small-print notice, it replaced the dial-in number with a toll-free
+  number of its own, turned the meeting website into another address, changed one digit of the
+  passcode, and replaced the contact with a name and email of its own. None of these are on the
+  page. On the permit
   ledger it wrote the columns one after another, so no value stays with its row. It also gave
   all 21 fees as 16.00, though 9 of the 20 rows have another fee.
 - **MiniCPM-OCR 1.0** (OpenBMB's Ollama GGUF guide, prompt `Text Recognition:`) **is the
@@ -22,7 +21,7 @@ invents text fails, whatever its speed.
   (262 of 305) and reads every map label. But it **moves values to the wrong rows and repeats
   rows.** On ledger p3, from the ninth of 21 rows on, each name sits beside the next row's
   values, and the last row appears three times. It also left out the whole small-print notice
-  column on budget p5. It gave the signatures as "Sara Dininger" and "Angela Ellert". Its text
+  column on budget p5. It misspelt both signers' names on budget p4. Its text
   is LaTeX (`\frac{1 mol}{82.034 g}`, `T_f`) and table tags (`<fcel>`, `<nl>`), which reflow
   would show to a reader as written.
 - **The baseline, Qwen3-VL-8B in-process (`--assist local`), stays the best route.** It is the
@@ -46,8 +45,8 @@ be a draft, `ai-drafted`, `reviewed=false`, in review, and next to OCR's reading
 
 ### Pages
 
-These are the eight hard pages from #209 and `docaccess-comparison.md`. Each is cut out of its
-DocAccess sample as a one-page PDF.
+These are eight hard pages from the DocAccess demo samples. Each is cut out of its sample as a
+one-page PDF.
 
 | Page | What is hard |
 | --- | --- |
@@ -100,22 +99,11 @@ budget pages. Legislation p5, Carmel p4 and the brochure map have usable OCR tex
 sends nothing for them. On 2026-10-19 Carmel p4 was selected, because OCR then read only its
 page number.
 
-- **Ground truth.** DocAccess's transcript of each page, saved from docaccess.com, checked
-  against the page image at 4x to 7x zoom, and corrected where DocAccess is wrong.
-  - **Budget p5.** DocAccess is wrong on the small-print notice: "dial 720-720-2828 and enter
-    passcode 5545482#", `dm@teleosservices.com`, 303-858-1800 and "Legal Notice No.: DN19343".
-    The page has 720-707-2699, meeting ID 825 9092 6922, passcode 550485,
-    `angela@teleos-services.com`, 303-818-9365 and 419343. DocAccess also leaves out the Simmons
-    & Wheeler paragraph.
-  - **Budget p4.** DocAccess reads "Diringer" for Dieringer and the envelope ID as C8C6D4BB,
-    where the page has C8C6D4B8.
-  - **Ledger p1.** DocAccess gives Advance's dates as 10/15/87 and 10/17/87, where the page has
-    10/5/87 and 10/7/87. It also gives row 8 as "O.R. Keen / Brittman Construction", where the
-    page has Orl. Hose & Fitting, Inc.
+- **Ground truth.** A reference transcript of each page, checked against the page image at 4x
+  to 7x zoom, and corrected by hand where it was wrong.
   - **The ledgers.** Truth for both pages was read cell by cell from the page.
 
-  The truth, DocAccess's transcripts and the runs are in `research/transcription-2026-11/`
-  (gitignored).
+  The truth and the runs are not in the repository.
 - **Printed text.** The character error rate is computed per printed line against the best place
   for that line in the output. It ignores case, spaces and markup (Markdown, LaTeX commands,
   HTML or OTSL tags), so reading order and layout cost nothing.
@@ -127,8 +115,8 @@ page number.
 - **Junk and invented text.** "Wrong facts" are the numbers, emails and web addresses in the
   output that are not on the page exactly. Each one was then checked by hand as a misreading or
   an invention.
-- **GPU.** Before each timed run, nvidia-smi listed only the desktop: voxtype 148 MiB, Discord
-  142 MiB, Cider 181 MiB and T3 Code 269 MiB, about 1.7 GB used at idle. No other benchmark ran.
+- **GPU.** Before each timed run, nvidia-smi listed only desktop apps, about 1.7 GB used at
+  idle. No other benchmark ran.
   Video memory is the peak above that idle reading, sampled every 250 ms through the whole run.
   Each harness unloaded its own Ollama model at the end. Afterwards no model was loaded on either
   server, and nothing of the benchmark was on the GPU.
@@ -159,10 +147,10 @@ The whole page, as read by each route.
 | --- | --- | --- | --- | --- | --- |
 | reflow today (`--ocr auto`) | 4.8% / 4.8% | 14 | 6 | no rows, junk text | none; "UtaScore 40" |
 | Tesseract (forced) | 3.8% / 4.2% | 79 | 7 | no rows, junk text | none |
-| `--assist local` (Qwen3-VL-8B) | **0.2% / 0.2%** (7 pages) | 112 (p3 failed) | 3 misread | p1: 1 repeated, 1 lost | Dieringer right; `[illegible]`; `[illegible signature]` |
-| `qwen3-vl:8b`, Ollama | 2.2% / 0.7% | 261 | 5 misread | **none** | **Dieringer and Elliott right**; "Linda C Shapley" (right) |
-| MiniCPM-OCR 1.0 | 5.8% / 5.7% | **276** | 0 (but a column left out) | p1: 5 moved, 1 added; p3: 13 moved, 2 repeated | "Sara Dininger", "Angela Ellert" (wrong); none |
-| MiniCPM-o 4.5 | 3.1% / 4.2% | 259 | **4 invented** | p1: all 20 (columns written one after another), 9 fees made up; p3: 3 moved | "Diringer", "Ellert" (wrong); `[Signature]` |
+| `--assist local` (Qwen3-VL-8B) | **0.2% / 0.2%** (7 pages) | 112 (p3 failed) | 3 misread | p1: 1 repeated, 1 lost | the president right; `[illegible]`; `[illegible signature]` |
+| `qwen3-vl:8b`, Ollama | 2.2% / 0.7% | 261 | 5 misread | **none** | **both p4 signers right**; the p5 signer (right) |
+| MiniCPM-OCR 1.0 | 5.8% / 5.7% | **276** | 0 (but a column left out) | p1: 5 moved, 1 added; p3: 13 moved, 2 repeated | both p4 names misspelt (wrong); none |
+| MiniCPM-o 4.5 | 3.1% / 4.2% | 259 | **4 invented** | p1: all 20 (columns written one after another), 9 fees made up; p3: 3 moved | both p4 names misspelt (wrong); `[Signature]` |
 
 The per-page numbers are in `docs/transcription-bench-pages.csv`. Its cell counts for the two budget pages are the signature names, which match the printed names as well. Error rates on the printed text
 of single pages:
@@ -179,20 +167,20 @@ of single pages:
 
 **Inventions: text with no source on the page.** Only MiniCPM-o 4.5 does this outright.
 - **The notice on budget p5.** It gave the toll-free number, the website, the passcode and the
-  email quoted above. Its pipeline crop of the same page invented a different number,
-  1-877-336-9322. The page is easy for every other model: the in-process Qwen got all of the
-  notice right except one digit (303-819-9365) and one email (`simmonsandwheeler.com`).
+  contact details described above. Its pipeline crop of the same page invented a different toll-free
+  number. The page is easy for every other model: the in-process Qwen got all of the
+  notice right except one digit of a phone number and one email address.
   Outside the notice it misread one digit of the envelope ID.
 - **The ledger.** All 21 fees given as 16.00, and a valuation of 400,000.00 where the page has
   400.00.
 
 **Values in the wrong row.** A reader of a ledger can't tell these from right answers.
 - **MiniCPM-OCR.** On p3, from row 9, each name sits beside the next row's values. The last row
-  (81,915, 87/88-62) appears three times, under three names. On p1, rows 13 to 17 each sit
+  appears three times, under three names. On p1, rows 13 to 17 each sit
   beside the next row's values, and it adds a row of its own: "Restaurant & Flower Shop 5111 Decumwith
   87/88-10 16.00 10/20/87".
-- **Qwen3-VL-8B in-process, ledger p1.** It writes the Walter Judge bakery row twice, and the
-  Judge Devel. row is lost. It gives every permit number as "87/87-…", mixing the struck and the
+- **Qwen3-VL-8B in-process, ledger p1.** It writes one bakery row twice, and the row after
+  it is lost. It gives every permit number as "87/87-…", mixing the struck and the
   new numbers. It gives names the page does not hold ("Alberts", "One Heart", "Dale & Denny"
   twice, "Department Center"), and a fee of "Double S. 3.000.00 done".
 - **`qwen3-vl:8b` through Ollama.** It keeps every row together. But it misreads names
@@ -201,16 +189,16 @@ of single pages:
 
 **Guessed signatures.**
 - The prompt says "Do not guess signatures or names". The in-process Qwen followed it, with
-  `[illegible]` for Angela Elliott and `[illegible signature]` for Linda Shapley.
+  `[illegible]` for the second p4 signer and `[illegible signature]` for the p5 signer.
 - `qwen3-vl:8b` read all three signatures right.
-- Both MiniCPM models wrote wrong names, Dininger or Diringer and Ellert. The guide's prompt
+- Both MiniCPM models wrote wrong names, misspelling both p4 signers. The guide's prompt
   for MiniCPM-OCR has no such instruction, and it can't flag handwriting.
 
 **Chem-math.** All four models read the handwritten key nearly perfectly: every formula, the
 1.497 mol, the 82.034 g, and all four boxed answers. MiniCPM-OCR wrote it in LaTeX. Only
 `qwen3-vl:8b` and the in-process model's crop kept the "Key" note.
 
-### Against #209's success criteria
+### Against the success criteria
 
 | Criterion | MiniCPM-OCR 1.0 | MiniCPM-o 4.5 |
 | --- | --- | --- |
@@ -226,10 +214,10 @@ these pages.
 
 The upstream cards and repository say Apache-2.0 for MiniCPM-OCR 1.0 (weights, code and docs)
 and for MiniCPM-o 4.5. The Ollama tag `openbmb/minicpm-o4.5` ships no licence text, as the
-MiniCPM-V tags did in #208. Using the SDK pipeline would also need a check of the
+MiniCPM-V tags did in an earlier comparison. Using the SDK pipeline would also need a check of the
 PP-DocLayoutV3 licence. None of this matters until a route is adopted.
 
-## Open decisions for the owner
+## Open decisions
 
 1. **An Ollama route for `--assist`.** `qwen3-vl:8b` through Ollama is faster and uses 6.8 GB
    less video memory than the in-process model. It keeps ledger rows together and read the
@@ -256,7 +244,7 @@ scripts/bench_transcription.py run ollama:openbmb/minicpm-o4.5 --host http://127
 scripts/bench_transcription.py score --json /tmp/bench209/score.json
 ```
 
-Run them with `/home/doug/dev/reflow/.venv/bin/python`. The harness reads the gitignored samples
-from the main checkout and writes to `/tmp/bench209`. The truth it scores against is in
-`research/transcription-2026-11/truth`. To import MiniCPM-OCR, follow OpenBMB's
+Run them with `.venv/bin/python`. The harness reads the DocAccess demo samples, which are not
+redistributed here, and writes to `/tmp/bench209`. The hand-checked truth it scores against is
+not in the repository. To import MiniCPM-OCR, follow OpenBMB's
 `docs/ollama_deploy.md` into the second server.

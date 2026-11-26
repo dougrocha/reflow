@@ -341,7 +341,7 @@ def test_token_limit_is_a_reviewable_failure_without_gpu(tmp_path, monkeypatch):
 
 
 def no_gpu(monkeypatch):
-    import torch
+    torch = pytest.importorskip("torch")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     mps = getattr(torch.backends, "mps", None)
     if mps is not None:
@@ -796,6 +796,7 @@ def test_a_signature_goes_only_to_a_model_on_this_machine(tmp_path, monkeypatch)
                           step=lambda name: contextlib.nullcontext(),
                           workers=SimpleNamespace(pdfium=contextlib.nullcontext()),
                           progress=lambda *a: None)
+    pytest.importorskip("torch")
     from reflow.analyze.local_model import LocalModel
     from reflow.analyze.vision import AnthropicVision, OllamaVision
     for transcriber in (enrich.make_provider("ollama", model=TRANSCRIPTION_MODEL),  # --assist local

@@ -2,7 +2,7 @@
 
 - [ ] Add two sample PDFs. One needs a user password to open, to test `--password`. The other
       has permissions that block assistive technology, for SRC-META-004.
-      `samples/azblue/provider-guide-05-admin.pdf` already covers owner-only restrictions.
+      `samples/azblue/provider-guide-05-admin.pdf` (not redistributed in this repository) already covers owner-only restrictions.
 - [ ] Let `inspect` and `ingest` accept a URL, or add a `--source-url` option. Keep the URL in
       `meta`, and report where it disagrees with the document. A year in the path or file name
       can disagree with the title, the dates, or the first-page text. A language hint such as

@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from conftest import make_pdf
 
 from reflow import budget
@@ -444,8 +446,8 @@ def test_alt_text_threads_report_their_wait_to_the_step(tmp_path):
 
 
 def test_the_last_local_model_to_close_gives_the_whole_lease_back(tmp_path, monkeypatch):
-    import torch
-    import transformers
+    torch = pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
 
     class Loaded:
         def to(self, device):

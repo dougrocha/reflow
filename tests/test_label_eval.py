@@ -3,7 +3,7 @@
 The scripted provider below answers from the labels themselves, so the "assisted" score it
 produces proves the replay plumbing works and nothing about any model. The committed
 answers-cache.json holds reference answers recorded once with Claude (claude-haiku-5-5) during
-development, with the owner's permission, plus answers recorded with local Ollama models."""
+development, plus answers recorded with local Ollama models."""
 
 import importlib.util
 import json

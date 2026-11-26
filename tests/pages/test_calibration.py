@@ -16,7 +16,7 @@ import pytest
 
 from reflow.names import DOCUMENT_JSON, REVIEW_JSON
 
-from corpus import Corpus, converted_whole, quick_mode
+from corpus import Corpus, absent_reason, converted_whole, quick_mode
 from specs import load_specs
 
 pytestmark = pytest.mark.pages
@@ -61,7 +61,8 @@ def _all_docs() -> set[str]:
 def _calibrated_docs() -> list[str]:
     """Every document the calibration measures. In quick mode only the ones it converts whole:
     an excerpt's node and item counts say nothing about the whole document's queue."""
-    return sorted(d for d in _all_docs() if not quick_mode() or converted_whole(d))
+    return sorted(d for d in _all_docs() if absent_reason(d) is None
+                  and (not quick_mode() or converted_whole(d)))
 
 
 def _review(corpus: Corpus, slug: str) -> list[dict]:

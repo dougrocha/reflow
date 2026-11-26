@@ -214,7 +214,7 @@ def test_a_word_left_on_a_mostly_dropped_line_is_a_remnant(tmp_path):
 
 def test_a_kept_layers_unread_word_is_not_read_and_a_layer_its_grades_miss_is_ungraded(tmp_path):
     # A kept OCR layer's grades are of its words in order; extraction leaves out the
-    # characters of the ones graded unread. Grades that no longer read as the layer does (Sol's
+    # characters of the ones graded unread. Grades that no longer read as the layer does (a
     # review) are not its grades: the page is misaligned, which every engine's binding reports
     # (bind_words) and review warns of, not graded with none.
     from dataclasses import replace

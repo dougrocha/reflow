@@ -54,7 +54,7 @@ through Ollama, whatever `--alt-text` picks.
 A figure is drafted only when it has no alt of its own. These are never sent to a model:
 
 - a figure whose alt came from the PDF's tags, or that the tags mark decorative;
-- an unread crop of writing (`unread`, #84), which keeps reflow's own note;
+- an unread crop of writing (`unread`), which keeps reflow's own note;
 - a figure that needs no description. Before drafting, a ruling or thin band, a blank band, a
   crop that repeats on 3 or more pages (a logo or letterhead) and a tiny figure (under 48 x 48
   points, or under 0.5% of its page) get the role `decorative`, `logo` or `icon`. One with no
@@ -83,8 +83,7 @@ Answers are cached in `alt-text-cache.json` in the output directory by crop, con
 model and prompt version. A rebuild sends only new or changed figures. A fully cached run needs no
 server and no key.
 
-AI alt text is always off for the fast suite, the page checks and the web tests, and for any
-conversion run by an agent or in a worktree. The sample builds turn it on only with
+AI alt text is always off for the fast suite, the page checks and the web tests. The sample builds turn it on only with
 `REFLOW_ALT_TEXT` (see `web/README.md`).
 
 ### Speed and accuracy
@@ -101,7 +100,7 @@ the figure. The full report, with candidates that are not defaults, is
 
 About one draft in four states a wrong number, name or label, mostly on charts and tables.
 `suggested-alt-uncertain` catches about half of those. So the sample builds keep alt text off by
-default (#192): every draft needs a person before it replaces the fallback.
+default: every draft needs a person before it replaces the fallback.
 
 The 94 samples hold 873 figures to draft (1,060 figures, less 114 unread crops and 73 skipped
 before drafting). A first full pass takes about 31 minutes through Ollama and about 61 minutes
@@ -262,7 +261,7 @@ fields, and the rules name the rest.
 | Rules plus `gemma4:e4b` | 47/51 |
 | Rules plus the `claude-haiku-5-5` reference answers | 48/51 (94%), at about 4.5 s a question |
 
-The reference answers were recorded once during development, with the owner's permission. The
+The reference answers were recorded once. The
 [local model benchmark](#local-models-compared-on-the-same-48-questions) has the other local models.
 Answers on borderline controls can vary between runs.
 
@@ -330,8 +329,8 @@ The `document.json` meta gets a `structure_assist` object of counts.
 ### Results on 36 hand-labelled lines
 
 `tests/label_assist/structure.json` holds 36 hand-labelled lines from the DocAccess appeal form, the
-I-9, and five AZ Blue forms. The AZ Blue forms are in `samples/azblue/site`, in the main checkout
-only. Each line is a heading that the rules produced and that the trigger asks about. So the set
+I-9, and five public sample forms. Those five are not redistributed in this
+repository. Each line is a heading that the rules produced and that the trigger asks about. So the set
 measures the hard lines, not all headings. A line is right when a `heading` stays a heading and a
 `label` or `value` does not.
 
@@ -560,9 +559,9 @@ accepted 97 of 104 doubtful candidates and added 123 false fields. Kind question
 An earlier prompt told the model the kind that the rules proposed, and the model answered "field"
 for 37 of 38 questions. The current prompt leaves the kind out.
 
-### Known limits from issue #79
+### Known limits
 
-Issue #79 accepted these limits and left them unfixed.
+These limits are accepted and left unfixed.
 
 - **Large-letter counters read as squares.** In large type, the counters of "o", "e", and "a" read
   as small closed boxes. This happens in DejaVu from 14 pt, Liberation Sans from 16 pt, and
@@ -612,10 +611,10 @@ Issue #79 accepted these limits and left them unfixed.
 
 ## Page vision proposes heading changes for review
 
-`--assist-page-vision` (off by default, issue #218) shows a local vision model each page with
+`--assist-page-vision` (off by default) shows a local vision model each page with
 reflow's blocks outlined and numbered, and asks which kind each block is. It runs only through
 Ollama on this machine (`--assist-page-vision-model`, default `qwen3-vl:8b`), and asks at most
-`--assist-page-vision-max-pages` uncached pages per document (default 100). The #210 report
+`--assist-page-vision-max-pages` uncached pages per document (default 100). The page-vision study
 (`docs/research/vision-page-understanding.md`) measured what the model gets right and wrong.
 
 The model only proposes. Nothing it says changes the output until a reviewer accepts it.
@@ -629,16 +628,16 @@ The model only proposes. Nothing it says changes the output until a reviewer acc
   else becomes a proposal to demote it to a paragraph. A paragraph it calls a heading becomes a
   proposal to promote it, to the level of the heading before it. The title is never proposed.
   The proposals go to `page-vision-proposals.json` beside the conversion.
-- **A promotion the page's own evidence contradicts is not proposed (issue #222).** A block
+- **A promotion the page's own evidence contradicts is not proposed.** A block
   that starts in lower case or ends in a comma or semicolon is a piece of a sentence, and a form
   code beside a revision mark (`BOE-305-AH (P1) REV. 12 (05-24)`) is a form's identifier. The
   model calls both headings with confidence. Such a promotion is listed under `gated` in
   `page-vision-proposals.json` and is never shown for review. Only the checks that reject none
   of the headings the page specs require are on. `docs/research/vision-gates.md` has the counts,
   and the checks that are off.
-- **A complex page is one review item (issue #219).** A page the model calls complex gets one
+- **A complex page is one review item.** A page the model calls complex gets one
   `vision-complexity` warning, which joins the page's other page facts in one review item.
-  Handwriting and poor scan count only on a scanned or mixed page: #210 saw small print and small
+  Handwriting and poor scan count only on a scanned or mixed page: the page-vision study saw small print and small
   images on born-digital pages called handwriting. Refused flags are counted in the summary and
   in `page-vision-proposals.json`. When dense tables are found on more than a third of the
   document's pages (the audit: 42 of 93), they become one `vision-dense-tables` item for the
@@ -665,9 +664,9 @@ proposal leaves the output as it would be without the pass.
 
 ### Unread crops from page vision (off by default)
 
-`--assist-page-vision-unread` (issue #221) adds one more kind of proposal. Where the model
+`--assist-page-vision-unread` adds one more kind of proposal. Where the model
 calls an OCR paragraph `handwriting`, `noise` or `figure_label`, and a rule already doubts it,
-the pass proposes hiding that paragraph in an unread crop (#84). Three rules count as doubt:
+the pass proposes hiding that paragraph in an unread crop. Three rules count as doubt:
 OCR's grade (`text_quality.node_gate`), no word of two letters or more printed anywhere else
 in the document, or a box within 12 pt of a figure. reflow has no dictionary, so the document
 stands in for one.
@@ -708,9 +707,9 @@ eligible paragraphs.
 
 ## Reading unread crops
 
-Writing that OCR could not read is a crop of the page (an unread figure, #84). A default
+Writing that OCR could not read is a crop of the page (an unread figure). A default
 conversion asks no model, and each crop says so: "Not transcribed: no model was asked to read
-it. Check the original page." `--assist local` (issue #343) reads each crop with a local vision
+it. Check the original page." `--assist local` reads each crop with a local vision
 model through Ollama (`qwen3-vl:8b`, `providers.TRANSCRIPTION_MODEL`), under the GPU lease
 (`src/reflow/analyze/assist.py`).
 
@@ -721,7 +720,7 @@ model through Ollama (`qwen3-vl:8b`, `providers.TRANSCRIPTION_MODEL`), under the
   nothing but `[illegible]`, when a run of up to 8 words comes more than 3 times back to back
   (a repetition loop), when it reached the token limit, or when it has more letters than the
   crop's ink can hold: one letter for every 8 dark pixels of the crop at 144 dpi, plus 10.
-  Readings that passed by eye on the #291 crops used 20 (a 7 pt footer) to 475 dark pixels a
+  Readings that passed by eye on the transcription benchmark's crops used 20 (a 7 pt footer) to 475 dark pixels a
   letter, so only a gross invention is caught.
 - **One reread.** A rejected crop is read once more, told which check failed. If that reading
   fails too, the crop stays as it was.
@@ -740,7 +739,7 @@ server gets one PNG of the crop at 144 dpi and the fixed transcription prompt. A
 never leaves it: with `OLLAMA_HOST` on another machine, no signature is sent, and the request
 that reads one refuses any server whose addresses are not all loopback (`local_only`).
 
-### Signatures (#345)
+### Signatures
 
 A signature is not text to transcribe, so it reads as "Signature." (or "Signature above
 “President”.", when OCR read every word of the line it signs), with no "Not transcribed" note,
@@ -766,14 +765,14 @@ when the printed line the signature signs has it in a name field (`assist.signer
 
 Anything else keeps "Signature" alone, and the crop's `why` records the rejected reading. The
 model's certainty is not used. On real crops shifted slightly (an 8 pt pad), qwen3-vl:8b gave
-"King" at 0.907 under Tan Parker's signature (another signer's hand-lettered label inside the
-crop) and "Sara Dienger" at 0.82 for Dieringer, while right names scored 0.863 (Elliott), 0.949
-and 0.998: no cutoff tells a sure name from a guess, and a wrong name under a person's signature
-is worse than "Signature". Neither #345 page prints a name (budget p4 prints "President" and
+another signer's surname at 0.907 under one signature (that signer's hand-lettered label was
+inside the crop) and a misspelt surname at 0.82 under another, while right names scored 0.863,
+0.949 and 0.998: no cutoff tells a sure name from a guess, and a wrong name under a person's signature
+is worse than "Signature". Neither signature page measured here prints a name (budget p4 prints "President" and
 "Secretary"; legislation p1's names are handwritten), so today no name is drafted on either. The
 reading is cached by the crop's PNG, the model and the prompt.
 
-### Formulas (#346)
+### Formulas
 
 The prompt asks for each formula or line of calculation as LaTeX between dollar signs, and the
 renderer (`render/mathml.py`) shows it as MathML, in the same AI-drafted block and under the
@@ -793,12 +792,12 @@ keeps those elements and no other MathML, and a test holds the two lists equal.
   as plain text ("T_b = 102.06°C") is left as the model wrote it.
 - **The ink check does not count a command's letters** (`\mathrm` is not on the crop).
 
-`scripts/bench_transcription.py` measures it on the #291 pages: `run none` and
+`scripts/bench_transcription.py` measures it on its benchmark pages: `run none` and
 `run ollama:qwen3-vl:8b`, then `compare` grades each transcript with the pages' spec words.
 
 ## Form repair reads what OCR left unread, for review
 
-`--assist-form-repair` (off by default, issue #253) finds the places on an OCR'd page where
+`--assist-form-repair` (off by default) finds the places on an OCR'd page where
 OCR left printed text unread, and asks a local vision model to read only that region. On a scan
 of the ADA dental claim form, Tesseract reads fields 1 to 23 and the services grid but none of
 the ten labels in the grid's header (24 to 31, with 29a and 29b). The pass finds that header
@@ -933,10 +932,9 @@ Ollama 0.40.7.
 
 ## Run the evaluations and the benchmark
 
-The three evals replay committed caches and call no model, unless you add `--record`. In a
-worktree, use the main checkout's `.venv`.
+The three evals replay committed caches and call no model, unless you add `--record`.
 
-Re-record the `claude-haiku-5-5` reference answers only with the owner's permission.
+Re-recording the `claude-haiku-5-5` reference answers calls the Anthropic API with your own key.
 
 ### Score the label question
 

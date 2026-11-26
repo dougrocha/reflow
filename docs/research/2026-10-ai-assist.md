@@ -2,8 +2,8 @@
 
 This file records an October 2026 research decision and its first measured run. The decision was to add an opt-in
 pass in which a local vision model drafts text for hard scans and handwriting, and alt text for figures that have
-none. The pass shipped in 8fa3d5e as `--assist local`, and the run below was measured on 2026-10-19. The description
-was checked against the code at bf769e9, and the paths and facts that had gone stale were fixed.
+none. The pass shipped as `--assist local`, and the run below was measured on 2026-10-19. The description
+was later checked against the code, and the paths and facts that had gone stale were fixed.
 
 `--assist local` is separate from the three form questions in `docs/assist.md`. Those questions ask a model through
 Ollama or the Anthropic API. `--assist local` runs Qwen3-VL-8B through transformers on this machine.
@@ -15,11 +15,11 @@ flagged `Figure missing alt text`. The default is `--assist none`. `reflow conve
 accept the option. The Python equivalent is `convert(pdf, out_dir, assist="local")`. `--alt-text local` still turns
 on figure descriptions alone.
 
-This example runs from the root of the checkout or of a worktree:
+This example runs from the root of the checkout:
 
 ```sh
-PYTHONPATH=src /home/doug/dev/reflow/.venv/bin/reflow convert \
-	/home/doug/dev/reflow/samples/docaccess/01-chem-math.pdf \
+PYTHONPATH=src .venv/bin/reflow convert \
+	samples/docaccess/01-chem-math.pdf \
 	-o /tmp/chem-assist --assist local --jobs 1
 ```
 
@@ -85,7 +85,7 @@ page number 5.
   comparison found that the top-right `Key` moved to the end and that the printed `1.34m` became `1.34 M`.
   Subscripts and fractions became plain text.
 - Budget p4 took 10.19 seconds in the transcription stage and 10.315 seconds in total. It gave five paragraphs, all
-  flagged handwritten. The model read `Sara Dieringer` above `President`, and it emitted `ATTEST:`, `[illegible]`,
+  flagged handwritten. The model read the president's name above `President`, and it emitted `ATTEST:`, `[illegible]`,
   and `Secretary` for the other signature. It left out the tiny signing identifier beneath the first signature. The
   visible name agrees with the source image.
 - Carmel p4 took 40.20 seconds in the transcription stage and 45.505 seconds in total. The total includes 1.07
@@ -100,15 +100,15 @@ All three transcription calls succeeded, and each image cache held one successfu
 `drafted=0, cached=1, failed=0` for each transcription. The reconversions took 1.165, 0.484, and 6.355 seconds in
 total. Carmel's failed alt-text call ran again, so its reconversion still used the model.
 
-The generated budget HTML was opened in the collaborative browser. Its accessibility tree had five visible
+The generated budget HTML was opened in a browser. Its accessibility tree had five visible
 `Handwritten · AI-drafted, not reviewed` notes and both signature results. The browser console showed no errors.
 
 This command repeats the measurement:
 
 ```sh
 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONPATH=src \
-	/home/doug/dev/reflow/.venv/bin/python scripts/measure_ai_assist.py \
-	--samples /home/doug/dev/reflow/samples/docaccess \
+	.venv/bin/python scripts/measure_ai_assist.py \
+	--samples samples/docaccess \
 	--output /tmp/reflow-assist-new-run
 ```
 

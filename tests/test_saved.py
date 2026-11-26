@@ -14,9 +14,10 @@ from reflow.convert import convert
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, MODEL_JSON
 from reflow.pipeline import Model
 from reflow.run import Options
-from testkit import no_build, walk_json
+from testkit import needs, no_build, sample, walk_json
 
-RESNET = Path(__file__).resolve().parent.parent / "samples" / "resnet.pdf"   # 12 pages, 7 figures
+RESNET = sample("resnet.pdf")   # 12 pages, 7 figures
+pytestmark = needs(RESNET)
 
 
 def _files(root: Path) -> dict[str, bytes]:

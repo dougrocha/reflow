@@ -1,17 +1,17 @@
-# Qwen3 embeddings for "Ask a question" retrieval (issue #207)
+# Qwen3 embeddings for "Ask a question" retrieval
 
-Measured 2026-11-01 on the RTX 3090 (24 GB) of the dev machine, with Ollama and the golden set
+Measured 2026-11-01 on an RTX 3090 (24 GB), with Ollama and the golden set
 (`web/scripts/ask-golden.ts`, 107 answerable questions on 12 documents). Everything ran locally.
 
 ## Recommendation
 
-**Keep BM25 as the default. Don't turn on embeddings.** No variant met the issue's success
+**Keep BM25 as the default. Don't turn on embeddings.** No variant met the success
 criteria:
 
 - Every variant that ranks by embeddings loses passages from the top 8 that BM25 finds. The best,
   hybrid with 4b, has 102 against BM25's 103.
 - Hybrid raises recall@1 by 3 or 4 questions (72 to 73 against 69). The gain is on `hold` and
-  `new`, not on `confirm`, and 3 or 4 questions out of 107 is within the noise the issue warns about.
+  `new`, not on `confirm`, and 3 or 4 questions out of 107 is within the noise the plan warned about.
 - No hybrid recovers 2 of the current misses. Embeddings alone recover 2, but drop 6 to 11
   questions that BM25 had.
 - 0.6b fits next to `gemma4:e4b` (1.0 GB of video memory with a 2K context), and a question
@@ -24,11 +24,10 @@ Next time, a better way to fuse the two rankings is the lever to try, not a bigg
 
 ## Baseline: BM25 today
 
-`bun run ask:eval` on documents rebuilt from main at 274b056 gives **recall@1 69/107 and recall@8
-103/107**. The issue quotes 68 and 102 from 2026-10-28. The converter changed in between, and
+`bun run ask:eval` on documents rebuilt from current code gives **recall@1 69/107 and recall@8
+103/107**. The plan quoted 68 and 102 from 2026-10-28. The converter changed in between, and
 "What phone number reaches the Social Security Administration?" is now at rank 5. The documents
-seeded from the main checkout were stale: their main checkout was 78 commits behind, and 31 of its
-94 documents predated heading passages. On those, the baseline came out as 67 and 100.
+built earlier were stale: 31 of the 94 predated heading passages. On those, the baseline came out as 67 and 100.
 
 ## Variants
 
@@ -131,13 +130,12 @@ Notes:
   concurrent requests, all gave 92 to 94 passages/s on the same text with the 0.6b.
 - **Question time.** On maricopa-directory, almost all of a question's time is the brute-force
   cosine over 94k vectors in JavaScript. Embedding the question itself takes about 5 to 15 ms.
-- **8b on maricopa-directory.** The owner stopped the full run to save time. `--bench --sample
+- **8b on maricopa-directory.** The full run was stopped to save time. `--bench --sample
   2000` embeds every 47th passage and extrapolates. Checked against the full runs, it estimated
   12.5 min for 0.6b (measured 11.3) and 25.7 min for 4b (measured 23.7), in 20 and 37 s. For 8b it
   estimates 40.7 min.
 - **GPU during the timed runs.** Each run started with `nvidia-smi` and `ollama ps`. The only
-  other GPU users were the desktop's processes (Xorg, Hyprland, voxtype, Discord, Cider,
-  Chromium, T3 Code), 1.4 to 2.1 GB in all. No other compute process ran. The Ollama server was
+  other GPU users were desktop apps, 1.4 to 2.1 GB in all. No other compute process ran. The Ollama server was
   already running; the only models loaded on it were the ones this benchmark loaded, and each was
   stopped afterwards.
 - **Fit with `gemma4:e4b`.** Every size fits next to it on 24 GB. See the next section.

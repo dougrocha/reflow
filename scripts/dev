@@ -3,7 +3,7 @@
 #   scripts/dev start | stop | status
 # start picks a free port (the last one it used when that is still free), runs `next dev` on it in
 # the background, and retries on the next port if another server took it first. The port goes into
-# .worktree/env as REFLOW_PORT, beside the verify-reflow-web settings from scripts/worktree-setup;
+# .worktree/env as REFLOW_PORT;
 # the PID, its start time and the log go in .worktree/. REFLOW_PORT in the environment pins the port.
 #
 # The demo customer page (docs/embed.md, "Trying it") is a route of the same server, /demo-site/,

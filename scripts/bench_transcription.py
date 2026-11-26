@@ -32,7 +32,7 @@ text a reader would see. Handwriting is graded by hand from the same outputs.
 
 `compare` grades the pages of #291 by their page-check specs instead: for each reading (reflow's
 transcript as a reader gets it, by default and with each route's drafts, each route's whole-page
-text, DocAccess's view and the site's Haiku prompt-only build, where they exist), the #291 words
+text and the site's Haiku prompt-only build, where it exists), the #291 words
 found and the known junk left.
 """
 
@@ -70,11 +70,9 @@ from reflow.names import DOCUMENT_JSON  # noqa: E402
 
 MAIN = checkout.main_checkout(REPO)   # the gitignored samples and research live there
 SAMPLES = MAIN / "samples"
-RESEARCH = MAIN / "research" / "transcription-2026-11"
 SPECS = REPO / "tests" / "pages" / "specs"
 
-# page id -> (sample under samples/, 1-based page). The hard pages named in
-# docaccess-comparison.md, then the other pages #291 names.
+# page id -> (sample under samples/, 1-based page). The hard pages, then the other pages #291 names.
 PAGES = {
     "chem-math-p1": ("docaccess/01-chem-math.pdf", 1),
     "permit-p1": ("docaccess/02-building-permit-applications.pdf", 1),
@@ -92,24 +90,19 @@ PAGES = {
     "maternal-p1": ("azblue/site/maternal-risk-assessment.pdf", 1),
 }
 
-# page id -> (page-check spec, DocAccess transcript in RESEARCH/docaccess or None, site slug).
+# page id -> (page-check spec, site slug).
 # `compare` grades each reading with the spec's #291 words.
 COMPARED = {
-    "chem-math-p1": ("docaccess-chem-math-1", "chem-math", "da-chem-math"),
-    "permit-p1": ("docaccess-permit-1", "building-permit-applications-1987",
-                  "da-building-permit-applications"),
-    "legislation-p1": ("docaccess-legislation-1", "legislation-tracked-changes",
-                       "da-legislation-tracked-changes"),
-    "legislation-p5": ("docaccess-legislation-5", "legislation-tracked-changes",
-                       "da-legislation-tracked-changes"),
-    "budget-p4": ("docaccess-budget-4", "scanned-budget-with-handwriting",
-                  "da-scanned-budget-handwriting"),
-    "brochure-p1": ("docaccess-brochure-1", "multi-column-brochure-and-scanned-map",
-                    "da-multi-column-brochure"),
-    "remit-p1": ("az-remittance-advice-scan-1", None, "az-remittance-advice-medical"),
-    "claim-p1": ("az-claim-form-instruction-booklet-1", None, "az-claim-form-instruction-booklet"),
-    "claim-p4": ("az-claim-form-instruction-booklet-4", None, "az-claim-form-instruction-booklet"),
-    "maternal-p1": ("az-maternal-risk-assessment-1", None, "az-maternal-risk-assessment"),
+    "chem-math-p1": ("docaccess-chem-math-1", "da-chem-math"),
+    "permit-p1": ("docaccess-permit-1", "da-building-permit-applications"),
+    "legislation-p1": ("docaccess-legislation-1", "da-legislation-tracked-changes"),
+    "legislation-p5": ("docaccess-legislation-5", "da-legislation-tracked-changes"),
+    "budget-p4": ("docaccess-budget-4", "da-scanned-budget-handwriting"),
+    "brochure-p1": ("docaccess-brochure-1", "da-multi-column-brochure"),
+    "remit-p1": ("az-remittance-advice-scan-1", "az-remittance-advice-medical"),
+    "claim-p1": ("az-claim-form-instruction-booklet-1", "az-claim-form-instruction-booklet"),
+    "claim-p4": ("az-claim-form-instruction-booklet-4", "az-claim-form-instruction-booklet"),
+    "maternal-p1": ("az-maternal-risk-assessment-1", "az-maternal-risk-assessment"),
 }
 
 
@@ -460,23 +453,6 @@ def issue_words(spec_id: str) -> tuple[list[str], list[str]]:
     return want, junk
 
 
-def docaccess_page(name: str, page: int) -> str | None:
-    """DocAccess's text of one page: its transcript, cut at its page breaks."""
-    import html as html_lib
-
-    path = RESEARCH / "docaccess" / f"{name}.transcript.html"
-    if not path.exists():
-        return None
-    raw = path.read_text(encoding="utf-8")
-    raw = re.sub(r"<(script|style)\b.*?</\1>", " ", raw, flags=re.S)
-    parts = re.split(r"<hr[^>]*data-page-number='(\d+)'[^>]*>", raw)
-    # parts: [page 1, "2", page 2, "3", page 3, ...]
-    pages = {1: parts[0]} | {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
-    if page not in pages:
-        return None
-    return html_lib.unescape(re.sub(r"<[^>]+>", " ", pages[page]))
-
-
 def transcript_page(out: Path, page: int) -> str | None:
     """A converted document's page as the page checks read it (tests/pages), then the alt
     of each picture on it, which a reader hears too."""
@@ -513,11 +489,11 @@ def label(item: str | tuple[str, ...]) -> str:
 def compare(work: Path, out_json: Path | None) -> None:
     """Grade every reading of each #291 page with its spec's words: the correct words found
     and the known junk left. The readings are each route's (reflow today is the transcript a
-    reader gets), DocAccess's view and the Haiku prompt-only pipeline (`direct-haiku`) where the
+    reader gets) and the Haiku prompt-only pipeline (`direct-haiku`) where the
     site has built it; the harness calls no API model."""
     runs = [json.loads(p.read_text()) for p in sorted(work.glob("*/run.json"))]
     table: dict[str, dict[str, dict]] = {}
-    for page, (spec_id, da_name, site) in COMPARED.items():
+    for page, (spec_id, site) in COMPARED.items():
         want, junk = issue_words(spec_id)
         number = PAGES[page][1]
         texts: dict[str, str | None] = {}
@@ -532,7 +508,6 @@ def compare(work: Path, out_json: Path | None) -> None:
                     route_dir(work, rec["route"]) / page, 1)
             if entry.get("whole"):
                 texts[f"{rec['route']} (whole page)"] = entry["whole"].get("text") or ""
-        texts["DocAccess"] = docaccess_page(da_name, number) if da_name else None
         texts["Haiku, direct"] = transcript_page(
             MAIN / "web" / "public" / "docs" / f"{site}~direct-haiku", number)
         for source, text in texts.items():
