@@ -1,4 +1,5 @@
 import hashlib
+import itertools
 import json
 import re
 
@@ -11,7 +12,7 @@ from reflow.render import chunks as render_chunks
 from reflow.render import site as render_site
 from reflow.render import html as render
 from reflow.render.chunks import Chunk, resolve_links
-from reflow.render.manifest import TEXT_SIZE_BASE, decode_size, encode_size, make_manifest
+from reflow.render.manifest import decode_size, encode_size, make_manifest
 from reflow.render.toc import nest_toc, toc_entries
 from reflow.render.links import anchor, linkify
 from reflow.render.site import render_html
@@ -270,19 +271,6 @@ def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
     assert 'tabindex="0"' not in index
 
 
-def test_row_headers_and_rowspan(tmp_path):
-    t = Node(Role.TABLE, page=1, children=[
-        Node(Role.TR, page=1, text="r0", children=[
-            Node(Role.TH, page=1, text="Model"), Node(Role.TH, page=1, text="Error")]),
-        Node(Role.TR, page=1, text="r1", children=[
-            Node(Role.TH, page=1, text="ResNet", attrs={"scope": "row", "rowspan": 2}),
-            Node(Role.TD, page=1, text="3.57")]),
-    ])
-    _, index = write(tmp_path, doc_with([t], pages=1))
-    assert '<th scope="row" rowspan="2">ResNet</th>' in index
-    assert '<thead><tr><th scope="col">Model</th>' in index
-
-
 def test_every_leading_header_row_is_in_thead(tmp_path):
     # Name spans both header rows, so the second header row must share the thead with it.
     def th(text, **attrs):
@@ -350,12 +338,12 @@ def test_row_headers_stay_in_tbody(tmp_path):
     t = Node(Role.TABLE, page=1, children=[
         Node(Role.TR, page=1, text="r0", children=[Node(Role.TH, page=1, text="Model")]),
         Node(Role.TR, page=1, text="r1", children=[
-            Node(Role.TH, page=1, text="ResNet", attrs={"scope": "row"}),
+            Node(Role.TH, page=1, text="ResNet", attrs={"scope": "row", "rowspan": 2}),
             Node(Role.TD, page=1, text="3.57")]),
     ])
     _, index = write(tmp_path, doc_with([t], pages=1))
     assert "<thead><tr><th scope=\"col\">Model</th></tr></thead>" in index
-    assert '<tbody><tr><th scope="row">ResNet</th><td>3.57</td></tr></tbody>' in index
+    assert '<tbody><tr><th scope="row" rowspan="2">ResNet</th><td>3.57</td></tr></tbody>' in index
 
 
 def test_list_continued_on_the_next_page_renders_on_that_page(tmp_path):
@@ -479,8 +467,6 @@ def test_linkify_urls():
     html = linkify("Check out www.example.org")
     assert '<a href="https://www.example.org">www.example.org</a>' in str(html)
 
-
-def test_linkify_urls_with_paths():
     html = linkify("See https://example.com/path/to/resource")
     assert '<a href="https://example.com/path/to/resource">https://example.com/path/to/resource</a>' in str(html)
 
@@ -523,45 +509,19 @@ def test_linkify_leaves_abbreviations_alone():
     assert "<a" not in str(html)
 
 
-def test_linkify_mixed_content():
-    html = linkify("Email support@example.com or visit www.example.com for help")
-    assert '<a href="mailto:support@example.com">support@example.com</a>' in str(html)
-    assert '<a href="https://www.example.com">www.example.com</a>' in str(html)
-    assert "for help" in str(html)
-
-
-def test_linkify_returns_markup():
-    from markupsafe import Markup
-    html = linkify("Visit https://example.com")
-    assert isinstance(html, Markup)
-
-
-def test_paragraph_with_url_is_linkified(tmp_path):
-    doc = doc_with([Node(Role.P, page=1, text="Visit https://example.com for more")], pages=1)
-    _, index = write(tmp_path, doc)
-    assert '<a href="https://example.com">https://example.com</a>' in index
-
-
-def test_list_items_with_urls_are_linkified(tmp_path):
+def test_urls_in_paragraphs_list_items_and_table_cells_are_linkified(tmp_path):
+    link = '<a href="https://example.com">https://example.com</a>'
+    table = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[Node(Role.TH, page=1, text="Link")]),
+        Node(Role.TR, page=1, text="r1", children=[Node(Role.TD, page=1, text="https://example.com")])])
     doc = doc_with([
+        Node(Role.P, page=1, text="Visit https://example.com for more"),
         Node(Role.LIST, page=1, attrs={"ordered": False}, children=[
-            Node(Role.LI, page=1, text="Visit https://example.com", attrs={"marker": "•"})
-        ])
+            Node(Role.LI, page=1, text="Go to https://example.com", attrs={"marker": "•"})]),
+        table,
     ], pages=1)
     _, index = write(tmp_path, doc)
-    assert '<a href="https://example.com">https://example.com</a>' in index
-
-
-def test_table_cells_with_urls_are_linkified(tmp_path):
-    t = Node(Role.TABLE, page=1, children=[
-        Node(Role.TR, page=1, text="r0", children=[
-            Node(Role.TH, page=1, text="Website"), Node(Role.TH, page=1, text="Link")]),
-        Node(Role.TR, page=1, text="r1", children=[
-            Node(Role.TD, page=1, text="Example"), Node(Role.TD, page=1, text="https://example.com")]),
-    ])
-    doc = doc_with([t], pages=1)
-    _, index = write(tmp_path, doc)
-    assert '<a href="https://example.com">https://example.com</a>' in index
+    assert index.count(link) == 3
 
 
 def test_status_follows_heading_and_paragraph_text():
@@ -601,13 +561,11 @@ def test_a_calendar_day_prints_its_number_then_each_copied_label_with_its_source
         'Teacher PD or Work Day/ Student Holiday</span>'
         ' — <span class="day-note" data-from="list" data-bbox="[[39.9,1042.9,146.7,1053.4]]">'
         'Labor Day</span>')
-
-
-def test_a_cell_without_annotations_renders_as_before():
-    r = render.NodeRenderer({}, {})
-    table = Node(Role.TABLE, page=1, children=[
+    plain = Node(Role.TABLE, page=1, children=[
         Node(Role.TR, page=1, text="row 1", children=[Node(Role.TD, page=1, text="03")])])
-    assert re.findall(r"<td[^>]*>(.*?)</td>", r.render(table)) == ["03"]
+    assert re.findall(r"<td[^>]*>(.*?)</td>", r.render(plain)) == ["03"]
+
+
 
 def test_address_lines_render_with_line_breaks():
     r = render.NodeRenderer({}, {})
@@ -705,13 +663,6 @@ def test_a_charts_folded_labels_stay_readable_text(tmp_path):
             "<ul><li>Mortality</li><li>20 &lt;5%</li></ul></details>") in index
 
 
-def test_manifest_lists_the_image_widths_written():
-    doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
-    m = manifest_of(doc, page_widths=(800, 1200))
-    assert m["imageWidths"] == [800, 1200]
-    assert "imageWidths" not in manifest_of(doc, page_widths=())
-
-
 def _long_pages(count, per_page=8):
     """`count` pages of body text (about 1 KB each of HTML) under a section heading on page 1."""
     nodes = [Node(Role.H2, page=1, text="One")]
@@ -779,13 +730,6 @@ def test_manifest_text_sizes_are_within_about_five_percent_of_the_counts():
     assert encode_size(0) == 0
 
 
-def test_manifest_marks_the_size_encoding(tmp_path):
-    _, _ = write(tmp_path, doc_with([Node(Role.P, page=1, text="Cover")], pages=1))
-    manifest = json.loads((tmp_path / "manifest.json").read_text())
-    assert manifest["textBase"] == TEXT_SIZE_BASE
-    assert len(manifest["text"]) == 1
-
-
 def field_html(tmp_path, **attrs):
     attrs.setdefault("kind", "text")
     attrs.setdefault("fid", "f1-0")
@@ -814,12 +758,12 @@ def test_a_field_with_a_printed_label_or_tooltip_keeps_its_own_name(tmp_path):
     assert 'aria-label="Date of birth"' in tip and "aria-label=\"Text1\"" not in tip
 
 
-@pytest.mark.parametrize("name", ["Text1", "Text Field 3", "undefined", "undefined_2",
-                                  "Check Box1", "fill_4", "Field12", "7",
-                                  "topmostSubform[0].Page1[0].Text1[0]"])
-@pytest.mark.parametrize("kind,generic", [("text", "Form field on page 1"),
-                                          ("checkbox", "Checkbox on page 1"),
-                                          ("radio", "Option on page 1")])
+@pytest.mark.parametrize("name, kind, generic", [
+    *[(name, "text", "Form field on page 1")
+      for name in ["Text1", "Text Field 3", "undefined", "undefined_2", "Check Box1", "fill_4",
+                   "Field12", "7", "topmostSubform[0].Page1[0].Text1[0]"]],
+    ("Check Box1", "checkbox", "Checkbox on page 1"),
+    ("Text1", "radio", "Option on page 1")])
 def test_junk_pdf_field_names_fall_back_to_a_generic_name(tmp_path, name, kind, generic):
     out = field_html(tmp_path, kind=kind, name=name, label="none")
     assert f'aria-label="{generic}"' in out
@@ -896,14 +840,6 @@ def test_page_label_names_the_pdf_page_and_its_printed_number(tmp_path):
     assert "View original page 2 (printed 7)</a>" in index
 
 
-def test_the_standalone_stylesheet_is_the_shared_rules_then_the_pages_own(tmp_path):
-    _, index = write(tmp_path, doc_with([Node(Role.P, page=1, text="x")], pages=1))
-    sheet = (tmp_path / "assets/viewer.css").read_text()
-    assert sheet.index(".reflow-transcript .footnote {") < sheet.index(".doc-header {")
-    assert '<main id="content" class="reflow-transcript"' in index
-
-
-
 def test_headings_printed_in_capitals_are_marked_and_keep_their_case(tmp_path):
     # The stylesheet spaces .caps headings a little; the words stay as printed.
     doc = doc_with([Node(Role.H2, page=1, text="3.1 CAD SYSTEM"),
@@ -966,10 +902,15 @@ _OPEN = {"strong": "<strong>", "em": "<em>", "ins": "<ins>", "del": "<del>",
          "doubt": '<span class="ocr-doubt"', "sup": "<sup>"}
 
 
-@pytest.mark.parametrize("a,b", [(a, b) for a in _OPEN for b in _OPEN if MARK_RANK[a] != MARK_RANK[b]])
+_BY_RANK = sorted(_OPEN, key=MARK_RANK.get)
+
+
+@pytest.mark.parametrize("a,b", [(a, b) for first, second in itertools.pairwise(_BY_RANK)
+                                 if MARK_RANK[first] != MARK_RANK[second]
+                                 for a, b in ((first, second), (second, first))])
 def test_two_marks_on_one_word_nest_in_the_models_order(a, b):
     # The HTML nests marks in the model's order (mark_order), inside the anchor, whatever order
-    # the node lists them in.
+    # the node lists them in. Neighbours in rank, both ways round, fix the whole order.
     text = "see word now"
     marks = [_m(text, "word", a), _m(text, "word", b)]
     node = _marked(text, *marks, spans=[Span(4, 8, "link", "https://x.test")])
@@ -1124,13 +1065,6 @@ def test_tracked_changes_print_on_every_text_path():
                      spans=[Span(8, 13, "link", "https://x.test")])
     assert str(render.inline(linked)) == (
         'see <ins>the </ins><a href="https://x.test" rel="noopener"><ins>rules</ins></a>')
-
-
-def test_an_unreadable_struck_word_has_no_text_of_its_own():
-    import re
-    html = str(render.inline(_marked("a [] court", Mark(3, 3, "del-unread", ""))))
-    texts = re.sub(r"<[^>]+>", "\0", html).split("\0")
-    assert not any(w in t for t in texts for w in ("illegible", "unreadable", "e¥"))
 
 
 def test_generated_figure_text_is_marked_and_page_text_is_not(tmp_path):

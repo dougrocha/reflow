@@ -88,14 +88,30 @@ def resnet(tmp_path_factory):
     return work, figs, s0, s
 
 
-def test_a_store_replays_on_the_saved_model_and_publishes_what_a_full_build_does(
-        resnet, tmp_path, monkeypatch):
-    work, figs, s0, s = resnet
-    root, out = tmp_path / "root", tmp_path / "out"
-    first = convert(RESNET, out, page_images=False, stage_cache=root, decisions=s0)
+@pytest.fixture(scope="module")
+def decided(resnet, tmp_path_factory):
+    """resnet built with the stage cache and S0: its stage root and its output."""
+    _, figs, s0, _ = resnet
+    work = tmp_path_factory.mktemp("decided")
+    first = convert(RESNET, work / "out", page_images=False, stage_cache=work / "root",
+                    decisions=s0)
     assert first.model == "built, kept" and first.decisions["applied"] == 1
-    assert figure_alts(doc_of(out))[figs[0].id] == ("A reviewer's first reading", "reviewer")
+    assert figure_alts(doc_of(work / "out"))[figs[0].id] == ("A reviewer's first reading",
+                                                             "reviewer")
+    return work
 
+
+def _decided(decided, tmp_path) -> tuple[Path, Path]:
+    """A copy of `decided` to change: (stage root, output)."""
+    for name in ("root", "out"):
+        shutil.copytree(decided / name, tmp_path / name)
+    return tmp_path / "root", tmp_path / "out"
+
+
+def test_a_store_replays_on_the_saved_model_and_publishes_what_a_full_build_does(
+        resnet, decided, tmp_path, monkeypatch):
+    work, figs, s0, s = resnet
+    root, out = _decided(decided, tmp_path)
     real = pipeline.read_pages
     no_build(monkeypatch)
     again = convert(RESNET, out, page_images=False, stage_cache=root, decisions=s)
@@ -115,10 +131,9 @@ def test_a_store_replays_on_the_saved_model_and_publishes_what_a_full_build_does
 
 
 def test_the_replay_is_recorded_so_the_next_conversion_reuses_the_decided_model(
-        resnet, tmp_path, monkeypatch):
+        resnet, decided, tmp_path, monkeypatch):
     work, _, s0, s = resnet
-    root, out = tmp_path / "root", tmp_path / "out"
-    convert(RESNET, out, page_images=False, stage_cache=root, decisions=s0)
+    root, out = _decided(decided, tmp_path)
     no_build(monkeypatch)
     convert(RESNET, out, page_images=False, stage_cache=root, decisions=s)
     record_ = json.loads((out / BUILD_JSON).read_text())
@@ -131,10 +146,9 @@ def test_the_replay_is_recorded_so_the_next_conversion_reuses_the_decided_model(
 
 
 def test_a_model_saved_with_decisions_restored_without_any_equals_a_build_without(
-        resnet, tmp_path, monkeypatch):
+        resnet, decided, tmp_path, monkeypatch):
     work, _, s0, _ = resnet
-    root, out = tmp_path / "root", tmp_path / "out"
-    convert(RESNET, out, page_images=False, stage_cache=root, decisions=s0)
+    root, out = _decided(decided, tmp_path)
     no_build(monkeypatch)
     summary = convert(RESNET, out, page_images=False, stage_cache=root)
     assert summary.model == "previous output" and summary.decisions == {}
@@ -256,6 +270,9 @@ def test_a_decisions_only_change_carries_the_page_images_and_renders_none(tmp_pa
     assert len(rendered) == 2
     assert files(out, (*SAME, PAGES_DIR)) == files(fresh, (*SAME, PAGES_DIR))
     assert files(out, ("pages",)) == before
+    # a new folder takes the stage root's model, and the stage root never carries images
+    assert convert(FW9, tmp_path / "new", stage_cache=root).model == "stage cache"
+    assert len(rendered) == 3
 
 
 def test_a_render_setting_or_a_damaged_pages_folder_renders_the_images_again(tmp_path, rendered):
@@ -268,13 +285,6 @@ def test_a_render_setting_or_a_damaged_pages_folder_renders_the_images_again(tmp
     convert(FW9, out, stage_cache=root, page_widths=(600,))
     assert len(rendered) == 3
     assert len(list((out / "pages").iterdir())) == 6
-
-
-def test_the_stage_root_never_carries_images(tmp_path, rendered):
-    root = tmp_path / "root"
-    convert(FW9, tmp_path / "a", stage_cache=root)
-    summary = convert(FW9, tmp_path / "b", stage_cache=root)
-    assert summary.model == "stage cache" and len(rendered) == 2
 
 
 # -- reflow rerender -----------------------------------------------------------------------------

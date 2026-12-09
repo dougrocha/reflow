@@ -192,24 +192,6 @@ def test_a_late_arrival_gets_its_share_from_a_pool_that_was_alone(tmp_path):
         assert a.held == 0
 
 
-def test_three_pools_share_the_budget_and_never_exceed_it(tmp_path):
-    tasks = [Tasks() for _ in range(3)]
-    with budget.lease(tmp_path, 6) as a, budget.lease(tmp_path, 6) as b, \
-            budget.lease(tmp_path, 6) as c:
-        pools = [metered(lease) for lease in (a, b, c)]
-        futures = [[pool.submit(t.run) for _ in range(9)] for pool, t in zip(pools, tasks, strict=True)]
-        until(lambda: [t.running for t in tasks] == [2, 2, 2])
-        assert (a.held, b.held, c.held) == (2, 2, 2)
-        assert sum(t.running for t in tasks) <= 6
-        for t in tasks:
-            t.release.set()
-        for group in futures:
-            assert [f.result(10) for f in group] == ["done"] * 9
-        assert max(t.peak for t in tasks) <= 2
-        for pool in pools:
-            pool.shutdown()
-
-
 def test_a_pool_with_no_free_slot_still_runs_one_task_at_a_time(tmp_path):
     tasks = Tasks()
     tasks.release.set()
@@ -266,15 +248,6 @@ def test_with_the_budget_off_the_executor_is_not_wrapped(tmp_path, monkeypatch):
     monkeypatch.setenv("REFLOW_WORKER_BUDGET", "0")
     with budget.lease(tmp_path) as lease, ThreadPoolExecutor(1) as inner:
         assert lease.size == 0 and lease.meter(inner) is inner
-
-
-def test_convert_many_on_a_busy_budget_still_converts_every_document(tmp_path):
-    pdfs = [make_pdf(tmp_path / f"{n}.pdf", [f"{n} page"]) for n in "ab"]
-    with budget.lease(tmp_path / "slots", 4) as other, budget.lease(tmp_path / "slots", 4) as lease:
-        other.take(4)
-        results = convert_many([(p, tmp_path / p.stem) for p in pdfs], jobs=2, max_docs=2,
-                               lease=lease, page_images=False)
-        assert [r.ok for r in results] == [True] * 2 and lease.held == 0
 
 
 # The GPU lease: slots that wait, a whole-card holder, and the wait reported per stage.

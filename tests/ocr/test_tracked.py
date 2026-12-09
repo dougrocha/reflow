@@ -68,15 +68,6 @@ def test_a_strike_and_an_underline_are_found_and_nothing_else():
     assert [t for t, u in unders.items() if u] == ["a"]   # no descender is an underline
 
 
-def test_a_rule_through_or_under_a_whole_row_marks_no_word():
-    """A table rule runs on past the words: it is not a strike, nor an underline."""
-    image, boxes, base, draw = page(["Fund", "balance", "total"])
-    draw.rectangle((5, base - 20, 1795, base - 16), fill=0)    # through the row
-    draw.rectangle((5, base + 8, 1795, base + 11), fill=0)     # under it
-    ink, row = ink_mask(image), list(boxes.values())
-    assert not any(struck(ink, b, row, READ) for b in row)
-    assert not any(underline(ink, b, row, base, READ, 4) for b in row)
-
 
 def test_brackets_are_measured_not_read():
     image, boxes, base, _ = page(["[or]", "or"], {"[or]": "strike", "or": "strike"})

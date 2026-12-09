@@ -57,16 +57,15 @@ def test_the_hsa_hold_harmless_sentence_dropped_by_docaccess_is_dropped():
     assert out.exit_code(report) == 1
 
 
-def test_the_chs_paragraph_dropped_by_docaccess_is_dropped():
-    report = run("provider-portal-guide", "provider-portal-guide-p12.html", {12})
+@pytest.mark.parametrize("name, fixture, page, phrase", [
+    ("provider-portal-guide", "provider-portal-guide-p12.html", 12,
+     "CHS groups are large, self-insured employer groups"),
+    ("sbc-2026-p7950", "sbc-p10.html", 10, "are registered service marks"),
+])
+def test_a_paragraph_dropped_by_docaccess_is_dropped(name, fixture, page, phrase):
+    report = run(name, fixture, {page})
     text = " ".join(f.source_text for f in of(report, "dropped"))
-    assert "CHS groups are large, self-insured employer groups" in text
-
-
-def test_the_sbc_trademark_line_dropped_by_docaccess_is_dropped():
-    report = run("sbc-2026-p7950", "sbc-p10.html", {10})
-    text = " ".join(f.source_text for f in of(report, "dropped"))
-    assert "are registered service marks" in text
+    assert phrase in text
 
 
 def test_a_fillable_form_has_as_many_controls_as_widgets_and_nothing_is_flagged():

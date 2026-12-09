@@ -233,14 +233,6 @@ def test_each_draft_sits_right_under_its_own_crop(tmp_path):
     assert "Handwritten · AI-drafted, not reviewed" in (tmp_path / "index.html").read_text()
 
 
-def test_regions_are_not_read_when_assist_is_off(tmp_path, monkeypatch):
-    def refuse(*args):
-        raise AssertionError("regions runs only for --assist")
-
-    monkeypatch.setattr(assist, "regions", refuse)
-    convert(make_pdf(tmp_path / "scan.pdf", ["scan+text"]), tmp_path / "out", page_images=False)
-
-
 def test_existing_alt_and_decorative_figures_are_never_sent_to_model(tmp_path):
     missing = Node(Role.FIGURE, page=1, attrs={"needs": "alt"})
     tagged = Node(Role.FIGURE, page=1, attrs={"alt": "Human description", "needs": "alt"})
@@ -594,11 +586,15 @@ def test_an_unavailable_model_is_asked_once_and_every_crop_says_so(tmp_path):
         "Not transcribed: the model was unavailable. Check the original page.") == 2
 
 
-def test_with_no_model_asked_the_crop_says_so(tmp_path):
+def test_with_no_model_asked_the_crop_says_so_and_a_signature_reads_as_one(tmp_path):
     doc, _ = unread_page("handwriting")
     render_html(doc, "Test", tmp_path, page_widths=(800,))
     assert ("Not transcribed: no model was asked to read it. Check the original page."
             in (tmp_path / "index.html").read_text())
+    doc, _ = signature_page(None)
+    render_html(doc, "Test", tmp_path, page_widths=(800,))
+    html = (tmp_path / "index.html").read_text()
+    assert 'aria-label="Signature."' in html and "Not transcribed" not in html
 
 
 def test_a_page_with_unread_crops_sends_them_not_the_page_and_a_signature_only_when_asked(tmp_path):
@@ -755,13 +751,6 @@ def test_an_unavailable_model_leaves_the_signature_alone(tmp_path):
     assert len(doc.root.children) == 4
     render_html(doc, "Test", tmp_path, page_widths=(800,))
     assert "Not transcribed" not in (tmp_path / "index.html").read_text()
-
-
-def test_a_signature_reads_as_signature_with_no_model(tmp_path):
-    doc, _ = signature_page(None)
-    render_html(doc, "Test", tmp_path, page_widths=(800,))
-    html = (tmp_path / "index.html").read_text()
-    assert 'aria-label="Signature."' in html and "Not transcribed" not in html
 
 
 def test_ollama_reads_a_signature_only_on_this_machine(monkeypatch):

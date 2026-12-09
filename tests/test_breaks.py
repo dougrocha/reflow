@@ -136,16 +136,17 @@ def test_without_a_rhythm_the_same_lines_keep_todays_blocks():
 
 
 def test_a_lowercase_line_at_the_pitch_stays_in_its_item():
-    # leaves_item on its own: a numbered item ("1.", not a legal label, so no legal-wrap join)
-    # whose sentence wraps back to the margin at the page's pitch.
-    from reflow.analyze.blocks import Block, leaves_item, marker_of
+    # A numbered item ("1.", not a legal label, so no legal-wrap join) whose sentence wraps back
+    # to the margin at the page's pitch.
+    from reflow.analyze.breaks import make_blocks
 
     first = scan_line(326.3, "1. the last three numbers of the party's driver's", x0=160.0)
     wrap = scan_line(326.3 + LEGISLATION_PITCH, "license number, if the party has a license; and")
-    item = Block([first], marker=marker_of(first.text, ""), item=True)
 
-    assert leaves_item(item, wrap, None) is True
-    assert leaves_item(item, wrap, None, rhythm=_rhythm()) is False
+    assert len(make_blocks([first, wrap])) == 2
+    assert [b.text for b in make_blocks([first, wrap], rhythm=_rhythm())] == [
+        "1. the last three numbers of the party's driver's license number, if the party has a "
+        "license; and"]
 
 
 PX = 300 / 72   # the OCR image's pixels per point

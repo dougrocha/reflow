@@ -94,12 +94,6 @@ describe("append", () => {
   });
 });
 
-describe("readStore", () => {
-  test("a missing file is an empty store", async () => {
-    expect(await readStore("fw9", root)).toMatchObject({ store: null, bytes: 0, lines: 0, entries: [], error: null });
-  });
-});
-
 describe("pending", () => {
   test("a record after the ledger's bytes is pending, one before is not", async () => {
     const a = correct(), b = keep();

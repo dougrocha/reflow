@@ -36,52 +36,10 @@ def _text(path: Path, page: int = 0) -> str:
         doc.close()
 
 
-def test_every_kind_of_the_issue_is_registered():
-    assert set(KIND) == {
-        "tounicode-missing", "tounicode-shifted", "tounicode-pua", "dropped-spaces",
-        "broken-ligature", "outlines", "rasterized", "one-glyph-per-tj", "shuffled-objects",
-        "rotated", "offset-cropbox", "white-text", "tiny-text", "hidden-text", "doubled-text",
-        "tags-deleted", "tags-wrong", "all-artifact", "wrong-lang", "forms-flattened",
-        "text-in-annotation"}   # #310: the partial loss words-missing catches
-    assert len(KINDS) == len(KIND)
-
-
-def test_shifted_tounicode_is_flagged_by_the_font_repair_on_every_base():
-    kind = KIND["tounicode-shifted"]
-    assert kind.enforced == frozenset(harness.BASE_BY_NAME)
-    assert kind.expect == flagged("font-map") and kind.target == repaired("font-map")
-    # the witness's own fact still may not be raised by a clean control
-    from robustness.kinds import WATCHED_CODES
-    assert "text-disputed" in WATCHED_CODES and "text-disputed" in harness._watched()
-
-
-def test_a_flattened_form_is_flagged_on_the_bases_that_have_a_form():
-    kind = KIND["forms-flattened"]
-    assert kind.expect == flagged("form-flattened") and kind.target is None
-    assert kind.enforced == frozenset({"fw9", "i9"})
-
-
-def test_every_kind_is_enforced_where_it_passes():
-    # #311: every cell that passed two full runs is enforced; #342 enforced the last three.
-    assert {k.id for k in KINDS if not k.enforced} == set()
-    assert {k.id for k in KINDS if k.enforced == ALL} >= {"outlines", "rasterized", "all-artifact",
-                                                         "tounicode-pua"}
-    assert KIND["tounicode-pua"].expect == flagged("unicode-errors", "ocr-page")
-    assert str(KIND["tounicode-pua"].expect) == "flagged(unicode-errors or ocr-page)"
-    assert KIND["broken-ligature"].enforced == frozenset({"prose", "scan"})
-    assert "fw9" in KIND["text-in-annotation"].enforced
-    assert not any(k.unenforced for k in KINDS)
-    assert KIND["tounicode-missing"].enforced == frozenset({"arxiv-p1-2", "i9"})
-    assert KIND["shuffled-objects"].enforced == frozenset({"prose", "tagged", "scan"})
-    for kind in ("tags-deleted", "tags-wrong"):
-        assert KIND[kind].enforced == frozenset({"tagged", "fw9", "i9"})
-    bases = set(harness.BASE_BY_NAME)
-    assert all(k.enforced - ALL <= bases for k in KINDS)   # ALL: every base
-
-
 def test_a_reason_names_a_base_the_kind_does_not_enforce():
     bases = set(harness.BASE_BY_NAME)
     for k in KINDS:
+        assert k.enforced - ALL <= bases, k.id   # ALL: every base
         assert set(k.unenforced) <= bases | {"*"}, k.id
         assert not any(k.enforced_on(b) for b in k.unenforced if b != "*"), k.id
         assert all(why and not why.endswith(".") for why in k.unenforced.values()), k.id

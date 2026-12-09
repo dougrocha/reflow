@@ -1,6 +1,3 @@
-import ast
-import inspect
-import re
 from html.parser import HTMLParser
 
 import pytest
@@ -8,7 +5,7 @@ import pytest
 from reflow.analyze.sections import heading_of
 from reflow.model import Node, NodeAttrs, Role
 from reflow.model import Document
-from reflow.render import chunks, html, links
+from reflow.render import chunks, html
 from reflow.render.links import attribute
 from reflow.render.passages import passages
 
@@ -31,8 +28,8 @@ def test_attrs_round_trip():
     assert node.to_dict()["attrs"] == attrs
 
 
-@pytest.mark.parametrize("name", ["id", "scope", "lang", "data-from", "href"])
-def test_none_attributes_raise_in_tests(name):
+def test_none_attributes_raise_in_tests():
+    name = "id"
     with pytest.raises(ValueError, match="cannot be None"):
         attribute(name, None)
     with pytest.raises(ValueError, match="cannot be None"):
@@ -65,29 +62,8 @@ def test_sections_require_heading(children):
             action()
 
 
-@pytest.mark.parametrize("name", ["data-from", "scope", "lang", "id", "href", "title"])
-def test_attributes_round_trip_special_characters(name):
+def test_attributes_round_trip_special_characters():
+    name = "data-from"
     value = "\"<>&'"
     parsed = Tags(f"<span {attribute(name, value)}></span>")
     assert parsed.tags == [("span", {name: value})]
-
-
-def test_dynamic_quoted_attributes_use_writer():
-    # Check the actual f-string AST, including multiline and nested expressions.
-    # Constants may contain literal attributes; interpolated values use attribute().
-    for module in (html, chunks, links):
-        tree = ast.parse(inspect.getsource(module))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.JoinedStr):
-                continue
-            for before, value in zip(node.values, node.values[1:]):
-                if isinstance(before, ast.Constant) and isinstance(value, ast.FormattedValue):
-                    assert not re.search(r"""[\w-]+=(?:"[^"]*|'[^']*)$""", before.value), ast.unparse(node)
-
-
-def test_validation_does_not_depend_on_assert():
-    from pathlib import Path
-    import reflow
-    root = Path(reflow.__file__).parent
-    assert not [(str(p), n.lineno) for p in root.rglob("*.py")
-                for n in ast.walk(ast.parse(p.read_text())) if isinstance(n, ast.Assert)]

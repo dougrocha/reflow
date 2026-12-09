@@ -33,11 +33,6 @@ def body(top, text):
     return (72, top, 10, text)
 
 
-def test_join_lines_rejoins_hyphenated_words():
-    assert join_lines(["residual learn" + SOFT_HYPHEN, "ing works"]) == "residual learning works"
-    assert join_lines(["one", " two "]) == "one two"
-
-
 def test_wrapped_rtl_lines_read_top_to_bottom():
     for first, second in [("هل أنت معرض", "للخطر؟"), ("האם אתה", "בסיכון?")]:
         block = Block([_span(80, 180, 112, second), _span(40, 180, 100, first)])
@@ -88,6 +83,8 @@ def test_english_block_rows_read_top_to_bottom():
 
 
 def test_line_end_hyphen_joins_a_split_word_only_before_lowercase():
+    assert join_lines(["residual learn" + SOFT_HYPHEN, "ing works"]) == "residual learning works"
+    assert join_lines(["one", " two "]) == "one two"
     assert join_lines(["your tax both ways on sep" + SOFT_HYPHEN, "arate returns"]) == (
         "your tax both ways on separate returns")
     assert join_lines(["the de-", "pendent care"]) == "the dependent care"
@@ -753,68 +750,20 @@ def test_a_sentence_that_mentions_a_table_or_figure_is_not_a_caption(tmp_path):
     assert [n.role for n in nodes] == [Role.P, Role.P, Role.CAPTION, Role.CAPTION]
 
 
-def test_join_wrapped_rejoins_url_with_dot():
-    """URLs wrapped at dots should be joined without spaces."""
+def test_join_wrapped_rejoins_urls_and_emails_and_leaves_prose_spaced():
     assert join_wrapped("www.example.", "com") == "www.example.com"
     assert join_wrapped("www.banner.", "health.com") == "www.banner.health.com"
-
-
-def test_join_wrapped_rejoins_url_with_slash():
-    """URLs wrapped at slashes should be joined without spaces."""
-    assert join_wrapped("http://example.com/", "path") == "http://example.com/path"
     assert join_wrapped("https://example.com/", "path/to/resource") == "https://example.com/path/to/resource"
-
-
-def test_join_wrapped_rejoins_url_with_hyphen():
-    """Domain names with hyphens should be joined without spaces."""
     assert join_wrapped("www.", "arizona-urology.com") == "www.arizona-urology.com"
-    assert join_wrapped("https://example.", "api-key") == "https://example.api-key"
-
-
-def test_join_wrapped_rejoins_email():
-    """Emails wrapped should be joined without spaces."""
     assert join_wrapped("user@example.", "com") == "user@example.com"
-    assert join_wrapped("contact@domain.", "org") == "contact@domain.org"
-
-
-def test_join_wrapped_preserves_normal_spacing():
-    """Normal text should still have spaces."""
-    assert join_wrapped("Dr.", "Smith") == "Dr. Smith"
-    assert join_wrapped("Ste.", "100") == "Ste. 100"
-    assert join_wrapped("e.g.", "this") == "e.g. this"
-    assert join_wrapped("U.S.", "government") == "U.S. government"
-
-
-def test_join_wrapped_respects_uppercase_starts():
-    """Don't join if next fragment starts with uppercase (new sentence)."""
-    assert join_wrapped("www.example.", "Com") == "www.example. Com"
-    assert join_wrapped("http://example.", "Org") == "http://example. Org"
-
-
-def test_join_wrapped_empty_inputs():
-    """Empty inputs should be handled gracefully."""
+    for first, second in [("Dr.", "Smith"), ("Ste.", "100"), ("e.g.", "this"), ("U.S.", "government"),
+                          ("www.example.", "Com"), ("http://example.", "Org")]:
+        assert join_wrapped(first, second) == f"{first} {second}"   # not a URL run-on
     assert join_wrapped("", "test") == "test"
     assert join_wrapped("test", "") == "test"
     assert join_wrapped("", "") == ""
-
-
-def test_join_lines_with_url_wrapping():
-    """join_lines should use join_wrapped to handle URLs across lines."""
-    # Simple URL wrapping
-    result = join_lines(["Visit www.example.", "com for more"])
-    assert result == "Visit www.example.com for more"
-
-    # URL with path
-    result = join_lines(["See https://example.com/", "path"])
-    assert result == "See https://example.com/path"
-
-    # Normal text should still space correctly
-    result = join_lines(["Dr.", "Smith"])
-    assert result == "Dr. Smith"
-
-    # Mixed: normal text and URL
-    result = join_lines(["Visit www.banner.", "health.com or Dr.", "Smith"])
-    assert result == "Visit www.banner.health.com or Dr. Smith"
+    assert join_lines(["Visit www.banner.", "health.com or Dr.", "Smith"]) == (
+        "Visit www.banner.health.com or Dr. Smith")
 
 
 def test_address_blocks_keep_their_lines(tmp_path):
@@ -1359,9 +1308,6 @@ def test_capital_letter_before_a_roman_run_is_still_its_sibling(tmp_path):
     assert [c.attrs["marker"] for c in sub.children] == ["(i)", "(ii)", "(iii)"]
 
 
-def test_a_legal_label_is_never_an_initial(tmp_path):
-    assert marker_of("(A) In General. Except as exempted").initial is False
-    assert marker_of("R. M. Hazen wrote").initial is True
 
 
 def test_a_bare_number_continues_the_sentence_above_it(tmp_path):

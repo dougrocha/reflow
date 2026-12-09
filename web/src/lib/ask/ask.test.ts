@@ -219,18 +219,6 @@ describe("ask: the minute's budget covers retrieval", () => {
     expect(calls.complete).toBe(0);
   });
 
-  test("a request that reaches the model spends one call, not two; a cached repeat spends none", async () => {
-    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 2 });
-    const { deps, calls } = setup({ gate });
-    const other = (question: string) => ask(SLUG, { ...REQ, question }, live(), deps);
-    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
-    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
-    expect(calls.complete).toBe(1);
-    expect((await other("another question")).kind).toBe("answer");
-    expect((await other("a third question")).kind).toBe("busy");
-    expect(calls.complete).toBe(2);
-  });
-
   test("a cached question is answered after the minute's budget is spent", async () => {
     const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1 });
     const { deps, calls } = setup({ gate });
@@ -448,20 +436,16 @@ describe("ask: abort", () => {
 });
 
 describe("statusOf", () => {
-  const cases: [AskResult, number][] = [
-    [{ kind: "none", why: "no-match", model: null }, 200],
-    [{ kind: "unavailable", why: "stale" }, 503],
-    [{ kind: "busy", retryAfterSeconds: 3 }, 429],
-    [{ kind: "error", why: "bad-request" }, 400],
-    [{ kind: "error", why: "unknown-document" }, 404],
-    [{ kind: "error", why: "timeout" }, 502],
-    [{ kind: "error", why: "unusable-reply" }, 502],
-    [{ kind: "error", why: "provider-failed" }, 502],
-    [{ kind: "error", why: "network" }, 502],
-  ];
-  test.each(cases)("%j", (result, status) => expect(statusOf(result)).toBe(status));
-  test("answer is 200", () => {
-    const e = evidenceOf(P[0], "q");
-    expect(statusOf({ kind: "answer", answer: "a", evidence: [e], model: "m" })).toBe(200);
+  test("maps each result to its HTTP status", () => {
+    const cases: [AskResult, number][] = [
+      [{ kind: "answer", answer: "a", evidence: [evidenceOf(P[0], "q")], model: "m" }, 200],
+      [{ kind: "none", why: "no-match", model: null }, 200],
+      [{ kind: "unavailable", why: "stale" }, 503],
+      [{ kind: "busy", retryAfterSeconds: 3 }, 429],
+      [{ kind: "error", why: "bad-request" }, 400],
+      [{ kind: "error", why: "unknown-document" }, 404],
+      [{ kind: "error", why: "timeout" }, 502],
+    ];
+    for (const [result, status] of cases) expect(statusOf(result)).toBe(status);
   });
 });

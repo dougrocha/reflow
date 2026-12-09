@@ -239,6 +239,7 @@ def test_max_table_cols_fails_a_table_wider_than_the_limit():
     with pytest.raises(CheckFailed, match="table 2 is 30 columns wide, at most 12 expected"):
         CHECKS["max_table_cols"](12, pg, lambda: "")
     CHECKS["max_table_cols"](30, pg, lambda: "")
+    CHECKS["max_table_cols"](1, parse_html("<p>no table</p>"), lambda: "")
 
 
 def test_max_table_cols_counts_colspan_and_rowspan():
@@ -249,10 +250,6 @@ def test_max_table_cols_counts_colspan_and_rowspan():
     down = ("<table><tr><td rowspan='2'>a</td><td>b</td></tr>"
             "<tr><td>c</td></tr></table>")
     CHECKS["max_table_cols"](2, parse_html(down), lambda: "")
-
-
-def test_max_table_cols_passes_a_page_with_no_table():
-    CHECKS["max_table_cols"](1, parse_html("<p>no table</p>"), lambda: "")
 
 
 def test_exact_counts_colspan_in_the_row_width():
@@ -296,11 +293,6 @@ def test_exact_passes_when_any_table_on_the_page_matches():
     chart = "<table><tr><td>axis</td></tr></table>"
     real = "<table><tr><td>x</td><td>y</td></tr><tr><td>1</td><td>2</td></tr></table>"
     _table({"rows": 2, "cols": 2, "exact": True, "cells": ["y", "2"]}, chart + real)
-
-
-def test_non_exact_minimums_are_unchanged():
-    html = "<table><tr><td>a</td><td>b</td><td>c</td></tr><tr><td>1</td></tr></table>"
-    _table({"rows": 2, "cols": 3, "cells": ["a", "1"]}, html)
 
 
 def test_table_row_headers_checks_body_without_requiring_row_scope_in_thead():
@@ -1121,10 +1113,6 @@ def test_field_group_radios_must_share_a_name_and_name_their_pdf_field():
         _run("field_group", spec, _group(_radio(1) + _radio(2, name="g1-2")))
     with pytest.raises(CheckFailed, match="PDF field"):
         _run("field_group", spec, _group(_radio(1) + _radio(2, field=None)))
-
-
-def test_field_group_without_a_type_is_unchanged():
-    _run("field_group", {"legend": "Pick one:", "options": ["Opt 1"]}, _group(_radio(1)))
 
 
 def test_fieldsets_named_rejects_an_empty_legend():

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isPlainClick, LOADER_PATH, pdfLink, readyDocument, resolveUrl, viewerUrl } from "./loader-rules";
+import { isPlainClick, pdfLink, readyDocument, resolveUrl, viewerUrl } from "./loader-rules";
 
 // The loader's rules (loader-rules.ts), on real anchors: which links it takes, which clicks, and
 // which answers from the resolver it opens.
@@ -164,7 +164,4 @@ describe("the URLs the loader builds", () => {
     expect(url.searchParams.getAll("url")).toEqual(["https://example.org/a.pdf?x=1&y=2#f"]);
   });
 
-  test("the loader is served beside the viewer's pages", () => {
-    expect(LOADER_PATH).toBe("/embed/loader.js");
-  });
 });

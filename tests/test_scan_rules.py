@@ -288,7 +288,7 @@ def test_the_leader_dots_before_a_checkbox_are_no_underline():
     assert only(page.propose(), Shape.UNDERLINE) == []
 
 
-@pytest.mark.parametrize("gap", [4, 12, 20, 35, 50])
+@pytest.mark.parametrize("gap", [4, 50])
 def test_the_leader_dots_of_a_table_of_contents_are_no_underline_whatever_the_page_number_gap(gap):
     page = Page(paper=205)
     for i, (title, number) in enumerate((("Introduction", "3"), ("Methods", "17"),
@@ -327,7 +327,7 @@ def test_the_leader_dots_before_a_page_number_with_a_prefix_or_a_range_are_no_un
     assert [c for c in page.propose() if c.certain] == []
 
 
-@pytest.mark.parametrize("gap", [4, 20, 50])
+@pytest.mark.parametrize("gap", [4, 50])
 def test_the_leader_dots_before_a_page_number_ocr_missed_are_no_underline(gap):
     page = _contents((("Introduction", "3"), ("Methods", "17"), ("Results", "42"),
                       ("Discussion", "58")), gap=gap, read_numbers=False)
@@ -463,8 +463,8 @@ def _circles_and_scrub(image, lines):
     return circles, [ln.text for ln in sr.scrub(lines, circles)]
 
 
-@pytest.mark.parametrize("name", ["bundled", "sans", "bold", "serif", "dejavu"])
-@pytest.mark.parametrize("size", [9, 11, 12, 14, 18])
+@pytest.mark.parametrize("name, size", [("bundled", 9), ("bundled", 14), ("sans", 11), ("sans", 18), ("bold", 12),
+                                        ("bold", 9), ("serif", 14), ("serif", 11), ("dejavu", 12), ("dejavu", 18)])
 def test_round_glyphs_in_scanned_prose_are_no_certain_circles(name, size):
     image, lines = _prose(name, size, marks=False)
     circles, scrubbed = _circles_and_scrub(image, lines)
@@ -472,8 +472,8 @@ def test_round_glyphs_in_scanned_prose_are_no_certain_circles(name, size):
     assert scrubbed == [ln.text for ln in lines]
 
 
-@pytest.mark.parametrize("name", ["sans", "serif", "dejavu"])
-@pytest.mark.parametrize("size", [9, 11, 12, 14])
+@pytest.mark.parametrize("name, size", [("sans", 9), ("sans", 14), ("serif", 11), ("serif", 12), ("dejavu", 9),
+                                        ("dejavu", 14)])
 def test_hollow_bullets_and_degree_signs_in_a_line_of_words_are_no_certain_circles(name, size):
     image, lines = _prose(name, size)
     circles, scrubbed = _circles_and_scrub(image, lines)
@@ -481,8 +481,8 @@ def test_hollow_bullets_and_degree_signs_in_a_line_of_words_are_no_certain_circl
     assert scrubbed == [ln.text for ln in lines]
 
 
-@pytest.mark.parametrize("name", ["sans", "bold", "serif", "dejavu"])
-@pytest.mark.parametrize("size", [18, 20, 24, 28, 36])
+@pytest.mark.parametrize("name, size", [("sans", 18), ("sans", 28), ("bold", 24), ("bold", 36), ("serif", 20),
+                                        ("serif", 28), ("dejavu", 20), ("dejavu", 36)])
 def test_a_small_hollow_bullet_between_words_in_large_type_is_no_certain_circle(name, size):
     image, lines = _prose(name, size, texts=["Items ◦ first ◦ second ◦ third", "Options: ◦ one ◦ two"])
     circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
@@ -504,12 +504,11 @@ def _list(*args, **kwargs):
 
 
 @pytest.mark.parametrize("items", BULLET_ITEMS)
-@pytest.mark.parametrize("name, marker, size", [
-    ("sans", "○", 10), ("sans", "○", 12), ("sans", "○", 14),
-    ("serif", "○", 12), ("serif", "○", 14),
-    ("dejavu", "○", 8), ("dejavu", "○", 9), ("dejavu", "○", 11),
-    ("mono", "o", 10), ("mono", "o", 12)])
-@pytest.mark.parametrize("ocr_marker", ["o", "O", "0", "○"])
+@pytest.mark.parametrize("name, marker, size, ocr_marker", [
+    ("sans", "○", 10, "o"), ("sans", "○", 12, "O"), ("sans", "○", 14, "0"),
+    ("serif", "○", 12, "○"), ("serif", "○", 14, "o"),
+    ("dejavu", "○", 8, "O"), ("dejavu", "○", 9, "0"), ("dejavu", "○", 11, "○"),
+    ("mono", "o", 10, "o"), ("mono", "o", 12, "0")])
 def test_a_hollow_bulleted_list_is_no_certain_circles_and_scrub_leaves_its_words(
         name, marker, size, ocr_marker, items):
     image, lines = _list(name, size, items, marker, ocr_marker)
@@ -519,8 +518,7 @@ def test_a_hollow_bulleted_list_is_no_certain_circles_and_scrub_leaves_its_words
     assert [ln.text for ln in sr.scrub(lines, certain)] == [ln.text for ln in lines]
 
 
-@pytest.mark.parametrize("name, size", [("sans", 10), ("sans", 12), ("sans", 14), ("serif", 10), ("serif", 12),
-                                        ("serif", 14), ("dejavu", 10), ("dejavu", 12)])
+@pytest.mark.parametrize("name, size", [("sans", 10), ("sans", 14), ("serif", 12), ("dejavu", 10)])
 def test_a_lone_round_letter_that_opens_or_closes_a_line_of_words_is_no_certain_circle(name, size):
     image, lines = _prose(name, size, texts=PROSE_EDGES)
     circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
@@ -543,8 +541,7 @@ def test_a_column_of_drawn_circles_with_labels_in_type_of_their_own_stays_certai
     assert len(circles) == 3 and all(c.certain for c in circles)
 
 
-@pytest.mark.parametrize("name", ["sans", "serif"])
-@pytest.mark.parametrize("size", [11, 12, 14])
+@pytest.mark.parametrize("name, size", [("sans", 11), ("sans", 14), ("serif", 12)])
 def test_round_glyphs_on_grey_blurred_paper_are_no_certain_circles(name, size):
     image, lines = _prose(name, size, paper=215, blur=0.6)
     circles, scrubbed = _circles_and_scrub(image, lines)

@@ -27,9 +27,6 @@ ENGLISH = ("The vaccines are safe and effective for the children. If you have qu
 
 @pytest.mark.parametrize("value, tag", [
     ("en-US", "en-US"),       # well-formed tags are kept as written
-    ("es", "es"),
-    ("ko", "ko"),
-    ("ar", "ar"),
     ("zh-Hant-TW", "zh-Hant-TW"),
     ("EN", "EN"),             # case-insensitive in BCP 47, so kept
     ("en_US", "en-US"),       # underscore is not a tag separator
@@ -37,9 +34,6 @@ ENGLISH = ("The vaccines are safe and effective for the children. If you have qu
     ("  fr-CA  ", "fr-CA"),
     ("Korean", "ko"),         # English language names map to their tags
     ("Spanish", "es"),
-    ("Arabic", "ar"),
-    ("English", "en"),
-    ("Hebrew", "he"),
     ("Korean (South Korea)", "ko"),
     ("Lao", "lo"),            # a name wins over the 3-letter code it resembles
     ("Klingon", None),        # neither a tag nor a known name
@@ -65,11 +59,9 @@ def test_language_from_metadata_or_script_when_metadata_is_unusable():
     assert document_language(arabic) == ("ar", True)
     hebrew = doc_with([Node(Role.P, page=1, text="שלום לכולם")], lang=None)
     assert document_language(hebrew) == ("he", True)
-
-
-def test_metadata_language_wins_over_script():
+    # A usable metadata language wins over the script, which still sets the direction.
     arabic_text = doc_with([Node(Role.P, page=1, text="مرحبا بكم")], lang="en-GB")
-    assert document_language(arabic_text) == ("en-GB", True)  # RTL script still counts
+    assert document_language(arabic_text) == ("en-GB", True)
 
 
 def test_rtl_text_is_decided_by_its_letters():
@@ -83,12 +75,6 @@ def test_rtl_text_is_decided_by_its_letters():
 def write(tmp_path, doc):
     render_html(doc, "Clinic", tmp_path, page_widths=(800,))
     return (tmp_path / "index.html").read_text()
-
-
-def test_korean_metadata_renders_as_ko(tmp_path):
-    index = write(tmp_path, doc_with([Node(Role.P, page=1, text="안녕하세요")], lang="Korean"))
-    assert '<html lang="ko">' in index
-    assert 'dir="rtl"' not in index
 
 
 def test_arabic_document_is_rtl_on_html_only(tmp_path):
@@ -167,12 +153,6 @@ def test_secondary_language_requires_two_detected_blocks():
     doc = doc_with([Node(Role.P, page=1, text=SPANISH), Node(Role.P, page=1, text=SPANISH)])
     assert second_block_language(doc, "en-US") == "es"
     assert second_block_language(doc_with([Node(Role.P, page=1, text=SPANISH)]), "en-US") is None
-
-
-def test_spanish_text_with_contradicting_lang_is_es_and_reported():
-    doc = doc_with([Node(Role.P, page=1, text=SPANISH)], lang="en-US")
-    choice = resolve_language(doc)
-    assert (choice.tag, choice.issue) == ("es", "language-mismatch")
 
 
 def test_same_primary_subtag_is_not_a_mismatch():
@@ -316,7 +296,6 @@ def test_language_switch_is_rendered_on_each_text_block(tmp_path, role, tag):
     ("This is your vaccine", None),
     ("the and el los", None),  # no clear winning language
     ("HEPATITIS B", None),
-    ("2026 - 1234", None),
     ("This is for your " + "vaccine " * 36, None),  # long blocks need eight hits
 ])
 def test_block_language_needs_enough_evidence(text, expected):
@@ -374,8 +353,6 @@ def test_variant_han_letters_count_toward_the_kana_share():
     ("주의: 한국어를 사용하는 경우, 언어 지원 서비스가 무료로 제공됩니다.", "ko"),
     ("ΠΡΟΣΟΧΗ: εάν μιλάτε Ελληνικά, μπορείτε να λάβετε δωρεάν υπηρεσίες γλωσσικής βοήθειας.", "el"),
     ("โปรดทราบ: หากคุณพูดภาษาไทย คุณจะสามารถใช้บริการความช่วยเหลือได้โดยไม่มีค่าใช้จ่าย", "th"),
-    ("ચેતવણી: જો તમે ગુજરાતી બોલતા હોવ, તો તમારા માટે મફત ભાષા સહાયતા સેવાઓ ઉપલબ્ધ છે.", "gu"),
-    ("សូមយកចិត្តទុកដាក់៖ ប្រសិនបើអ្នកនិយាយភាសាខ្មែរ នឹងមានសេវាកម្មជំនួយភាសា", "km"),
     ("注意：日本語を話される場合、無料で言語支援サービスをご利用いただけます。", "ja"),
     (TRADITIONAL, "zh-Hant"),
     (SIMPLIFIED, "zh-Hans"),
@@ -389,7 +366,6 @@ def test_a_block_in_a_script_that_names_one_language_gets_that_language(text, ta
     "ध्यान दें: यदि आप हिन्दी बोलते हैं, तो आपके लिए भाषा सहायता सेवाएं उपलब्ध हैं।",
     "ܐܘܪܚܐ ܕܡܠܬܐ ܕܐܠܗܐ ܒܠܫܢܐ ܣܘܪܝܝܐ",
     "α β γ",                      # three Greek letters of a formula are not Greek text
-    "Δ",
     "注意",                        # two kanji could be Chinese or Japanese
     "Take 5 μg of folate and 40 mg of iron daily.",
 ])

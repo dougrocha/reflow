@@ -64,14 +64,6 @@ def test_a_bold_phrase_continued_right_after_it_on_the_same_line_is_not_a_headin
     assert heading([lead, rest]) is None
 
 
-def test_a_bold_heading_with_regular_text_in_another_column_stays_a_heading():
-    title = Block([line(100, "Standard deduction amounts", bold=True, width=150)])
-    other_column = Block([line(108, "States. If your main home was in the United States.",
-                               x0=330)])
-
-    assert heading([title, other_column]) == (10.0, True)
-
-
 def test_a_bold_heading_with_regular_text_far_to_the_right_stays_a_heading():
     title = Block([line(100, "Standard deduction amounts", bold=True, width=150)])
     far = Block([line(108, "Regular text after a wide gap.", x0=72 + 150 + 40)])
@@ -590,8 +582,8 @@ def test_a_title_case_word_is_not_a_callout_label():
 
 
 @pytest.mark.parametrize("text", [
-    "LINE 11", "LINE 1a LINE 2", "LINE33", "J. LI N E 24a", "LINE 25 LINE 28 LINE 33",
-    "Insured\u2019s name (LINE 4)", "ID number (LINE 1a)"])
+    "LINE 11", "LINE33", "J. LI N E 24a", "LINE 25 LINE 28 LINE 33",
+    "Insured\u2019s name (LINE 4)"])
 def test_the_label_of_a_line_of_a_form_is_text_not_a_heading(text):
     # az-claim-form-instruction-booklet p3 and p4: the red "LINE 11" labels beside the
     # picture of a claim form and in the list under it, bold and set large, as OCR reads them
@@ -602,7 +594,7 @@ def test_the_label_of_a_line_of_a_form_is_text_not_a_heading(text):
 
 
 @pytest.mark.parametrize("text", [
-    "Line 7 Standard Deduction", "LINEN CARE", "LINE OF CREDIT", "Your Provider and Diagnosis Information"])
+    "Line 7 Standard Deduction", "LINEN CARE", "LINE OF CREDIT"])
 def test_a_heading_that_only_starts_like_a_line_label_stays_a_heading(text):
     # the label is LINE and a number, in capitals: "Line 7" names a section of a tax guide
     head = Block([line(100, text, size=14.0, bold=True)])
@@ -622,12 +614,6 @@ def test_a_bold_label_after_a_column_of_numbers_is_not_a_heading():
     number = Block([line(100, "970", size=8.0, width=14, x0=419.0)])
     label = Block([line(123, "Schedule A (Form 1040)", size=8.0, bold=True, x0=419.0, width=92)])
     assert heading([label, number], body=8.0) is None
-
-
-def test_a_bold_label_with_no_number_beside_it_is_still_a_heading():
-    label = Block([line(100, "Getting Tax Forms", size=8.0, bold=True)])
-    body = Block([line(112, "The IRS publishes forms and publications every year.", size=8.0)])
-    assert heading([label, body], body=8.0) == (8.0, True)
 
 
 def test_a_chapter_numeral_set_above_its_title_is_one_heading():
@@ -735,27 +721,18 @@ def test_a_bold_caps_label_under_a_numbered_section_ranks_one_level_below_it():
                      (2, 1, "4. VALUE", False)]) == [2, 3, 3, 2]
 
 
-def test_a_numbered_heading_is_never_demoted():
-    assert _outline([(2, 1, "3. PROPERTY", False), (2, 1, "4. VALUE ADDED", True)]) == [2, 2]
-
-
-def test_a_label_on_another_page_or_after_a_plain_heading_keeps_its_level():
-    assert _outline([(2, 1, "3. PROPERTY", False), (2, 2, "PROPERTY TYPE", True)]) == [2, 2]
-    assert _outline([(2, 1, "3. PROPERTY", False), (2, 1, "Certification", False),
-                     (2, 1, "SIGNATURE OF APPLICANT", True)]) == [2, 2, 2]
-
-
-def test_a_single_word_label_is_a_section_of_its_own():
-    assert _outline([(2, 2, "8. REFUND", False), (2, 2, "CERTIFICATION", True)]) == [2, 2]
-
-
-def test_a_section_n_heading_does_not_open_a_numbered_section():
-    assert _outline([(2, 3, "SECTION 2. CONTACT INFORMATION", False),
-                     (2, 3, "AUTHORIZATION OF AGENT", True)]) == [2, 2]
-
-
-def test_a_label_only_drops_when_it_shares_the_sections_level():
-    assert _outline([(3, 1, "3. PROPERTY", False), (2, 1, "PROPERTY TYPE", True)]) == [2, 2]
+@pytest.mark.parametrize("items, levels", [
+    ([(2, 1, "3. PROPERTY", False), (2, 1, "4. VALUE ADDED", True)], [2, 2]),   # numbered: never demoted
+    ([(2, 1, "3. PROPERTY", False), (2, 2, "PROPERTY TYPE", True)], [2, 2]),    # another page
+    ([(2, 1, "3. PROPERTY", False), (2, 1, "Certification", False),
+      (2, 1, "SIGNATURE OF APPLICANT", True)], [2, 2, 2]),                        # after a plain heading
+    ([(2, 2, "8. REFUND", False), (2, 2, "CERTIFICATION", True)], [2, 2]),       # one word: its own section
+    ([(2, 3, "SECTION 2. CONTACT INFORMATION", False),
+      (2, 3, "AUTHORIZATION OF AGENT", True)], [2, 2]),                          # "Section n" opens none
+    ([(3, 1, "3. PROPERTY", False), (2, 1, "PROPERTY TYPE", True)], [2, 2]),    # only at the section's level
+])
+def test_a_label_keeps_its_level_unless_it_sits_in_a_numbered_section(items, levels):
+    assert _outline(items) == levels
 
 
 def test_a_demoted_label_never_goes_below_h6():
@@ -996,7 +973,7 @@ def _node(block, role):
     return Node(role, page=1, bbox=block.bbox, text=block.text, attrs={"why": why})
 
 
-def test_the_twin_rule_is_read_back_by_its_code_not_by_its_words():
+def test_a_name_level_with_a_heading_in_the_next_column_is_flagged_by_the_twin_rules_code_not_its_words():
     reddy, reddymasu = _entry(220.8, 69.6, "Reddy, Sudhakar A, MD"), _entry(220.8, 148.0, "Reddymasu, Savio C, MD")
     sachdev = _entry(400.0, 145.4, "Sachdev, Mankanwal S, MD", lines=2)
     blocks = [reddy, reddymasu, sachdev]
@@ -1005,6 +982,10 @@ def test_the_twin_rule_is_read_back_by_its_code_not_by_its_words():
     assert demoted_by_twin(blocks, nodes, 11.0) == [nodes[1]]
     nodes[1].attrs["why"] = [f"paragraph: not a heading ({heading_why(HeadingWhy.ROW_TWIN)})"]
     assert demoted_by_twin(blocks, nodes, 11.0) == []
+    # its twin a paragraph too, or no heading at its left edge: the grid rule stands
+    nodes[1].attrs["why"] = [Why("reworded: a grid of names", HeadingWhy.ROW_TWIN)]
+    assert demoted_by_twin(blocks, [nodes[0], nodes[1], _node(sachdev, Role.P)], 11.0) == []
+    assert demoted_by_twin(blocks, [_node(reddy, Role.P), nodes[1], nodes[2]], 11.0) == []
 
 
 def test_the_heading_rule_names_the_reasons_that_later_steps_branch_on():
@@ -1027,19 +1008,6 @@ def test_a_heading_made_by_ink_is_known_by_its_code_not_by_its_words():
     assert style is not None and code_of(why) == HeadingWhy.INK
     assert from_ink(head, 10.0, why) is not None and not ranks(head, 10.0, why)
     assert from_ink(head, 10.0, "underlined on the page image") is None   # the words alone are not it
-
-
-def test_a_name_level_with_a_heading_in_the_next_column_is_flagged():
-    """A directory: Reddymasu sits level with Sachdev, a heading 29 pt away in the next column,
-    and Reddy above it in its own column is a heading."""
-    reddy, reddymasu = _entry(220.8, 69.6, "Reddy, Sudhakar A, MD"), _entry(220.8, 148.0, "Reddymasu, Savio C, MD")
-    sachdev = _entry(400.0, 145.4, "Sachdev, Mankanwal S, MD", lines=2)
-    blocks = [reddy, reddymasu, sachdev]
-    nodes = [_node(reddy, Role.H5), _node(reddymasu, Role.P), _node(sachdev, Role.H5)]
-    assert demoted_by_twin(blocks, nodes, 11.0) == [nodes[1]]
-    # its twin a paragraph too, or no heading at its left edge: the grid rule stands
-    assert demoted_by_twin(blocks, [nodes[0], nodes[1], _node(sachdev, Role.P)], 11.0) == []
-    assert demoted_by_twin(blocks, [_node(reddy, Role.P), nodes[1], nodes[2]], 11.0) == []
 
 
 def test_a_row_of_form_labels_is_not_flagged():

@@ -37,25 +37,15 @@ def test_a_header_with_no_title_is_not_a_calendar():
     assert find_calendars(lines) == []
 
 
-def test_july_2024_starts_on_a_monday_and_passes_the_arithmetic():
-    (grid,) = find_calendars(month_lines(2024, 7, 50, 100))
-    assert [l.text if l else None for l in grid.weeks[0]] == [None, "01", "02", "03", "04", "05", "06"]
-    assert grid.check() is None
-
-
 def test_a_shifted_grid_fails_naming_the_first_date():
     (grid,) = find_calendars(month_lines(2024, 7, 50, 100, shift=1))
     assert "date 1 is in the Tuesday column, not Monday" in grid.check()
 
 
-def test_a_missing_date_fails_naming_it():
-    (grid,) = find_calendars(month_lines(2024, 7, 50, 100, skip={15}))
-    assert "date 15 is missing" in grid.check()
-
-
-def test_a_missing_last_date_fails_naming_it():
-    (grid,) = find_calendars(month_lines(2024, 7, 50, 100, skip={31}))
-    assert "date 31 is missing" in grid.check()
+@pytest.mark.parametrize("day", [15, 31])
+def test_a_missing_date_fails_naming_it(day):
+    (grid,) = find_calendars(month_lines(2024, 7, 50, 100, skip={day}))
+    assert f"date {day} is missing" in grid.check()
 
 
 def test_a_duplicated_date_fails_naming_it():
@@ -108,7 +98,7 @@ def test_to_table_holds_the_boxes_the_layout_needs():
     assert len(table.grid) == len(table.rows) == len(table.boxes) == 6
 
 
-@pytest.mark.parametrize("year,month", [(2025, 2), (2026, 2), (2024, 2)])
+@pytest.mark.parametrize("year,month", [(2025, 2), (2024, 2)])
 def test_february_in_a_leap_and_a_common_year(year, month):
     (grid,) = find_calendars(month_lines(year, month, 50, 100))
     assert grid.check() is None

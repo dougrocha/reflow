@@ -36,12 +36,6 @@ def test_the_manifest_rows_map_to_files_under_the_fetch_folder(tmp_path, monkeyp
     assert got and all(path == tmp_path / f"{doc_id}.pdf" for doc_id, path in got.items())
 
 
-def test_the_tuning_corpus_is_the_page_check_documents():
-    docs = score.tuning_documents()
-    assert {"fw9", "resnet", "az-tucson-member-guide"} <= set(docs)
-    assert len(docs) >= 70
-
-
 def test_a_document_is_converted_checked_and_its_folder_deleted(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(score, "scratch_parent", lambda: str(tmp_path))

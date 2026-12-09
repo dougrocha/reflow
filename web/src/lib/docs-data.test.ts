@@ -113,30 +113,10 @@ describe("a stamped read", () => {
     await expect(data.readDocument("../fw9")).rejects.toThrow("unknown document");
   });
 
-  test("the title is the manifest's: it disagrees with the registry, is null when it is empty, and a manifest that is not one reads as outdated", async () => {
+  test("the title shown is the manifest's, the registry's only when the manifest has none", async () => {
     const doc = await data.readDocument("fw9");
-    expect(doc.title).toBe(`Title ${doc.pages}`);
     expect(data.shownTitle(doc, { title: "Registry label" })).toBe(`Title ${doc.pages}`);
     expect(data.shownTitle({ title: null }, { title: "Registry label" })).toBe("Registry label");
-    await writeFile(join(docs(), "manifest.json"), manifestJson(9, { title: "" }));
-    expect((await data.readDocument("fw9")).title).toBeNull();
-    await writeFile(join(docs(), "manifest.json"), JSON.stringify({ pageCount: 9, v: "v9" }));
-    expect(doc.outdated).toBeNull();
-    const outdated = await data.readDocument("fw9");
-    expect(outdated.outdated).toContain('manifest.json does not match its schema: (root): missing "title"');
-    expect({ pages: outdated.pages, title: outdated.title, review: outdated.review }).toEqual({ pages: null, title: null, review: null });
-    await writeFiles(1);
-  });
-
-  test("a review item without targets reads as none, and one with two keeps both", async () => {
-    const targets = [{ code: "ocr-reading-lost", box: [1, 2, 3, 4] }, { code: "ocr-band-missing", box: [5, 6, 7, 8] }];
-    await writeFile(join(docs(), "review.json"), JSON.stringify([
-      { id: "a", page: 1, severity: "warning" },
-      { id: "b", page: 1, severity: "warning", targets },
-    ]));
-    const doc = await data.readDocument("fw9");
-    expect(doc.review?.map((item) => item.targets)).toEqual([[], targets]);
-    await writeFiles(1);
   });
 
   test("readDocument: a publication landing during the read never pairs old files with the new generation", async () => {

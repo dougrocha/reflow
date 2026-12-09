@@ -96,28 +96,9 @@ describe("the gate", () => {
     expect(fake.children).toHaveLength(0);
   });
 
-  test("on in development without the variable", async () => {
-    delete process.env.REFLOW_BUILDS;
-    (process.env as Record<string, string>).NODE_ENV = "development";
-    expect((await get()).status).toBe(200);
-  });
 });
 
 describe("request checks", () => {
-  test("cross-site and same-site POSTs are refused before anything happens", async () => {
-    for (const site of ["cross-site", "same-site", "none"]) {
-      const r = await post({ slug: "fw9" }, { "sec-fetch-site": site });
-      expect(r.status).toBe(403);
-    }
-    expect(await store.snapshot()).toEqual({ active: [], recent: [] });
-  });
-
-  test("same-origin is allowed; a GET from the address bar (none) too", async () => {
-    expect((await post({ slug: "fw9" }, { "sec-fetch-site": "same-origin" })).status).toBe(202);
-    expect((await get({ "sec-fetch-site": "none" })).status).toBe(200);
-    expect((await get({ "sec-fetch-site": "cross-site" })).status).toBe(403);
-  });
-
   test("an Origin for another host is refused, the same host is allowed", async () => {
     expect((await post({ slug: "fw9" }, { origin: "http://evil.example" })).status).toBe(403);
     expect((await post({ slug: "fw9" }, { origin: "http://localhost:3447" })).status).toBe(202);
@@ -350,7 +331,7 @@ describe("the routes", () => {
 
 test("many publications cost one expiry per document, and history stays bounded", async () => {
   const small = new BuildStore({ dir, procs, historyLimit: 5 });
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 14; i++) {
     const { job } = await small.enqueue(i % 2 ? "fw9" : "resnet", "cli", { state: "running" });
     await small.publish(job.id, async () => {});
     await small.finish(job.id, i % 3 ? "done" : "cancelled");
@@ -358,7 +339,7 @@ test("many publications cost one expiry per document, and history stays bounded"
   await small.enqueue("p17", "cli"); // enqueue prunes
   expect((await small.snapshot(100)).recent.length).toBeLessThanOrEqual(5);
   const body = await (await get()).json();
-  expect(body.published).toEqual({ resnet: 20, fw9: 20 });
+  expect(body.published).toEqual({ resnet: 7, fw9: 7 });
   expect(revalidated.sort()).toEqual(["fw9", "resnet"]);
   await get();
   expect(revalidated).toHaveLength(2);

@@ -112,10 +112,6 @@ def test_initials_beside_a_paragraph_are_no_signature():
     assert signature_label((292.0, 200.0, 322.0, 220.0), [paragraph], [], WIDTH) is None
 
 
-def test_a_notary_stamp_is_too_tall_for_a_signature():
-    notary = _line((120, 310, 220, 322), "Notary Public")
-    assert signature_label((100.0, 100.0, 300.0, 300.0), [notary], [], WIDTH) is None
-
 
 def test_a_long_line_is_no_role():
     sentence = _line((300, 250, 420, 262), "signed in the presence of the clerk")

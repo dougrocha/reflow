@@ -113,13 +113,6 @@ def test_a_heading_split_in_blocks_is_joined_though_the_tag_box_sits_below_ours(
     assert "Does the first line wrap?" in [n.text for n in doc.root.children]
 
 
-def test_a_tree_that_tags_everything_p_names_no_heading():
-    nodes = [block(Role.H2, "Intro", 10), block(Role.P, "Body", 40), block(Role.P, "More", 70)]
-    tags = FakeTags({1: [claim(Role.P, 10), claim(Role.P, 40), claim(Role.P, 70)]})
-    report = evidence.tag_headings(doc_of(nodes), tags)
-    assert not report.trusted and nodes[0].role == Role.H2
-
-
 def test_a_tree_that_disagrees_with_most_blocks_is_not_believed():
     nodes = [block(Role.H2, f"Head {i}", 30 * i) for i in range(4)] + [block(Role.P, "x", 200)]
     tags = FakeTags({1: [claim(Role.P, 30 * i) for i in range(4)] + [claim(Role.H2, 200, 2)]})

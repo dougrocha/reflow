@@ -2,6 +2,7 @@
 the stray space pdfium reports inside a ligature's advance."""
 
 import pikepdf
+import pytest
 from pikepdf import Dictionary, Name
 
 from reflow.extract.fonts import ligature_letters
@@ -106,19 +107,14 @@ def test_a_ligature_named_in_a_form_xobject_font_is_read(tmp_path):
 # Latin "a" after the Arabic glyph.
 
 
-def test_a_lam_alef_in_one_box_reads_in_logical_order(tmp_path):
-    # The font maps the ligature to logical "لا" (lam, alef), one box. pdfium reports the
-    # letters in drawn order (alef first), so they must be put back.
+@pytest.mark.parametrize("pair, logical", [
+    ("06440627", "لا"),   # lam, alef: pdfium reports the letters in drawn order, alef first
+    ("06440649", "لى"),   # lam, alef-maksura, as in the Arabic Hepatitis B handout
+])
+def test_a_joined_pair_in_one_box_reads_in_logical_order(tmp_path, pair, logical):
     path = _pdf(tmp_path, b"BT /F1 10 Tf 72 700 Td (\x01\x02) Tj ET",
-                to_unicode=_cmap([(1, "06440627"), (2, "0061")]))
-    assert line_texts(path) == ["لاa"]
-
-
-def test_a_joined_pair_in_one_box_reads_in_logical_order(tmp_path):
-    # Lam then alef-maksura ("لى") in one box, as in the Arabic Hepatitis B handout.
-    path = _pdf(tmp_path, b"BT /F1 10 Tf 72 700 Td (\x01\x02) Tj ET",
-                to_unicode=_cmap([(1, "06440649"), (2, "0061")]))
-    assert line_texts(path) == ["لىa"]
+                to_unicode=_cmap([(1, pair), (2, "0061")]))
+    assert line_texts(path) == [logical + "a"]
 
 
 def test_a_lam_alef_presentation_form_reads_as_its_logical_letters(tmp_path):

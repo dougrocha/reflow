@@ -18,11 +18,6 @@ def column(n, *, pitch=23.0, x0=108.0, x1=540.0, ocr=True, start=300.0, size=Non
                  size=size if size is not None else SIZES[i % len(SIZES)]) for i in range(n)]
 
 
-def test_the_pitch_of_a_double_spaced_scan_is_found():
-    rhythm = Rhythm.of(column(10))
-
-    assert rhythm is not None and rhythm.pitch == 23
-
 
 def test_seven_lines_have_no_rhythm():
     assert Rhythm.of(column(7)) is None
@@ -59,10 +54,11 @@ def test_a_single_spaced_scan_has_a_pitch_of_about_its_leading():
     assert line_gap(lines[-1], para, rhythm) == para.top - lines[-1].bottom
 
 
-def test_a_pair_at_the_pitch_has_no_gap():
+def test_the_pitch_of_a_double_spaced_scan_is_found_and_a_pair_at_it_has_no_gap():
     lines = column(10)
     rhythm = Rhythm.of(lines)
 
+    assert rhythm is not None and rhythm.pitch == 23
     assert line_gap(lines[0], lines[1], rhythm) == 0.0
     assert line_gap(lines[0], lines[1], None) == lines[1].top - lines[0].bottom
 
