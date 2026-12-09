@@ -64,6 +64,18 @@ def test_one_failing_check_fails_the_gate_and_the_rest_still_run(setup, tmp_path
     assert gate.main(["status", "HEAD"]) == 1
 
 
+def test_the_web_lane_runs_beside_the_python_lane_and_the_record_keeps_the_plan_s_order(
+        setup, tmp_path):
+    """The Python check passes only if the web check runs while it waits."""
+    flag = tmp_path / "web-ran"
+    wait = f"for i in $(seq 100); do [ -e {flag} ] && exit 0; sleep 0.1; done; exit 1"
+    setup.commands = [("unit tests", wait), ("web unit tests", f"cd web && touch {flag}"),
+                      ("ruff and mypy", "true")]
+    assert gate.main([]) == 0
+    assert [c["name"] for c in record(tmp_path)["checks"]] == [
+        "unit tests", "web unit tests", "ruff and mypy"]
+
+
 def test_a_file_without_a_rule_fails_the_gate(setup, tmp_path):
     setup.unknown = ["new/thing.txt"]
     assert gate.main([]) == 1
