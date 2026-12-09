@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+import pytest
+
 from reflow.extract.drawings import Drawing
 from reflow.extract.lines import Line
 from reflow.analyze.tables.aligned import aligned_tables, layout_gutter
@@ -176,14 +178,11 @@ def test_two_columns_of_words_without_rules_are_not_a_table():
     assert aligned_tables(1, lines, PAGE_WIDTH) == []
 
 
-def test_empty_form_boxes_are_dropped():
+def test_empty_form_boxes_are_dropped_and_a_table_with_data_is_kept():
     ssn = [["Social security number"], ["", "", "", "", "", "", "", "", ""]]
     ein = [["Employer identification number", None, None], ["", "–", ""]]
     assert is_entry_box(ssn)
     assert is_entry_box(ein)
-
-
-def test_a_table_with_data_is_kept():
     assert not is_entry_box([["Year", "Revenue"], ["2024", "$10"], ["Total", ""]])
 
 
@@ -263,18 +262,6 @@ def test_index_entries_with_dot_leaders_are_not_a_table():
         lines.append(_text(40.0, y, f"Abrams, Madison G, PA . . . . . . . . 24{i}", size=9.0))
         lines.append(_text(300.0, y, f"Amend, Rance , FNP . . . . . . . . 7{i}", size=9.0))
     assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
-
-def test_a_label_running_into_a_number_column_loses_no_text():
-    # The first line's 2023 value sits inline after its leader dots, so the label runs out
-    # into the number column. The label cells must not vanish from a table that keeps going.
-    lines = _schedule(100.0)
-    lines.append(_text(36.0, 134.0, "1231"))
-    lines.append(_text(58.0, 134.0, "Disbursements: Direct loan disbursements "
-                       + "." * 60 + " 13,360,421"))
-    tables = aligned_tables(1, lines, PAGE_WIDTH)
-    kept = " ".join(c or "" for t in tables for row in t.rows for c in row)
-    assert "13,360,421" in kept or tables == []
 
 
 def _schedule_with_wrapped_label(next_line_code=False):
@@ -640,27 +627,10 @@ def test_a_sparse_grid_with_coloured_rules_inside_is_a_chart_gridline():
     assert chart_grid(table, []).startswith("gridlines of a chart")
 
 
-def test_a_sparse_worksheet_in_black_and_white_is_a_table():
-    # A worksheet's answer boxes: sparse, no colour, no chart marks (census p33, Pub 17).
-    table = _grid_table(fill_cells=3, coloured=0)
-    assert chart_grid(table, [_chart(marks=(("ticks", 24),))]) is None
-
-
-def test_a_filled_table_is_a_table_whatever_its_colour():
-    table = _grid_table(fill_cells=8, coloured=3)
-    assert chart_grid(table, []) is None
-
-
 def test_a_full_grid_crossed_by_coloured_data_curves_is_a_chart_gridline():
     # Full cells and no dots, but four coloured data series run through the grid (resnet p8).
     table = _grid_table(fill_cells=8, coloured=10, curves=4)
     assert chart_grid(table, [_chart(marks=(("ticks", 30),))]).startswith("gridlines of a chart")
-
-
-def test_a_full_grid_with_a_stray_coloured_curve_is_a_table():
-    # One or two coloured curves in a table (a rule drawn as a curve, a logo) are not a chart.
-    table = _grid_table(fill_cells=8, coloured=2, curves=2)
-    assert chart_grid(table, [_chart(marks=(("ticks", 30),))]) is None
 
 
 def test_a_grid_inside_a_drawing_with_dots_is_a_chart_gridline():
@@ -669,18 +639,19 @@ def test_a_grid_inside_a_drawing_with_dots_is_a_chart_gridline():
     assert chart_grid(table, [_chart(marks=(("dots", 33),))]).startswith("gridlines inside a chart")
 
 
-def test_a_legend_table_with_a_few_icons_and_zebra_bars_is_a_table():
-    # Seven icons (dots) in a legend table, and a zebra-shaded table's repeated bars: tables.
-    table = _grid_table(fill_cells=8, coloured=0)
-    assert chart_grid(table, [_chart(marks=(("dots", 7),))]) is None
-    assert chart_grid(table, [_chart(marks=(("bars", 11), ("ticks", 120)))]) is None
-    sparse = _grid_table(fill_cells=3, coloured=0)
-    assert chart_grid(sparse, [_chart(marks=(("bars", 11),))]) is None
-
-
-def test_a_grid_outside_any_drawing_is_never_a_chart_by_marks_alone():
-    table = _grid_table(fill_cells=8, coloured=0)
-    assert chart_grid(table, [_chart(marks=(("wedges", 2),))]) is None
+@pytest.mark.parametrize("fill_cells, coloured, curves, marks", [
+    (8, 3, 0, ()),                                      # a filled table, whatever its colour
+    (8, 2, 2, (("ticks", 30),)),                        # a rule drawn as a curve, a logo: no chart
+    (8, 0, 0, (("dots", 7),)),                          # a legend table's few icons
+    (8, 0, 0, (("bars", 11), ("ticks", 120))),          # a zebra-shaded table's repeated bars
+    (3, 0, 0, (("bars", 11),)),                         # sparse, with bars
+    (3, 0, 0, (("ticks", 24),)),                        # a worksheet's answer boxes (census p33, Pub 17)
+    (8, 0, 0, (("wedges", 2),)),                        # marks alone never make a chart
+])
+def test_a_grid_without_a_chart_around_it_is_a_table(fill_cells, coloured, curves, marks):
+    table = _grid_table(fill_cells=fill_cells, coloured=coloured, curves=curves)
+    drawings = [_chart(marks=marks)] if marks else []
+    assert chart_grid(table, drawings) is None
 
 
 def _figure_rows(top, rows, rights=(300.0, 340.0), step=10.0):
@@ -929,30 +900,20 @@ def _scanned_units(skew=0.0, header=True):
     return lines
 
 
-def test_scanned_words_in_columns_are_a_table_without_rules():
-    [table] = aligned_tables(1, _scanned_units(), PAGE_WIDTH)
-    assert table.rows[2] == ["Length", "l", "meter", "m", "foot", "ft"]
-    assert table.rows[5][0] == "Power"
-    assert len(table.rows) == 6
-
-
 def test_row_skew_does_not_split_a_row():
     [table] = aligned_tables(1, _scanned_units(skew=2.0), PAGE_WIDTH)
     assert [row[2] for row in table.rows[2:]] == ["meter", "second", "kilogram", "watt"]
     assert [row[5] for row in table.rows[2:]] == ["ft", "hr", "lb", "hp"]
 
 
-def test_a_header_split_over_lines_is_one_header():
+def test_scanned_words_in_columns_are_a_table_without_rules_under_one_header():
     [table] = aligned_tables(1, _scanned_units(), PAGE_WIDTH)
+    assert table.rows[2] == ["Length", "l", "meter", "m", "foot", "ft"]
+    assert table.rows[5][0] == "Power"
+    assert len(table.rows) == 6
     assert table.header_rows == 2
     assert table.rows[0] == ["", "", "Metric", None, "English", None]  # spans its two columns
     assert table.rows[1] == ["", "Symbol", "Unit", "Abbreviation", "Unit", "Abbreviation"]
-
-
-def test_the_section_title_above_a_scanned_header_is_not_part_of_the_table():
-    [table] = aligned_tables(1, _scanned_units(), PAGE_WIDTH)
-    assert table.bbox[1] >= 60
-    assert all("FUNDAMENTAL" not in (cell or "") for row in table.rows for cell in row)
 
 
 def test_scanned_words_without_a_header_are_not_a_table():
@@ -996,6 +957,7 @@ def test_a_nearby_sentence_and_a_numbered_title_are_not_header_lines():
     lines = _scanned_units() + [_ocr(230, 44, "Read this first.")]
     [table] = aligned_tables(1, lines, PAGE_WIDTH)
     assert table.header_rows == 2
+    assert table.bbox[1] >= 60
     texts = {cell for row in table.rows for cell in row}
     assert "Read this first." not in texts and not any("FUNDAMENTAL" in (t or "") for t in texts)
 

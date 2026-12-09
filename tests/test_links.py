@@ -143,29 +143,17 @@ def test_no_annotations_gives_empty_result(tmp_path):
     assert read_links(path) == {}
 
 
-def test_offsets_of_joins_words_across_spaces():
-    assert offsets_of(("Hello", "accessible"), "Hello accessible world") == (0, 16)
-
-
-def test_offsets_of_is_case_insensitive():
-    assert offsets_of(("hello",), "Say HELLO there") == (4, 9)
-
-
-def test_offsets_of_tolerates_soft_hyphen_in_text():
-    assert offsets_of(("accessible",), "ac­cessible") == (0, 11)
-
-
-def test_offsets_of_tolerates_soft_hyphen_in_words():
-    assert offsets_of(("ac­cessible",), "accessible") == (0, 10)
-
-
-def test_offsets_of_tolerates_line_break_whitespace():
-    assert offsets_of(("foo", "bar"), "foo\n  bar") == (0, 9)
-
-
-def test_offsets_of_returns_none_when_absent_or_empty():
-    assert offsets_of(("nope",), "Hello") is None
-    assert offsets_of((), "Hello") is None
+@pytest.mark.parametrize("words, text, expected", [
+    (("Hello", "accessible"), "Hello accessible world", (0, 16)),
+    (("hello",), "Say HELLO there", (4, 9)),
+    (("accessible",), "ac\u00adcessible", (0, 11)),      # a soft hyphen in the text
+    (("ac\u00adcessible",), "accessible", (0, 10)),       # a soft hyphen in the words
+    (("foo", "bar"), "foo\n  bar", (0, 9)),
+    (("nope",), "Hello", None),
+    ((), "Hello", None),
+])
+def test_offsets_of_finds_the_words_in_the_text(words, text, expected):
+    assert offsets_of(words, text) == expected
 
 
 def test_p17_page_three_links():

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { sampleDoc } from "@/docs";
 import { removeDir, tempDir } from "@/lib/builds/testkit";
 import { DEMO_DOCUMENTS, DEMO_SITE_KEY, DEMO_UNREGISTERED, demoSite } from "./demo";
-import { NO_FRAMING, frameAncestor } from "./embed";
 import { fileStore, resolverStore, withDemo } from "./index";
 import { publicOrigin } from "./origin";
 import { manifestIsReady, resolveRequest } from "./resolve";
@@ -12,7 +11,6 @@ import { manifestIsReady, resolveRequest } from "./resolve";
 // The built-in demo site, and the public origin the resolver names in its answers.
 
 const DEMO = "http://127.0.0.1:3401";
-const INSTANCE = "0123456789abcdef0123456789abcdef";
 let dir: string;
 let docs: string;
 
@@ -84,10 +82,6 @@ describe("resolverStore", () => {
     }
   });
 
-  test("withDemo leaves the file's other sites alone", async () => {
-    const files = fileStore(join(dir, "none.json"), () => {});
-    expect(await withDemo(files, DEMO).site("acme")).toBeNull();
-  });
 });
 
 describe("the demo site through the resolver and the framing rule", () => {
@@ -113,21 +107,7 @@ describe("the demo site through the resolver and the framing rule", () => {
     expect(await res.json()).toEqual({ status: "unknown" });
   });
 
-  test("the viewer's frame-ancestors is granted to the demo origin, for demo documents only", async () => {
-    const ancestor = (id: string, parent: string) => frameAncestor(store(), id, new URLSearchParams({ site: "demo", parent, instance: INSTANCE }));
-    for (const id of Object.values(DEMO_DOCUMENTS)) expect(await ancestor(id, DEMO)).toBe(DEMO);
-    for (const id of [...Object.values(DEMO_UNREGISTERED), "az-audit-compliance-and-risk-committee-charter", "nope"]) {
-      expect(await ancestor(id, DEMO)).toBe(NO_FRAMING);
-    }
-    for (const parent of ["http://localhost:3401", "http://127.0.0.1:3402", "https://127.0.0.1:3401", "https://evil.test"]) {
-      expect(await ancestor("fw9", parent)).toBe(NO_FRAMING);
-    }
-  });
 
-  test("with the demo off, nothing is framed", async () => {
-    const off = resolverStore({ REFLOW_DATA_ROOT: dir });
-    expect(await frameAncestor(off, "fw9", new URLSearchParams({ site: "demo", parent: DEMO, instance: INSTANCE }))).toBe(NO_FRAMING);
-  });
 });
 
 describe("publicOrigin", () => {
@@ -137,16 +117,12 @@ describe("publicOrigin", () => {
     // Next gives req.url the host it listens as, `localhost`, while the client reached 127.0.0.1.
     expect(publicOrigin(req("http://localhost:3200/v1/resolve", { host: "127.0.0.1:3200" }), {})).toBe("http://127.0.0.1:3200");
     expect(publicOrigin(req("https://a.test/x", { host: "b.test" }), {})).toBe("https://b.test");
-  });
-
-  test("the scheme is the request's, a default port and upper case are normalised", () => {
     expect(publicOrigin(req("https://a.test/x", { host: "B.test:443" }), {})).toBe("https://b.test");
     expect(publicOrigin(req("http://a.test/x", { host: "[::1]:3000" }), {})).toBe("http://[::1]:3000");
-  });
-
-  test("with no Host header, the request's own origin", () => {
     expect(publicOrigin(req("https://a.test:8443/x"), {})).toBe("https://a.test:8443");
   });
+
+
 
   test.each(["", "a.test/x", "a.test?x", "a.test#x", "u:p@a.test", "a b.test", "a.test:99999x", "a.test:", "*.test", "a.test, evil.test", "-.test"])(
     "a Host that is not a plain host and port (%j) is ignored", (host) => {

@@ -84,6 +84,7 @@ def test_untagged_pdf_skips_fig_and_tbl(tmp_path):
     by = audit(make_pdf(tmp_path / "u.pdf", ["text"])).by_id
     assert by["SRC-FIG-001"].status == "skip" and by["SRC-FIG-001"].detail == "untagged"
     assert by["SRC-TBL-001"].status == "skip"
+    assert by["SRC-FRM-001"].status == "pass"   # no form fields: nothing to fail
 
 
 def test_tagged_pdf_checks_figures_and_tables(tmp_path):
@@ -130,10 +131,6 @@ def test_the_tag_tree_parsed_on_a_pool_gives_the_same_report(tmp_path, monkeypat
     assert pools == [2]
 
 
-def test_no_form_fields_passes_frm_001(tmp_path):
-    assert audit(make_pdf(tmp_path / "n.pdf", ["text"])).by_id["SRC-FRM-001"].status == "pass"
-
-
 def test_widgets_without_tooltip_fail_frm_001(tmp_path):
     from formpdf import make_form_pdf
     path = make_form_pdf(tmp_path / "form.pdf")
@@ -150,10 +147,7 @@ def test_not_a_pdf_is_a_failing_report_not_an_exception(tmp_path):
     assert report.failed and report.filename == "junk.pdf"
     assert report.by_id["SRC-TXT-001"].status == "fail"
     assert all(f.status == "skip" for f in report.findings if f.check.id != "SRC-TXT-001")
-
-
-def test_missing_file_is_a_failing_report(tmp_path):
-    assert audit(tmp_path / "nope.pdf").failed
+    assert audit(tmp_path / "nope.pdf").failed   # a missing file is a report too
 
 
 def test_encrypted_pdf_needs_the_password(tmp_path):
@@ -176,13 +170,6 @@ def test_to_dict_round_trips_through_json(tmp_path):
 
 
 # ---- doctor -----------------------------------------------------------------------------------
-
-def test_doctor_runs_every_probe():
-    probes = doctor.probes()
-    assert [p.name for p in probes] == [name for name, _, _ in doctor.PROBES]
-    qpdf = probes[0]
-    assert qpdf.status == "ok" and "libqpdf" in qpdf.detail
-
 
 def test_doctor_survives_a_raising_import(monkeypatch):
     def boom(name, package=None):

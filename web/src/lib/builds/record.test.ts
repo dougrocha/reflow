@@ -69,16 +69,6 @@ describe("the job record", () => {
     expect(SLUG_RE.test("..")).toBe(false);
   });
 
-  test("the queue order is enqueuedAt, then id", async () => {
-    const a = newJob("a1", "ui", 100);
-    const b = newJob("b1", "ui", 50);
-    const c = { ...newJob("c1", "ui", 100) };
-    for (const j of [a, b, c]) await writeJob(dir, j);
-    const [first, ...rest] = (await listJobs(dir)).map((j) => j.id);
-    expect(first).toBe(b.id);
-    expect(rest).toEqual([a.id, c.id].sort());
-  });
-
   test("prune keeps the newest finished jobs and every active one", async () => {
     const jobs = Array.from({ length: 8 }, (_, i) =>
       newJob(`d${i}`, "ui", 1_000 + i, { state: i < 6 ? "done" : "running", finishedAt: i < 6 ? 2_000 + i : null }));

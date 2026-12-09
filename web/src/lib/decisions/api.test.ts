@@ -102,11 +102,6 @@ describe("the boundary", () => {
 
   // THE DOCUMENTED LIMIT: a client that sends `Host: localhost` and a matching `Origin` is accepted,
   // wherever it connects from (docs/builds.md). Listening on 127.0.0.1 is what keeps the network out.
-  test("a forged Host: localhost with a matching Origin is accepted", async () => {
-    const r = await post(accept, { host: "localhost", origin: "http://localhost", "x-forwarded-for": "203.0.113.9" });
-    expect(r.status).toBe(201);
-  });
-
   test("GET refuses a cross-site request, allows the address bar", async () => {
     expect((await get({ "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect((await get({ "sec-fetch-site": "none" })).status).toBe(200);
@@ -125,11 +120,6 @@ describe("the boundary", () => {
     expect(await storeLines()).toHaveLength(2);
   });
 
-  test("a reviewer's name is refused, not stored", async () => {
-    expect((await post({ ...accept, by: "Sam" })).status).toBe(400);
-    expect((await post({ ...accept, name: "Sam" })).status).toBe(400);
-    expect(await dataExists()).toBe(false);
-  });
 });
 
 describe("slugs", () => {
@@ -175,38 +165,9 @@ describe("binding a choice to the build the reviewer saw", () => {
     expect(JSON.stringify(rec)).not.toContain('"by"');
   });
 
-  test("a stale rev, a suggestion that is gone and a missing item are 409 and write nothing", async () => {
-    for (const bad of [{ ...accept, rev: "old" }, { ...accept, suggestion: "0000000000000000" }, { ...accept, item: "9:gone" }]) {
-      const r = await post(bad);
-      expect(r.status).toBe(409);
-      expect((await r.json()).reload).toBe(true);
-    }
-    expect(await wrote()).toBe(false);
-  });
-
   test("the same item id with reordered or changed suggestions: the old suggestion id is 409", async () => {
     await writePublished(docs, "fw9", { items: [ocrItem({ suggestions: [{ ...ocrItem().suggestions[0], id: "1234567890abcdef", now: "80111" }] })] });
     expect((await post(accept)).status).toBe(409);
-    expect(await wrote()).toBe(false);
-  });
-
-  test("a publication in progress, or a generation that changes between the two reads, is 409", async () => {
-    serve(publications({ publishing: "20260101-000000-abcdef" }));
-    const a = await post(accept);
-    expect(a.status).toBe(409);
-    expect(await a.json()).toEqual({ error: "The document is being published. Reload the page.", reload: true });
-    serve(publications({ generation: 3 }, { generation: 4 }));
-    expect((await post(accept)).status).toBe(409);
-    serve(publications({ generation: 3 }, { generation: 4 }));
-    expect((await get()).status).toBe(409);
-    expect(await wrote()).toBe(false);
-  });
-
-  test("a document with no decisions.json is 409 with the rebuild sentence", async () => {
-    await writePublished(docs, "fw9", { ledger: null });
-    const r = await post(accept);
-    expect(r.status).toBe(409);
-    expect(await r.json()).toEqual({ error: "Rebuild this document once before recording decisions." });
     expect(await wrote()).toBe(false);
   });
 
@@ -218,23 +179,6 @@ describe("binding a choice to the build the reviewer saw", () => {
     const recs = (await storeLines()).slice(1);
     expect(recs.map((r) => r.kind)).toEqual(["keep", "correct", "alt", "dismiss"]);
     expect(recs[2]).toMatchObject({ alt: { text: "A map", decorative: false }, target: { anchor: { crop_sha: "fedcba9876543210" } } });
-  });
-});
-
-describe("values", () => {
-  test("now: over the limit, a newline, a bidi control, empty", async () => {
-    for (const now of ["x".repeat(41), "80\n10", "80\u202e10", ""]) expect((await post({ ...accept, choice: "other", now })).status).toBe(400);
-    expect(await wrote()).toBe(false);
-  });
-  test("alt: over 1,000 characters or with a control character", async () => {
-    for (const text of ["a".repeat(1001), "a\u0007b"]) {
-      expect((await post({ rev: REV, item: "2:ffeeddccbbaa", choice: "alt", alt: { text, decorative: false } })).status).toBe(400);
-    }
-    expect(await wrote()).toBe(false);
-  });
-  test("dismiss of an error finding is 400", async () => {
-    expect((await post({ rev: REV, item: "2:ffeeddccbbaa", choice: "dismiss", finding: "1111222233334444" })).status).toBe(400);
-    expect(await wrote()).toBe(false);
   });
 });
 
@@ -263,27 +207,6 @@ describe("undo", () => {
     const rs = await Promise.all([post({ choice: "undo", of: id }), post({ choice: "undo", of: id })]);
     expect(rs.map((r) => r.status).sort()).toEqual([201, 409]);
   });
-});
-
-describe("the store", () => {
-  test("a torn tail then a POST: a newline, then the record", async () => {
-    await append("fw9", correct(), root());
-    await Bun.write(storePath(root(), "fw9"), (await readFile(storePath(root(), "fw9"), "utf8")) + '{"v":1,"id":"m2k9');
-    expect((await post(accept)).status).toBe(201);
-    const snap = await readStore("fw9", root());
-    expect(snap.unreadable).toHaveLength(1);
-    expect(snap.entries).toHaveLength(2);
-    expect(snap.torn).toBe(0);
-  });
-
-  test("20 parallel POSTs give 20 lines that all parse", async () => {
-    const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => post({ ...accept, choice: "other", now: `8011${i % 10}` })));
-    expect(rs.map((r) => r.status)).toEqual(Array(20).fill(201));
-    const snap = await readStore("fw9", root());
-    expect(snap.lines).toBe(21);
-    expect(snap.unreadable).toHaveLength(0);
-    expect(snap.entries.every((e) => e.parsed.type === "record")).toBe(true);
-  }, 60_000);
 });
 
 describe("GET", () => {

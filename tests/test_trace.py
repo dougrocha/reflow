@@ -20,13 +20,9 @@ def line(top, text="Some words here", *, x0=72.0, size=10.0, bold=False, italic=
 
 # --- break_reason: why a line starts a new block -------------------------------------------
 
-def test_break_reason_is_none_for_a_continuing_line():
-    prev = line(100)
-    assert break_reason(prev, line(112)) is None
-
-
 def test_break_reason_names_each_break():
     prev = line(100)
+    assert break_reason(prev, line(112)) is None
     resized = break_reason(prev, line(112, size=12))
     assert "font size" in resized and "12" in resized
     assert break_reason(prev, line(112, bold=True)) == Break.BOLD_CHANGES

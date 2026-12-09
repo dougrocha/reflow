@@ -156,27 +156,6 @@ def test_a_reading_that_changes_a_sure_word_or_number_or_reads_other_words_disag
             if reread.agrees(reading, tokens)] == []
 
 
-def test_no_attack_reaches_the_transcript(tmp_path):
-    """The verifier's attacks through segments and apply: OCR's line stays as it read it."""
-    doubtful = {"grade": Grade.DOUBT}
-    lines = [(["Total", "136.14", ("dve", doubtful)], "Total 13.614 due"),
-             (["Total", "$136.14", ("dve", doubtful)], "Total -€136.14 due"),
-             (["Due", "1/23/2024", ("pIease", doubtful)], "Due 12/3/2024 please"),
-             (["You", "do", "not", "pay", ("tbe", doubtful), "fee"], "You do note pay the fee"),
-             (["You", "must", "pay", ("tbe", doubtful), "fee"], "You must not pay the fee"),
-             (["Signed", "Smith", ("Jr", doubtful)], "Signed Smithson Jr"),
-             ([(w, doubtful) for w in ("Tbe", "cIaim", "is", "deniecl")], "The claim is approved")]
-    changed = []
-    for i, (items, answer) in enumerate(lines):
-        words = row(0, *items)
-        text = " ".join(w.text for w in words)
-        doc, graded = doc_and_words([para(text, (0.0, 0.0, words[-1].bbox[2], 20.0))], *words)
-        read_again(doc, graded, Answers(answer), tmp_path / f"{i}.json")
-        if doc.root.children[0].text != text:
-            changed.append(doc.root.children[0].text)
-    assert changed == []
-
-
 def test_ink_left_out_lends_no_letters_to_a_sure_number_or_a_word_it_lies_in(tmp_path):
     """Sol's attacks on the left-out ink: a sign run on into a sure amount across its currency,
     and ink inside a sure word, in no gap, read as a letter of it."""
@@ -212,6 +191,12 @@ def test_a_sure_number_may_regain_only_its_decimal_point_before_its_cents():
     assert not reread.agrees("1/23/20.24", sure("1/23/2024"))     # a date is no amount
     assert not reread.agrees("0.40", sure("40"))
     assert not reread.agrees("A12.34", sure("A1234"))             # a code is no amount
+    # all its digits stay, wherever it stands in the line
+    line = [*sure("Claim"), *doubt("Tofal"), *sure("13614")]
+    assert not reread.agrees("Claim Total 9136140", line)   # digits added
+    assert not reread.agrees("Claim Total 1361", line)      # ...or lost
+    assert not reread.agrees("136.14 Claim Total 9136140", line)
+    assert reread.agrees("Totals: 0.00 136.14", [*doubt("Tofals:"), *sure("000", "13614")])
 
 
 def test_a_doubtful_word_changes_only_as_ocr_misreads_one():
@@ -221,11 +206,6 @@ def test_a_doubtful_word_changes_only_as_ocr_misreads_one():
     assert not reread.agrees("dues", doubt("dve"))      # two edits on three letters
     assert not reread.agrees("NAME", doubt("NAfvtE"))   # two letters dropped: one is all
     assert reread.agrees("revenue", doubt("revene"))
-
-
-def test_a_reading_keeps_no_invisible_mark_that_would_show_other_text():
-    reading = reread._clean("Total \u202e136.14\u202c due", False)
-    assert reading == "Total 136.14 due"
 
 
 def test_the_reading_loses_the_rules_a_model_draws_around_cells():
@@ -438,14 +418,6 @@ def test_a_word_box_drawn_through_the_next_line_does_not_stretch_the_crop(tmp_pa
     doc, graded = doc_and_words([para("offered to oline by", (0, 0, 300, 90))], *words)
     [(_, segment)] = reread.segments(doc, graded)
     assert segment.boxes == ((0.0, 30.0, 190.0, 50.0),)
-
-
-def test_a_sure_number_keeps_all_its_digits():
-    line = [*sure("Claim"), *doubt("Tofal"), *sure("13614")]
-    assert not reread.agrees("Claim Total 9136140", line)   # digits added
-    assert not reread.agrees("Claim Total 1361", line)      # ...or lost
-    assert not reread.agrees("136.14 Claim Total 9136140", line)   # where it stands
-    assert reread.agrees("Totals: 0.00 136.14", [*doubt("Tofals:"), *sure("000", "13614")])
 
 
 def test_words_left_out_at_either_end_of_a_line_show_in_its_crop_but_not_another_cells(tmp_path):

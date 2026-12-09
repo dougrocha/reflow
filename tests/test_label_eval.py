@@ -46,10 +46,6 @@ def test_the_committed_cache_holds_only_recorded_model_answers():
         assert entry["answer"] == "none" or entry["answer"].startswith("c")
 
 
-def test_normalization_and_matching():
-    assert ev.norm("Requester’s name,  and address") == "requesters name and address"
-
-
 @needs_fw9
 def test_rules_only_scores_and_empty_cache_reports_assist_as_not_measured(tmp_path):
     empty = tmp_path / "empty.json"

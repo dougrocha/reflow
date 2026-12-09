@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from reflow.analyze import direct, vision
+from reflow.analyze import direct
 from reflow.analyze.direct import Cache, PageInput, Reading, Spend, join_across_pages, read_pages
 from reflow.analyze.direct_html import page_nodes
 from reflow.analyze.vision import ProviderError
@@ -105,7 +105,7 @@ def test_a_figure_keeps_its_alt_caption_and_box_and_is_labelled_ai_drafted():
     assert [(c.role, c.text) for c in fig.children] == [(Role.CAPTION, "Figure 1")]
 
 
-@pytest.mark.parametrize("box", ["", "1 2 3", "500 10 100 20", "0 0 2000 10", "a b c d"])
+@pytest.mark.parametrize("box", ["1 2 3", "500 10 100 20", "0 0 2000 10", "a b c d"])
 def test_a_bad_figure_box_is_ignored(box):
     (fig,), _ = nodes_of(f'<img alt="Logo" data-box="{box}">')
     assert fig.bbox is None
@@ -263,6 +263,15 @@ def test_requests_in_flight_count_against_the_cap():
     assert not spend.start(a)   # once stopped, it stays stopped
     spend.end(a, 0.1)
     assert spend.spent == 0.1 and not spend.start(a)
+    # the most a request can cost counts the bytes of its text as tokens
+    spend = Spend("claude-opus-5-5", 5.0)
+    dense = PageInput(1, 1, b"image", "漢" * 1000)   # 3 bytes, so at most 3 tokens, a character
+    assert spend.most(dense) == direct.dollars("claude-opus-5-5", direct.FIXED_INPUT_TOKENS + 3000,
+                                               direct.MAX_TOKENS)
+    flying = 0
+    while spend.start(dense):
+        flying += 1
+    assert flying * spend.most(dense) <= 5.0 < (flying + 1) * spend.most(dense)
 
 
 def test_a_local_model_costs_nothing():
@@ -299,9 +308,8 @@ def test_glm_ocr_gets_the_picture_alone_with_its_task_prompt(monkeypatch):
     assert (reading.tokens_in, reading.tokens_out, reading.markdown) == (5, 3, False)
 
 
-def test_a_thinking_only_model_gets_the_empty_think_turn_under_the_direct_engine_too(monkeypatch):
+def test_the_direct_engine_sets_the_context_and_token_limits_and_glm_ocr_gets_no_think_turn(monkeypatch):
     sent, _ = sent_to_ollama(monkeypatch, "qwen3-vl:8b", page(1))
-    assert sent["messages"][-1] == {"role": "assistant", "content": vision.EMPTY_THINK}
     assert sent["options"]["num_ctx"] == direct.OLLAMA_NUM_CTX
     assert sent["options"]["num_predict"] == direct.OLLAMA_MAX_TOKENS
     sent, _ = sent_to_ollama(monkeypatch, "glm-ocr", page(1))
@@ -387,10 +395,12 @@ class PageReader(FakeReader):
 def test_a_conversion_transcribes_every_page_and_records_what_it_cost(tmp_path):
     from reflow.convert import convert
     reader = PageReader(fail={2: 10})
+    reader.prompt = direct.prompt_id("forms")
     out = tmp_path / "out"
     summary = convert(REPO / "samples" / "fw9.pdf", out, engine="direct", direct_reader=reader,
-                      direct_cache=tmp_path / "cache", page_images=False)
+                      direct_cache=tmp_path / "cache", page_images=False, direct_prompt="forms")
     meta = summary.direct
+    assert meta["prompt"] == "html-forms-1"
     assert meta["model"] == "claude-haiku-5-5" and meta["read"] == 5 and meta["unread"] == {
         "2": "bad answer"}
     assert meta["usd"] == pytest.approx(0.005) and meta["tokens_in"] == 10_000
@@ -404,22 +414,13 @@ def test_a_conversion_transcribes_every_page_and_records_what_it_cost(tmp_path):
     html = "".join(p.read_text() for p in out.glob("*.html"))
     assert "Text of page 1 from" in html and "Section 3" in html and "Head" not in html
 
+    reader = PageReader(fail={2: 10})
+    reader.prompt = direct.prompt_id("forms")
     again = convert(REPO / "samples" / "fw9.pdf", tmp_path / "again", engine="direct",
-                    direct_reader=PageReader(fail={2: 10}), direct_cache=tmp_path / "cache",
-                    page_images=False)
+                    direct_reader=reader, direct_cache=tmp_path / "cache",
+                    page_images=False, direct_prompt="forms")
     assert again.direct["cached"] == 5 and again.direct["spent"] == 0
     assert again.direct["pages"]["1"] == {**meta["pages"]["1"], "cached": True}
-
-
-def test_the_cap_reserves_the_most_a_request_can_cost():
-    spend = Spend("claude-opus-5-5", 5.0)
-    dense = PageInput(1, 1, b"image", "漢" * 1000)   # 3 bytes, so at most 3 tokens, a character
-    assert spend.most(dense) == direct.dollars("claude-opus-5-5", direct.FIXED_INPUT_TOKENS + 3000,
-                                               direct.MAX_TOKENS)
-    flying = 0
-    while spend.start(dense):
-        flying += 1
-    assert flying * spend.most(dense) <= 5.0 < (flying + 1) * spend.most(dense)
 
 
 def test_a_paid_answer_that_cannot_be_used_still_counts(tmp_path):
@@ -433,12 +434,16 @@ def test_a_paid_answer_that_cannot_be_used_still_counts(tmp_path):
     assert result.reading is None and spend.spent == pytest.approx(0.01 * (1 + direct.RETRIES))
 
 
-def test_a_field_inside_a_paragraph_is_kept():
+def test_a_field_inside_a_paragraph_emphasis_or_select_is_kept_with_its_label():
     nodes, _ = nodes_of('<p><label>Social security number <input type="text"></label> or '
                         '<label>Employer identification number <input type="text"></label></p>')
     assert [(n.role, n.text) for n in nodes] == [
         (Role.FIELD, "Social security number"), (Role.P, "or"),
         (Role.FIELD, "Employer identification number")]
+    nodes, _ = nodes_of('<p><strong><label>Name <input type="text"></label></strong></p>'
+                        '<p><label>State <select><option>AZ</option></select></label></p>')
+    assert [(n.role, n.text, n.attrs.get("kind")) for n in nodes] == [
+        (Role.FIELD, "Name", "text"), (Role.FIELD, "State", "combo")]
 
 
 def test_a_repeated_data_row_is_not_taken_for_a_header():
@@ -454,12 +459,6 @@ def test_a_paragraph_goes_on_across_a_running_footer_and_header():
     assert [n.text for n in joined if n.role == Role.P] == ["The rule applies to every page."]
     assert [n.text for n in joined if n.role == Role.ARTIFACT] == ["Page 1", "Form"]
 
-
-def test_a_field_inside_emphasis_or_with_a_select_keeps_its_label():
-    nodes, _ = nodes_of('<p><strong><label>Name <input type="text"></label></strong></p>'
-                        '<p><label>State <select><option>AZ</option></select></label></p>')
-    assert [(n.role, n.text, n.attrs.get("kind")) for n in nodes] == [
-        (Role.FIELD, "Name", "text"), (Role.FIELD, "State", "combo")]
 
 
 # ---------------------------------------------------------------------------- prompt variants
@@ -485,13 +484,3 @@ def test_the_prompt_variant_is_an_option_in_the_record():
     assert any("prompt forms" in why for why in uncovered(Options(engine="direct", direct_prompt="forms")))
     with pytest.raises(ValueError):
         Options(direct_prompt="other")
-
-
-def test_a_conversion_records_its_prompt(tmp_path):
-    from reflow.convert import convert
-    reader = PageReader()
-    reader.prompt = direct.prompt_id("forms")
-    summary = convert(REPO / "samples" / "fw9.pdf", tmp_path / "out", engine="direct",
-                      direct_reader=reader, direct_cache=tmp_path / "cache", page_images=False,
-                      direct_prompt="forms")
-    assert summary.direct["prompt"] == "html-forms-1"

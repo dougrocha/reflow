@@ -73,17 +73,10 @@ def tagged(tmp_path_factory):
     return make_tagged_pdf(tmp_path_factory.mktemp("lean") / "tagged.pdf")
 
 
-def test_tagged_chars_and_figure_match_the_dicts(tagged):
-    same_content(tagged, range(1, 3))
-
-
-def test_a_media_box_that_does_not_start_at_the_origin(tagged, tmp_path):
-    same_content(reboxed(tagged, tmp_path / "offset.pdf", MediaBox=[10, 20, 622, 812]),
-                 range(1, 3))
-
-
-def test_a_rotated_page(tagged, tmp_path):
-    same_content(reboxed(tagged, tmp_path / "turned.pdf", Rotate=90), range(1, 3))
+@pytest.mark.parametrize("key, value", [("MediaBox", [10, 20, 622, 812]), ("Rotate", 90)],
+                         ids=["a media box off the origin", "a rotated page"])
+def test_a_page_boxed_or_turned_reads_as_the_dicts_do(tagged, tmp_path, key, value):
+    same_content(reboxed(tagged, tmp_path / "changed.pdf", **{key: value}), range(1, 3))
 
 
 def test_a_real_form():

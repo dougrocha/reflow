@@ -276,7 +276,7 @@ def pytest_cmdline_main(config: pytest.Config) -> None:
 
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Says how many workers the budget gave the fast suite, even under -q: a run that got
-    none is serial, and takes about a minute and a half."""
+    none is serial, and takes about five minutes."""
     workers = session.config.stash.get(FAST_SUITE_WORKERS, None)
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
     if workers is not None and reporter is not None:

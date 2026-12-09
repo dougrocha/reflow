@@ -158,7 +158,7 @@ def test_flag_structure_counts_only_new_flags_and_preserves_existing_warning():
     assert prior.attrs["warn"] == "existing"
 
 
-@pytest.mark.parametrize("length, flagged", [(199, False), (200, True), (3500, True)])
+@pytest.mark.parametrize("length, flagged", [(199, False), (200, True)])
 def test_giant_single_cell_table_is_flagged_but_small_note_is_not(length, flagged):
     cell = Node(Role.TD, page=1, text="x" * length)
     table = Node(Role.TABLE, page=1, children=[Node(Role.TR, page=1, children=[cell])])

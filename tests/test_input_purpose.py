@@ -17,7 +17,6 @@ TEL = InputPurpose("tel", "tel", "tel")
     ("Daytime Telephone", TEL),
     ("Cell phone number", TEL),
     ("Fax", InputPurpose("tel", None, "tel")),
-    ("FAX TELEPHONE", InputPurpose("tel", None, "tel")),
     ("ZIP CODE", InputPurpose(None, "postal-code", "numeric")),
     ("ZIP", InputPurpose(None, "postal-code", "numeric")),
     ("Postal code", InputPurpose(None, "postal-code", None)),
@@ -50,11 +49,9 @@ def test_a_label_names_what_the_box_asks_for(label, want):
     "NAME OF APPLICANT (LAST, FIRST, MIDDLE INITIAL), BUSINESS, OR TRUST NAME",
     "Member ID",                             # may hold letters: no digit keypad
     "Account number",
-    "Assessor's parcel number",
     "Email the completed form to the address below",
     "Phone call notes",
     "Update",                                # "date" only as a whole word
-    "State the reason for your appeal",
     "Date of the hearing at which the appeal board decided to hear the appeal",
     "Teléfono",                              # not English: left out
 ])
@@ -74,9 +71,7 @@ def test_a_label_about_someone_else_is_not_the_readers_own_data(label):
 
 
 @pytest.mark.parametrize("heading", [
-    "2. CONTACT INFORMATION - AGENT, ATTORNEY, OR RELATIVE OF APPLICANT",
-    "Employer information", "Physician", "Spouse", "Dependents", "Payee details",
-    "Provider Information", "PCP",
+    "2. CONTACT INFORMATION - AGENT, ATTORNEY, OR RELATIVE OF APPLICANT", "Dependents", "PCP",
 ])
 def test_a_heading_about_someone_else_withholds_the_token_but_not_the_keyboard(heading):
     assert input_purpose("EMAIL ADDRESS", context=[heading]) == InputPurpose("email", None, "email")

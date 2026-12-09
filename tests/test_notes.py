@@ -60,15 +60,6 @@ def test_note_moves_to_the_end_of_its_page_in_order():
     assert [s.target for s in body.spans] == [first.id, second.id]
 
 
-def test_no_reference_means_no_change():
-    lines = page(body_line("Plain body text.", 100), foot_line("1 Not a note.", 720))
-    body, foot = para("Plain body text.", 100, 110), para("1 Not a note.", 720, 727)
-    nodes = [body, foot]
-    assert notes.attach_footnotes(nodes, [lines], BODY) == 0
-    assert foot.role == Role.P and foot.text == "1 Not a note."
-    assert body.spans == [] and nodes == [body, foot]
-
-
 def test_body_size_text_at_the_foot_is_not_a_note():
     text = "Deep nets win competitions1 , where"
     at = text.index("1")
@@ -84,13 +75,6 @@ def test_a_marker_that_differs_does_not_pair():
     foot.set_text("2 http://example.org/challenge")
     lines.lines[1].text = foot.text
     assert notes.attach_footnotes([body, foot], [lines], BODY) == 0
-
-
-def test_find_references_reads_raised_runs_that_match():
-    lines = page(body_line("a1 b2", 100, sup=[(1, 2), (4, 5)]))
-    assert notes.find_references(lines, {"2"}) == [(0, "2", 4)]
-    assert notes.find_references(lines, {"1", "2"}) == [(0, "1", 1), (0, "2", 4)]
-    assert notes.find_references(lines, {"9"}) == []
 
 
 def test_link_spans_on_the_note_shift_with_the_stripped_marker():

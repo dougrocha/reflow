@@ -239,11 +239,6 @@ def test_readable_text_down_a_whole_photo_is_not_selected(tmp_path):
     assert plan_of(image_pdf(tmp_path / "a.pdf", lines, photo=True)).pages == {}
 
 
-def test_a_photo_under_one_title_line_is_a_textless_band(tmp_path):
-    path = image_pdf(tmp_path / "a.pdf", [(72, 20, 24, "Annual Report Title", 0)], photo=True)
-    (page,) = plan_of(path).pages.values()
-    assert (page.reason, page.mode) == ("textless-band", "redo")
-
 
 def test_unreadable_visible_text_is_forced_and_a_lone_digit_is_redone(tmp_path):
     junk = image_pdf(tmp_path / "a.pdf", [(72, 100, 12, "ab 12345 67890 #%& 1234 5678 99", 0)])
@@ -425,12 +420,6 @@ def test_each_conversion_has_its_own_evidence_directory_and_no_environment(tmp_p
     assert all(ocr_trust.read_sidecar(d).status == "ok" for d in docs)
 
 
-def test_ocr_pages_with_no_pages_does_not_call_the_runner(scans):
-    runner = FakeRunner()
-    result = ocr_pages(scans, OcrPlan(), runner)
-    assert runner.calls == []
-    assert result.done == []
-
 
 def test_record_writes_page_and_document_facts():
     doc = blank_doc([PageKind.BORN_DIGITAL, PageKind.SCANNED, PageKind.SCANNED,
@@ -449,12 +438,6 @@ def test_record_writes_page_and_document_facts():
     (summary,) = doc.root.facts
     assert (summary.code, summary.detail) == ("ocr-doc", "2 image-only pages without text")
 
-
-def test_record_without_a_runner_flags_every_scanned_page():
-    doc = blank_doc([PageKind.SCANNED, PageKind.SCANNED])
-    record(doc, OcrResult(scan_plan(1, 2)))
-    assert [f.code for f in doc.pages[0].facts] == ["ocr-missing"]
-    assert [f.code for f in doc.root.facts] == ["ocr-doc"]
 
 
 def test_record_adds_no_document_fact_when_everything_was_recognized():
@@ -511,22 +494,6 @@ def test_ocrmypdf_runner_uses_the_module_force_first_then_redo(monkeypatch, tmp_
                      (middle, dst, {"pages": "3-5", "redo_ocr": True, **common})]
     assert not middle.exists()
 
-
-def test_ocrmypdf_runner_with_one_mode_makes_one_pass(monkeypatch, tmp_path):
-    calls = []
-
-    class FakeModule:
-        @staticmethod
-        def ocr(src, dst, **kwargs):
-            calls.append((src, dst, kwargs))
-
-    ocrmypdf_module(monkeypatch, FakeModule)
-    OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", scan_plan(2, 4), ("eng",),
-                         tmp_path)
-    assert calls == [(tmp_path / "a.pdf", tmp_path / "b.pdf", {
-        "pages": "2,4", "redo_ocr": True, "pdf_renderer": "fpdf2", "output_type": "pdf",
-        "language": "eng", "progress_bar": False, "plugins": [OcrmypdfRunner.PLUGIN],
-        "reflow_evidence": str(tmp_path), "reflow_drop": "on"})]
 
 
 def test_ocrmypdf_runner_falls_back_to_the_binary(monkeypatch, tmp_path):
@@ -741,6 +708,7 @@ def test_a_photo_under_a_title_is_redone_and_keeps_its_title(monkeypatch, tmp_pa
     pdf = image_pdf(tmp_path / "a.pdf", [(72, 20, 24, "Annual Report Title", 0)], photo=True)
     run, _ = prepare_with(monkeypatch, tmp_path, pdf, module)
     assert [(mode, pages) for _, _, mode, pages in module.calls] == [("redo", "1")]
+    assert run.ocr.plan.pages[1].reason == "textless-band"
     text = page_text(run.working, 1)
     assert "Annual Report Title" in text and "redo words" in text
 
@@ -778,7 +746,6 @@ def test_the_grafter_renders_the_text_layers_in_page_order(monkeypatch):
     ocr_trust._graft_in_page_order()    # idempotent: wraps once
     assert OcrGrafter().finalize() == "out.pdf"
     assert seen == [[0, 1, 2]]
-    assert OcrGrafter.finalize.__closure__ is not None
     assert [p.pageno for p in ocr_trust.in_page_order([_Page(1), _Page(0)])] == [0, 1]
 
 

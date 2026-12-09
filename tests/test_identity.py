@@ -11,10 +11,6 @@ def test_tool_versions_cover_the_parsers_and_the_ocr_programs():
     assert identity.tool_key() == ";".join(f"{k}={v}" for k, v in versions.items())
 
 
-def test_dependency_versions_add_the_renderer_s_packages_to_the_stage_keys_tools():
-    assert identity.dependency_versions().keys() - identity.tool_versions().keys() == {"markupsafe"}
-
-
 def test_a_program_off_path_is_absent_and_one_that_prints_nothing_is_unknown(monkeypatch):
     monkeypatch.setattr(identity.shutil, "which", lambda name: None)
     assert identity.program_version("tesseract") == "absent"

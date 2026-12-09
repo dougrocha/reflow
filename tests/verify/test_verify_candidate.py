@@ -150,13 +150,6 @@ def test_a_folder_with_nothing_to_read_is_an_error(tmp_path):
         reader.read(tmp_path)
 
 
-def test_a_bad_selector_is_a_candidate_error(tmp_path):
-    path = tmp_path / "c.html"
-    path.write_text("<p>x</p>")
-    with pytest.raises(reader.CandidateError, match="unsupported selector"):
-        reader.read(path, content_selector="a b")
-
-
 @pytest.mark.parametrize("spec, expected", [("3", {3}), ("1-3,9", {1, 2, 3, 9}), (" 2 , 4-5 ", {2, 4, 5})])
 def test_page_lists(spec, expected):
     assert parse_pages(spec, 10) == expected

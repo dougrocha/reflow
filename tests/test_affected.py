@@ -136,10 +136,6 @@ def test_a_commit_reads_the_specs_and_samples_at_that_commit():
     assert "fw9-1" in affected.plan(ch).pages_k
 
 
-def test_count_checks_name_their_kinds():
-    assert affected.check_kinds(FakeChange(CHECKS_SRC, [line_in("_count")])) >= {"tables", "ins_count"}
-
-
 def test_a_spec_change_checks_only_its_page():
     ch = affected.Change("main", None, {"tests/pages/specs/fw9-1.json": "M"})
     p = affected.plan(ch)

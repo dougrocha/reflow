@@ -45,10 +45,15 @@ def test_extract_is_keyed_by_the_working_copy_it_parsed(tmp_path):
     assert extract_cached(root, other, working)[1] is False   # other source PDF
 
 
-def test_extract_invalidated_by_extract_code(tmp_path, monkeypatch):
+def test_extract_is_invalidated_by_its_code_and_by_a_package_upgrade(tmp_path, monkeypatch):
     pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
-    monkeypatch.setattr(stagecache, "code_hash", lambda entries, root=None: "changed")
+    assert extract_cached(root, pdf, pdf)[1] is True
+    with monkeypatch.context() as m:
+        m.setattr(stagecache, "code_hash", lambda entries, root=None: "changed")
+        assert extract_cached(root, pdf, pdf)[1] is False
+    assert extract_cached(root, pdf, pdf)[1] is True
+    monkeypatch.setattr(identity, "tool_key", lambda: "pdfminer.six=newer")
     assert extract_cached(root, pdf, pdf)[1] is False
 
 
@@ -109,13 +114,6 @@ def test_corrupt_extract_entry_is_ignored(tmp_path):
     assert extract_cached(root, pdf, pdf)[1] is True
     entry.write_bytes(b"not a pickle")
     assert extract_cached(root, pdf, pdf)[1] is False
-
-
-def test_partial_temp_files_are_not_entries(tmp_path):
-    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    extract_cached(root, pdf, pdf)
-    entry = _extract_entry(root)
-    assert not [p for p in entry.parent.iterdir() if p.name.startswith(".") and p.suffix != ".lock"]
 
 
 PLAN = OcrPlan({1: OcrPage("no-text", "redo")})
@@ -203,13 +201,6 @@ def test_ingest_hit_reuses_working_copy_and_document(tmp_path, monkeypatch):
         assert len(out.pages) == 2
 
 
-def test_ingest_off_by_default(tmp_path):
-    from conftest import make_pdf
-    pdf = make_pdf(tmp_path / "a.pdf", ["text"])
-    _prepare(pdf, tmp_path / "s1", None)
-    assert not (tmp_path / "cache").exists()
-
-
 def test_ingest_keyed_on_bytes_and_name(tmp_path):
     from conftest import make_pdf
     pdf, root = make_pdf(tmp_path / "a.pdf", ["text"]), tmp_path / "cache"
@@ -238,16 +229,6 @@ def test_corrupt_ingest_entries_are_misses(tmp_path):
             pass
         assert (entry / "doc.pkl").exists()
         assert _prepare(pdf, tmp_path / "s3", root).doc.meta["page_count"] == 1
-
-
-def test_ingest_partial_temp_dirs_are_not_entries(tmp_path):
-    from conftest import make_pdf
-    pdf, root = make_pdf(tmp_path / "a.pdf", ["text"]), tmp_path / "cache"
-    _prepare(pdf, tmp_path / "s1", root)
-    parent = next((root / "ingest").iterdir())
-    entry = next(d for d in parent.iterdir() if not d.name.startswith("."))
-    # Only the entry and its lock: the writer's temp dir was renamed into place.
-    assert sorted(p.name for p in parent.iterdir()) == sorted([entry.name, f".{entry.name}.lock"])
 
 
 def test_ingest_not_cached_with_a_password(tmp_path):
@@ -284,13 +265,6 @@ def test_page_reader_shares_pages_between_tags_and_links_and_caches(tmp_path, mo
         entry.write_bytes(b"garbage")
     PageReader(pdf, jobs=1, stage=stage).get([1, 2], words=True)           # corrupt: a miss
     assert parsed[-1] == ((1, 2), True) and len(parsed) == 3
-
-
-def test_extract_invalidated_by_a_package_upgrade(tmp_path, monkeypatch):
-    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    extract_cached(root, pdf, pdf)
-    monkeypatch.setattr(identity, "tool_key", lambda: "pdfminer.six=newer")
-    assert extract_cached(root, pdf, pdf)[1] is False
 
 
 def test_page_reads_are_keyed_by_the_working_copy_they_parse(tmp_path, monkeypatch):

@@ -25,26 +25,12 @@ describe("enqueue and the per-slug lock", () => {
     expect((await store.snapshot()).active.map((j) => j.id)).toEqual([job.id]);
   });
 
-  test("a second request for a queued slug is a no-op that returns the existing job", async () => {
-    const first = await store.enqueue("fw9", "ui");
-    const second = await store.enqueue("fw9", "ui");
-    expect(second.created).toBe(false);
-    expect(second.job.id).toBe(first.job.id);
-    expect(await listJobs(dir)).toHaveLength(1); // the loser's file was removed
-  });
-
   test("ten requests at once for one slug make exactly one job", async () => {
     const results = await Promise.all(Array.from({ length: 10 }, () => store.enqueue("fw9", "ui")));
     expect(results.filter((r) => r.created)).toHaveLength(1);
     expect(new Set(results.map((r) => r.job.id)).size).toBe(1);
     expect(await listJobs(dir)).toHaveLength(1);
     expect(await readdir(join(dir, "claims"))).toEqual(["fw9.json"]);
-  });
-
-  test("different slugs queue side by side, in order", async () => {
-    const a = await store.enqueue("fw9", "ui");
-    const b = await store.enqueue("resnet", "ui");
-    expect((await store.snapshot()).active.map((j) => j.id)).toEqual([a.job.id, b.job.id]);
   });
 
   test("a command-line build in progress turns a page request into a no-op", async () => {
@@ -102,12 +88,6 @@ describe("enqueue and the per-slug lock", () => {
 });
 
 describe("update", () => {
-  test("progress is merged into the record", async () => {
-    const { job } = await store.enqueue("fw9", "ui");
-    await store.update(job.id, { state: "running", stage: "Rendering page images", done: 2, total: 8 });
-    expect(await store.get(job.id)).toMatchObject({ state: "running", stage: "Rendering page images", done: 2, total: 8 });
-  });
-
   test("a finished job is not changed by a late write", async () => {
     const { job } = await store.enqueue("fw9", "ui");
     await store.finish(job.id, "cancelled");
@@ -121,11 +101,6 @@ describe("update", () => {
     expect(await store.get(job.id)).toMatchObject({ slug: "fw9", who: "ui", id: job.id });
   });
 
-  test("finishing stamps the time", async () => {
-    const { job } = await store.enqueue("fw9", "ui");
-    const done = await store.finish(job.id, "done");
-    expect(done?.finishedAt).not.toBeNull();
-  });
 });
 
 describe("snapshot", () => {

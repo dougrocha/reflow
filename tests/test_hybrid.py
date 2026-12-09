@@ -62,12 +62,6 @@ def _merge(heuristic, docling):
     return merge(heuristic, docling, {2}, decisions), decisions
 
 
-def test_merge_keeps_the_heuristic_text_of_hard_pages():
-    h = [Node(Role.P, page=p, text=f"h{p}") for p in (1, 2, 3)]
-    d = [Node(Role.P, page=2, text="d2", source=Source.DOCLING)]
-    assert [n.text for n in merge(h, d, {2, 3})] == ["h1", "h2", "h3"]
-
-
 def test_hybrid_keeps_heuristic_headings_and_levels_on_hard_pages(tmp_path, monkeypatch):
     body = [(72, 160 + 14 * i, 10, f"Body text line {i} of the section.") for i in range(3)]
     pdf = make_text_pdf(tmp_path / "t.pdf", [

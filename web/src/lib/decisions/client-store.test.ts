@@ -68,12 +68,12 @@ describe("DecisionsStore", () => {
     await s.refresh();
     expect(calls.length).toBe(2);
   });
-  test("subscribers hear every change", async () => {
+  test("subscribers see the store load and then hold the answer", async () => {
     const { f } = fake();
     const s = new DecisionsStore("fw9", f);
-    let n = 0;
-    s.subscribe(() => n++);
+    const seen: string[] = [];
+    s.subscribe(() => seen.push(s.get().status));
     await s.refresh();
-    expect(n).toBe(2);
+    expect(seen).toEqual(["loading", "ready"]);
   });
 });

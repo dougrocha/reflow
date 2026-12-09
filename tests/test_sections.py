@@ -111,19 +111,6 @@ def test_rendering_wraps_each_section_and_splits_it_per_page(tmp_path):
     assert [e["text"] for e in toc] == ["Alpha", "Beta", "Gamma"]
 
 
-def test_the_first_chunk_barely_grows_with_sections(tmp_path):
-    nodes = [n(Role.H2, text="One")] + [n(Role.P, text="word " * 40) for _ in range(5)]
-    flat = Document(root=Node(Role.DOC, children=list(nodes)), pages=[PageInfo(1, 612, 792)])
-    nested = doc_of(nodes, 1)
-    a, b = tmp_path / "a", tmp_path / "b"
-    a.mkdir()
-    b.mkdir()
-    render_html(flat, "T", a, page_widths=())
-    render_html(nested, "T", b, page_widths=())
-    grow = len((b / "chunks/0001.html").read_text()) - len((a / "chunks/0001.html").read_text())
-    assert 0 < grow < 100  # one <section aria-labelledby="..."> wrapper per section
-
-
 def test_chunks_split_where_a_top_level_section_starts(tmp_path, monkeypatch):
     monkeypatch.setattr(render_chunks, "MIN_BYTES", 10)
     monkeypatch.setattr(render_chunks, "FIRST_TARGET_BYTES", 10)

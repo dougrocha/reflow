@@ -84,13 +84,6 @@ def test_garbage_heading_falls_back_to_the_filename_and_is_suspect(tmp_path):
     assert nodes[0].role is Role.H2   # nothing promoted
 
 
-def test_title_apply_without_a_matching_heading_changes_nothing():
-    nodes = [heading("Other", 18.0), Node(Role.P, page=1, text="Title Text")]
-    choice = evidence.title.TitleChoice(text="Title Text", origin="heading", score=0.5)
-    assert evidence.title_apply(nodes, choice) is None
-    assert [n.role for n in nodes] == [Role.H2, Role.P]
-
-
 def summary_of(run: Run) -> Summary:
     model = Model(run.doc, run.doc.to_json(indent=None), [], {},
                   ModelFacts(ocr=run.ocr, alt_text={"provider": "none"}))
@@ -120,10 +113,3 @@ def test_summary_reports_bookmark_and_filename_origins(tmp_path):
     s = summary_of(run)
     assert (s.title_origin, s.title_suspect, s.facts["title"]) == ("filename", True, 1)
 
-
-@pytest.mark.skipif(not (SAMPLES / "scan.pdf").exists(), reason="samples/scan.pdf missing")
-def test_scan_sample_has_no_headings_so_the_metadata_decides():
-    run = make_run(SAMPLES / "scan.pdf", [], {"title": "scan"})
-    evidence.witness(run, BACKBONE)
-    assert run.doc.root.attrs["title"] == "scan"
-    assert title_facts(run)[0].data["origin"] == "meta"

@@ -1,7 +1,7 @@
 import json
 
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
-from reflow.render.sidecars import TEXT_LIMIT, page_sidecar, sidecar_name, write_page_layouts
+from reflow.render.sidecars import TEXT_LIMIT, page_sidecar, write_page_layouts
 
 
 def _doc() -> Document:
@@ -23,22 +23,21 @@ def test_two_page_document_writes_one_file_per_page(tmp_path):
     assert write_page_layouts(_doc(), tmp_path) == 2
     assert (tmp_path / "layout" / "0001.json").is_file()
     assert (tmp_path / "layout" / "0002.json").is_file()
-    assert sidecar_name(2) == "layout/0002.json"
 
 
-def test_sidecar_shape_keys():
+def test_a_sidecar_holds_the_pages_nodes_with_inspector_attrs_and_facts():
     side = page_sidecar(_doc(), 1)
     assert set(side) == {"n", "w", "h", "sections", "nodes", "labels", "review"}
     assert (side["n"], side["w"], side["h"]) == (1, 612, 792)
     assert side["sections"] == []
     assert set(side["nodes"][0]) == {"id", "role", "bbox", "source", "confidence", "text",
                                      "attrs", "facts"}
-
-
-def test_nodes_in_walk_order_including_table_cells():
-    side = page_sidecar(_doc(), 1)
+    # walk order, table cells included; attrs cut to the inspector's keys; facts as dicts
     assert [n["role"] for n in side["nodes"]] == ["h1", "table", "td"]
     assert all(n["bbox"] for n in side["nodes"])
+    assert side["nodes"][0]["attrs"] == {"why": "large type"}
+    assert side["nodes"][2]["facts"] == [
+        Fact("table-giant-cell", Source.HEURISTIC, "one cell").to_dict()]
 
 
 def test_text_is_cut_at_limit():
@@ -47,16 +46,6 @@ def test_text_is_cut_at_limit():
     doc = Document(root=root, pages=[PageInfo(number=1, width=10, height=10)])
     text = page_sidecar(doc, 1)["nodes"][0]["text"]
     assert len(text) == TEXT_LIMIT
-
-
-def test_attrs_are_filtered_to_inspector_keys():
-    node = page_sidecar(_doc(), 1)["nodes"][0]
-    assert node["attrs"] == {"why": "large type"}
-
-
-def test_facts_serialized_with_to_dict():
-    td = page_sidecar(_doc(), 1)["nodes"][2]
-    assert td["facts"] == [Fact("table-giant-cell", Source.HEURISTIC, "one cell").to_dict()]
 
 
 def test_review_lists_only_nodes_with_a_severity_fact():

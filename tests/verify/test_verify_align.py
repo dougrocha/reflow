@@ -103,10 +103,7 @@ def test_normalization_unifies_quotes_dashes_ligatures_and_joins_hyphen_breaks()
     assert text.normalize("well-\nKnown") == "well- Known"   # a capital after the break is not a join
     assert text.normalize("long­word​") == "longword"
     assert text.normalize("Blue Cross® Shield™") == "Blue Cross Shield"
-
-
-def test_normalization_keeps_diacritics_and_case():
-    assert text.normalize("Díi Kwe’é") == "Díi Kwe'é"
+    assert text.normalize("Díi Kwe’é") == "Díi Kwe'é"   # diacritics and case stay
 
 
 def test_tokens_drop_bullets_and_leaders_but_not_words_with_punctuation():

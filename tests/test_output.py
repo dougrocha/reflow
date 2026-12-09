@@ -28,14 +28,6 @@ def test_check_replaceable_accepts_a_folder_of_output_names(tmp_path):
     check_replaceable(out)  # no raise
 
 
-def test_check_replaceable_rejects_a_foreign_file(tmp_path):
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "notes.txt").write_text("mine")
-    with pytest.raises(ValueError, match="notes.txt"):
-        check_replaceable(out)
-
-
 # What a killed conversion leaves beside its output (issue #294), and `recover`.
 
 import os

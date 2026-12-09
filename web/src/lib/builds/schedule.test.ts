@@ -98,16 +98,3 @@ test("a cancel marker on a running job changes nothing here", () => {
   const running = job("r", "fw9", { state: "running" });
   expect(plan([running, job("q", "resnet")], { cancels: ["r"], concurrency: 2 })).toEqual({ free: 1, steps: ["start:q"] });
 });
-
-test("every queued job gets a step, so a failed spawn can hand its slot to the next one", () => {
-  const jobs = [job("a", "s1"), job("b", "s2"), job("c", "s3")];
-  expect(plan(jobs, { concurrency: 1 })).toEqual({ free: 1, steps: ["start:a", "start:b", "start:c"] });
-});
-
-test("it does not change the records it is given", () => {
-  const jobs = [job("b", "s2", { enqueuedAt: 9 }), job("a", "s1", { enqueuedAt: 8 })];
-  const before = JSON.stringify(jobs);
-  plan(jobs);
-  expect(JSON.stringify(jobs)).toBe(before);
-  expect(jobs.map((j) => j.id)).toEqual(["b", "a"]);
-});

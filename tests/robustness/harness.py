@@ -175,7 +175,7 @@ def _unmatched(x, y):
     r = PIXEL_REACH
     padded = np.pad(y, ((r, r), (r, r), (0, 0)), mode="edge")
     h, w = x.shape[:2]
-    best = np.full(x.shape[:2], 255)
+    best = np.full(x.shape[:2], 255, dtype=x.dtype)
     for dy in range(2 * r + 1):
         for dx in range(2 * r + 1):
             best = np.minimum(best, np.abs(x - padded[dy:dy + h, dx:dx + w]).max(axis=-1))
@@ -202,10 +202,12 @@ def render_difference(a: Path, b: Path) -> str | None:
         if len(docs[0]) != len(docs[1]):
             return f"{len(docs[0])} pages became {len(docs[1])}"
         for i in range(len(docs[0])):
-            x, y = (d[i].render(scale=PIXEL_SCALE, may_draw_forms=True).to_numpy().astype(int)
-                    for d in docs)
+            x, y = (d[i].render(scale=PIXEL_SCALE, may_draw_forms=True).to_numpy()
+                    .astype(np.int16) for d in docs)   # 0-255: a difference fits
             if x.shape != y.shape:
                 return f"page {i + 1} renders {x.shape[1]}x{x.shape[0]}, then {y.shape[1]}x{y.shape[0]}"
+            if np.array_equal(x, y):
+                continue
             bad = _unmatched(x, y) | _unmatched(y, x)
             if bad.sum() > PIXEL_SLACK * bad.size:
                 ys, xs = np.nonzero(bad)

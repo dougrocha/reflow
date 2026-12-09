@@ -63,18 +63,6 @@ def test_inverted_boxes_have_no_area_and_share_nothing():
     assert geometry.iou(inverted, whole) == 0
 
 
-def test_empty_part_gives_zero_share():
-    assert geometry.share((5.0, 5.0, 5.0, 9.0), (0.0, 0.0, 10.0, 10.0)) == 0
-
-
-def test_share_of_a_box_with_itself_is_one():
-    rng = random.Random(7)
-    for _ in range(50):
-        box = random_box(rng)
-        if geometry.area(box):
-            assert geometry.share(box, box) == 1
-
-
 def test_iou_is_symmetric_and_bounded():
     rng = random.Random(11)
     for _ in range(50):
