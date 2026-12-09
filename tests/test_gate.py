@@ -2,6 +2,7 @@
 import importlib.machinery
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -74,6 +75,15 @@ def test_the_web_lane_runs_beside_the_python_lane_and_the_record_keeps_the_plan_
     assert gate.main([]) == 0
     assert [c["name"] for c in record(tmp_path)["checks"]] == [
         "unit tests", "web unit tests", "ruff and mypy"]
+
+
+def test_ctrl_c_ends_the_gate_and_starts_no_further_check(setup, tmp_path, capsys):
+    setup.commands = [("unit tests", f"kill -INT {os.getpid()}; sleep 0.5"),
+                      ("ruff and mypy", "true")]
+    assert gate.main([]) == 130
+    r = record(tmp_path)
+    assert r["result"] == "failed" and [c["name"] for c in r["checks"]] == ["unit tests"]
+    assert "ruff and mypy not run" in capsys.readouterr().err
 
 
 def test_a_file_without_a_rule_fails_the_gate(setup, tmp_path):

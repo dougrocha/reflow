@@ -26,6 +26,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -103,12 +104,30 @@ def run() -> int:
     lanes: dict[bool, list[tuple[int, str, str]]] = {True: [], False: []}
     for n, (_, name, command, _) in enumerate(checks, 1):
         lanes[command.startswith("cd web")].append((n, name, command))
-    threads = [threading.Thread(target=lambda lane=lane: [check(*c) for c in lane])
-               for lane in lanes.values() if lane]
+    stop = threading.Event()   # Ctrl-C: each lane ends its running check and starts no other
+
+    def work(lane: list[tuple[int, str, str]]) -> None:
+        for c in lane:
+            if stop.is_set():
+                return
+            check(*c)
+
+    threads = [threading.Thread(target=work, args=(lane,)) for lane in lanes.values() if lane]
     for t in threads:
         t.start()
-    for t in threads:
-        t.join()
+    # Wait by polling, not join(): a join that Ctrl-C interrupts can return early the next time,
+    # and the record would then be written while a check still runs.
+    def wait() -> None:
+        while any(t.is_alive() for t in threads):
+            time.sleep(0.1)
+
+    interrupted = False
+    try:
+        wait()
+    except KeyboardInterrupt:   # the running checks got the SIGINT too: long-run records them killed
+        interrupted = True
+        stop.set()
+        wait()
 
     # A check whose lane broke before recording it has no entry, and is not a pass.
     passed = not plan.unknown and all(e is not None and e["state"] == "passed" for e in entries)
@@ -120,8 +139,11 @@ def run() -> int:
     for c in record["checks"]:
         if c["state"] != "passed":
             print(f"gate: {c['name']} {c['state']}; see {c['run']}/summary", file=sys.stderr)
+    for (_, name, _, _), e in zip(checks, entries, strict=True):
+        if e is None:
+            print(f"gate: {name} not run", file=sys.stderr)
     print(f"gate: {record['result']} on {commit[:12]}")
-    return 0 if passed else 1
+    return 130 if interrupted else 0 if passed else 1
 
 
 def status(rev: str) -> int:
