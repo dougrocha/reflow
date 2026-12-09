@@ -902,15 +902,11 @@ _OPEN = {"strong": "<strong>", "em": "<em>", "ins": "<ins>", "del": "<del>",
          "doubt": '<span class="ocr-doubt"', "sup": "<sup>"}
 
 
-_BY_RANK = sorted(_OPEN, key=MARK_RANK.get)
-
-
-@pytest.mark.parametrize("a,b", [(a, b) for first, second in itertools.pairwise(_BY_RANK)
-                                 if MARK_RANK[first] != MARK_RANK[second]
-                                 for a, b in ((first, second), (second, first))])
+@pytest.mark.parametrize("a,b", [(a, b) for a, b in itertools.permutations(_OPEN, 2)
+                                 if MARK_RANK[a] != MARK_RANK[b]])
 def test_two_marks_on_one_word_nest_in_the_models_order(a, b):
     # The HTML nests marks in the model's order (mark_order), inside the anchor, whatever order
-    # the node lists them in. Neighbours in rank, both ways round, fix the whole order.
+    # the node lists them in: every pair of different rank, both ways round.
     text = "see word now"
     marks = [_m(text, "word", a), _m(text, "word", b)]
     node = _marked(text, *marks, spans=[Span(4, 8, "link", "https://x.test")])

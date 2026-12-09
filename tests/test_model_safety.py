@@ -1,3 +1,7 @@
+import ast
+import inspect
+import itertools
+import re
 from html.parser import HTMLParser
 
 import pytest
@@ -5,7 +9,7 @@ import pytest
 from reflow.analyze.sections import heading_of
 from reflow.model import Node, NodeAttrs, Role
 from reflow.model import Document
-from reflow.render import chunks, html
+from reflow.render import chunks, html, links
 from reflow.render.links import attribute
 from reflow.render.passages import passages
 
@@ -67,3 +71,27 @@ def test_attributes_round_trip_special_characters():
     value = "\"<>&'"
     parsed = Tags(f"<span {attribute(name, value)}></span>")
     assert parsed.tags == [("span", {name: value})]
+
+
+# Two source checks kept on purpose: no behavioural test can enumerate every attribute the
+# renderers write, and text from an untrusted PDF reaches them.
+def test_dynamic_quoted_attributes_use_writer():
+    # Constants may contain literal attributes; interpolated values go through attribute().
+    for module in (html, chunks, links):
+        tree = ast.parse(inspect.getsource(module))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.JoinedStr):
+                continue
+            for before, value in itertools.pairwise(node.values):
+                if isinstance(before, ast.Constant) and isinstance(value, ast.FormattedValue):
+                    assert not re.search(r"""[\w-]+=(?:"[^"]*|'[^']*)$""", before.value), ast.unparse(node)
+
+
+def test_validation_does_not_depend_on_assert():
+    # `python -O` strips assert statements: a check written as one would vanish.
+    from pathlib import Path
+
+    import reflow
+    root = Path(reflow.__file__).parent
+    assert not [(str(p), n.lineno) for p in root.rglob("*.py")
+                for n in ast.walk(ast.parse(p.read_text())) if isinstance(n, ast.Assert)]

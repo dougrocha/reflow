@@ -149,7 +149,7 @@ def test_stacked_field_label_does_not_absorb_the_bold_paragraph_above_it():
     assert node.text == label.text
 
 
-@pytest.mark.parametrize("tooltip", ["f1_03", "123", "SSN", "form[0].f1_03[0]"])
+@pytest.mark.parametrize("tooltip", ["f1_03", "123", "12 34", "SSN", "form[0].f1_03[0]"])
 def test_internal_tooltips_fall_back_to_printed_labels(tooltip):
     label = _line("City", (72, 90, 130, 100))
     widget = Widget(1, 0, "text", (72, 104, 292, 122), name="f1_03", tooltip=tooltip)

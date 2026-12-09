@@ -71,7 +71,7 @@ def test_a_label_about_someone_else_is_not_the_readers_own_data(label):
 
 
 @pytest.mark.parametrize("heading", [
-    "2. CONTACT INFORMATION - AGENT, ATTORNEY, OR RELATIVE OF APPLICANT", "PCP",
+    "2. CONTACT INFORMATION - AGENT, ATTORNEY, OR RELATIVE OF APPLICANT", "Dependents", "PCP",
 ])
 def test_a_heading_about_someone_else_withholds_the_token_but_not_the_keyboard(heading):
     assert input_purpose("EMAIL ADDRESS", context=[heading]) == InputPurpose("email", None, "email")

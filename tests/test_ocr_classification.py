@@ -39,7 +39,8 @@ def test_ocr_noise_is_a_low_confidence_paragraph(text):
     assert "OCR" in " ".join(node.attrs["why"])
 
 
-@pytest.mark.parametrize("text", ["Annual Report", "BUSINESS NAME", "2025 Tax Changes", "École primaire", "日本語"])
+@pytest.mark.parametrize("text", ["Annual Report", "BUSINESS NAME", "2025 Tax Changes", "3D Printing",
+                                 "École primaire", "日本語"])
 def test_clean_ocr_can_still_be_a_heading(text):
     assert classify(text).role == Role.H2
 
