@@ -443,11 +443,17 @@ describe("synthetic 60k-passage corpus", () => {
     }
     return lines.join("\n");
   }
-  test("builds in under 5 s and answers in under 50 ms", () => {
+  // CPU time, not wall time: the budget is the work a question costs, and the gate runs this suite
+  // beside the Python checks, whose load would otherwise fail it on a busy machine.
+  const cpuMs = <T>(fn: () => T): [T, number] => {
+    const before = process.cpuUsage();
+    const out = fn();
+    const used = process.cpuUsage(before);
+    return [out, (used.user + used.system) / 1000];
+  };
+  test("builds in under 5 s and answers in under 50 ms of CPU", () => {
     const text = build();
-    const t0 = performance.now();
-    const c = parseCorpus("resnet", text);
-    const buildMs = performance.now() - t0;
+    const [c, buildMs] = cpuMs(() => parseCorpus("resnet", text));
     expect(c.passageCount).toBe(60_000);
 
     // Warm up, then take the slowest of several questions, including a very common word.
@@ -455,9 +461,8 @@ describe("synthetic 60k-passage corpus", () => {
     const qs = ["zyzzyva needlepoint", `${vocab[0]} ${vocab[1]} ${vocab[2]}`, `${vocab[3]} ${vocab[10]} section part`, "section"];
     let worst = 0;
     for (const q of qs) {
-      const t = performance.now();
-      const hits = c.retrieve(q);
-      worst = Math.max(worst, performance.now() - t);
+      const [hits, ms] = cpuMs(() => c.retrieve(q));
+      worst = Math.max(worst, ms);
       expect(hits.length).toBeGreaterThan(0);
     }
     expect(c.retrieve("zyzzyva needlepoint")[0].passage.id).toBe("138:n31337");
