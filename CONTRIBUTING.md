@@ -53,9 +53,9 @@ its PR changed), and `scripts/affected A..B` for a range.
 There is no hosted CI, and there will be none: no GitHub Actions or any similar service. The
 gate runs on this machine instead. Commit your change, then run `scripts/gate` on the PR's head
 (a long job, so through `scripts/long-run`). It runs every check that `scripts/affected` prints
-and keeps a record keyed by the commit in `~/.cache/reflow/gate/<commit>/`. The web checks
-(`cd web && ...`) run in one lane and the rest in another, side by side, so the gate takes about
-as long as the longer lane, not the sum of all the checks. Merge a PR only when
+and keeps a record keyed by the commit in `~/.cache/reflow/gate/<commit>/`. The checks run one
+after another: run beside the Python checks, the web suite's timing tests (process signals, the
+corpus budget) fail under their load. Merge a PR only when
 `scripts/gate status <head>` exits 0, which means the PR's head has a passing record. A file that
 `scripts/affected` has no rule for fails the gate until the script has one.
 
@@ -82,7 +82,7 @@ as long as the longer lane, not the sum of all the checks. Merge a PR only when
 | unit tests | `.venv/bin/python -m pytest -o pythonpath=src -q` | 1 min 10 s | on xdist workers from the worker budget (14 here; measured 2026-12-09, idle); 4 min 23 s serial, when the budget has no 2 slots free |
 | page checks, quick | `.venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick` | 58 s warm, 1 min 32 s re-extracting, 2 min 31 s cold |  |
 | web typecheck and lint | `cd web && bun run typecheck && bun run lint` | 4 s |  |
-| web unit tests | `cd web && bun test src` | 1 min 29 s | measured 2026-12-09, idle; runs beside the Python checks in the gate |
+| web unit tests | `cd web && bun test src` | 1 min 29 s | measured 2026-12-09, idle |
 | crossing tests | `cd web && bun test scripts/crossing` | 10 s |  |
 | verify-parallel | `mise run verify-parallel` | 26 s |  |
 | ruff and mypy | `.venv/bin/python scripts/lint` | 27 s | fails on a problem lint-baseline.json does not count; under 1 s once mypy's cache in .worktree/ is warm |

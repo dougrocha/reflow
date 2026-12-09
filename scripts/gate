@@ -5,10 +5,6 @@ keep a record of the results keyed by the commit, so whoever merges its PR can c
     scripts/gate                   run the checks of HEAD's change from main; the tree must be clean
     scripts/gate status [<rev>]    the record of <rev> (default HEAD); exit 0 only if it passed
 
-The checks run in two lanes at once, each lane one check after another: the web app's (bun, in
-web/) and the rest (Python). The lanes share nothing but the machine, and the conversions on both
-sides take their workers from the one budget (src/reflow/budget.py).
-
 A run is ~/.cache/reflow/gate/<commit>/<time>/ (REFLOW_GATE_DIR moves it), with
   <n>-<check>/   one scripts/long-run folder per check: log, status, summary
   record.json    the commit, its base, and each check's name, command, state, exit and time
@@ -25,8 +21,6 @@ import os
 import re
 import subprocess
 import sys
-import threading
-import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -82,55 +76,20 @@ def run() -> int:
     write_json(folder / "record.json", record)
     print(f"gate: {commit[:12]}, {len(checks)} check(s), record in {folder}", flush=True)
 
-    entries: list[dict | None] = [None] * len(checks)
-    lock = threading.Lock()
-
-    def check(n: int, name: str, command: str) -> None:
+    for n, (_, name, command, _) in enumerate(checks, 1):
         slug = f"{n}-" + re.sub(r"[^\w.-]+", "-", name).strip("-")
-        with lock:
-            print(f"gate: {name}: {command}", flush=True)
+        print(f"gate: {name}: {command}", flush=True)
         done = subprocess.run([str(REPO / "scripts/long-run"), "--into", str(folder / slug), slug,
                                "--", "bash", "-c", command], cwd=REPO,
                               stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
         status = read_status(folder / slug / "status")
-        with lock:
-            entries[n - 1] = {"name": name, "command": command, "state": status.get("state"),
-                              "exit": done.returncode, "wall": status.get("wall"),
-                              "run": str(folder / slug)}
-            record["checks"] = [e for e in entries if e is not None]
-            print(f"gate: {name}: {status.get('state')} after {status.get('wall')}", flush=True)
-            write_json(folder / "record.json", record)
+        record["checks"].append({"name": name, "command": command, "state": status.get("state"),
+                                 "exit": done.returncode, "wall": status.get("wall"),
+                                 "run": str(folder / slug)})
+        print(f"gate: {name}: {status.get('state')} after {status.get('wall')}", flush=True)
+        write_json(folder / "record.json", record)
 
-    lanes: dict[bool, list[tuple[int, str, str]]] = {True: [], False: []}
-    for n, (_, name, command, _) in enumerate(checks, 1):
-        lanes[command.startswith("cd web")].append((n, name, command))
-    stop = threading.Event()   # Ctrl-C: each lane ends its running check and starts no other
-
-    def work(lane: list[tuple[int, str, str]]) -> None:
-        for c in lane:
-            if stop.is_set():
-                return
-            check(*c)
-
-    threads = [threading.Thread(target=work, args=(lane,)) for lane in lanes.values() if lane]
-    for t in threads:
-        t.start()
-    # Wait by polling, not join(): a join that Ctrl-C interrupts can return early the next time,
-    # and the record would then be written while a check still runs.
-    def wait() -> None:
-        while any(t.is_alive() for t in threads):
-            time.sleep(0.1)
-
-    interrupted = False
-    try:
-        wait()
-    except KeyboardInterrupt:   # the running checks got the SIGINT too: long-run records them killed
-        interrupted = True
-        stop.set()
-        wait()
-
-    # A check whose lane broke before recording it has no entry, and is not a pass.
-    passed = not plan.unknown and all(e is not None and e["state"] == "passed" for e in entries)
+    passed = not plan.unknown and all(c["state"] == "passed" for c in record["checks"])
     record.update(state="complete", result="passed" if passed else "failed",
                   ended=datetime.datetime.now().isoformat(timespec="seconds"))
     write_json(folder / "record.json", record)
@@ -139,11 +98,8 @@ def run() -> int:
     for c in record["checks"]:
         if c["state"] != "passed":
             print(f"gate: {c['name']} {c['state']}; see {c['run']}/summary", file=sys.stderr)
-    for (_, name, _, _), e in zip(checks, entries, strict=True):
-        if e is None:
-            print(f"gate: {name} not run", file=sys.stderr)
     print(f"gate: {record['result']} on {commit[:12]}")
-    return 130 if interrupted else 0 if passed else 1
+    return 0 if passed else 1
 
 
 def status(rev: str) -> int:
