@@ -583,7 +583,7 @@ def test_a_title_case_word_is_not_a_callout_label():
 
 @pytest.mark.parametrize("text", [
     "LINE 11", "LINE33", "J. LI N E 24a", "LINE 25 LINE 28 LINE 33",
-    "Insured\u2019s name (LINE 4)"])
+    "Insured\u2019s name (LINE 4)", "ID number (LINE 1a)"])
 def test_the_label_of_a_line_of_a_form_is_text_not_a_heading(text):
     # az-claim-form-instruction-booklet p3 and p4: the red "LINE 11" labels beside the
     # picture of a claim form and in the list under it, bold and set large, as OCR reads them

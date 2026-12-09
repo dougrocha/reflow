@@ -9,6 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pdfplumber.table import TableFinder, edges_to_intersections, intersections_to_cells
 from pdfplumber.utils import rect_to_edges
+from testkit import needs, sample
 
 from reflow.extract.grid import RuledFinder, cells_of, covered_fills
 from reflow.extract.pagecontent import WORD_GAP
@@ -19,7 +20,6 @@ from reflow.extract.tables.ruled import (
     _header_block,
     _join_block_rows,
 )
-from testkit import needs, sample
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
