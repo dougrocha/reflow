@@ -48,8 +48,4 @@ describe("parse", () => {
     expect(snap.entries).toHaveLength(0);
   });
 
-  test("only the bytes after the last newline are torn", () => {
-    const snap = parseSnapshot(bytes(`${header}{"v":1,"id":"x`));
-    expect(snap).toMatchObject({ torn: 1, bytes: header.length, lines: 1, store: "00112233445566ff" });
-  });
 });

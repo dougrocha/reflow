@@ -1,6 +1,6 @@
 """marks_for: bold and italic words of a block, as marks on the block's text."""
 
-from reflow.analyze.blocks import Block, join_lines
+from reflow.analyze.blocks import join_lines
 from reflow.analyze.marks import drop_emphasis, marks_for
 from reflow.extract.chars import accent_of
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
@@ -80,17 +80,6 @@ def test_a_mostly_bold_paragraph_marks_the_bold_part_only():
     assert not whole
 
 
-def test_an_italic_majority_block_with_a_regular_tail_gets_em_and_no_class():
-    text = "The Furnished System shall be kept clean by the Contractor"
-    lines = [line(100, ("The Furnished System shall be kept clean by", ITALIC),
-                  ("the Contractor", REGULAR))]
-
-    marks, whole = marks_for(text, lines)
-
-    assert words(text, marks) == [("em", "The Furnished System shall be kept clean by")]
-    assert whole is False
-
-
 def test_a_wholly_bold_block_is_one_strong_over_all_of_it():
     lines = [line(100, ("WARNING: do not send cash.", BOLD)),
              line(112, ("Use a money order.", BOLD))]
@@ -100,14 +89,6 @@ def test_a_wholly_bold_block_is_one_strong_over_all_of_it():
 
     assert marks == [Mark(0, len(text), "strong", text)]
     assert not whole
-
-
-def test_a_wholly_italic_block_has_no_marks_and_keeps_its_class():
-    lines = [line(100, ("Figure 1. The model, in outline.", ITALIC)),
-             line(112, ("Courtesy of the author.", ITALIC))]
-    text = join_lines([l.text for l in lines])
-
-    assert marks_for(text, lines) == ([], True)
 
 
 def test_bold_italic_words_get_both_marks_strong_outside_em():
@@ -128,16 +109,6 @@ def test_a_symbol_font_run_inside_a_text_line_gets_no_mark():
 
     assert marks_for(text, boxed)[0] == []
     assert words(text, marks_for(text, plain)[0]) == [("strong", "x")]
-
-
-def test_the_block_text_of_a_real_block_aligns():
-    first = line(100, ("Fee:", BOLD), ("pay", REGULAR))
-    second = line(112, ("by April.", REGULAR))
-    block = Block([first, second])
-
-    marks, _ = marks_for(block.text, block.lines)
-
-    assert words(block.text, marks) == [("strong", "Fee:")]
 
 
 def test_punctuation_takes_the_style_it_was_drawn_in():

@@ -65,11 +65,6 @@ def heading_roles(doc):
     return [(n.text, n.role.value) for n in doc.root.walk() if n.role.value.startswith("h")]
 
 
-def test_a_negative_call_cap_is_refused():
-    with pytest.raises(ValueError):
-        Options(assist_structure_max_calls=-1)
-
-
 def test_only_unconfirmed_form_like_headings_in_a_document_with_controls_are_asked():
     assert [q.text for q in sa.questions(form())] == ["Applicant", "Mail:"]
     # no control anywhere: a heading ending in a colon is just a heading
@@ -156,6 +151,8 @@ def test_a_tag_confirmed_heading_is_not_demoted_even_from_a_stale_cache(tmp_path
 
 
 def test_cache_replay_makes_no_call_and_the_cap_bounds_the_calls(tmp_path):
+    with pytest.raises(ValueError):
+        Options(assist_structure_max_calls=-1)
     first = FakeProvider("label")
     run(form(), first, tmp_path)
     assert len(first.calls) == 2

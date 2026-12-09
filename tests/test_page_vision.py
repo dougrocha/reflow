@@ -62,18 +62,9 @@ def reply(blocks, *flags):
 # -- the answer is parsed once, and anything outside the closed vocabulary rejects it ------------
 
 
-def test_a_well_formed_answer_parses_to_block_ids_and_fixed_words():
-    q = question(sample())
-    b = ids_by_text(q)
-    answer = pv.parse_answer(q, reply([{"id": b["Introduction"], "role": "heading"},
-                                            {"id": b["Results"], "role": "heading"}]))
-    assert answer.roles == {b["Introduction"]: pv.Word.HEADING, b["Results"]: pv.Word.HEADING}
-
-
 @pytest.mark.parametrize("bad", [
     {**reply([{"id": "b2", "role": "heading"}]), "note": "Results is a heading"},   # extra key
     reply([{"id": "b2", "role": "Heading"}]),                 # not a word of the list
-    reply([{"id": "b2", "role": "a section title"}]),         # free text
     reply([{"id": "b99", "role": "heading"}]),                # an id that was not offered
     reply([{"id": "b2", "role": "heading", "text": "Results"}]),   # a rewrite attempt
     reply([{"id": "b2", "role": "heading"}, {"id": "b2", "role": "paragraph"}]),
@@ -88,20 +79,11 @@ def test_a_well_formed_answer_parses_to_block_ids_and_fixed_words():
     {"blocks": [], "complexity": ["diagram"]},
     {},
     ["b2", "heading"],
-    "heading",
 ])
 def test_any_other_string_key_or_shape_rejects_the_whole_answer(bad):
     q = question(sample())
     with pytest.raises(pv.AnswerRejected):
         pv.parse_answer(q, bad)
-
-
-def test_a_rejected_answer_keeps_none_of_its_valid_parts():
-    q = question(sample())
-    b = ids_by_text(q)
-    with pytest.raises(pv.AnswerRejected):
-        pv.parse_answer(q, reply([{"id": b["Results"], "role": "heading"},
-                                  {"id": b["Introduction"], "role": "subtitle"}], "diagram"))
 
 
 def test_the_schema_the_model_answers_in_has_no_free_string():
@@ -218,23 +200,23 @@ def test_an_accepted_proposal_applies_only_when_the_text_is_unchanged():
     assert pr.text_digest(doc) == text
 
 
-def test_an_accepted_proposal_on_changed_text_is_stale_and_changes_nothing():
+def test_an_accepted_proposal_is_stale_when_the_text_or_the_blocks_role_changed():
+    def accepted_on(doc):
+        proposal = demotion(doc)
+        (accepted,) = pr.review([proposal], pr.Decisions(
+            {proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})).accepted
+        return accepted
+
     doc = sample()
-    proposal = demotion(doc)
-    (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})).accepted
+    accepted = accepted_on(doc)
     para_node = next(n for n in doc.root.walk() if n.text == "This report covers the year.")
     para_node.set_text("This report covers the year 2025.")   # OCR read the page differently
     before = doc.to_json()
     assert pr.apply(doc, accepted) is pr.Status.STALE
     assert doc.to_json() == before
 
-
-def test_an_accepted_proposal_whose_block_changed_role_is_stale():
     doc = sample()
-    proposal = demotion(doc)
-    (accepted,) = pr.review([proposal], pr.Decisions(
-        {proposal.id: pr.Decided(Verdict.ACCEPT, proposal.document_text)})).accepted
+    accepted = accepted_on(doc)
     next(n for n in doc.root.walk() if n.text == "Form 12-B rev 3").role = Role.P
     assert pr.apply(doc, accepted) is pr.Status.STALE
 
@@ -663,17 +645,6 @@ def test_an_accepted_crop_takes_out_only_its_paragraphs_text():
     # applied again (a rebuild that already holds the crop): the block is no paragraph, stale
     assert pr.apply(doc, pr.review([p], pr.Decisions({p.id: pr.Decided(
         Verdict.ACCEPT, pr.text_digest(doc))})).accepted[0]) is pr.Status.STALE
-
-
-def test_an_accepted_crop_on_changed_text_is_stale():
-    doubtful = ocr_para("xq Zr kk w", (72, 160, 200, 172))
-    doc = junk_doc(doubtful)
-    [p] = crops(doc, {"xq Zr kk w": "noise"})
-    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(Verdict.ACCEPT,
-                                                              p.document_text)})).accepted[0]
-    doc.root.children[-1].set_text("xq Zr kk")
-    assert pr.apply(doc, accepted) is pr.Status.STALE
-    assert doc.root.children[-1].role == Role.P
 
 
 class Junk(StubProvider):

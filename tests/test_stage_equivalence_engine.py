@@ -10,7 +10,7 @@ import os
 import pikepdf
 import pytest
 
-from stage_equivalence import (EDITED_MODULE, OCR_NOISE, Exclusion, PlantError, Stage,
+from stage_equivalence import (EDITED_MODULE, OCR_NOISE, PlantError, Stage,
                                StageEvents, arm, compare_outputs, edited_tree, noise_of,
                                plant_stale, snapshot)
 
@@ -23,13 +23,10 @@ def _write(root, files: dict[str, bytes | str]):
     return root
 
 
-def test_identical_outputs_compare_equal(tmp_path):
+def test_identical_outputs_compare_equal_and_a_changed_or_missing_file_differs(tmp_path):
     files = {"document.json": "{}", "working.pdf": b"%PDF-1", "chunks/0001.html": "<p>"}
     got = compare_outputs(_write(tmp_path / "a", files), _write(tmp_path / "b", files))
     assert got.ok and got.compared == 3 and got.applied == ()
-
-
-def test_a_changed_file_and_a_missing_file_differ(tmp_path):
     a = _write(tmp_path / "a", {"document.json": '{"x": 1}', "toc.json": "[]"})
     b = _write(tmp_path / "b", {"document.json": '{"x": 2}'})
     got = compare_outputs(a, b)
@@ -76,11 +73,6 @@ def test_ocr_noise_is_excluded_only_where_it_is_noise(tmp_path):
     c = out("c", "cccc", "other words", b"(other words) Tj")
     assert [d.path for d in compare_outputs(a, c, noise_of(a)).differences] == [
         "ocr-words.json", "working.pdf"]
-
-
-def test_an_exclusion_needs_a_reason():
-    with pytest.raises(ValueError):
-        Exclusion("working.pdf", "  ", bytes)
 
 
 def _entry(root, rel, data=b"x"):

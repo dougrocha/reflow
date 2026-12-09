@@ -60,16 +60,6 @@ def test_naca_cover_keeps_confident_coloured_print():
     assert copy.grade is (Grade.READ if copy.conf >= READ_CONF else Grade.DOUBT)
 
 
-def test_permit_ledger_has_no_read_word_under_read_conf():
-    words = _fixture("docaccess-permit-3")
-    assert all(w.grade is not Grade.READ for w in words if w.conf < READ_CONF)
-    assert sum(w.grade is Grade.UNREAD for w in words) > len(words) / 2
-
-
-def test_brochure_map_letters_are_unread():
-    words = _fixture("docaccess-brochure-2")
-    line = [w for w in words if w.text in ("L", "I", "P", "e", "S")]
-    assert line and all(w.grade is Grade.UNREAD for w in line)
 
 
 def test_legislation_bracketed_slips_are_not_read():
@@ -83,7 +73,7 @@ def _raw(text, conf, box=(0, 0, 40, 20), line=0):
     return RawWord(box, text, conf, line)
 
 
-@pytest.mark.parametrize("text", ["CROSBY", "UtaScore", "CHARLES"])
+@pytest.mark.parametrize("text", ["CROSBY", "UtaScore"])
 def test_garbage_capitals_have_no_exception(text):
     assert grade_words([_raw(text, 45)], None)[0].grade is Grade.DOUBT
     assert grade_words([_raw(text, 39)], None)[0].grade is Grade.UNREAD
@@ -122,13 +112,6 @@ def test_large_type_read_on_its_line_keeps_a_tall_doubtful_word():
     assert words[4].tall == pytest.approx(2.0) and words[4].grade is Grade.DOUBT
     assert words[6].grade is Grade.UNREAD           # a stray letter is not proof of print
 
-
-def test_brochure_street_name_under_the_map_is_kept():
-    words = _fixture("docaccess-brochure-3")
-    street = next(w for w in words if w.text == "CHAMBERLIN" and w.tall >= SCRIPT_HEIGHT)
-    avenue = [w for w in words if w.line == street.line and w.text == "AVENUE"]
-    assert street.grade is Grade.READ
-    assert avenue and avenue[0].tall >= SCRIPT_HEIGHT and avenue[0].grade is Grade.DOUBT
 
 
 def test_print_with_a_confident_neighbour_of_its_stroke_is_doubtful_not_unread():

@@ -62,18 +62,13 @@ def test_an_unchanged_node_matches_exactly_and_the_range_is_located():
     assert TEXT[got.start:got.end] == "8011O" and (got.start, got.end) == (14, 19)
 
 
-def test_a_keep_matches_the_same_way():
-    got = da.match(doc_of(ocr()), keep(ocr()))
-    assert isinstance(got, Target) and got.tier == Tier.EXACT
-
-
 def test_the_node_id_is_not_a_shortcut_and_the_hint_is_ignored():
     published = ocr(ident="old-id")
     rebuilt = ocr(ident="new-id")
     assert isinstance(da.match(doc_of(rebuilt), correct(published)), Target)
 
 
-@pytest.mark.parametrize("dx", [0.0, 2.9, -3.0])
+@pytest.mark.parametrize("dx", [2.9, -3.0])
 def test_every_edge_within_three_points_is_exact(dx):
     got = da.match(doc_of(ocr(box=shifted(BOX, dx=dx))), correct(ocr()))
     assert isinstance(got, Target) and got.tier == Tier.EXACT

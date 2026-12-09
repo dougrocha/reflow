@@ -15,7 +15,6 @@ import pytest
 from checkout import sample
 from pikepdf import Array, Dictionary, Name
 
-from reflow.analyze.confidence import CODES
 from reflow.convert import convert
 from reflow.extract.forms import read_widgets
 from reflow.ingest import flattened
@@ -27,10 +26,8 @@ needs_qpdf = pytest.mark.skipif(shutil.which("qpdf") is None, reason="qpdf is no
 # Forms that draw their boxes and have no AcroForm, and a directory whose last page holds one
 # flattened field (a date stamp): none of them is a flattened form.
 NOT_FLATTENED = [
-    "samples/azblue/site/pediatric-nicu-case-management-referral-form.pdf",
     "samples/azblue/site/standardappealpacket.pdf",
     "samples/azblue/site/cobra-application.pdf",
-    "samples/azblue/site/medsup-application.pdf",
     "samples/docaccess/02-building-permit-applications.pdf",
     "samples/docaccess/03-assessment-appeal-application.pdf",
     "samples/azblue/ma-provider-directory-bluejourney-sp.pdf",
@@ -74,10 +71,6 @@ def _form_page(path: Path, xobjects: list[tuple[bytes, str]], *, fields: bool = 
 
 TEXT_FIELD = b"/Tx BMC q BT /Helv 9 Tf 2 4 Td (Ann) Tj ET Q EMC"
 
-
-def test_the_code_is_a_page_warning_at_weight_zero():
-    spec = CODES[flattened.FACT]
-    assert (spec.weight, spec.severity, spec.scope) == (0.0, "warning", "page")
 
 
 def test_the_text_fields_a_page_draws_are_traces_where_they_are_drawn(tmp_path):

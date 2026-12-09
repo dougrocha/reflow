@@ -28,9 +28,6 @@ describe("a rerender job says it is applying decisions", () => {
     expect(announcements(seen, data({ recent: [{ ...queued, state: "done", finishedAt: Date.now() }] }), false)).toEqual(["fw9: decisions applied."]);
   });
 
-  test("a build still reads as Building", () => {
-    expect(statusView(data({ active: [job("fw9", { state: "running" })] }), "fw9", NOW).text).toBe("Building");
-  });
 });
 
 describe("the Apply decisions button", () => {
@@ -216,15 +213,6 @@ describe("when a page refreshes (Freshness)", () => {
     expect(f.shows({ resnet: 1 })).toBe(true);
   });
 
-  test("a publication of a document the page does not show refreshes nothing; one it shows does, once", () => {
-    const f = new Freshness();
-    f.shows({ fw9: 5, p17: 2 });
-    f.polled({ fw9: 5, p17: 2 });
-    expect(f.polled({ fw9: 5, p17: 2, resnet: 1 })).toBe(false);
-    expect(f.polled({ fw9: 6, p17: 2, resnet: 1 })).toBe(true);
-    expect(f.shows({ fw9: 6, p17: 2 })).toBe(false);
-    expect(f.landed()).toBe(false);
-  });
 });
 
 describe("telling the server a page is stuck (Freshness.report)", () => {

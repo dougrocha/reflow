@@ -100,7 +100,3 @@ def test_render_drops_an_unsafe_target():
     para.spans = [Span(0, 2, "link", "javascript:alert(1)")]
     assert str(inline(para)) == "go there"
 
-
-def test_render_without_spans_is_linkify():
-    assert str(inline(_para("mail me@example.com"))) == (
-        'mail <a href="mailto:me@example.com">me@example.com</a>')

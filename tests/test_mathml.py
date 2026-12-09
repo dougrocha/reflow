@@ -66,11 +66,6 @@ def test_a_formula_that_does_not_read_stays_as_the_escaped_text_the_model_wrote(
         r"see $\begin{x}&lt;b&gt;$ and <math><mi>y</mi></math>")
 
 
-def test_text_with_no_formula_that_reads_is_left_to_the_caller():
-    for text in ["plain words", r"see $\begin{x}<b>$ now", "costs $5 to $10", "", "x_1 = 2"]:
-        assert inline(text) is None
-
-
 def test_math_between_words_is_math_and_the_words_are_escaped():
     html = str(inline("so <b>$T_f$</b> & $\\Delta$"))
     assert html == ("so &lt;b&gt;<math><msub><mi>T</mi><mi>f</mi></msub></math>&lt;/b&gt; &amp; "
@@ -89,8 +84,9 @@ def test_parentheses_delimit_inline_math():
 @pytest.mark.parametrize("text", [
     "costs $5 to $10", "$5 and $6", "paid $1,200 on 3/4 and $300 on 4/5", "US$ 5", "$", "$$",
     "price $5.00", "a $ b", "$100",
+    "plain words", r"see $\begin{x}<b>$ now", "", "x_1 = 2",
 ])
-def test_prices_are_not_math(text):
+def test_text_with_no_formula_that_reads_is_left_to_the_caller(text):
     assert inline(text) is None
 
 

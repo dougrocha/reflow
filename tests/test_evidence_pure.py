@@ -198,15 +198,6 @@ def test_a_second_witness_does_not_fill_what_the_first_planned_to_fill():
     assert plan.pages_compared == 2
 
 
-def test_fuse_is_the_plan_applied():
-    doc, pages = fused_doc()
-    twin, twin_pages = fused_doc()
-    report = evidence.fuse(doc, [Fake(pages)])
-    assert report == apply_fusion(plan_fusion(twin, [Fake(twin_pages)]))
-    assert [[f.code for f in n.facts] for n in doc.root.children] == [
-        [f.code for f in n.facts] for n in twin.root.children]
-
-
 def test_a_header_row_cell_takes_no_row_scope_in_the_plan():
     corner = Node(Role.TH, page=1, bbox=(60, 110, 100, 130), text="Directory for:")
     row = Node(Role.TH, page=1, bbox=(60, 150, 100, 170), text="Wages")

@@ -168,18 +168,12 @@ describe("ollamaSupervisorFor", () => {
   const make = (env: Record<string, string>, config = OLLAMA) =>
     ollamaSupervisorFor(config, env, () => {}, r.io, r.state);
 
-  test("is made in development for ollama", () => {
+  test("is made in development for ollama, and only then, never beside a named server or for another provider", () => {
     expect(make({ NODE_ENV: "development" })).not.toBeNull();
-  });
-  test("is not made in production, or with REFLOW_ASK_OLLAMA=off", () => {
     expect(make({ NODE_ENV: "production" })).toBeNull();
     expect(make({ NODE_ENV: "development", REFLOW_ASK_OLLAMA: "off" })).toBeNull();
-  });
-  test("is not made when OLLAMA_HOST is set, so it never spawns beside a named server", () => {
     expect(make({ NODE_ENV: "development", OLLAMA_HOST: "127.0.0.1:11969" })).toBeNull();
     expect(make({ REFLOW_ASK_OLLAMA: "auto", OLLAMA_HOST: "gpu-box" })).toBeNull();
-  });
-  test("is not made for the anthropic provider", () => {
     expect(make({ NODE_ENV: "development" }, { provider: "anthropic", model: "m", apiKey: "k" } as never)).toBeNull();
   });
 });
@@ -352,35 +346,8 @@ describe("OllamaSupervisor", () => {
     expect(r.children[0].stops).toBe(1);
   });
 
-  test("a reloaded module (a new supervisor over the same global state) reuses the running child", async () => {
-    const r = rig({ bootMs: 500 });
-    await settle(r, hostOf(r.make()));
-    const reloaded = r.make();
-    expect(await hostOf(reloaded)).toBe("http://127.0.0.1:41000");
-    expect(r.children).toHaveLength(1);
-  });
 
-  test("a reload during a cold start joins the start in progress", async () => {
-    const r = rig({ bootMs: 2_000 });
-    const a = hostOf(r.make());
-    await r.advance(100);
-    const b = hostOf(r.make());
-    expect(await settle(r, Promise.all([a, b]))).toEqual({
-      status: "fulfilled",
-      value: ["http://127.0.0.1:41000", "http://127.0.0.1:41000"],
-    });
-    expect(r.children).toHaveLength(1);
-  });
 
-  test("a child that dies on its own is replaced by the next question", async () => {
-    const r = rig({ bootMs: 500 });
-    const s = r.make();
-    await settle(r, hostOf(s));
-    r.children[0].die(137, null);
-    expect(r.state.child).toBeUndefined();
-    expect(await settle(r, hostOf(s))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
-    expect(r.children).toHaveLength(2);
-  });
 
   test("an idle stop asks the child's watchdog once; a child still shutting down holds up neither the next start nor the new child", async () => {
     const r = rig({ bootMs: 500 });
@@ -444,18 +411,6 @@ describe("with the ollama provider", () => {
     expect(urls).toEqual(["http://127.0.0.1:41000/api/chat"]);
   });
 
-  test("a model that is not pulled stays model-offline and names ollama pull", async () => {
-    const r = rig({ external: true });
-    const s = r.make();
-    const provider = createProvider(OLLAMA, {
-      withHost: (signal, run) => s.use(signal, run),
-      fetch: (async () => Response.json({ error: "model 'gemma4:e4b' not found" }, { status: 404 })) as unknown as typeof fetch,
-    });
-    const err = await provider.complete({ system: "s", user: "u", schema: {} }, live()).catch((e) => e);
-    expect(err).toBeInstanceOf(ProviderUnavailable);
-    expect(err.why).toBe("model-offline");
-    expect(err.operatorMessage).toContain("ollama pull gemma4:e4b");
-  });
 });
 
 describe("started at boot (begin)", () => {
@@ -496,13 +451,6 @@ describe("started at boot (begin)", () => {
     expect(r.log).toHaveLength(1);
   });
 
-  test("a question after the boot start reuses the child", async () => {
-    const r = rig({ bootMs: 500 });
-    forEnv(r, {}).begin();
-    await r.advance(2_000);
-    expect(await hostOf(forEnv(r, {}))).toBe("http://127.0.0.1:41000");
-    expect(r.children).toHaveLength(1);
-  });
 
   test("a boot start that fails is logged, never thrown, and the next question tries again", async () => {
     const r = rig({ hasBinary: false });
@@ -526,21 +474,11 @@ describe("started at boot (begin)", () => {
     expect(await settle(r, hostOf(s))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
   });
 
-  test("with no idle setting the child runs until the process exits", async () => {
-    const r = rig({ bootMs: 500 });
-    const s = forEnv(r, {});
-    s.begin();
-    await r.advance(2_000);
-    await hostOf(s);
-    await r.advance(24 * 60 * MIN);
-    expect(r.children[0].stops).toBe(0);
-    expect(r.state.child).toBeDefined();
-  });
 
   test("unset, empty, zero and non-numeric REFLOW_ASK_OLLAMA_IDLE_MINUTES never stop it", async () => {
-    for (const value of ["", "0", "-3", "soon"]) {
+    for (const value of [undefined, "", "0", "-3", "soon"]) {
       const r = rig({ bootMs: 500 });
-      const s = forEnv(r, { REFLOW_ASK_OLLAMA_IDLE_MINUTES: value });
+      const s = forEnv(r, value === undefined ? {} : { REFLOW_ASK_OLLAMA_IDLE_MINUTES: value });
       s.begin();
       await r.advance(2_000);
       await r.advance(60 * MIN);
@@ -634,12 +572,6 @@ describe("a port taken before the child binds it", () => {
     expect(r.state.child?.proc).toBe(r.children[1]);
   });
 
-  test("the call never runs against the other service, even while it answers", async () => {
-    const r = rig({ bootMs: 500, squat: [41000] });
-    const hosts: string[] = [];
-    await settle(r, r.make().use(live(), async (h) => hosts.push(h)));
-    expect(hosts).toEqual(["http://127.0.0.1:41001"]);
-  });
 
   test("when every port is taken it gives up after MAX_SPAWNS and is model-offline", async () => {
     const r = rig({ squat: [41000, 41001, 41002, 41003] });

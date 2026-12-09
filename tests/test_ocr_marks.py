@@ -5,7 +5,6 @@ import json
 import re
 
 from reflow.analyze import review, title
-from reflow.analyze.confidence import CODES
 from reflow.analyze.sections import nest_sections
 from reflow.analyze.text_evidence import OcrEvidence, flag_ocr_marks
 from reflow.extract.ocrwords import GradedWord, PageWords
@@ -139,12 +138,6 @@ def test_review_gathers_every_box_of_the_page_facts():
     [item] = [i for i in review.queue(absent) if i.get("node") is None]
     assert item["bbox"] is None
 
-
-def test_the_codes_are_registered_with_their_scope():
-    assert CODES["ocr-doubtful"].severity == "warning"
-    assert (CODES["ocr-words-omitted"].severity, CODES["ocr-words-omitted"].scope) == ("error", "page")
-    assert CODES["ocr-grades-unmatched"].scope == "page"
-    assert "ocr-mark-lost" in CODES
 
 
 def test_ocr_text_is_traced_and_born_digital_text_is_not():

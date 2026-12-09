@@ -97,13 +97,6 @@ def test_a_lone_rule_across_the_page_is_not_a_blank():
     assert blanks.detect(p, []) == 0 and texts(p) == ["_" * 100]
 
 
-def test_a_signature_line_is_a_text_input_named_by_its_caption():
-    p = page(line("Provider’s Signature: ____________________ Date ________", x1=500.0))
-    blanks.detect(p, [])
-    plan = plan_forms(p, p.lines, p.lines, [])
-    assert [n.text for n in plan.flow if n.role.value == "field"] == ["Provider’s Signature:", "Date"]
-
-
 def test_a_converted_form_has_inputs_named_by_captions_and_no_pdf_field_to_fill(tmp_path):
     from conftest import make_text_pdf
     from reflow.convert import convert

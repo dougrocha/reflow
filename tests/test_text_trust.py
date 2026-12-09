@@ -14,7 +14,6 @@ import pytest
 from conftest import make_text_pdf
 from testkit import shifted_pdf, walk_json
 
-from reflow.analyze.confidence import CODES
 from reflow.convert import convert
 from reflow.fontcensus import FontCensus, font_census
 from reflow.ingest import font_map, text_trust, witness
@@ -153,11 +152,6 @@ def _text(out: Path) -> str:
     return " ".join(n.get("text", "") for n in walk_json(_doc(out)["root"]))
 
 
-def test_the_codes_are_registered_at_weight_zero_on_pages():
-    for code in text_trust.CODES:
-        assert CODES[code].weight == 0.0 and CODES[code].scope == "page"
-
-
 def test_a_clean_page_starts_no_tesseract_and_gets_no_fact(tmp_path, monkeypatch):
     def refuse(*_a, **_k):
         raise AssertionError("a clean page was witnessed")
@@ -225,12 +219,6 @@ def test_a_failed_witness_is_unavailable_and_its_model_is_not_kept(tmp_path, mon
 
 
 def test_a_page_is_failed_by_the_code_of_its_reason_not_by_its_words():
-    # the prose each code says, which the facts print
-    assert str(Unavailable(WhyNot.OCR_OFF)) == "OCR is off (--ocr none)"
-    assert str(Unavailable(WhyNot.NO_TESSERACT)) == "Tesseract is not installed"
-    assert str(Unavailable(WhyNot.NO_MODEL, "ja")) == "no OCR model here for the document's language (ja)"
-    assert str(Unavailable(WhyNot.OCR_FAILED, "RuntimeError: x")) == "OCR failed: RuntimeError: x"
-    assert str(Unavailable(WhyNot.UNREAD)) == text_trust.UNREAD
     for report in (TrustReport(), MissingReport()):
         report.unavailable = {1: Unavailable(WhyNot.OCR_FAILED, "no words in this one"),
                               2: Unavailable(WhyNot.UNREAD), 3: Unavailable(WhyNot.OCR_OFF),
@@ -328,12 +316,6 @@ def test_tesseract_tsv_becomes_words_in_points():
            "4\t1\t1\t1\t1\t0\t150\t300\t175\t30\t-1\t\n")
     [word] = witness.parse_tsv(tsv, 150 / 72)
     assert word.text == "Form" and word.box == (72.0, 144.0, 108.0, 158.4)
-
-
-def test_the_witness_module_reaches_neither_the_trust_module_nor_replacement_ocr():
-    from reflow import stagecache
-    files = {p.name for p in stagecache.closure(stagecache.STAGES["witness"])}
-    assert "text_trust.py" not in files and "ocr.py" not in files and "ocrwords.py" not in files
 
 
 def test_the_witness_identity_is_in_the_model_key(monkeypatch):

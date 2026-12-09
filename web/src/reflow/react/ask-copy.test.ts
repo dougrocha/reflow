@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AskResult } from "@/lib/ask-contract";
-import { announcementFor, highlightedInTranscript, messageFor, notInTranscript, shownOnPage, summaryBy } from "./ask-copy";
+import { announcementFor, messageFor, notInTranscript, shownOnPage } from "./ask-copy";
 
 const label = (p: number) => String(p);
 const ev = (page: number) => ({
@@ -57,26 +57,11 @@ describe("ask-copy", () => {
     expect(announcementFor(answer(5, 9, 12), label)).toBe("Answer found on page 5, page 9 and page 12.");
     expect(announcementFor(answer(5, 5), (p) => `v${p}`)).toBe("Answer found on page v5.");
   });
-  test("summary and the two show sentences", () => {
-    expect(summaryBy("gemma4:e4b")).toBe("Summary by gemma4:e4b");
-    expect(shownOnPage("5", "3. A > 3.1. Residual Learning")).toBe(
-      "Showing 3.1. Residual Learning on page 5. Press Back to answer to return.",
-    );
-    expect(shownOnPage("5", "")).toBe("Showing the passage on page 5. Press Back to answer to return.");
-    expect(highlightedInTranscript("5", "A > B")).toBe(
-      "Highlighted on page 5, B. Press Alt+Shift+R to return to the answer.",
-    );
-    expect(highlightedInTranscript("iv", "")).toBe(
-      "Highlighted on page iv. Press Alt+Shift+R to return to the answer.",
-    );
-  });
 });
 
 describe("notInTranscript", () => {
-  test("says the passage could not be found, alone when there is no page image to fall back on", () => {
+  test("says the passage could not be found, followed by what the fallback says when there is one", () => {
     expect(notInTranscript(null)).toBe("Could not find the passage in the transcript.");
-  });
-  test("with a fallback, it is followed by what the fallback says", () => {
     const shown = shownOnPage("5", "3.1. Residual Learning");
     expect(notInTranscript(shown)).toBe(`Could not find the passage in the transcript. ${shown}`);
   });

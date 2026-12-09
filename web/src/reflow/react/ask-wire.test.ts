@@ -12,9 +12,6 @@ const answer = { kind: "answer", answer: "Yes.", evidence: [evidence], model: "g
 const network = { kind: "error", why: "network" };
 
 describe("parseAskResult", () => {
-  test("accepts a valid answer", () => {
-    expect(parseAskResult(answer)).toEqual(answer as never);
-  });
   test("turns bad answers into a network error", () => {
     expect(parseAskResult({ ...answer, evidence: [] })).toEqual(network as never);
     expect(parseAskResult({ ...answer, evidence: [evidence, evidence, evidence, evidence] })).toEqual(network as never);
@@ -34,7 +31,8 @@ describe("parseAskResult", () => {
     expect(parseAskResult({ kind: "unavailable", why: "no-match" })).toEqual(network as never);
     for (const v of [null, undefined, "x", 4, [answer]]) expect(parseAskResult(v)).toEqual(network as never);
   });
-  test("accepts the other kinds", () => {
+  test("accepts an answer and the other kinds", () => {
+    expect(parseAskResult(answer)).toEqual(answer as never);
     const ok = [
       { kind: "none", why: "no-match", model: null },
       { kind: "none", why: "unverified", model: "m" },

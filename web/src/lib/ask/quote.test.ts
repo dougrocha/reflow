@@ -15,16 +15,14 @@ describe("foldWithMap", () => {
     expect(origin.map((i) => text[i])).toEqual(["A", " ", "B", "’", "c"]);
   });
 
-  test("expansions (NFKC ligatures) map to their one original character", () => {
+  test("expansions (NFKC ligatures) map to their one original character; empty and blank text fold to nothing", () => {
     const { folded, origin } = foldWithMap("oﬃce");
     expect(folded).toBe("office");
     expect(origin).toEqual([0, 1, 1, 1, 2, 3]);
-  });
-
-  test("empty and blank text fold to nothing", () => {
     expect(foldWithMap("").folded).toBe("");
     expect(foldWithMap(" \n ").folded).toBe("");
   });
+
 });
 
 describe("locateQuote", () => {
@@ -66,15 +64,12 @@ describe("locateQuote", () => {
 describe("numbersIn", () => {
   test("normalises thousands separators and keeps decimals", () => {
     expect(numbersIn("1,200 students, 3.57 GPA, 12 clubs")).toEqual(["1200", "3.57", "12"]);
-  });
-
-  test("a decimal comma is a decimal; 0.125 stays", () => {
     expect(numbersIn("3,5 and 0.125 and 0,125")).toEqual(["3.5", "0.125", "0.125"]);
+    expect(numbersIn("1.200 and 1,234,567")).toEqual(["1200", "1234567"]);
+    expect(numbersIn("no figures here")).toEqual([]);
   });
 
-  test("European thousands and multi-group numbers", () => {
-    expect(numbersIn("1.200 and 1,234,567")).toEqual(["1200", "1234567"]);
-  });
+
 
   test("fullwidth, superscript, Arabic-Indic and Eastern Arabic-Indic digits count as their ASCII twins", () => {
     expect(numbersIn("total ２０２５")).toEqual(["2025"]);
@@ -85,7 +80,4 @@ describe("numbersIn", () => {
     expect(numbersIn("１,２００ and ３.５")).toEqual(["1200", "3.5"]);
   });
 
-  test("none", () => {
-    expect(numbersIn("no figures here")).toEqual([]);
-  });
 });

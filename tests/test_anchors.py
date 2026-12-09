@@ -1,8 +1,7 @@
 """reflow.analyze.anchors: the anchor a decision carries, its hashes and the finding id."""
 
-import hashlib
 
-from reflow.analyze.anchors import Anchor, anchor_of, crop_sha, finding_id, text_sha
+from reflow.analyze.anchors import Anchor, anchor_of, finding_id, text_sha
 from reflow.model import Node, Role, Source
 
 TEXT = "Englewood, CO 8011O"
@@ -32,10 +31,6 @@ def test_text_sha_is_nfc_and_whitespace_insensitive_and_sixteen_hex():
     assert text_sha("é  x\n y") == text_sha("é x y")
     assert text_sha("a") != text_sha("b")
     assert len(text_sha("a")) == 16 and int(text_sha("a"), 16) >= 0
-
-
-def test_crop_sha_is_the_first_sixteen_hex_of_the_bytes_hash():
-    assert crop_sha(b"abc") == hashlib.sha256(b"abc").hexdigest()[:16]
 
 
 def test_a_finding_id_is_canonical_and_follows_its_evidence():

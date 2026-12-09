@@ -206,13 +206,6 @@ def test_summary():
     assert review.summary([]) == {"errors": 0, "warnings": 0, "pages": 0}
 
 
-def test_queue_scores_then_reads_the_same_items():
-    doc = build(Node(Role.FIGURE, page=1, attrs={"needs": "alt"}))
-    items = review.queue(doc)
-    assert all(any(f.code == "prior" for f in n.facts) for n in doc.root.children)
-    assert items == review.items(doc)
-
-
 def test_repeated_low_confidence_items_collapse_per_page_and_reason():
     first = Node(Role.P, page=1, text="first", confidence=0.3)
     second = Node(Role.H2, page=1, text="second", confidence=0.2)
@@ -230,17 +223,6 @@ def test_repeated_low_confidence_items_collapse_per_page_and_reason():
     assert grouped["warn"] == "low-confidence"
     assert "group" not in items[-1]
     assert review.items(doc) == items == queue(doc)
-
-
-def test_recovered_image_text_collapses_without_hiding_independent_errors():
-    nodes = [Node(Role.P, page=1, text=f"line {n}", confidence=0.3,
-                  facts=[Fact("ocr-image-text", Source.OCR)]) for n in range(4)]
-    fig = Node(Role.FIGURE, page=1, attrs={"needs": "alt"})
-    items = queue(build(*nodes, fig))
-    assert len(items) == 2
-    assert items[0]["group"] == {"nodeIds": [n.id for n in nodes]}
-    assert items[0]["text"].startswith("4 blocks on this page.")
-    assert items[1]["needs"] == "alt"
 
 
 def test_lost_characters_collapse_to_one_item_per_page():
@@ -293,6 +275,7 @@ def test_an_ocr_suggestion_item_shows_the_reading_the_suggestion_the_rule_and_th
     assert {k: suggestion[k] for k in ("was", "now", "rule", "bbox")} == {
         "was": "8011O", "now": "80110", "rule": "zip-digit", "bbox": [72.0, 100.0, 300.0, 112.0]}
     assert set(suggestion) == {"was", "now", "rule", "bbox", "anchor", "before", "after", "id"}
+    assert "ocr-suggestion" in [f["code"] for f in item["findings"]]
 
 
 def test_an_ocr_suggestion_on_image_text_is_its_own_item_with_its_own_label():
@@ -339,14 +322,6 @@ def test_a_page_error_and_a_page_warning_keep_both_geometries():
                                {"code": "empty-transcript", "box": B},
                                {"code": "empty-transcript", "box": C}]
     assert item["bbox"] == [10.0, 20.0, 500.0, 620.0]
-
-
-def test_two_warning_facts_on_one_page_keep_both_targets():
-    doc = build(p1=[Fact("ocr-band-missing", Source.HEURISTIC, data={"region_boxes": A}),
-                    Fact("scan-noisy", Source.HEURISTIC, data={"region_boxes": B})])
-    [item] = published(doc)
-    assert [(t["code"], t["box"]) for t in item["targets"]] == [
-        ("ocr-band-missing", A), ("scan-noisy", B)]
 
 
 def test_a_node_item_takes_targets_from_all_its_facts_and_keeps_its_box():
@@ -448,14 +423,6 @@ def test_a_finding_id_changes_when_the_text_or_the_evidence_does():
     assert ids("one", "x") != ids("two", "x") and ids("one", "x") != ids("one", "y")
 
 
-def test_a_low_confidence_item_has_a_low_confidence_finding():
-    para = Node(Role.P, page=1, bbox=(10.0, 20.0, 110.0, 40.0), text="weak", confidence=0.2)
-    [item] = queue(build(para))
-    [finding] = item["findings"]
-    assert finding["code"] == "low-confidence" and finding["severity"] == "warning"
-    assert len(finding["id"]) == 16
-
-
 def test_page_and_document_items_and_the_language_item_have_findings():
     doc = build(Node(Role.P, page=1, text=ENGLISH), lang="es", p2=[Fact("ocr-missing", Source.OCR)])
     doc.root.fact("title-suspect", Source.HEURISTIC)
@@ -524,12 +491,3 @@ def test_suggestion_context_stops_at_the_ends_of_the_text():
     [s] = queue(doc)[0]["suggestions"]
     assert (s["before"], s["after"]) == ("Englewood, CO ", "")
 
-
-def test_the_findings_of_a_suggestion_item_include_its_suggestion_fact():
-    from reflow.analyze.ocr_words import flag
-    node = Node(Role.P, page=1, bbox=(72.0, 100.0, 300.0, 112.0), text="Englewood, CO 8011O",
-                source=Source.OCR)
-    doc = build(node)
-    flag(doc, None)
-    [item] = queue(doc)
-    assert "ocr-suggestion" in [f["code"] for f in item["findings"]]

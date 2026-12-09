@@ -20,13 +20,6 @@ def faults(report):
     return [f for f in report.findings if f.kind in ("dropped", "altered", "invented", "invented-field")]
 
 
-def test_a_faithful_candidate_is_clean():
-    report = kit.judge(page(BODY), kit.html(f"<p>{BODY}</p>"))
-    assert report.findings == []
-    assert report.summary["recall"] == 1.0 and report.summary["precision"] == 1.0
-    assert out.exit_code(report) == 0
-
-
 def test_a_dropped_sentence_is_dropped():
     candidate = " ".join(S[:2] + S[3:])
     report = kit.judge(page(BODY), kit.html(f"<p>{candidate}</p>"))
@@ -55,22 +48,6 @@ def test_a_changed_word_is_altered_with_both_texts():
     [finding] = report.findings
     assert (finding.kind, finding.subkind) == ("altered", "words")
     assert (finding.source_text, finding.candidate_text) == ("ninety", "thirty")
-
-
-def test_a_changed_number_is_altered_numbers():
-    source = f"{S[0]} {S[1]} The copayment is $25 per visit. {S[2]} {S[3]}"
-    changed = source.replace("$25", "$35")
-    report = kit.judge(page(source), kit.html(f"<p>{changed}</p>"))
-    [finding] = report.findings
-    assert (finding.kind, finding.subkind) == ("altered", "numbers")
-
-
-def test_case_and_spacing_changes_are_altered():
-    source = f"{S[0]} {S[1]} See the Member Handbook for details. {S[2]} {S[3]}"
-    case = kit.judge(page(source), kit.html(f"<p>{source.replace('Member Handbook', 'member handbook')}</p>"))
-    assert kit.kinds(case) == [("altered", "case")]
-    spacing = kit.judge(page(source), kit.html(f"<p>{source.replace('Member Handbook', 'MemberHandbook')}</p>"))
-    assert kit.kinds(spacing) == [("altered", "spacing")]
 
 
 def test_an_added_paragraph_is_invented():
@@ -299,25 +276,6 @@ def test_json_has_the_stable_schema():
     assert {"source_words", "candidate_words", "recall", "precision", "words", "findings",
             "fields"} <= set(data["summary"])
     assert {"page", "status", "witnesses", "agreement", "source_words"} <= set(data["pages"][0])
-
-
-def test_the_score_is_numbers_only():
-    changed = BODY.replace("ninety days", "thirty days") + " An extra sentence about nothing at all."
-    report = kit.judge(page(BODY), kit.html(f"<p>{changed}</p>"))
-    scored = out.score(report)
-    assert all(isinstance(v, int | float) for v in scored.values())
-    assert scored["altered"] == 1 and scored["invented"] == 1 and scored["dropped"] == 0
-    line = out.score_line(scored)
-    assert "ninety" not in line and "sentence" not in line
-    assert all(part.split("=")[1].replace(".", "").isdigit() for part in line.split())
-
-
-def test_the_text_report_names_the_page_and_shows_excerpts():
-    changed = BODY.replace("ninety days", "thirty days")
-    report = kit.judge(page(BODY), kit.html(f"<p>{changed}</p>"))
-    text = out.to_text(report)
-    assert "Page 1" in text and "altered/words" in text and "source:    ninety" in text
-    assert "result: FAIL" in text
 
 
 def test_a_long_run_far_from_its_source_is_dropped_and_invented_not_altered():

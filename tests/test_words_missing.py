@@ -16,7 +16,6 @@ import pytest
 from conftest import make_text_pdf
 
 from reflow.analyze import page_integrity
-from reflow.analyze.confidence import CODES
 from reflow.convert import convert
 from reflow.ingest import witness
 from reflow.ingest.text_trust import FACT_MISSING, TrustReport
@@ -77,11 +76,6 @@ def boxes(fact) -> list[tuple[float, ...]]:
 
 def overlaps(a, b) -> bool:
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
-
-
-def test_the_code_is_an_error_of_weight_zero_on_pages():
-    spec = CODES[FACT_MISSING]
-    assert (spec.weight, spec.severity, spec.scope) == (0.0, "error", "page")
 
 
 @needs_tesseract

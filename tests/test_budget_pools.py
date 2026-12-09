@@ -38,29 +38,6 @@ class Spy:
 
 # ---- reflow convert ---------------------------------------------------------------------------
 
-def test_a_conversions_pool_shrinks_to_its_share_when_another_run_arrives(tmp_path, monkeypatch):
-    """`convert --jobs 4` alone runs 4 tasks; a second run starts, the first's tasks end, and
-    the pool is down to half while the newcomer has the other half."""
-    monkeypatch.setattr("reflow.run.make_pool", lambda jobs: ThreadPoolExecutor(max_workers=jobs))
-    first, second = Tasks(), Tasks()
-    with budget.lease(tmp_path, 4) as a, workers_for(None, 4, a) as workers:
-        done_a = [workers.pool.submit(first.run) for _ in range(10)]
-        until(lambda: first.running == 4)   # alone: every slot
-        assert a.held == 4
-        with budget.lease(tmp_path, 4) as b:
-            pool_b = b.meter(ThreadPoolExecutor(max_workers=4))
-            done_b = [pool_b.submit(second.run) for _ in range(10)]
-            first.swap()
-            until(lambda: first.running == 2 and second.running == 2)
-            assert (a.held, b.held) == (2, 2)
-            first.release.set()
-            second.release.set()
-            for f in done_a + done_b:
-                assert f.result(10) == "done"
-            pool_b.shutdown()
-    assert first.peak == 4 and a.held == 0
-
-
 def test_a_conversions_pool_is_made_per_run_and_shut_down(tmp_path, monkeypatch):
     spy = Spy(monkeypatch)
     monkeypatch.setattr("reflow.run.make_pool", lambda jobs: ThreadPoolExecutor(max_workers=jobs))

@@ -13,6 +13,7 @@ mock.module("@/lib/ask", () => ({
   },
   statusOf: real.statusOf,
   cleanQuestion: real.cleanQuestion,
+  clientOf: real.clientOf,
 }));
 const { POST } = await import("./route");
 

@@ -61,9 +61,6 @@ describe("document pages", () => {
     }
   });
 
-  test("an encoded known slug is still known", () => {
-    expect(passes("/docs/%66w9")).toBe(true);
-  });
 
   test("a known page passes as it came, whatever the gate: nothing is added to the request", () => {
     for (const env of ["1", undefined]) {

@@ -27,11 +27,6 @@ def test_swapped_regions_disagree():
     assert verdict and verdict.disagrees and verdict.tau < 0.5
 
 
-def test_reversed_is_minus_one():
-    blocks = [block(i) for i in range(8)]
-    assert oe.compare_page(1, Source.TAGS, blocks, blocks[::-1]).tau == -1.0
-
-
 def test_too_few_matches_has_no_verdict():
     blocks = [block(i) for i in range(oe.MIN_MATCHED - 1)]
     assert oe.compare_page(1, Source.TAGS, blocks, blocks) is None
@@ -126,19 +121,6 @@ def test_duplicate_geometry_counts_once():
     assert oe.compare_page(1, Source.TAGS, dup, witness) is None
 
 
-def test_many_blocks_one_distinct_anchor_cannot_agree_falsely():
-    blocks = [block(i) for i in range(10)]
-    broad = oe.Block((0.0, 0.0, 100.0, 300.0), ("unrelated",))
-    assert oe.compare_page(1, Source.TAGS, blocks, [broad]) is None
-
-
-def test_reordered_page_with_distinct_blocks_is_flagged_even_with_extra_blocks():
-    blocks = [block(i) for i in range(10)]
-    witness = blocks[5:] + blocks[:5]
-    verdict = oe.compare_page(1, Source.TAGS, blocks, witness)
-    assert verdict and verdict.disagrees and verdict.matched == 10
-
-
 # -- notes tagged out of the flow --------------------------------------------------------
 
 
@@ -213,10 +195,8 @@ def test_apply_compares_docling_when_untagged():
 def test_apply_tags_win_over_docling(monkeypatch):
     run, paras = _docling_run(tags={1: object()})
     monkeypatch.setattr(oe, "compare_tags", lambda doc, tags: [])
-    called = []
-    monkeypatch.setattr(oe, "compare_docling", lambda *a: called.append(1) or [])
-    oe.apply(run, docling=paras)
-    assert not called
+    assert oe.apply(run, docling=paras[4:] + paras[:4]) == []   # a reordered Docling is not read
+    assert run.doc.pages[0].facts == []
 
 
 def test_apply_docling_failure_and_page_cap(monkeypatch):

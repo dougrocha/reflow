@@ -29,10 +29,7 @@ def test_leaders_made_of_replacement_characters_dots_and_spaced_dots():
     assert parse_contents_entry(f"Department of Housing {FFFD * 3}527") == (
         "Department of Housing", "527")
     assert parse_contents_entry("Judicial Branch ……… 47") == ("Judicial Branch", "47")
-
-
-def test_roman_page_labels_are_entries():
-    assert parse_contents_entry("Preface ..... iv") == ("Preface", "iv")
+    assert parse_contents_entry("Preface ..... iv") == ("Preface", "iv")   # a roman page label
 
 
 def test_things_that_are_not_contents_entries():

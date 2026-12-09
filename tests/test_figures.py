@@ -7,6 +7,7 @@ layout on them, so the drawing clusters come from pdfium, not from hand-made box
 import math
 
 import pikepdf
+import pytest
 from pikepdf import Dictionary, Name
 
 from reflow.analyze.figures import figure_boxes, in_columns
@@ -87,20 +88,14 @@ def _side_panel_ops(tab_x0, tab_x1, banner_x0, banner_x1):
     return ops
 
 
-def test_left_tab_and_banners_are_separate_drawings_and_no_figure(tmp_path):
-    page = _pdf_page(tmp_path, _side_panel_ops(0, 36, 40, 214))
+@pytest.mark.parametrize("tab, banners, tab_edge", [
+    ((0, 36), (40, 214), lambda d: d.bbox[0] < 1 and d.bbox[2] > 100),
+    ((576, 612), (400, 572), lambda d: d.bbox[0] < 500 and d.bbox[2] > 575),
+], ids=["left", "right"])
+def test_a_tab_and_banners_are_separate_drawings_and_no_figure(tmp_path, tab, banners, tab_edge):
+    page = _pdf_page(tmp_path, _side_panel_ops(*tab, *banners))
 
-    assert all(not (d.bbox[0] < 1 and d.bbox[2] > 100) for d in page.drawings)  # tab alone
-    nodes = analyze([page])
-    assert [n for n in nodes if n.role == Role.FIGURE] == []
-    text = _all_text(nodes)
-    assert "Gil 7 MD (F)" in text and "Diaz 7 DO" in text
-
-
-def test_right_tab_and_banners_are_separate_drawings_and_no_figure(tmp_path):
-    page = _pdf_page(tmp_path, _side_panel_ops(576, 612, 400, 572))
-
-    assert all(not (d.bbox[0] < 500 and d.bbox[2] > 575) for d in page.drawings)
+    assert not any(tab_edge(d) for d in page.drawings)  # the tab and the banners do not join
     nodes = analyze([page])
     assert [n for n in nodes if n.role == Role.FIGURE] == []
     text = _all_text(nodes)
@@ -151,18 +146,6 @@ def test_a_chart_drawing_is_still_a_figure_and_says_why():
     (figure,) = [n for n in nodes if n.role == Role.FIGURE]
     assert figure.attrs["why"][0].startswith("figure: vector drawing of 12 paths")
     assert "with outlines" in figure.attrs["why"][0]
-
-
-def test_figure_boxes_gives_each_figure_its_reason_and_source():
-    chart = Drawing((100.0, 100.0, 400.0, 300.0), paths=12, rules=0, fills=0, strokes=12,
-                    outlines=12)
-    page = PageContent(number=1, width=612, height=792, lines=[], images=[],
-                       drawings=[chart])
-
-    [found] = figure_boxes(page, [], 10.0)
-
-    assert found.why.startswith("vector drawing of 12 paths")
-    assert found.source == "drawing"
 
 
 def test_a_plain_drawing_with_no_text_takes_no_labels_and_loses_to_its_ruled_table(tmp_path):

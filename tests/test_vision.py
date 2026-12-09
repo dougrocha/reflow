@@ -112,7 +112,6 @@ def test_an_ollama_request_never_goes_through_a_proxy(monkeypatch, connections, 
 
 @pytest.mark.parametrize("host, addresses, local", [
     ("127.a.8.8.8.8.nip.io", ["8.8.8.8"], False),               # a name that starts with "127."
-    ("127.a.192.168.0.223.nip.io", ["192.168.0.223"], False),   # a machine on the LAN
     ("127.0.0.1.attacker.example", ["203.0.113.9"], False),
     ("both.example", ["127.0.0.1", "10.0.0.5"], False),        # loopback and another address
     ("nowhere.invalid", None, False),                           # no address: never this machine

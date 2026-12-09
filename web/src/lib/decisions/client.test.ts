@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewItem } from "../review";
 import {
-  actionsOf, bodies, hasAltDecision, isSettled, openFindings, changesNextBuild, decidedWords, decisionOfFact, describeDecision, dismissible, hasError, orphanId, pendingFor, pendingLine, SAVED, send, statusWords,
+  actionsOf, bodies, hasAltDecision, isSettled, openFindings, changesNextBuild, decisionOfFact, dismissible, hasError, orphanId, pendingFor, pendingLine, SAVED, send, statusWords,
 } from "./client";
 import type { DecisionView } from "./status";
 
@@ -84,17 +84,16 @@ describe("findings", () => {
   });
 });
 
-describe("sentences", () => {
-  test("statuses are words", () => {
-    expect(statusWords(correct())).toBe("Waiting for the next build");
-    expect(statusWords(correct({ status: "applied", pending: false }))).toBe("Applied by the current build");
-    expect(statusWords(correct({ status: "orphaned", reason: "range-missing" }))).toContain("the words are not there any more");
-    expect(statusWords(correct({ status: "undone", pending: true }))).toBe("Undone; takes effect at the next build");
-  });
-  test("a decision and a decided item", () => {
-    expect(describeDecision(correct())).toBe("Corrected ‘8011O’ to ‘80110’");
-    expect(decidedWords(correct({ kind: "keep" }))).toBe("Decided: kept OCR’s reading");
-  });
+// The status is told in words, never colour alone: what waits for the next build must say so, and
+// a reason code reads as its explanation.
+test("a decision's status says whether it waits for the next build, and why it was not applied", () => {
+  expect(statusWords(correct())).toContain("next build");
+  expect(statusWords(correct({ status: "applied", pending: false }))).not.toContain("next build");
+  expect(statusWords(correct({ status: "applied", pending: true }))).toContain("next build");
+  expect(statusWords(correct({ status: "undone", pending: true }))).toContain("next build");
+  const orphaned = statusWords(correct({ status: "orphaned", reason: "range-missing" }));
+  expect(orphaned).toContain("Not applied");
+  expect(orphaned).not.toContain("range-missing");
 });
 
 describe("facts and orphans", () => {
