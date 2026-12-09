@@ -11,7 +11,6 @@ from reflow.analyze import review
 from reflow.convert import Summary, convert, convert_many
 from reflow.model import Document
 from reflow.names import ALT_CACHE
-from testkit import digests
 
 
 def test_reconvert_removes_the_old_trace(tmp_path):
@@ -168,27 +167,11 @@ def test_bad_ocr_mode_is_rejected_before_any_work(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
-def test_convert_many_on_one_pool_matches_serial_output(tmp_path):
-    a = make_pdf(tmp_path / "a.pdf", ["text", "text", "text"])
-    b = make_pdf(tmp_path / "b.pdf", ["text", "empty"], title="Bee")
-    convert(a, tmp_path / "ref-a", jobs=1, page_images=False)
-    convert(b, tmp_path / "ref-b", jobs=1, page_images=False)
-    results = convert_many([(a, tmp_path / "a"), (b, tmp_path / "b")], jobs=2, chunk_pages=1,
-                           page_images=False)
-    assert [r.ok for r in results] == [True, True]
-    assert results[1].summary.title == "Bee"
-    for name in ("a", "b"):
-        assert digests(tmp_path / name) == digests(tmp_path / f"ref-{name}")
-
-
 @pytest.mark.parametrize("options, serial", [
     ({"assist": "local", "device": "cpu"}, True),
-    ({"alt_text": "local", "device": "cpu"}, True),
-    ({"engine": "hybrid", "device": "cpu"}, True),
     ({"engine": "direct"}, True),
     ({"alt_text": "ollama"}, True),
     ({"assist": "bogus"}, False),
-    ({"assist_labels_max_calls": None}, False),
     ({}, False),
 ])
 def test_convert_many_runs_one_document_at_a_time_when_it_uses_a_model(

@@ -13,7 +13,7 @@ from reflow import identity, pipeline, saved
 from reflow.convert import convert
 from reflow.names import BUILD_JSON, DOCUMENT_JSON, MODEL_JSON
 from reflow.pipeline import Model
-from reflow.run import Options
+from reflow.run import Options, with_device
 from testkit import needs, no_build, sample, walk_json
 
 RESNET = sample("resnet.pdf")   # 12 pages, 7 figures
@@ -80,7 +80,9 @@ def test_a_render_setting_reuses_the_model_and_publishes_what_a_full_conversion_
 
 @pytest.mark.parametrize("damage", ["document", "figure gone", "figure added", "key", "schema",
                                     "no record", "round trip"])
-def test_a_saved_model_that_cannot_be_proved_is_built_again(full, tmp_path, damage):
+def test_a_saved_model_that_cannot_be_proved_is_not_restored(full, tmp_path, damage):
+    """The proof alone: what convert does with a refusal (build again, publish what a full
+    conversion does) is the stage-root test below, whose refusal takes the same path."""
     out = tmp_path / "out"
     shutil.copytree(full / "kept", out)
     record = json.loads((out / BUILD_JSON).read_text())
@@ -103,10 +105,11 @@ def test_a_saved_model_that_cannot_be_proved_is_built_again(full, tmp_path, dama
         record["model"]["digest"] = saved.digest(out)
     if damage in ("key", "schema", "round trip"):
         (out / BUILD_JSON).write_text(json.dumps(record))
-    summary = convert(RESNET, out, page_images=False, stage_cache=tmp_path / "root")
-    assert summary.model == "built, kept"
-    _same_as_full(out, full)
-    assert not list(tmp_path.glob(".out.tmp-*"))   # no stage left behind
+    opts = with_device(Options(page_images=False, stage_cache=tmp_path / "root"))
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    assert saved.Reuse.open(RESNET, out, opts).restore(stage, None, None) is None
+    assert not any(stage.iterdir())   # nothing of the refused model left in the stage
 
 
 def test_a_stage_root_entry_of_another_model_is_refused_and_removed(full, tmp_path):
@@ -117,6 +120,7 @@ def test_a_stage_root_entry_of_another_model_is_refused_and_removed(full, tmp_pa
     summary = convert(RESNET, tmp_path / "out", page_images=False, stage_cache=root)
     assert summary.model == "built, kept"
     _same_as_full(tmp_path / "out", full)
+    assert not list(tmp_path.glob(".out.tmp-*"))   # no stage left behind
     assert _files(entry) == _files(next((full / "root" / "model").glob("*/*")))   # kept anew
 
 

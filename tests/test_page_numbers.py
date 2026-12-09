@@ -1,5 +1,7 @@
 """Page labels from the printed page numbers in the margins."""
 
+import pytest
+
 from reflow.analyze.artifacts import Folio, printed_numbers
 from reflow.analyze.page_numbers import infer_printed_labels
 from reflow.extract.lines import Line
@@ -18,16 +20,12 @@ def printed(pages, offset):
     return {i: arabic(i + offset) for i in pages}
 
 
-def test_a_consistent_offset_labels_every_page():
-    result = infer_printed_labels(printed(range(1, 11), 2), 10)
+@pytest.mark.parametrize("pages, offset", [(range(1, 11), 2), (range(305, 316), -2),
+                                           (range(1, 11), 0)])
+def test_a_consistent_offset_labels_every_page(pages, offset):
+    result = infer_printed_labels(printed(pages, offset), pages[-1])
 
-    assert result == {i: str(i + 2) for i in range(1, 11)}
-
-
-def test_a_negative_offset_labels_every_page():
-    result = infer_printed_labels(printed(range(305, 316), -2), 315)
-
-    assert result == {i: str(i - 2) for i in range(305, 316)}
+    assert result == {i: str(i + offset) for i in pages}
 
 
 def test_a_page_that_prints_another_number_besides_its_folio_is_still_labelled():
@@ -64,10 +62,6 @@ def test_a_gap_between_pages_that_disagree_is_left():
 
 def test_an_empty_document_infers_nothing():
     assert infer_printed_labels({}, 10) == {}
-
-
-def test_a_page_number_equal_to_the_page_gives_an_offset_of_zero():
-    assert infer_printed_labels(printed(range(1, 11), 0), 10) == {i: str(i) for i in range(1, 11)}
 
 
 def test_roman_front_matter_is_no_offset_but_still_a_page_that_prints_a_number():

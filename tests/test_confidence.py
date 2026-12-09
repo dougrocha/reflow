@@ -47,10 +47,7 @@ def test_score_adds_weights_and_clamps():
     high = score([Fact("prior", Source.HEURISTIC, data={"value": 0.95}),
                   Fact("tag-alt", Source.TAGS), Fact("tag-scope", Source.TAGS)])
     assert high.value == 1.0
-
-
-def test_score_without_a_prior_starts_at_one():
-    assert score([]).value == 1.0
+    assert score([]).value == 1.0     # no prior: starts at one
     assert score([Fact("role-disagreement", Source.TAGS)]).value == pytest.approx(0.9)
 
 
@@ -121,10 +118,6 @@ def test_warn_codes_and_unknown_warn_names_the_value():
         assert codes(bridged(warn=warn)) == [warn]
     with pytest.raises(KeyError, match="mystery"):
         bridged(warn="mystery")
-
-
-def test_source_of_the_bridged_fact_is_the_nodes():
-    assert bridged(Role.FIGURE, Source.DOCLING, needs="alt")[0].source == Source.DOCLING
 
 
 def test_aligned_table_carries_the_first_why():

@@ -23,11 +23,8 @@ def test_acronyms_and_words_with_digits_keep_their_capitals():
     assert shown("MAIL TO CA OFFICE") == "Mail to CA office"
 
 
-def test_an_unknown_long_word_leaves_the_run_as_printed():
+def test_text_with_an_unknown_long_word_or_not_wholly_in_capitals_or_too_long_is_left_alone():
     assert shown("SUBMIT TO MONTEREY") is None
-
-
-def test_text_not_wholly_in_capitals_or_too_long_is_left_alone():
     assert shown("Mail to: ASSESSMENT") is None
     assert shown("PLEASE PRINT THE NAME OF THE APPLICANT AND THE DATE OF THE NOTICE",
                  RUN_MAX_WORDS) is None

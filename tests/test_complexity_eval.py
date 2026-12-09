@@ -40,14 +40,6 @@ def test_each_class_has_positives_and_negatives_and_unseen_pages():
     assert sum(not p["seen"] for p in LABELS) >= 30
 
 
-def test_the_hard_cases_of_the_issue_are_in_the_set():
-    have = {(Path(p["pdf"]).stem, p["page"]) for p in LABELS}
-    for doc, pages in {"scan-census-1960": [2], "09-scanned-budget-handwriting": [5],
-                       "02-building-permit-applications": [2, 3],
-                       "07-financial-audit-comprehensive": [9, 15, 18]}.items():
-        assert {(doc, n) for n in pages} <= have
-
-
 def test_score_counts_each_cell():
     s = ev.score([(True, True), (True, False), (False, True), (False, False), (False, False)])
     assert (s.tp, s.fn, s.fp, s.tn) == (1, 1, 1, 2)

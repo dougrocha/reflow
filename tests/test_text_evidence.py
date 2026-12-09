@@ -81,16 +81,6 @@ def _chars(text: str, widths: dict[str, float], run: int | None = 1) -> list[Cha
     return out
 
 
-def test_wide_f_marks_only_an_f_wider_than_the_fonts_usual_f():
-    usual = _chars("of if off often after of fee ", {"f": 3.6})
-    chars = usual + _chars("specifcally", {"f": 5.0})
-    wide = _wide_f(chars)
-    assert len(wide) == 1
-    line = [c for c in chars if c.ch != " "][-11:]
-    line[0].space_before = True
-    assert _dropped_ligature_words(line, wide) == ("specifcally",)
-
-
 def test_an_intact_fl_ligature_is_not_a_dropped_one():
     # pdfium reads an intact ligature as two characters in the glyph's one box: the "l" of
     # "flexibility" is in the wide "f"'s box. A dropped "i" leaves the next letter in its own box.

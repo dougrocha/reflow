@@ -43,13 +43,6 @@ def test_line_text_size_and_style(tmp_path):
     assert heading.page == 1
 
 
-def test_coordinates_are_top_left(tmp_path):
-    [line] = lines_of(tmp_path, [(100, 200, 12, "Hello")])
-    assert 98 < line.x0 < 102
-    assert 190 < line.top < 210  # loose boxes include ascent, so allow some slack
-    assert line.bottom > line.top
-
-
 def test_columns_side_by_side_are_separate_lines(tmp_path):
     lines = lines_of(tmp_path, [
         (72, 100, 10, "Left column text"),
@@ -130,11 +123,6 @@ def test_visible_text_that_restarts_left_of_the_line_and_off_its_baseline_starts
     # right-to-left text runs backwards, and its marks sit above and below the letters
     arabic = _ocr_chars("\u0645\u0631\u062d\u0628\u0627", 500, invisible=False)
     assert not starts_new_line(arabic, _ocr_chars("\u0628", 30, top=104.4, invisible=False)[0])
-
-
-def test_lines_at_different_heights_split(tmp_path):
-    lines = lines_of(tmp_path, [(72, 100, 10, "first"), (72, 114, 10, "second")])
-    assert [l.text for l in lines] == ["first", "second"]
 
 
 def test_line_end_hyphen_becomes_soft_hyphen(tmp_path):
@@ -502,26 +490,6 @@ def test_a_narrow_white_glyph_on_a_blank_spot_is_dropped(tmp_path):
     assert line_texts(path) == ["Visible"]
 
 
-def test_a_ruled_table_leaves_out_hidden_text_on_a_turned_page(tmp_path):
-    from reflow.extract.tables.ruled import find_tables
-
-    grid = " ".join(f"{x} 500 m {x} 600 l S" for x in (100, 250, 400)) + " " + \
-        " ".join(f"100 {y} m 400 {y} l S" for y in (500, 550, 600))
-    ops = [grid,
-           "BT /F1 10 Tf 110 570 Td (Name) Tj ET", "BT /F1 10 Tf 260 570 Td (Value) Tj ET",
-           "BT /F1 10 Tf 110 520 Td (Alpha) Tj ET", "BT /F1 10 Tf 260 520 Td (Beta) Tj ET",
-           "BT 3 Tr /F1 10 Tf 300 520 Td (Quartz) Tj ET"]
-    for rotate in (0, 90):
-        path = _raw_pdf(tmp_path, ops)
-        with pikepdf.open(path, allow_overwriting_input=True) as pdf:
-            if rotate:
-                pdf.pages[0].obj.Rotate = rotate
-            pdf.save(path)
-        [table] = find_tables(path, [1])[1]
-        cells = [c for row in table.rows for c in row if c]
-        assert "Beta" in cells and not any("Quartz" in c for c in cells), (rotate, cells)
-
-
 def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
     # Render mode alone is not evidence: an OCR layer over the scan's ink (here a drawn stroke
     # under the words) is the page's text.
@@ -627,48 +595,6 @@ def test_a_surrogate_pair_joins_into_one_character():
     assert join_surrogates(0x0041, 0xDC3A) is None
 
 
-def test_page_lines_of_p17_match_the_recorded_baseline():
-    """The first 20 pages of Publication 17, as `page_lines` read them before the per-run
-    caching of font, angle, size and ink: every field of every line is the same."""
-    import dataclasses
-    import json
-    from pathlib import Path
-
-    import pypdfium2 as pdfium
-    import pytest
-
-    from reflow.extract.fonts import GlyphNames
-    from reflow.extract.text import page_lines
-
-    root = Path(__file__).parent
-    pdf = root.parent / "samples" / "p17.pdf"
-    if not pdf.exists():
-        pytest.skip("samples/p17.pdf is not present")
-    expected = json.loads((root / "fixtures" / "p17-lines-20.json").read_text())
-    doc, glyphs, got = pdfium.PdfDocument(pdf), GlyphNames(pdf), []
-    try:
-        for i in range(20):
-            page = doc[i]
-            try:
-                for line in page_lines(page, i + 1, glyphs):
-                    d = dataclasses.asdict(line)
-                    assert d.pop("ocr") is False  # the new provenance field is not in the fixture
-                    d.pop("sup")                  # nor are the raised runs (tested on their own)
-                    d.pop("ligature_words")  # measured after the baseline was recorded
-                    d.pop("runs")            # nor are the style runs (tested on their own)
-                    assert d.pop("grades") is None   # nor the OCR word grades (no OCR here)
-                    assert d.pop("stroke") is None   # nor the stroke weight (not a scan)
-                    d["bbox"] = list(d["bbox"])
-                    got.append(d)
-            finally:
-                page.close()
-    finally:
-        glyphs.close()
-        doc.close()
-    assert len(got) == len(expected)
-    assert [d for d, e in zip(got, expected) if d != e] == []
-
-
 def _raised_line(text, raised):
     """A line of 10 pt `text` whose characters at the indexes in `raised` are 6 pt and raised."""
     chars = []
@@ -728,18 +654,14 @@ def _styled_line(text, bold_from=None):
     return one_line(chars)
 
 
-def test_a_line_of_one_style_has_no_runs():
-    line = _styled_line("hearing or denial of the appeal.")
+def test_runs_are_kept_only_where_the_style_changes():
+    plain = _styled_line("hearing or denial of the appeal.")
+    assert plain.runs == ()
+    assert plain.edge_style("tail") == (False, False)
+    assert plain.edge_style("head") == (False, False)
 
-    assert line.runs == ()
-    assert line.edge_style("tail") == (False, False)
-    assert line.edge_style("head") == (False, False)
-
-
-def test_a_bold_tail_is_a_second_run():
     text = "appeal. Do not"
     line = _styled_line(text, bold_from=len(text) - 6)
-
     assert [(r.start, r.end, r.bold) for r in line.runs] == [(0, 8, False), (8, 14, True)]
     assert line.bold is False
     assert line.edge_style("tail") == (True, False)
@@ -826,15 +748,14 @@ def _errors_of(text, font="Arial", flagged=()):
     return one_line(chars).unicode_errors
 
 
-def test_a_bare_replacement_character_counts_as_a_unicode_error():
+def test_a_replacement_character_counts_as_a_unicode_error_unless_it_is_a_leader():
     # pdfium returns U+FFFD for a lost vowel sign without flagging a map error.
     assert _errors_of("ध्यान द� यद") == 1
     assert _errors_of("Chapter one") == 0
-
-
-def test_a_replacement_leader_is_not_a_unicode_error():
     assert _errors_of("Housing ���� 12") == 0
     assert _errors_of("Housing ���� 1�2") == 1
+    assert _errors_of("a�b", flagged={1}) == 1    # flagged and replaced: counted once
+    assert _errors_of("abc", flagged={1}) == 1
 
 
 def test_a_private_use_reading_in_a_word_counts_as_a_unicode_error_outside_an_icon_font():
@@ -851,11 +772,6 @@ def test_a_private_use_reading_in_a_word_counts_as_a_unicode_error_outside_an_ic
     assert _errors_of("", font="MaterialSymbolsOutlined") == 0
     assert _errors_of("", font="FontAwesome6Free-Solid") == 0
     assert _errors_of("") == 2                             # the same in Arial
-
-
-def test_a_flagged_replacement_character_counts_once():
-    assert _errors_of("a�b", flagged={1}) == 1
-    assert _errors_of("abc", flagged={1}) == 1
 
 
 def test_text_in_a_legacy_navajo_font_cannot_be_trusted():

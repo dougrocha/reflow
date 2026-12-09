@@ -33,6 +33,8 @@ describe("validateReply", () => {
     expect(v.picks).toHaveLength(1);
     expect(v.picks[0].passage).toBe(P1);
     expect(v.picks[0].quote).toBe("Late fees of $25 apply after the 5th");
+    const extra = validateReply(good({ confidence: 0.9, evidence: [{ passage: "P1", quote: "Late fees of $25 apply after the 5th", why: "x" }] }), offered);
+    expect(extra.kind).toBe("answer");
   });
 
   test("not JSON, wrong shape, or no object is malformed", () => {
@@ -61,10 +63,6 @@ describe("validateReply", () => {
     expect(validateReply(reply({ found: false, answer: "", evidence: [{ bad: 1 }] }), offered)).toEqual({ kind: "none", why: "not-stated" });
   });
 
-  test("a label that was not offered is dropped; none left is unverified", () => {
-    const v = validateReply(good({ evidence: [{ passage: "P9", quote: "Late fees of $25 apply after the 5th" }] }), offered);
-    expect(v).toEqual({ kind: "none", why: "unverified" });
-  });
 
   test("a quote from a different offered passage is rebound to that passage", () => {
     const v = validateReply(
@@ -86,53 +84,39 @@ describe("validateReply", () => {
     if (v.kind === "answer") expect(v.picks[0].quote).toBe("The board said “no new fees”   will\n be charged this year");
   });
 
-  test("a fabricated quote is unverified", () => {
-    const v = validateReply(good({ evidence: [{ passage: "P1", quote: "Late fees of $50 apply after the 10th" }] }), offered);
-    expect(v).toEqual({ kind: "none", why: "unverified" });
-  });
 
-  test("a quote too short to trust is dropped", () => {
-    expect(validateReply(good({ evidence: [{ passage: "P1", quote: "fees" }] }), offered)).toEqual({ kind: "none", why: "unverified" });
-  });
 
-  test("extra keys are ignored", () => {
-    const v = validateReply(good({ confidence: 0.9, evidence: [{ passage: "P1", quote: "Late fees of $25 apply after the 5th", why: "x" }] }), offered);
-    expect(v.kind).toBe("answer");
-  });
 
-  test("an empty answer with surviving evidence is unverified", () => {
-    expect(validateReply(good({ answer: "  " }), offered)).toEqual({ kind: "none", why: "unverified" });
-  });
-
-  test("an answer over ASK_ANSWER_CHARS is unverified; one at the limit passes", () => {
+  test("evidence that cannot be verified, or an empty or over-long answer, is unverified; an answer at the limit passes", () => {
+    const unverified = { kind: "none", why: "unverified" } as const;
+    expect(validateReply(good({ evidence: [{ passage: "P9", quote: "Late fees of $25 apply after the 5th" }] }), offered)).toEqual(unverified);
+    expect(validateReply(good({ evidence: [{ passage: "P1", quote: "Late fees of $50 apply after the 10th" }] }), offered)).toEqual(unverified);
+    expect(validateReply(good({ evidence: [{ passage: "P1", quote: "fees" }] }), offered)).toEqual(unverified);
+    expect(validateReply(good({ answer: "  " }), offered)).toEqual(unverified);
     const pad = (n: number) => "Late fees apply. ".repeat(Math.ceil(n / 17)).slice(0, n).trim();
     expect(validateReply(good({ answer: pad(ASK_ANSWER_CHARS) }), offered).kind).toBe("answer");
     expect(validateReply(good({ answer: pad(ASK_ANSWER_CHARS + 50) }), offered)).toEqual({ kind: "none", why: "unverified" });
   });
 
-  test("bidi and other control characters are stripped from the answer", () => {
-    const dirty = "Late\u202E fees\u2066 are\u2069 $25\u0007.\u0085\u009f\u202A";
-    const v = validateReply(good({ answer: dirty }), offered);
-    expect(v.kind).toBe("answer");
-    if (v.kind === "answer") expect(v.answer).toBe("Late fees are $25.");
-  });
-
-  test("invisible format characters go; the joiners words need stay", () => {
-    const dirty = "Late\u200E fees\u200B are\uFEFF $25\u2028.\u{E0041}";
-    const v = validateReply(good({ answer: dirty }), offered);
-    expect(v.kind === "answer" && v.answer).toBe("Late fees are $25.");
-    const persian = validateReply(good({ answer: "می\u200Cخواهم $25." }), offered);
-    expect(persian.kind === "answer" && persian.answer).toBe("می\u200Cخواهم $25.");
-  });
-
-  test("line breaks in the answer become spaces; an answer of only controls is unverified", () => {
-    const v = validateReply(good({ answer: "Late fees\nare\t$25." }), offered);
-    if (v.kind === "answer") expect(v.answer).toBe("Late fees are $25.");
-    else throw new Error("expected an answer");
+  test("bidi, control and invisible format characters are stripped from the answer; the joiners words need stay", () => {
+    const answerOf = (answer: string) => {
+      const v = validateReply(good({ answer }), offered);
+      return v.kind === "answer" ? v.answer : v;
+    };
+    expect(answerOf("Late\u202E fees\u2066 are\u2069 $25\u0007.\u0085\u009f\u202A")).toBe("Late fees are $25.");
+    expect(answerOf("Late\u200E fees\u200B are\uFEFF $25\u2028.\u{E0041}")).toBe("Late fees are $25.");
+    expect(validateReply(good({ answer: "می\u200Cخواهم $25." }), offered)).toMatchObject({ answer: "می\u200Cخواهم $25." });
+    expect(answerOf("Late fees\nare\t$25.")).toBe("Late fees are $25.");
     expect(validateReply(good({ answer: "\u202E\u0000\u2066" }), offered)).toEqual({ kind: "none", why: "unverified" });
   });
 
-  test("number guard passes for numbers in the cited text, with separators normalised", () => {
+
+
+  test("number guard: numbers in the cited text pass, with separators normalised; absent or uncited-only figures fail", () => {
+    expect(validateReply(good({ answer: "Late fees are $30." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $25 and the office closes for 3 holidays." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    // The 5th appears in the cited passage beyond the quoted span.
+    expect(validateReply(good({ answer: "Fees are $25 after the 5th, per the 5th rule." }), offered).kind).toBe("answer");
     const v = validateReply(
       reply({ evidence: [{ passage: "P3", quote: "Parking permits cost 1,200 dollars per year" }], found: true, answer: "A permit costs 1200 dollars a year for 2 vehicles." }),
       offered,
@@ -140,20 +124,8 @@ describe("validateReply", () => {
     expect(v.kind).toBe("answer");
   });
 
-  test("number guard fails for a figure absent from the cited passages", () => {
-    const v = validateReply(good({ answer: "Late fees are $30." }), offered);
-    expect(v).toEqual({ kind: "none", why: "unverified" });
-  });
 
-  test("a number that is only in an uncited offered passage does not count", () => {
-    const v = validateReply(good({ answer: "Late fees are $25 and the office closes for 3 holidays." }), offered);
-    expect(v).toEqual({ kind: "none", why: "unverified" });
-  });
 
-  test("a number only in the cited passage beyond the quoted span still counts", () => {
-    const v = validateReply(good({ answer: "Fees are $25 after the 5th, per the 5th rule." }), offered);
-    expect(v.kind).toBe("answer");
-  });
 
   test("a digit in another script is held to the same guard as its ASCII twin", () => {
     expect(validateReply(good({ answer: "Late fees are $３０." }), offered)).toEqual({ kind: "none", why: "unverified" });

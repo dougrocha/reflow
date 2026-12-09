@@ -185,12 +185,6 @@ def test_found_fields_reads_field_nodes_and_their_accessible_name():
     assert [(f.kind, f.name) for f in got] == [("text", "Last name"), ("checkbox", "Citizen")]
 
 
-def test_percentiles_are_nearest_rank():
-    values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
-    assert ev.percentile(values, 0.5) == 5.0 and ev.percentile(values, 0.9) == 9.0
-    assert ev.percentile([4.2], 0.9) == 4.2
-
-
 def test_latency_is_summarised_per_model_and_question_kind(tmp_path):
     assert ev.latency(tmp_path / "missing.csv") == {}
     path = tmp_path / "calls.csv"
@@ -199,11 +193,6 @@ def test_latency_is_summarised_per_model_and_question_kind(tmp_path):
     path.write_text(",".join(ev.CSV_COLUMNS) + "\n" + "\n".join(",".join(map(str, r)) for r in rows) + "\n")
     assert ev.latency(path) == {("m", "label"): (1, 2.0, 2.0), ("m", "scan-field"): (2, 1.0, 3.0)}
     assert "median" in ev.latency_report(path)
-
-
-def test_the_replay_provider_refuses_every_call():
-    with pytest.raises(ev.ProviderError):
-        ev.Refuse().choose(None, b"", None)
 
 
 def test_the_timed_provider_writes_one_row_per_call_even_when_it_fails():

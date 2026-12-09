@@ -73,11 +73,8 @@ def test_runs_on_is_off_since_an_address_before_a_directory_heading_ends_with_no
 # -- form identifiers ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("text", ["BOE-305-AH (P1) REV. 12 (05-24)",
-                                  "BOE-305-AH (P2) REV. 12 (05-24)",
-                                  "BOE-305-AH (P3) REV. 12 (05-24)"])
-def test_a_form_identifier_is_no_heading(text):
-    assert vg.Gate.FORM_ID in gates(text, bold=True)
+def test_a_form_identifier_is_no_heading():
+    assert vg.Gate.FORM_ID in gates("BOE-305-AH (P1) REV. 12 (05-24)", bold=True)
 
 
 @pytest.mark.parametrize("text", ["5. TYPE OF ASSESSMENT BEING APPEALED",

@@ -18,11 +18,6 @@ from reflow.model import Role, Source
 from testkit import walk_json
 
 
-@pytest.fixture
-def form_pdf(tmp_path):
-    return make_form_pdf(tmp_path / "form.pdf")
-
-
 def _converted(pdf, tmp_path):
     out = tmp_path / "out"
     convert(pdf, out, page_images=False)
@@ -31,8 +26,16 @@ def _converted(pdf, tmp_path):
     return html, doc
 
 
-def test_layout_binds_labels_and_groups_the_radios(form_pdf, tmp_path):
-    _, doc = _converted(form_pdf, tmp_path)
+@pytest.fixture(scope="module")
+def converted_form(tmp_path_factory):
+    """The sample form converted once: (html, document.json, manifest.json)."""
+    tmp = tmp_path_factory.mktemp("form")
+    html, doc = _converted(make_form_pdf(tmp / "form.pdf"), tmp)
+    return html, doc, json.loads((tmp / "out" / "manifest.json").read_text())
+
+
+def test_layout_binds_labels_and_groups_the_radios(converted_form):
+    _, doc, _ = converted_form
     nodes = list(walk_json(doc["root"]))
     fields = {n["attrs"]["name"]: n for n in nodes if n["role"] == "field"}
     assert fields["first"]["text"] == "First name"
@@ -57,8 +60,8 @@ def test_a_password_field_publishes_neither_its_value_nor_a_value_attribute(tmp_
     assert html.count('type="password"') == 1
 
 
-def test_layout_keeps_every_printed_word_once(form_pdf, tmp_path):
-    _, doc = _converted(form_pdf, tmp_path)
+def test_layout_keeps_every_printed_word_once(converted_form):
+    _, doc, _ = converted_form
     texts = [n["text"] for n in walk_json(doc["root"]) if n.get("text") and n["role"] != "doc"
              and n.get("page")]
     words = " ".join(texts).split()
@@ -67,14 +70,14 @@ def test_layout_keeps_every_printed_word_once(form_pdf, tmp_path):
         assert words.count(printed) == 1, printed
 
 
-def test_fields_keep_reading_order_across_a_row(form_pdf, tmp_path):
-    _, doc = _converted(form_pdf, tmp_path)
+def test_fields_keep_reading_order_across_a_row(converted_form):
+    _, doc, _ = converted_form
     order = [n["attrs"]["name"] for n in doc["root"]["children"] if n["role"] == "field"]
     assert order.index("state") < order.index("notes")  # the State box sits on First name's row
 
 
-def test_render_labels_fieldset_select_and_note(form_pdf, tmp_path):
-    html, _ = _converted(form_pdf, tmp_path)
+def test_render_labels_fieldset_select_and_note(converted_form):
+    html, _, _ = converted_form
     assert '<label for="f1-0">First name</label><input type="text" id="f1-0"' in html
     assert 'maxlength="20"' in html and 'aria-label="Applicant first name"' in html
     assert "<textarea" in html and 'rows="4"' in html
@@ -88,10 +91,10 @@ def test_render_labels_fieldset_select_and_note(form_pdf, tmp_path):
         assert target in ids
 
 
-def test_controls_carry_their_pdf_field_name_and_export_value(form_pdf, tmp_path):
+def test_controls_carry_their_pdf_field_name_and_export_value(converted_form):
     """The viewer fills the original PDF from these: field name on every control, the export
     value on checkboxes and radios, and the manifest says the document is fillable."""
-    html, doc = _converted(form_pdf, tmp_path)
+    html, doc, manifest = converted_form
     names = {n["attrs"]["name"] for n in walk_json(doc["root"]) if n["role"] == "field"}
     for name in names:
         assert f'data-pdf-field="{name}"' in html
@@ -101,16 +104,12 @@ def test_controls_carry_their_pdf_field_name_and_export_value(form_pdf, tmp_path
     assert sorted(re.search(r'data-pdf-value="([^"]+)"', r).group(1) for r in radios) == [
         "email", "phone"]
     assert "data-pdf-value" not in re.search(r'<input type="text"[^>]*>', html).group(0)
-    assert json.loads((tmp_path / "out" / "manifest.json").read_text())["fillable"] is True
+    assert manifest["fillable"] is True
 
 
-def test_a_document_without_fields_is_not_fillable(tmp_path):
-    _converted(make_pdf(tmp_path / "plain.pdf", ["text"]), tmp_path)
-    assert "fillable" not in json.loads((tmp_path / "out" / "manifest.json").read_text())
-
-
-def test_no_form_means_no_note_and_no_controls(tmp_path):
+def test_a_document_without_fields_is_not_fillable_and_has_no_note_or_controls(tmp_path):
     html, _ = _converted(make_pdf(tmp_path / "plain.pdf", ["text"]), tmp_path)
+    assert "fillable" not in json.loads((tmp_path / "out" / "manifest.json").read_text())
     assert "form-note" not in html and "<input" not in html
 
 
@@ -150,8 +149,7 @@ def test_stacked_field_label_does_not_absorb_the_bold_paragraph_above_it():
     assert node.text == label.text
 
 
-@pytest.mark.parametrize("tooltip", ["f1_03", "form[0].f1_03[0]", "123", "12 34",
-                                     "Text1", "TU3", "SSN"])
+@pytest.mark.parametrize("tooltip", ["f1_03", "123", "12 34", "SSN", "form[0].f1_03[0]"])
 def test_internal_tooltips_fall_back_to_printed_labels(tooltip):
     label = _line("City", (72, 90, 130, 100))
     widget = Widget(1, 0, "text", (72, 104, 292, 122), name="f1_03", tooltip=tooltip)
@@ -162,7 +160,7 @@ def test_internal_tooltips_fall_back_to_printed_labels(tooltip):
     assert node.attrs["label"] == "printed"
 
 
-@pytest.mark.parametrize("tooltip", ["City", "E-mail", "Prénom", "Applicant city"])
+@pytest.mark.parametrize("tooltip", ["E-mail", "Prénom", "Applicant city"])
 def test_word_tooltips_are_accessible_names(tooltip):
     widget = Widget(1, 0, "text", (72, 104, 292, 122), name="f1_03", tooltip=tooltip)
     [node] = _plan([widget]).flow

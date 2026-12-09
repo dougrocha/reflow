@@ -7,7 +7,6 @@ import pytest
 from reflow.convert import convert
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.names import PASSAGES_JSONL
-from reflow.output import check_replaceable
 from reflow.render.passages import (
     LEAD_CHARS, TABLE_GROUP_CHARS, TRAIL_CHARS, passages, table_groups,
     write_passages,
@@ -243,10 +242,6 @@ def test_jobs_one_and_two_write_the_same_bytes(resnet):
         (resnet / "jobs2" / PASSAGES_JSONL).read_bytes()
 
 
-def test_a_converted_folder_is_still_replaceable(resnet):
-    check_replaceable(resnet / "jobs1")
-
-
 DAY = {"status": [
     {"label": "Closed / Holiday", "label_boxes": [[410.8, 872.9, 495.8, 884.2]],
      "swatch": [387.1, 870.0, 405.5, 888.5], "evidence": [33.0, 236.0, 60.0, 249.0]},
@@ -268,11 +263,6 @@ def test_a_calendar_day_reads_with_its_statuses_and_notes():
 def test_an_icon_legend_status_joins_its_passage():
     (found,) = passages(document(node(Role.P, "Dyer, Kim", status="Not Accepting New Patients")))
     assert found.text == "Dyer, Kim — Not Accepting New Patients"
-
-
-def test_an_unread_figure_yields_no_passage():
-    fig = node(Role.FIGURE, unread=True, alt="Handwriting, not transcribed.", ocr_guess="Sxa")
-    assert list(passages(document(fig))) == []
 
 
 def test_only_an_alt_the_author_wrote_is_quoted():

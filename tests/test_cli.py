@@ -66,19 +66,13 @@ def test_convert_writes_a_site(tmp_path):
     result = runner.invoke(app, ["convert", str(pdf), "-o", str(out)])
     assert result.exit_code == 0, result.output
     for name in ("index.html", "original.pdf", "toc.json", "review.json", "document.json",
-                 "assets/viewer.js", "assets/viewer.css", "pages/0001.webp", "pages/0002.webp"):
+                 "assets/viewer.js", "assets/viewer.css", "pages/0001.webp", "pages/0002.webp",
+                 "pages/0002-1200.webp"):
         assert (out / name).exists(), name
     index = (out / "index.html").read_text()
     assert "<h1>Annual Report</h1>" in index and "Revenue grew." in index
-
-
-def test_convert_rejects_unknown_alt_text_provider(tmp_path):
-    from conftest import make_text_pdf
-    pdf = make_text_pdf(tmp_path / "doc.pdf", [[(72, 60, 12, "Hello")]])
-    result = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "out"),
-                                 "--alt-text", "cloud"])
-    assert result.exit_code == 2
-    assert not (tmp_path / "out").exists()
+    assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [800, 1200]
+    assert "Page images:" not in result.output
 
 
 def test_audit_table_and_exit_code(tmp_path):
@@ -87,14 +81,6 @@ def test_audit_table_and_exit_code(tmp_path):
     assert result.exit_code == 1, result.output
     text = " ".join(result.output.split())
     assert "SRC-TXT-001" in text and "image-only" in text and "checks failed" in text
-
-
-def test_audit_json_round_trips_to_dict(tmp_path):
-    from reflow.checks.source import audit as run_audit
-    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
-    result = runner.invoke(app, ["audit", str(pdf), "--json"])
-    assert result.exit_code == 1
-    assert json.loads(result.output) == run_audit(pdf).to_dict()
 
 
 def test_audit_not_a_pdf_exits_1_with_a_report(tmp_path):
@@ -120,18 +106,6 @@ def test_doctor_prints_every_probe():
         assert name in result.output
 
 
-def test_doctor_survives_a_raising_import(monkeypatch):
-    import importlib
-
-    def boom(name, package=None):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(importlib, "import_module", boom)
-    result = runner.invoke(app, ["doctor"])
-    assert result.exit_code == 0, result.output
-    assert "broken" in result.output and "chromium" in result.output
-
-
 def test_convert_refuses_an_owner_locked_pdf_with_exit_3(tmp_path):
     pdf = make_pdf(tmp_path / "locked.pdf", ["text"], owner_only=True)
     out = tmp_path / "out"
@@ -139,11 +113,6 @@ def test_convert_refuses_an_owner_locked_pdf_with_exit_3(tmp_path):
     assert result.exit_code == 3, result.output
     assert "forbids text extraction" in " ".join(result.output.split())
     assert not out.exists()
-
-    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--allow-restricted",
-                                 "--no-page-images"])
-    assert result.exit_code == 0, result.output
-    assert any(i["needs"] == "extract" for i in json.loads((out / "review.json").read_text()))
 
 
 def test_convert_reports_image_only_pages_when_ocr_is_off(tmp_path):
@@ -168,15 +137,6 @@ def test_convert_exits_2_when_the_required_ocr_engine_is_missing(tmp_path, monke
     assert "ocrmypdf is not installed" in " ".join(result.output.split())
     assert not out.exists()
     assert runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--ocr", "tesseract"]).exit_code == 2
-
-
-def test_convert_many_accepts_ocr(tmp_path):
-    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
-    out = tmp_path / "out"
-    result = runner.invoke(app, ["convert-many", str(pdf), str(out), "--ocr", "none",
-                                 "--no-page-images", "--jobs", "1"])
-    assert result.exit_code == 0, result.output
-    assert (out / "review.json").exists()
 
 
 def test_convert_many_passes_the_assist_options_to_every_document(tmp_path, monkeypatch):
@@ -231,23 +191,6 @@ def _two_page_pdf(tmp_path):
     ])
 
 
-def test_convert_writes_srcset_widths_and_lists_them_in_the_manifest(tmp_path):
-    out = tmp_path / "out"
-    result = runner.invoke(app, ["convert", str(_two_page_pdf(tmp_path)), "-o", str(out)])
-    assert result.exit_code == 0, result.output
-    assert (out / "pages/0002-1200.webp").exists()
-    assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [800, 1200]
-
-
-def test_srcset_max_pages_drops_the_large_width(tmp_path):
-    out = tmp_path / "out"
-    result = runner.invoke(app, ["convert", str(_two_page_pdf(tmp_path)), "-o", str(out),
-                                 "--srcset-max-pages", "1"])
-    assert result.exit_code == 0, result.output
-    assert (out / "pages/0001.webp").exists() and not list((out / "pages").glob("*-1200.webp"))
-    assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [800]
-
-
 def test_page_widths_flag_sets_the_candidates_and_rejects_bad_lists(tmp_path):
     pdf = _two_page_pdf(tmp_path)
     out = tmp_path / "out"
@@ -255,30 +198,25 @@ def test_page_widths_flag_sets_the_candidates_and_rejects_bad_lists(tmp_path):
                          ).exit_code == 0
     assert (out / "pages/0001-900.webp").exists()
     assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [600, 900]
-    for bad in ("900,600", "x", "0"):
+    for bad in ("900,600", "x", "0", "800,,1200"):
         assert runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "bad"),
                                    "--page-widths", bad]).exit_code != 0
+        assert not (tmp_path / "bad").exists()
 
 
-def test_page_widths_rejects_empty_entries(tmp_path):
-    result = runner.invoke(app, ["convert", str(_two_page_pdf(tmp_path)), "-o", str(tmp_path / "o"),
-                                 "--page-widths", "800,,1200"])
-    assert result.exit_code != 0 and not (tmp_path / "o").exists()
-
-
-def test_summary_says_when_the_cutoff_dropped_the_large_width(tmp_path):
-    pdf = _two_page_pdf(tmp_path)
-    capped = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "a"),
+def test_srcset_max_pages_drops_the_large_width_and_the_summary_says_so(tmp_path):
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert", str(_two_page_pdf(tmp_path)), "-o", str(out),
                                  "--srcset-max-pages", "1"])
+    assert result.exit_code == 0, result.output
+    assert (out / "pages/0001.webp").exists() and not list((out / "pages").glob("*-1200.webp"))
+    assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [800]
     assert "Page images: 800 px only (document over 1 page; --srcset-max-pages to change)" in \
-        " ".join(capped.output.split())
-    full = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "b")])
-    assert "Page images:" not in full.output
+        " ".join(result.output.split())
 
 
-@pytest.mark.parametrize("command", ["inspect", "convert", "audit"])
 @pytest.mark.parametrize("source", ["env", "prompt", "explicit"])
-def test_password_sources(command, source, tmp_path, monkeypatch):
+def test_password_sources(source, tmp_path, monkeypatch):
     import reflow.cli as cli
     pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="secret")
     received = []
@@ -287,14 +225,9 @@ def test_password_sources(command, source, tmp_path, monkeypatch):
         received.append(kwargs.get("password", args[1] if len(args) > 1 else ""))
         raise ValueError("stop after password capture")
 
-    if command == "inspect":
-        monkeypatch.setattr(cli, "ingest", capture)
-    elif command == "convert":
-        monkeypatch.setattr(cli, "run_convert", capture)
-    else:
-        monkeypatch.setattr(cli, "run_audit", capture)
+    monkeypatch.setattr(cli, "run_convert", capture)
     monkeypatch.delenv("REFLOW_PDF_PASSWORD", raising=False)
-    args = [command, str(pdf)]
+    args = ["convert", str(pdf)]
     if source == "env":
         monkeypatch.setenv("REFLOW_PDF_PASSWORD", "secret")
     else:

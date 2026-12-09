@@ -24,6 +24,7 @@ def test_pooled_page_work_matches_serial(tmp_path, monkeypatch, name):
     one, two = digests(tmp_path / "one"), digests(tmp_path / "two")
     assert one.keys() == two.keys()
     assert {k for k in one if one[k] != two[k]} == set()
+    assert "document.json" in one
 
 
 def _line(text: str, top: float) -> Line:

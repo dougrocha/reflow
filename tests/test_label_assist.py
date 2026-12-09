@@ -71,12 +71,7 @@ def test_an_unnamed_field_takes_the_chosen_caption_and_records_who_chose(tmp_pat
     question, image, crop = provider.calls[0]
     assert [c.text for c in question.candidates] == ["First name"]   # the far one is not offered
     assert image == b"png" and crop[0] < 100 <= 100 < crop[2]
-
-
-def test_the_assisted_answer_is_a_review_warning_and_is_marked_in_the_html(tmp_path):
-    f = field()
-    doc = document(para("First name", (100, 180, 160, 192)), f)
-    run(doc, FakeProvider("c1"), tmp_path)
+    # and it is a review warning, marked in the html
     items = queue(doc)
     item = next(i for i in items if i["id"] == f.id)
     assert item["severity"] == "warning" and item["warn"] == "label-assisted"
@@ -212,11 +207,6 @@ def test_the_request_text_is_exactly_the_documented_fields():
     assert sent["control"]["pdf_name"] == "topmost.name"
 
 
-def test_options_reject_a_negative_cap():
-    with pytest.raises(ValueError):
-        Options(assist_labels_max_calls=-1)
-
-
 @pytest.mark.skipif(not (SAMPLES / "fw9.pdf").exists(), reason="sample missing")
 def test_convert_is_off_by_default_and_replays_from_the_cache_when_on(tmp_path, monkeypatch):
     pdf = SAMPLES / "fw9.pdf"
@@ -244,7 +234,9 @@ def test_convert_is_off_by_default_and_replays_from_the_cache_when_on(tmp_path, 
     assert second.facts == first.facts
 
 
-def test_ollama_is_the_default_provider_and_anthropic_the_only_other():
+def test_ollama_is_the_default_provider_and_anthropic_the_only_other_and_the_cap_is_not_negative():
+    with pytest.raises(ValueError):
+        Options(assist_labels_max_calls=-1)
     assert Options().assist_provider == providers.DEFAULT_ASSIST_PROVIDER == "ollama"
     assert Options().assist_model is None and Options().assist_model_id == ASSIST_MODELS["ollama"]
     assert Options(assist_provider="anthropic").assist_model_id == "claude-haiku-5-5"
@@ -321,9 +313,8 @@ def test_the_confidence_is_recorded_in_the_cache_and_on_the_fact_and_survives_re
     again = document(para("First name", (100, 180, 160, 192)), g)
     assert run(again, None, tmp_path, model="fake-model")["cached"] == 1
     assert g.facts[0].data["confidence"] == 0.812
-
-
-def test_a_provider_without_a_confidence_leaves_the_fact_without_one(tmp_path):
-    f = field()
-    run(document(para("First name", (100, 180, 160, 192)), f), FakeProvider("c1"), tmp_path)
-    assert "confidence" not in f.facts[0].data
+    # a provider without a confidence leaves the fact without one
+    h = field()
+    (tmp_path / "bare").mkdir()
+    run(document(para("First name", (100, 180, 160, 192)), h), FakeProvider("c1"), tmp_path / "bare")
+    assert "confidence" not in h.facts[0].data

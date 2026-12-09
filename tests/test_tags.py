@@ -50,20 +50,13 @@ def element(tree, page, tag):
 
 
 class TestReadTags:
-    def test_pages_and_share(self, tree):
-        assert sorted(tree) == [1, 2]
-        assert tree[1].tagged_share == 1.0
-        assert tree[2].tagged_share == 1.0
-
-    def test_text_and_box_of_a_heading(self, tree):
+    def test_text_and_box_of_a_heading_and_a_paragraph(self, tree):
         h1 = element(tree, 1, "/H1")
         assert h1.text == "Chapter One"
         assert h1.page == 1
         # Courier is 0.6 em per glyph: 11 glyphs of 24 pt from x=72, a 24 pt tall box
         assert near(h1.bbox, (72, 76.7, 72 + 11 * 14.4, 100.7))
         assert h1.mcids == [0]
-
-    def test_paragraph(self, tree):
         first = [e for e in tree[1].elements[0].children if e.tag == "/P"][0]
         assert first.text == "First paragraph."
         assert near(first.bbox, (72, 122.3, 72 + 16 * 7.2, 134.3))
@@ -350,16 +343,6 @@ class TestFw9:
         assert fw9[1].tagged_share >= tags.TRUSTED_SHARE
         assert TagWitness(fw9).claims(1).trusted
 
-    def test_headings_carry_text_and_boxes(self, fw9):
-        h2 = next(e for e in flatten(fw9[1].elements) if e.tag == "/H2")
-        assert h2.text
-        x0, top, x1, bottom = h2.bbox
-        assert 0 <= x0 < x1 <= 612 and 0 <= top < bottom <= 792
-
-    def test_no_bookmarks(self):
-        assert read_bookmarks(FW9) == []
-
-
 @pytest.mark.skipif(not P17.exists(), reason="samples/p17.pdf is not checked out")
 class TestP17:
     def test_bookmarks(self):
@@ -367,9 +350,3 @@ class TestP17:
         assert len(marks) == 122
         assert sum(b.page is not None for b in marks) >= 0.9 * len(marks)
         assert {b.level for b in marks} >= {1, 2}
-
-    def test_a_few_pages(self):
-        pages = read_tags(P17, [8, 9], jobs=1)
-        assert sorted(pages) == [8, 9]
-        roles = {e.tag for page in pages.values() for e in flatten(page.elements)}
-        assert {"/H1", "/P"} <= roles

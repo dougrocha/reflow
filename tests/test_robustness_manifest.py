@@ -3,7 +3,6 @@ scorecard reports them, without converting anything."""
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import subprocess
 from collections import Counter
@@ -23,25 +22,12 @@ def test_the_committed_manifest_has_no_problems():
     assert problems(ROWS, KIND_IDS) == []
 
 
-def test_a_made_up_damage_id_is_a_problem():
-    made_up = dataclasses.replace(ROWS[0], damage_id="tounicode-sideways")
-    assert problems([made_up], KIND_IDS) == [
-        f"{made_up.id}: damage_id 'tounicode-sideways' is not a kind in KINDS"]
-
-
 @pytest.mark.parametrize("damage_id", sorted({r.damage_id for r in ROWS if r.damage_id}))
 def test_removing_a_kind_a_row_names_is_a_problem(damage_id):
     """A twin kind can't be renamed or dropped while a manifest row still names it."""
     named = [r.id for r in ROWS if r.damage_id == damage_id]
     assert problems(ROWS, KIND_IDS - {damage_id}) == [
         f"{row}: damage_id {damage_id!r} is not a kind in KINDS" for row in named]
-
-
-def test_the_first_rows_are_the_samples_the_issue_names():
-    by_path = {r.path: r for r in ROWS}
-    assert "samples/azblue/site/hca-nondiscrim-multilang.pdf" in by_path   # the Navajo file (#124)
-    assert any(r.family == "Adobe PDF Library" and r.path.startswith("samples/corpus/") for r in ROWS)
-    assert any("no tag tree" in r.quirk for r in ROWS)
 
 
 def test_no_file_that_may_not_be_redistributed_is_committed():

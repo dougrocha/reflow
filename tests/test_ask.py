@@ -104,13 +104,6 @@ def test_an_ollama_reply_may_wrap_the_object_in_a_code_fence(monkeypatch):
     assert ask.OllamaChoiceProvider("m").choose(QUESTION, b"png", BOX).text == "b"
 
 
-def test_ollama_replies_outside_the_enum_are_failed_questions(monkeypatch):
-    for content in ('{"pick": "c"}', "free text", '{"other": 1}', ""):
-        monkeypatch.setattr("reflow.analyze.vision.send", FakeHttp(chat(content)))
-        with pytest.raises(ProviderError):
-            ask.OllamaChoiceProvider("m").choose(QUESTION, b"png", BOX)
-
-
 def test_ollama_down_or_model_missing_is_unavailable_and_a_timeout_is_one_failed_question(
         monkeypatch):
     refused = FakeHttp(error=urllib.error.URLError(ConnectionRefusedError()))

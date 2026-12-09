@@ -179,11 +179,15 @@ def test_serial_and_pool_extraction_bind_the_same_words(tmp_path):
     assert sidecar_path(pdf).exists()
 
 
-def test_same_place_takes_a_short_word_above_its_font_box_and_refuses_a_shift():
+def test_same_place_takes_a_word_above_or_below_its_font_box_and_refuses_a_shift():
     from reflow.extract.ocrwords import same_place
     assert same_place((480, 195, 499, 204), (480, 201, 499, 205))     # '4': the font box sits low
     assert not same_place((480, 165, 499, 174), (480, 201, 499, 205))  # 30 pt off
     assert not same_place((440, 201, 459, 205), (480, 201, 499, 205))  # beside it
+    # SHELL on a handwritten line of docaccess-permit page 6: OCRmyPDF 17.14 sets the line's
+    # boxes 14 pt lower than 17.13 did, so the word's own box meets only the top of its font box.
+    assert same_place((267.12, 462.96, 308.52, 473.4), (267.09, 470.53, 308.74, 488.22))
+    assert not same_place((267.12, 462.96, 308.52, 473.4), (267.09, 473.5, 308.74, 488.22))
 
 
 def test_a_ligature_in_the_graded_word_matches_the_letters_in_the_layer(tmp_path):
@@ -234,11 +238,3 @@ def test_a_kept_layers_unread_word_is_not_read_and_a_layer_its_grades_miss_is_un
     assert page.words.status == "misaligned" and all(l.grades is None for l in page.lines)
     with pdfium.PdfDocument(str(pdf)) as doc:
         assert bind_words(read_sidecar(pdf).pages[1], doc[0], None).status == "misaligned"
-
-
-def test_same_place_takes_a_word_whose_font_box_sits_below_it_and_still_refuses_a_line_off():
-    from reflow.extract.ocrwords import same_place
-    # SHELL on a handwritten line of docaccess-permit page 6: OCRmyPDF 17.14 sets the line's
-    # boxes 14 pt lower than 17.13 did, so the word's own box meets only the top of its font box.
-    assert same_place((267.12, 462.96, 308.52, 473.4), (267.09, 470.53, 308.74, 488.22))
-    assert not same_place((267.12, 462.96, 308.52, 473.4), (267.09, 473.5, 308.74, 488.22))

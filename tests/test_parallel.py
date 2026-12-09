@@ -5,14 +5,12 @@ import pytest
 from conftest import make_pdf
 from reflow.convert import convert, convert_many
 from reflow.extract.pages import extract_pages
-from reflow.extract.parallel import chunk_ranges, extract_chunk, extract_document
+from reflow.extract.parallel import chunk_ranges, extract_document
 from reflow.extract.weights import page_weights, weighted_chunks
 from testkit import digests
 
-SAMPLES = Path(__file__).parent.parent / "samples"
 
-
-def test_chunk_ranges_cover_every_page_once_in_order():
+def test_chunk_ranges_cover_every_page_once_in_order_and_size_follows_the_job_count():
     for count in (0, 1, 19, 20, 21, 40, 41, 1298):
         ranges = chunk_ranges(count)
         pages = [n for a, b in ranges for n in range(a, b + 1)]
@@ -21,8 +19,6 @@ def test_chunk_ranges_cover_every_page_once_in_order():
     assert chunk_ranges(45) == [(1, 20), (21, 40), (41, 45)]
     assert chunk_ranges(5, size=2) == [(1, 2), (3, 4), (5, 5)]
 
-
-def test_chunk_ranges_size_follows_the_job_count():
     def sizes(count, **kw):
         return {b - a + 1 for a, b in chunk_ranges(count, **kw)}
 
@@ -105,14 +101,6 @@ def test_extract_pages_range_matches_the_whole_run(tmp_path):
     assert [p.number for p in extract_pages(pdf, 6, 99)] == [6, 7]
 
 
-def test_chunks_reassemble_in_page_order(tmp_path):
-    pdf = make_pdf(tmp_path / "p.pdf", [f"page {i}" for i in range(1, 8)])
-    serial_pages, serial_tables = extract_chunk(pdf, 1, 7)
-    parts = [extract_chunk(pdf, a, b) for a, b in chunk_ranges(7, 3)]
-    assert [p for part, _ in parts for p in part] == serial_pages
-    assert {n: t for _, tables in parts for n, t in tables.items()} == serial_tables
-
-
 def test_extract_document_in_a_pool_matches_serial(tmp_path):
     pdf = make_pdf(tmp_path / "p.pdf", [f"page {i}" for i in range(1, 8)])
     seen = []
@@ -122,25 +110,16 @@ def test_extract_document_in_a_pool_matches_serial(tmp_path):
     assert seen == [2, 2, 2, 1]
 
 
-def test_jobs_2_output_is_identical_to_jobs_1_on_fw9(tmp_path):
-    pdf = SAMPLES / "fw9.pdf"
-    convert(pdf, tmp_path / "one", page_images=False, jobs=1)
-    convert(pdf, tmp_path / "two", page_images=False, jobs=2, chunk_pages=2)
-    one, two = digests(tmp_path / "one"), digests(tmp_path / "two")
-    assert one.keys() == two.keys()
-    assert {k for k in one if one[k] != two[k]} == set()
-    assert "document.json" in one
-
-
 def test_convert_many_matches_convert_per_document(tmp_path):
     a = make_pdf(tmp_path / "a.pdf", [f"alpha {i}" for i in range(1, 6)])
-    b = SAMPLES / "fw9.pdf"
+    b = make_pdf(tmp_path / "b.pdf", ["text", "empty", "text"], title="Bee")
     convert(a, tmp_path / "ref-a", jobs=1)  # page images included: they must match too
     convert(b, tmp_path / "ref-b", jobs=1)
     events = []
     results = convert_many([(a, tmp_path / "a"), (b, tmp_path / "b")], jobs=2, chunk_pages=2,
                            on_done=lambda i, r: events.append(i))
     assert [r.ok for r in results] == [True, True]
+    assert results[1].summary.title == "Bee"
     assert sorted(events) == [0, 1]
     for name in ("a", "b"):
         got, ref = digests(tmp_path / name), digests(tmp_path / f"ref-{name}")

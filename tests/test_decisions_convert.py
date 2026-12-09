@@ -49,6 +49,15 @@ def language_finding(out: Path) -> str:
     return item["findings"][0]["id"]
 
 
+@pytest.fixture(scope="module")
+def spanish(tmp_path_factory) -> tuple[Path, Path]:
+    """The Spanish-declared PDF and its plain conversion; no test writes to either."""
+    root = tmp_path_factory.mktemp("spanish")
+    pdf = spanish_pdf(root / "a.pdf")
+    convert(pdf, root / "first", page_images=False)
+    return pdf, root / "first"
+
+
 def tree(out: Path) -> dict[str, bytes]:
     return {p.relative_to(out).as_posix(): p.read_bytes()
             for p in sorted(out.rglob("*")) if p.is_file()}
@@ -57,25 +66,19 @@ def tree(out: Path) -> dict[str, bytes]:
 # -- the option ----------------------------------------------------------------------------------
 
 
-def test_a_decisions_path_that_is_not_a_file_is_refused(tmp_path):
+def test_the_option_refuses_a_directory_and_stays_out_of_what_names_the_output(tmp_path):
     with pytest.raises(ValueError, match="not a file"):
         Options(decisions=tmp_path)
     assert Options(decisions=tmp_path / "missing.jsonl").decisions == tmp_path / "missing.jsonl"
     assert Options().decisions is None
-
-
-def test_the_decisions_file_is_not_part_of_the_options_that_name_the_output(tmp_path):
     assert Options(decisions=tmp_path / "a.jsonl") == Options()
-
-
-def test_a_decisions_file_does_not_make_a_conversion_unprovable(tmp_path):
-    """A saved model is a base: the store is replayed on it (tests/test_rerender.py)."""
+    # a saved model is a base: the store is replayed on it (tests/test_rerender.py)
     opts = Options(decisions=tmp_path / "a.jsonl")
     assert not steps.uncovered(opts) and not saved.unprovable(opts)
 
 
-def test_a_bad_path_fails_the_command_before_any_work(tmp_path):
-    pdf = spanish_pdf(tmp_path / "a.pdf")
+def test_a_bad_path_fails_the_command_before_any_work(tmp_path, spanish):
+    pdf, _ = spanish
     result = CliRunner().invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "out"),
                                       "--decisions", str(tmp_path)])
     assert result.exit_code == 2
@@ -85,10 +88,9 @@ def test_a_bad_path_fails_the_command_before_any_work(tmp_path):
 # -- without a store, nothing changes ------------------------------------------------------------
 
 
-def test_a_missing_store_changes_only_the_ledger_and_the_manifest(tmp_path):
-    pdf = spanish_pdf(tmp_path / "a.pdf")
-    plain, with_missing = tmp_path / "plain", tmp_path / "missing"
-    convert(pdf, plain, page_images=False)
+def test_a_missing_store_changes_only_the_ledger_and_the_manifest(tmp_path, spanish):
+    pdf, plain = spanish
+    with_missing = tmp_path / "missing"
     convert(pdf, with_missing, page_images=False, decisions=tmp_path / "nope.jsonl")
     assert DECISIONS_LEDGER not in {p.name for p in plain.iterdir()}
     assert DECISIONS_LEDGER in {p.name for p in with_missing.iterdir()}
@@ -110,10 +112,8 @@ def test_a_missing_store_changes_only_the_ledger_and_the_manifest(tmp_path):
 # -- a dismissal, end to end ---------------------------------------------------------------------
 
 
-def test_a_dismissed_warning_is_gone_from_review_json_and_listed_in_the_ledger(tmp_path):
-    pdf = spanish_pdf(tmp_path / "a.pdf")
-    first = tmp_path / "first"
-    convert(pdf, first, page_images=False)
+def test_a_dismissed_warning_is_gone_from_review_json_and_listed_in_the_ledger(tmp_path, spanish):
+    pdf, first = spanish
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "a")
     kit.append(path, kit.record(sha_of(first), "dismiss", findings=[language_finding(first)]))
@@ -131,8 +131,8 @@ def test_a_dismissed_warning_is_gone_from_review_json_and_listed_in_the_ledger(t
     assert (out / "document.json").read_text() != (first / "document.json").read_text()
 
 
-def test_the_pass_runs_after_the_queue_is_scored_and_before_it_is_built(tmp_path):
-    pdf = spanish_pdf(tmp_path / "a.pdf")
+def test_the_pass_runs_after_the_queue_is_scored_and_before_it_is_built(tmp_path, spanish):
+    pdf, _ = spanish
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "a")
     kit.append(path, kit.record("f" * 64, "dismiss", findings=["e" * 16]))
@@ -145,10 +145,8 @@ def test_the_pass_runs_after_the_queue_is_scored_and_before_it_is_built(tmp_path
                for n in walk_json(doc["root"]) if n["role"] != "doc")
 
 
-def test_the_cli_prints_the_decisions_line_beside_the_review_line(tmp_path):
-    pdf = spanish_pdf(tmp_path / "a.pdf")
-    first = tmp_path / "first"
-    convert(pdf, first, page_images=False)
+def test_the_cli_prints_the_decisions_line_beside_the_review_line(tmp_path, spanish):
+    pdf, first = spanish
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "a")
     kit.append(path, kit.record(sha_of(first), "dismiss", findings=[language_finding(first)]))
@@ -157,13 +155,6 @@ def test_the_cli_prints_the_decisions_line_beside_the_review_line(tmp_path):
                                       "--no-page-images", "--decisions", str(path)])
     assert result.exit_code == 0, result.output
     assert "decisions: 0 applied, 1 dismissed, 1 orphaned" in result.output
-
-
-def test_no_decisions_option_prints_no_decisions_line(tmp_path):
-    pdf = spanish_pdf(tmp_path / "a.pdf")
-    result = CliRunner().invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "out"),
-                                      "--no-page-images"])
-    assert "decisions:" not in result.output
 
 
 # -- convert-many --------------------------------------------------------------------------------
@@ -188,8 +179,8 @@ def test_convert_many_reads_one_store_per_output_folder(tmp_path, isolate):
     assert (outs[0] / DECISIONS_LEDGER).exists() and (outs[1] / DECISIONS_LEDGER).exists()
 
 
-def test_convert_many_without_a_directory_writes_no_ledger(tmp_path):
-    pdf = spanish_pdf(tmp_path / "a.pdf")
+def test_convert_many_without_a_directory_writes_no_ledger(tmp_path, spanish):
+    pdf, _ = spanish
     [r] = convert_many([(pdf, tmp_path / "out")], jobs=1, page_images=False)
     assert not (tmp_path / "out" / DECISIONS_LEDGER).exists() and r.summary.decisions == {}
 
@@ -246,10 +237,8 @@ def test_a_proposal_decision_made_on_another_pdf_does_not_apply(tmp_path):
 # -- no reviewer name ----------------------------------------------------------------------------
 
 
-def test_a_reviewers_name_in_the_store_reaches_no_published_file(tmp_path):
-    pdf = spanish_pdf(tmp_path / "a.pdf")
-    first = tmp_path / "first"
-    convert(pdf, first, page_images=False)
+def test_a_reviewers_name_in_the_store_reaches_no_published_file(tmp_path, spanish):
+    pdf, first = spanish
     path = tmp_path / "s.jsonl"
     kit.new_store(path, "a")
     kit.append(path, kit.record(sha_of(first), "dismiss", findings=[language_finding(first)],
@@ -375,11 +364,11 @@ def test_jobs_2_with_a_decisions_file_publishes_what_jobs_1_publishes(tmp_path):
     assert [k for k in one if one[k] != two[k] and k not in ("working.pdf", "build.json")] == []
 
 
-def test_a_manifest_with_a_ledger_validates_against_the_published_schema(tmp_path):
+def test_a_manifest_with_a_ledger_validates_against_the_published_schema(tmp_path, spanish):
     from jsonschema import Draft202012Validator
     schema = json.loads((Path(__file__).parent.parent / "schema" / "manifest.schema.json")
                         .read_text())
-    pdf = spanish_pdf(tmp_path / "a.pdf")
+    pdf, _ = spanish
     out = tmp_path / "out"
     convert(pdf, out, page_images=False, decisions=tmp_path / "missing.jsonl")
     manifest = json.loads((out / "manifest.json").read_text())

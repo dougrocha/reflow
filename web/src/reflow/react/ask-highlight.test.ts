@@ -78,19 +78,16 @@ describe("quoteSpan", () => {
     expect(text.slice(...span!)).toBe("152 layers");
   });
 
-  test("ignores case", () => {
-    const span = quoteSpan(text, "We Evaluate");
-    expect(text.slice(...span!)).toBe("we evaluate");
-  });
-
-  test("a whitespace run in the quote matches any whitespace in the text", () => {
+  test("matches ignoring case, any whitespace run for a whitespace run, and the quote's outer space", () => {
+    expect(text.slice(...quoteSpan(text, "We Evaluate")!)).toBe("we evaluate");
     expect(text.slice(...quoteSpan(text, "layers.   next\tparagraph")!)).toBe("layers.\nnext paragraph");
-  });
-
-  test("a single space in the quote matches a run of spaces in the text", () => {
     const spaced = "a  b   c";
     expect(spaced.slice(...quoteSpan(spaced, "a b c")!)).toBe("a  b   c");
+    expect(text.slice(...quoteSpan(text, "  deepest ")!)).toBe("deepest");
   });
+
+
+
 
   test("regex characters in the quote are literal", () => {
     const t = "cost (usd) is $5.00 [approx]";
@@ -104,7 +101,4 @@ describe("quoteSpan", () => {
     expect(quoteSpan(text, "   ")).toBeNull();
   });
 
-  test("leading and trailing space in the quote is dropped", () => {
-    expect(text.slice(...quoteSpan(text, "  deepest ")!)).toBe("deepest");
-  });
 });

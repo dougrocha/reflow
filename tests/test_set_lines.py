@@ -17,14 +17,11 @@ def test_a_list_of_drug_names_keeps_one_name_per_line():
     assert set_lines(_block(texts, [386, 248, 255, 246, 205])) == texts
 
 
-def test_wrapped_prose_keeps_its_lines_joined():
+def test_a_line_that_runs_on_or_a_lowercase_next_line_is_a_wrap():
     texts = ["If you will be retiring between July 1, 2026 and",
              "May 31, 2027, now is your time to make sure that you",
              "have the coverage you want."]
     assert set_lines(_block(texts, [330, 340, 220])) is None
-
-
-def test_a_line_that_runs_on_or_a_lowercase_next_line_is_a_wrap():
     # Short lines, but the phrase runs on: "Call us for" / "Your benefits".
     assert set_lines(_block(["Call us for", "Your benefits", "Your claims"],
                             [120, 140, 130])) is None

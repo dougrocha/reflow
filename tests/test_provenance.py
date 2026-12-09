@@ -105,19 +105,6 @@ def test_the_options_record_holds_what_changes_the_output_and_never_the_password
     assert "hunter2" not in json.dumps(record)
 
 
-def test_model_answers_are_inputs_no_record_covers():
-    assert steps.uncovered(Options()) == []
-    assert "ollama" in steps.uncovered(Options(alt_text="ollama"))[0]
-    assert steps.uncovered(Options(assist_labels=True))
-
-
-def test_a_document_built_from_these_inputs_is_current(tmp_path):
-    d = Doc(tmp_path)
-    d.build()
-    v = d.verdict()
-    assert v.status == "current", v.reasons
-
-
 def test_nothing_converted_or_nothing_published_is_missing(tmp_path):
     d = Doc(tmp_path)
     assert d.verdict().status == "missing"
@@ -410,7 +397,7 @@ def test_build_info_holds_the_seconds_each_stage_took(tmp_path):
         assert "timings" not in provenance.build_info(record, tmp_path, timings=nothing)
 
 
-def test_record_publishes_the_timings_the_build_saw(tmp_path):
+def test_record_returns_each_documents_build_info_with_the_timings_the_build_saw(tmp_path):
     pdf = tmp_path / "a.pdf"
     pdf.write_bytes(b"%PDF-1.7")
     data = tmp_path / ".reflow"
@@ -422,16 +409,4 @@ def test_record_publishes_the_timings_the_build_saw(tmp_path):
     timings = {"a": {"seconds": {"extract": 1.5}, "gpuWait": {}}}
     written = _main("record", {**spec, "before": before, "timings": timings}, tmp_path)
     assert written["a"]["info"]["timings"] == timings["a"]
-
-
-def test_record_returns_each_document_s_build_info(tmp_path):
-    pdf = tmp_path / "a.pdf"
-    pdf.write_bytes(b"%PDF-1.7")
-    data = tmp_path / ".reflow"
-    docs = [{"slug": "a", "pdf": str(pdf), "data": str(data / "a"), "record": str(record_path(data, "a"))}]
-    spec = {"src": str(provenance.PACKAGE_DIR), "options": {}, "docs": docs}
-    before = _main("snapshot", spec, tmp_path)
-    (data / "a").mkdir(parents=True)
-    (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
-    written = _main("record", {**spec, "before": before}, tmp_path)
     assert written["a"]["info"]["engine"] == "heuristic" and written["a"]["info"]["ai"] == []

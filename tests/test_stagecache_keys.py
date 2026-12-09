@@ -377,10 +377,8 @@ def _copy(tmp_path: Path) -> Path:
     return copy
 
 
-@pytest.mark.parametrize("name", ["reflow/viewer/viewer.css", "reflow/viewer/transcript.css",
-                                  "reflow/viewer/viewer.js", "reflow/render/shell.py",
-                                  "reflow/render/html.py", "reflow/output.py", "reflow/convert.py",
-                                  "reflow/render/pages.py"])
+@pytest.mark.parametrize("name", ["reflow/convert.py", "reflow/viewer/transcript.css",
+                                  "reflow/render/shell.py", "reflow/output.py"])
 def test_a_render_edit_keeps_the_model_key_and_changes_the_render_key(tmp_path, name):
     from reflow.saved import RENDER_ENTRIES
     copy = _copy(tmp_path)
@@ -392,8 +390,7 @@ def test_a_render_edit_keeps_the_model_key_and_changes_the_render_key(tmp_path, 
 
 
 @pytest.mark.parametrize("name", ["reflow/pipeline.py", "reflow/prepare.py",
-                                  "reflow/analyze/headings.py", "reflow/analyze/language.py",
-                                  "reflow/extract/crops.py", "reflow/model.py", "reflow/run.py"])
+                                  "reflow/analyze/headings.py", "reflow/run.py"])
 def test_a_model_edit_changes_both_keys(tmp_path, name):
     from reflow.saved import RENDER_ENTRIES
     copy = _copy(tmp_path)

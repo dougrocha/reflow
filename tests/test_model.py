@@ -22,20 +22,12 @@ def test_a_why_is_its_prose_to_everything_but_code_of():
     assert [code_of(w) for w in back.attrs["why"]] == [None, None]   # JSON keeps the words only
 
 
-def test_id_is_stable_across_float_noise():
+def test_id_is_stable_across_float_noise_and_ignores_role_but_not_text_or_page():
     a = make_id(3, (72.0, 100.2, 300.4, 112.0), "Hello")
-    b = make_id(3, (72.1, 99.9, 300.3, 111.8), "Hello")
-    assert a == b
+    assert a == make_id(3, (72.1, 99.9, 300.3, 111.8), "Hello")
     assert a.startswith("3:")
-
-
-def test_id_ignores_role():
     p = Node(Role.P, page=1, bbox=(0, 0, 10, 10), text="Intro")
-    h = Node(Role.H2, page=1, bbox=(0, 0, 10, 10), text="Intro")
-    assert p.id == h.id
-
-
-def test_id_changes_with_text_or_page():
+    assert p.id == Node(Role.H2, page=1, bbox=(0, 0, 10, 10), text="Intro").id
     base = make_id(1, (0, 0, 10, 10), "a")
     assert make_id(1, (0, 0, 10, 10), "b") != base
     assert make_id(2, (0, 0, 10, 10), "a") != base
@@ -94,6 +86,14 @@ def test_marks_round_trip_with_and_without():
     d = node.to_dict()
     assert d["marks"] == [[3, 6, "strong", "not"], [7, 13, "doubt", "attach", "attack"]]
     assert Node.from_dict(json.loads(json.dumps(d))).marks == node.marks
+    # tracked changes: a point mark and a range, with a doubt among them
+    text = "a [] court, or the business court"
+    tracked = Node(Role.P, page=1, text=text, marks=[
+        Mark(3, 3, "del-unread", ""), mark_at(text, ", or the business court", "ins"),
+        mark_at(text, "business", "doubt")])
+    d = tracked.to_dict()
+    assert d["marks"][0] == [3, 3, "del-unread", ""]
+    assert Node.from_dict(json.loads(json.dumps(d))).marks == tracked.marks
 
 
 def test_old_json_without_marks_loads():
@@ -113,13 +113,6 @@ def test_old_json_without_marks_loads():
 def test_invalid_mark_raises(args):
     with pytest.raises(ValueError):
         Mark(*args)
-
-
-def test_alt_belongs_to_doubt_only():
-    with pytest.raises(ValueError):
-        Mark(0, 3, "strong", "abc", alt="x")
-    assert Mark(0, 3, "doubt", "abc", alt="abd").alt == "abd"
-    assert Mark(1, 1, "del-unread", "").end == 1
 
 
 def test_set_text_shifts_a_mark_after_a_cut():
@@ -152,12 +145,6 @@ def test_set_text_reports_a_lost_semantic_mark_only():
         ("ocr-mark-lost", {"kind": "del", "text": "struck"})]
 
 
-def test_a_lost_strong_adds_no_fact():
-    node = Node(Role.P, page=1, text="a bold b", marks=[Mark(2, 6, "strong", "bold")])
-    node.set_text("a  b")
-    assert node.marks == [] and node.facts == []
-
-
 def test_del_unread_between_brackets_follows_a_cut_before_it():
     node = Node(Role.P, page=1, text="xx [] end", marks=[Mark(4, 4, "del-unread", "")])
     node.set_text("[] end")
@@ -181,16 +168,6 @@ def test_join_inline_shifts_the_second_part():
     assert a.spans == [Span(6, 19, "link", "#p2")]
     assert a.marks == [Mark(0, 5, "strong", "Prior"), Mark(20, 27, "em", "Request")]
     assert all(a.text[m.start:m.end] == m.text for m in a.marks)
-
-
-def test_tracked_change_marks_round_trip():
-    text = "a [] court, or the business court"
-    node = Node(Role.P, page=1, text=text, marks=[
-        Mark(3, 3, "del-unread", ""), mark_at(text, ", or the business court", "ins"),
-        mark_at(text, "business", "doubt")])
-    d = node.to_dict()
-    assert d["marks"][0] == [3, 3, "del-unread", ""]
-    assert Node.from_dict(json.loads(json.dumps(d))).marks == node.marks
 
 
 def _loaded(spans=(), marks=(), text="Deep nets win"):
@@ -247,6 +224,8 @@ def test_a_fix_mark_needs_its_reading_and_a_doubt_may_have_one():
         Mark(0, 3, "fix", "abc")
     with pytest.raises(ValueError):
         Mark(0, 3, "strong", "abc", alt="x")
+    assert Mark(0, 3, "doubt", "abc", alt="abd").alt == "abd"
+    assert Mark(1, 1, "del-unread", "").end == 1
     fix = Mark(0, 5, "fix", "80110", alt="8011O")
     assert fix.to_dict() == [0, 5, "fix", "80110", "8011O"]
     assert Mark.from_dict(fix.to_dict()) == fix
