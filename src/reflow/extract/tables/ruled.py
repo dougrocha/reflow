@@ -104,7 +104,9 @@ def find_tables(path: Path, pages: Iterable[int],
                         text_pdf = stack.enter_context(pdfium.PdfDocument(path))
                     if hidden is None:
                         hidden = _Hidden.of(text_pdf, n, page)
-                    if complete is not table and hidden.any_in(page, complete.bbox):
+                    # pdfium reads a turned page unturned, so its boxes are not the grid's.
+                    if complete is not table and (page.rotation % 360
+                                                  or hidden.any_in(page, complete.bbox)):
                         rows = [[_clean(c) for c in row] for row in _extract(page, complete, hidden)]
                         table = complete
                     elif complete is not table:

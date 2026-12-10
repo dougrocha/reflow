@@ -6,6 +6,7 @@ in the text lines.
 
 from __future__ import annotations
 
+import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
@@ -283,17 +284,18 @@ def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
     """The text lines inside a ruled table's box (by the middle of their height) that none of
     its cells holds: the grid's text extraction left them out (a cell the grid does not have, a
     row read as one line, a spanning header). Each line must find its letters and digits in the
-    cells it lies on. A table with no cell boxes holds all."""
+    cells it lies on, in compatibility form: a cell may raise a note mark ("1999⁹") that the
+    line reads level ("19999"). A table with no cell boxes holds all."""
     if not table.grid:
         return []
     cells = [(box, squash(t) if t else "")
              for boxes, row in zip(table.grid, table.rows) for box, t in zip(boxes, row)
              if box is not None]
-    have_in = [_alnum(t) for _, t in cells]
+    have_in = [_alnum(unicodedata.normalize("NFKC", t)) for _, t in cells]
     lost: list[Line] = []
     for line in sorted((l for l in lines if geometry.inside(geometry.core(l.bbox), table.bbox)),
                        key=lambda l: (l.top, l.x0)):
-        need = _alnum(line.text)
+        need = _alnum(unicodedata.normalize("NFKC", line.text))
         if not need:
             continue
         cy = (line.top + line.bottom) / 2
