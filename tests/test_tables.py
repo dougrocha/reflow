@@ -76,13 +76,13 @@ def test_a_ruled_body_of_figure_columns_is_one_row_per_record(tmp_path):
     # A statistical table (the census income tables) rules its header and its columns but not
     # its rows, draws each rule one cell at a time, and leaves the stub of years open at its
     # left: the body is one ruled row whose cells are columns of figures. Each line is a row,
-    # the stub is a column, a label in capitals heads its rows, a footnote mark stays raised
-    # and the leaders go.
+    # the stub is a column, a label in capitals heads its rows, a footnote mark stays raised,
+    # the leaders go, and "N" (no figure to give) is a figure's place.
     columns = (40, 100, 160, 220, 280)
     rules = [(a, y, b, y) for y in (40, 60, 130) for a, b in zip(columns, columns[1:], strict=False)]
     rules += [(x, 40, x, 130) for x in columns[1:]]
     figures = [("2020 . . . . .", "1,200", "340", "28.3"), ("2019", "1,150", "330", "28.7"),
-               ("2018", "1,120", "301", "26.9"), ("2017", "1,090", "297", "27.2")]
+               ("2018", "N", "N", "26.9"), ("2017", "1,090", "297", "27.2")]
     texts = [(42, 45, 8, "Year"), (120, 45, 8, "Total"), (172, 45, 8, "Number"),
              (230, 45, 8, "Percent"), (42, 65, 8, "ALL RACES")]
     for i, (year, total, number, percent) in enumerate(figures):
@@ -95,7 +95,7 @@ def test_a_ruled_body_of_figure_columns_is_one_row_per_record(tmp_path):
     [table] = find_tables(path, [1])[1]
     assert table.rows == [["Year", "Total", "Number", "Percent"], ["ALL RACES", "", "", ""],
                           ["2020", "1,200", "340", "28.3"], ["2019¹", "1,150", "330", "28.7"],
-                          ["2018", "1,120", "301", "26.9"], ["2017", "1,090", "297", "27.2"]]
+                          ["2018", "N", "N", "26.9"], ["2017", "1,090", "297", "27.2"]]
     assert table.header_rows == 1 and table.bbox[0] == 40
 
 
@@ -125,21 +125,55 @@ def test_lines_of_prose_ruled_around_a_table_are_not_its_rows(tmp_path):
     # A shaded panel (EPA's inventory): each line of the text around a table sits on its own
     # box, so the box edges rule every line as a full-width row of one grid with the table.
     # The table is the rows between them; the lines are the page's text.
-    rules = [(40, y, 300, y) for y in (40, 52, 64, 76, 88, 100, 112, 124)]
-    rules += [(x, 40, x, 124) for x in (40, 300)] + [(x, 64, x, 100) for x in (120, 200)]
-    texts = [(45, 43, 8, "The table below sets out what each plan pays for care."),
+    rules = [(40, y, 300, y) for y in (28, 40, 52, 64, 76, 88, 100, 112, 124, 136)]
+    rules += [(x, 28, x, 136) for x in (40, 300)] + [(x, 64, x, 100) for x in (120, 200)]
+    texts = [(45, 31, 8, "Members often ask what a visit to the doctor will cost them."),
+             (45, 43, 8, "The table below sets out what each plan pays for care."),
              (45, 55, 8, "It covers the visits most members make in a year."),
              (45, 67, 8, "Visit"), (125, 67, 8, "Plan A"), (205, 67, 8, "Plan B"),
              (45, 79, 8, "Primary"), (125, 79, 8, "$20"), (205, 79, 8, "$30"),
              (45, 91, 8, "Specialist"), (125, 91, 8, "$40"), (205, 91, 8, "$55"),
              (45, 103, 8, "Prices are those in force on the first of January."),
-             (45, 115, 8, "Ask the plan for the prices that apply to you.")]
+             (45, 115, 8, "Ask the plan for the prices that apply to you."),
+             (45, 127, 8, "They may change when the plan year starts again.")]
     path = _ruled_pdf(tmp_path / "panel.pdf", texts, rules)
 
     [table] = find_tables(path, [1])[1]
     assert table.rows == [["Visit", "Plan A", "Plan B"], ["Primary", "$20", "$30"],
                           ["Specialist", "$40", "$55"]]
     assert table.bbox[1] == 64 and table.bbox[3] == 100
+
+
+def test_the_last_prompts_of_a_ruled_form_stay_its_rows(tmp_path):
+    # A Medicare supplement application: under the boxes of names, two prompts run across the
+    # form, each in its own box, in lower case. Two lines are a form's rows, not a paragraph.
+    rules = [(40, y, 300, y) for y in (40, 64, 88, 112, 136)]
+    rules += [(x, 40, x, 136) for x in (40, 300)] + [(x, 40, x, 88) for x in (120, 200)]
+    texts = [(45, 43, 8, "MEMBER 1"), (125, 43, 8, "First Name"), (205, 43, 8, "Last Name"),
+             (45, 67, 8, "MEMBER 2"), (125, 67, 8, "First Name"), (205, 67, 8, "Last Name"),
+             (45, 91, 8, "Member ID Number (leave blank if it has not been issued)"),
+             (45, 115, 8, "Check here if the address of member 2 is that of member 1")]
+    path = _ruled_pdf(tmp_path / "form.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert [next(c for c in row if c) for row in table.rows] == [
+        "MEMBER 1", "MEMBER 2", "Member ID Number (leave blank if it has not been issued)",
+        "Check here if the address of member 2 is that of member 1"]
+
+
+def test_a_ruled_row_of_amounts_with_a_wrapped_note_stays_one_row(tmp_path):
+    # A Medicare supplement outline: each benefit is a ruled row, and an amount wraps onto a
+    # second line ("$283" over "(Part B deductible)") in two cells at once, beside the "$0" of
+    # the cells set level with that line. The note is no record.
+    rules = [(40, y, 400, y) for y in (40, 60, 90)] + [(x, 40, x, 90) for x in (40, 130, 220, 310, 400)]
+    texts = [(42, 45, 8, "Plan Pays"), (132, 45, 8, "You Pay"), (222, 45, 8, "Plan Pays"),
+             (312, 45, 8, "You Pay"),
+             (132, 65, 8, "$283"), (222, 65, 8, "$283"), (42, 76, 8, "$0"), (312, 76, 8, "$0"),
+             (132, 76, 8, "(Part B deductible)"), (222, 76, 8, "(Part B deductible)")]
+    path = _ruled_pdf(tmp_path / "outline.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert table.rows[1:] == [["$0", "$283 (Part B deductible)", "$283 (Part B deductible)", "$0"]]
 
 
 def test_a_ruled_row_of_wrapped_prose_stays_one_row(tmp_path):
