@@ -21,7 +21,7 @@ export type Prompt = {
 /** Longest text shown for one passage. */
 export const WINDOW_CHARS = 900;
 /** Cap on the candidate blocks together. */
-export const CANDIDATE_CHARS = 6000;
+const CANDIDATE_CHARS = 6000;
 
 const SYSTEM = [
   "You answer a question about a document using only the numbered passages you are given.",

@@ -102,7 +102,7 @@ export class Runner {
 /** The arguments of `nice` for a job: `-n 19 <bun> scripts/build-docs.ts --stage-cache [--rerender] <slug>`.
  *  `--stage-cache` reuses the reading of each PDF (OCR, extraction) kept in the main checkout; the
  *  published output is the same (docs/provenance.md). */
-export function buildArgs(job: JobRecord, bun: string): string[] {
+function buildArgs(job: JobRecord, bun: string): string[] {
   return ["-n", "19", bun, "scripts/build-docs.ts", "--stage-cache", ...(job.kind === "rerender" ? ["--rerender"] : []), job.slug];
 }
 

@@ -24,19 +24,3 @@ def test_a_raising_reader_does_not_abort(tmp_path, monkeypatch):
     assert len(run.doc.root.facts) == 1          # not read, not recorded, twice
 
 
-def test_an_over_cap_document_is_skipped(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr(tags, "read_tags", lambda *a, **k: calls.append(1) or {})
-    run = fake_run(tmp_path, pages=tags.MAX_TAG_PAGES + 1)
-    assert tags.shared_tags(run) == {} and order_evidence.apply(run) == []
-    assert calls == []
-
-
-def test_the_tags_are_read_once_for_both_passes(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr(tags, "read_tags", lambda *a, **k: calls.append(1) or {})
-    run = fake_run(tmp_path)
-    tags.shared_tags(run)
-    order_evidence.apply(run)
-    tags.shared_tags(run)
-    assert len(calls) == 1

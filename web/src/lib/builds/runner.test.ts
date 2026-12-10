@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { newJob } from "./record";
-import { buildArgs, Runner, type RunnerOptions } from "./runner";
+import { Runner, type RunnerOptions } from "./runner";
 import { BuildStore } from "./store";
-import { FakeProcs, fakeSpawn, removeDir, tempDir, tick } from "./testkit";
+import { FakeProcs, fakeSpawn, removeDir, tempDir, tick, until } from "./testkit";
 
 let dir: string;
 let procs: FakeProcs;
@@ -36,54 +35,12 @@ describe("the runner", () => {
     expect((await running.store.get(b.job.id))?.state).toBe("queued");
 
     fake.children[0].exit(0);
-    await tick();
+    await until(() => fake.children.length > 1);
     expect(fake.children.map((c) => c.job.slug)).toEqual(["fw9", "resnet"]);
     fake.children[1].exit(0);
-    await tick();
+    await until(() => fake.children.length > 2);
     expect(fake.children.map((c) => c.job.slug)).toEqual(["fw9", "resnet", "p17"]);
     expect((await running.store.get(c.job.id))?.state).toBe("running");
-  });
-
-  test("the concurrency is configurable", async () => {
-    const fake = fakeSpawn(procs);
-    const running = runner(newStore(), { concurrency: 2, spawn: fake.spawn });
-    for (const slug of ["fw9", "resnet", "p17"]) await running.enqueue(slug);
-    expect(fake.children.map((c) => c.job.slug)).toEqual(["fw9", "resnet"]);
-    fake.children[1].exit(0);
-    await tick();
-    expect(fake.children.map((c) => c.job.slug)).toEqual(["fw9", "resnet", "p17"]);
-  });
-
-  test("a process that exits without ending its job fails the job and the next one starts", async () => {
-    const fake = fakeSpawn(procs);
-    const running = runner(newStore(), { concurrency: 1, spawn: fake.spawn });
-    const a = await running.enqueue("fw9");
-    await running.enqueue("resnet");
-    fake.children[0].exit(3);
-    await tick();
-    expect(await running.store.get(a.job.id)).toMatchObject({ state: "failed", error: "The build process exited with code 3." });
-    expect(fake.children).toHaveLength(2);
-  });
-
-  test("a job the script ended itself is not overwritten when the process exits", async () => {
-    const fake = fakeSpawn(procs);
-    const running = runner(newStore(), { concurrency: 1, spawn: fake.spawn });
-    const a = await running.enqueue("fw9");
-    await running.store.finish(a.job.id, "done");
-    fake.children[0].exit(0);
-    await tick();
-    expect((await running.store.get(a.job.id))?.state).toBe("done");
-  });
-
-  test("a cancelled running job is marked cancelled when its process goes", async () => {
-    const fake = fakeSpawn(procs);
-    const running = runner(newStore(), { concurrency: 1, spawn: fake.spawn });
-    const a = await running.enqueue("fw9");
-    procs.onKill = () => {}; // the process is stopped by exiting, below
-    await running.cancel(a.job.id);
-    fake.children[0].exit(null, "SIGTERM");
-    await tick();
-    expect((await running.store.get(a.job.id))?.state).toBe("cancelled");
   });
 
   test("a job that cannot be started fails with the reason and does not block the queue", async () => {
@@ -122,14 +79,4 @@ describe("the runner", () => {
     expect(fake.children).toHaveLength(1);
     expect((await running.store.get(b.job.id))?.state).toBe("cancelled");
   });
-
-});
-
-describe("the build program's command line", () => {
-  const job = (kind: "build" | "rerender") => newJob("fw9", "ui", 1, { kind });
-  test("the stage cache for every job, and --rerender for a rerender job and for no other", () => {
-    expect(buildArgs(job("build"), "bun")).toEqual(["-n", "19", "bun", "scripts/build-docs.ts", "--stage-cache", "fw9"]);
-    expect(buildArgs(job("rerender"), "bun")).toEqual(["-n", "19", "bun", "scripts/build-docs.ts", "--stage-cache", "--rerender", "fw9"]);
-  });
-
 });

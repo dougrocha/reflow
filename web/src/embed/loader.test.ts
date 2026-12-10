@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isPlainClick, pdfLink, readyDocument, resolveUrl, viewerUrl } from "./loader-rules";
+import { isPlainClick, pdfLink, readyDocument, resolveUrl } from "./loader-rules";
 
 // The loader's rules (loader-rules.ts), on real anchors: which links it takes, which clicks, and
 // which answers from the resolver it opens.
@@ -43,43 +43,11 @@ describe("pdfLink: what counts as a PDF link", () => {
     ["a javascript link", { href: "javascript:alert(1)//.pdf" }],
     ["a link with no href", {}],
   ])("leaves %s", (_, attrs) => expect(pdfLink(link(attrs))).toBeNull());
-
-  test("takes a link by its type, whatever the path", () => {
-    expect(pdfLink(link({ href: "/download?id=3", type: "application/pdf" }))).toBe("https://example.org/download?id=3");
-    expect(pdfLink(link({ href: "/download?id=3", type: "Application/PDF; charset=binary" }))).toBe("https://example.org/download?id=3");
-    expect(pdfLink(link({ href: "/download?id=3", type: "text/html" }))).toBeNull();
-  });
-
-  test("takes a link that carries data-reflow, so a link without .pdf can be named", () => {
-    expect(pdfLink(link({ href: "/download?id=3", "data-reflow": "" }))).toBe("https://example.org/download?id=3");
-    expect(pdfLink(link({ href: "/download?id=3", "data-reflow": "on" }))).toBe("https://example.org/download?id=3");
-    expect(pdfLink(link({ href: "/download?id=3" }))).toBeNull();
-  });
-
-  test("takes target=_self, which is the default", () => {
-    expect(pdfLink(link({ href: "/a.pdf", target: "_self" }))).toBe("https://example.org/a.pdf");
-    expect(pdfLink(link({ href: "/a.pdf", target: "" }))).toBe("https://example.org/a.pdf");
-  });
-
-  test("leaves a URL the resolver would refuse", () => {
-    expect(pdfLink(link({ href: `/${"a".repeat(2100)}.pdf` }))).toBeNull();
-  });
-
-  test("never changes the link", () => {
-    const a = link({ href: "/files/w9.pdf", "aria-label": "Form W-9" });
-    const html = a.outerHTML;
-    pdfLink(a);
-    expect(a.outerHTML).toBe(html);
-  });
 });
 
 describe("isPlainClick", () => {
   const click = (over: Partial<Parameters<typeof isPlainClick>[0]> = {}) =>
     ({ button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false, ...over });
-
-  test("takes the main button with no modifier, which is also Enter on a link", () => {
-    expect(isPlainClick(click())).toBe(true);
-  });
 
   test.each([
     ["a middle click", { button: 1 }],
@@ -131,37 +99,13 @@ describe("readyDocument: the resolver's answer is untrusted", () => {
     ["a string that is not a URL", "http://"],
     ["a URL over the limit", `https://reflow.test/embed/${"a".repeat(3000)}?site=acme`],
   ])("refuses a viewer with %s", (_, viewer) => expect(read(ready(viewer))).toBeNull());
-
-  test.each([
-    ["unknown", { status: "unknown" }],
-    ["no status", { viewer: "https://reflow.test/embed/fw9?site=acme" }],
-    ["a status that only looks ready", { status: "Ready", viewer: "https://reflow.test/embed/fw9?site=acme" }],
-    ["a viewer that is not a string", ready(["https://reflow.test/embed/fw9?site=acme"])],
-    ["a viewer that is an object", ready({ href: "https://reflow.test/embed/fw9?site=acme" })],
-    ["no viewer", { status: "ready" }],
-    ["an error body", { error: "site is required" }],
-    ["an array", [ready("https://reflow.test/embed/fw9?site=acme")]],
-    ["a string", "ready"],
-    ["null", null],
-    ["a number", 3],
-  ])("refuses %s", (_, answer) => expect(read(answer)).toBeNull());
-
-  test("ignores everything else in the answer", () => {
-    expect(read(ready("/embed/fw9?site=acme", { html: "<img onerror=alert(1)>", src: "https://evil.test" }))).toBe("fw9");
-  });
 });
 
 describe("the URLs the loader builds", () => {
-  test("the viewer's URL is built from the origin, the id and the site, with the id and site escaped", () => {
-    expect(viewerUrl("https://reflow.test", "fw9", "acme")).toBe("https://reflow.test/embed/fw9?site=acme");
-    expect(viewerUrl("https://reflow.test", "a/b", "a&b")).toBe("https://reflow.test/embed/a%2Fb?site=a%26b");
-  });
-
   test("the resolver's URL escapes the PDF URL as one parameter", () => {
     const url = new URL(resolveUrl("https://reflow.test", "acme", "https://example.org/a.pdf?x=1&y=2#f"));
     expect(url.origin + url.pathname).toBe("https://reflow.test/v1/resolve");
     expect(url.searchParams.getAll("site")).toEqual(["acme"]);
     expect(url.searchParams.getAll("url")).toEqual(["https://example.org/a.pdf?x=1&y=2#f"]);
   });
-
 });

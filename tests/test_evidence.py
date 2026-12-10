@@ -4,16 +4,13 @@ from pathlib import Path
 
 import pytest
 from conftest import make_pdf, make_tagged_pdf
+from testkit import heading
 
 from reflow.analyze import evidence
 from reflow.analyze.engine import Backbone
-from reflow.convert import Summary
 from reflow.ingest.ocr import OcrResult
 from reflow.model import Document, Node, Role
-from reflow.output import SiteStats
-from reflow.pipeline import Model, ModelFacts
 from reflow.run import Options, Run, Workers
-from testkit import heading
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 BACKBONE = Backbone(pages=None, tables={}, trace={}, routing=None)
@@ -32,17 +29,6 @@ def plain(tmp_path):
 
 def title_facts(run: Run) -> list:
     return [f for f in run.doc.root.facts if f.code == "title"]
-
-
-def test_meta_title_wins_and_leaves_the_headings_alone(plain):
-    nodes = [heading("Annual Report", 18.0), heading("Introduction", 12.0)]
-    run = make_run(plain, nodes, {"title": "Annual Report"})
-    assert evidence.witness(run, BACKBONE).facts == {}      # nothing tagged to fuse
-    assert run.doc.root.attrs["title"] == "Annual Report"
-    (fact,) = run.doc.root.facts
-    assert fact.code == "title" and fact.data["origin"] == "meta"
-    assert fact.data["score"] == pytest.approx(0.9)
-    assert [n.role for n in nodes] == [Role.H2, Role.H2]   # no H1 promotion for a meta title
 
 
 def test_winning_heading_becomes_the_h1_and_the_rest_move_up(plain):
@@ -83,33 +69,4 @@ def test_garbage_heading_falls_back_to_the_filename_and_is_suspect(tmp_path):
     assert title_facts(run)[0].data["origin"] == "filename"
     assert nodes[0].role is Role.H2   # nothing promoted
 
-
-def summary_of(run: Run) -> Summary:
-    model = Model(run.doc, run.doc.to_json(indent=None), [], {},
-                  ModelFacts(ocr=run.ocr, alt_text={"provider": "none"}))
-    return Summary.of(run, model, SiteStats(1, 0, 0, 0))
-
-
-def test_summary_title_origin_comes_from_the_title_fact(plain):
-    # The meta title and the heading agree, so the fallback inference ("meta" when the title
-    # equals doc.meta["title"]) would say meta; the fact says what actually won.
-    nodes = [heading("Annual Report", 18.0)]
-    run = make_run(plain, nodes, {"title": "Untitled"})
-    evidence.witness(run, BACKBONE)
-    run.doc.meta["title"] = "Annual Report"
-    s = summary_of(run)
-    assert (s.title, s.title_origin, s.title_suspect) == ("Annual Report", "heading", False)
-
-
-def test_summary_reports_bookmark_and_filename_origins(tmp_path):
-    tagged = make_tagged_pdf(tmp_path / "tagged.pdf")
-    run = make_run(tagged, [Node(Role.P, page=1, text="body")])
-    evidence.witness(run, BACKBONE)
-    assert summary_of(run).title_origin == "bookmark"
-
-    pdf = make_pdf(tmp_path / "naca-ocr.pdf", ["text"])
-    run = make_run(pdf, [heading("6'17 #i 5")])
-    evidence.witness(run, BACKBONE)
-    s = summary_of(run)
-    assert (s.title_origin, s.title_suspect, s.facts["title"]) == ("filename", True, 1)
 

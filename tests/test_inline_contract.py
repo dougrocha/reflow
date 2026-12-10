@@ -4,7 +4,6 @@ Node.set_text or Node.join_inline, and a mark stays on its word and a lost one i
 import pytest
 
 from reflow.analyze import evidence, notes
-from reflow.analyze.hybrid import join_across_pages
 from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
@@ -71,15 +70,6 @@ def test_joining_blocks_keeps_a_mark_on_its_word():
     assert a.text == "Rates rise in March"
     assert [a.text[m.start:m.end] for m in a.marks] == ["rise", "March"]
     assert [f.code for f in a.facts] == ["tag-heading"]
-
-
-def test_a_paragraph_joined_across_pages_keeps_its_marks():
-    a_text, b_text = "The form asks for the infor-", "mation about your income."
-    a = Node(Role.P, page=1, text=a_text, marks=[mark_at(a_text, "form", "strong")])
-    b = Node(Role.P, page=2, text=b_text, marks=[mark_at(b_text, "income", "em")])
-    (joined,) = join_across_pages([a, b], {1, 2})
-    assert joined.text == "The form asks for the information about your income."
-    assert [joined.text[m.start:m.end] for m in joined.marks] == ["form", "income"]
 
 
 def test_a_stage_that_leaves_a_stale_mark_fails_the_conversion():

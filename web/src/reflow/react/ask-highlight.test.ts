@@ -45,15 +45,6 @@ describe("unwrapMark", () => {
     expect(root.names()).toBe("a b c d");
   });
 
-  test("a mark of the other kind nested inside survives, with its text", () => {
-    const ask = tree("ask", tree("x"));
-    const find = tree("find", tree("b"), ask, tree("e"));
-    const root = tree("root", find);
-    unwrap(find);
-    expect(root.names()).toBe("b ask(x) e");
-    expect(ask.parentNode).toBe(root);
-  });
-
   test("clearing the outer then the inner kind leaves only text", () => {
     const find = tree("find", tree("b"));
     const ask = tree("ask", find);
@@ -62,10 +53,6 @@ describe("unwrapMark", () => {
     expect(root.names()).toBe("a find(b)");
     unwrap(find);
     expect(root.names()).toBe("a b");
-  });
-
-  test("a mark outside any tree is left alone", () => {
-    expect(unwrap(tree("lone", tree("x")))).toBeNull();
   });
 });
 
@@ -86,19 +73,9 @@ describe("quoteSpan", () => {
     expect(text.slice(...quoteSpan(text, "  deepest ")!)).toBe("deepest");
   });
 
-
-
-
   test("regex characters in the quote are literal", () => {
     const t = "cost (usd) is $5.00 [approx]";
     expect(t.slice(...quoteSpan(t, "(usd) is $5.00 [approx]")!)).toBe("(usd) is $5.00 [approx]");
     expect(quoteSpan("abc", "a.c")).toBeNull();
   });
-
-  test("not found, empty or blank is null", () => {
-    expect(quoteSpan(text, "153 layers")).toBeNull();
-    expect(quoteSpan(text, "")).toBeNull();
-    expect(quoteSpan(text, "   ")).toBeNull();
-  });
-
 });

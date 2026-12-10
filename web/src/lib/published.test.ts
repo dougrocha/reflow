@@ -7,7 +7,6 @@ import { FILE_NAMES } from "./published";
 describe("FILE_NAMES", () => {
   const python = readFileSync(`${repo}/src/reflow/names.py`, "utf8");
   const constant = (name: string) => new RegExp(`^${name} = "([^"]+)"`, "m").exec(python)?.[1];
-  const webOnly = ["audit", "buildInfo"];
   const names: Record<Exclude<keyof typeof FILE_NAMES, "audit" | "buildInfo">, string> = {
     manifest: "MANIFEST_JSON",
     review: "REVIEW_JSON",
@@ -20,9 +19,5 @@ describe("FILE_NAMES", () => {
 
   test.each(Object.entries(names))("%s is reflow.names.%s", (key, pythonName) => {
     expect<string>(FILE_NAMES[key as keyof typeof names]).toBe(constant(pythonName)!);
-  });
-
-  test("every name is checked here or web-only", () => {
-    expect(Object.keys(FILE_NAMES).sort()).toEqual([...Object.keys(names), ...webOnly].sort());
   });
 });

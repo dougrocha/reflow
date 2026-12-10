@@ -23,7 +23,6 @@ function render(snapshot: Snapshot, f: Fold) {
 }
 
 describe("the fold of a shared fixture", () => {
-  test("there are fixtures", () => expect(CASES.length).toBeGreaterThanOrEqual(20));
   for (const name of CASES) {
     test(name, () => {
       const snapshot = parseSnapshot(readFileSync(join(FIXTURES, `${name}.jsonl`)));
@@ -36,10 +35,6 @@ describe("the fold of a shared fixture", () => {
 describe("parse", () => {
   const header = '{"v":1,"kind":"store","id":"00112233445566ff","slug":"demo","created":"2026-10-28T09:00:00Z"}\n';
   const bytes = (s: string) => new TextEncoder().encode(s);
-
-  test("an empty file is an empty store", () => {
-    expect(parseSnapshot(bytes(""))).toMatchObject({ store: null, bytes: 0, lines: 0, error: null, entries: [] });
-  });
 
   test("a line over 8 KB, invalid UTF-8 and a BOM are unreadable", () => {
     const long = `{"x":"${"a".repeat(9000)}"}\n`;

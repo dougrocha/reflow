@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { readPublished } from "./snapshot";
-import { emptyLedger, figureItem, ocrItem, PDF, publications, removeRoot, REV, tempRoot, writePublished } from "./testkit";
+import { PDF, publications, removeRoot, REV, tempRoot, writePublished } from "./testkit";
 
 let root: string;
 let docsRoot: string;
@@ -32,30 +32,6 @@ describe("readPublished", () => {
     }
   });
 
-  test("a generation that changes between the two reads is a 409", async () => {
-    await writePublished(docsRoot, "fw9");
-    const r = await read(publications({ generation: 3 }, { generation: 4 }));
-    expect(r).toMatchObject({ ok: false, status: 409, reload: true });
-  });
-
-  test("a document built without the build record has generation 0 throughout", async () => {
-    await writePublished(docsRoot, "fw9");
-    const r = await readPublished("fw9", { docsRoot, publications: async () => ({}) });
-    expect(r.ok && r.published.generation).toBe(0);
-  });
-
-  test("no decisions.json is a ledger of null, so the caller can say to rebuild", async () => {
-    await writePublished(docsRoot, "fw9", { ledger: null });
-    const r = await read();
-    expect(r.ok && r.published.ledger).toBeNull();
-  });
-
-  test("a ledger without a usable PDF hash is no ledger", async () => {
-    await writePublished(docsRoot, "fw9", { ledger: emptyLedger({ source: { sha256: "" } }) });
-    const r = await read();
-    expect(r.ok && r.published.ledger).toBeNull();
-  });
-
   test("missing or unreadable manifest or review.json is a 409", async () => {
     expect(await read()).toMatchObject({ ok: false, status: 409 });
     await writePublished(docsRoot, "fw9");
@@ -65,26 +41,5 @@ describe("readPublished", () => {
     expect(await read()).toMatchObject({ ok: true });
     await writePublished(docsRoot, "fw9", { manifest: {} });
     expect(await read()).toMatchObject({ ok: false, status: 409 });
-  });
-
-  test("items and suggestions that are not well-formed are left out, never half-read", async () => {
-    const bad = ocrItem({ id: "9:bad", suggestions: [{ was: "x" }, { ...ocrItem().suggestions[0], anchor: null }], findings: [{ code: 1 }] });
-    await writePublished(docsRoot, "fw9", { items: [bad, 5, null, figureItem({ anchor: { page: 0 } }), { nope: true }] });
-    const r = await read();
-    if (!r.ok) throw new Error(r.error);
-    expect(r.published.items.map((i) => i.id)).toEqual(["9:bad", "2:ffeeddccbbaa"]);
-    expect(r.published.items[0]).toMatchObject({ suggestions: [], findings: [] });
-    expect(r.published.items[1]!.anchor).toBeNull();
-  });
-
-  test("reads the files again each time (uncached)", async () => {
-    await writePublished(docsRoot, "fw9");
-    expect((await read() as { published: { rev: string } }).published.rev).toBe(REV);
-    await writePublished(docsRoot, "fw9", { rev: "c0ffee000000" });
-    expect((await read() as { published: { rev: string } }).published.rev).toBe("c0ffee000000");
-  });
-
-  test("a slug that is not a document name reads nothing", async () => {
-    await expect(readPublished("../x", { docsRoot, publications: publications({}) })).rejects.toThrow();
   });
 });

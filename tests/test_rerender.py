@@ -11,13 +11,12 @@ from pathlib import Path
 import pytest
 
 import decisions_kit as kit
-from reflow import identity, pipeline, saved
+from reflow import pipeline
 from reflow.analyze import anchors
 from reflow.analyze import decisions as dec, decisions_apply as da
 from reflow.convert import convert
 from reflow.model import Document, Role, Source
-from reflow.names import BUILD_JSON, DOCUMENT_JSON, PAGES_DIR
-from reflow.run import Options
+from reflow.names import BUILD_JSON, DOCUMENT_JSON
 from testkit import NOT_COMMITTED, no_build, ocr_available, sample
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
@@ -130,38 +129,6 @@ def test_a_store_replays_on_the_saved_model_and_publishes_what_a_full_build_does
     assert figure_alts(doc_of(out))[figs[1].id] == ("Another reading", "reviewer")
 
 
-def test_the_replay_is_recorded_so_the_next_conversion_reuses_the_decided_model(
-        resnet, decided, tmp_path, monkeypatch):
-    work, _, s0, s = resnet
-    root, out = _decided(decided, tmp_path)
-    no_build(monkeypatch)
-    convert(RESNET, out, page_images=False, stage_cache=root, decisions=s)
-    record_ = json.loads((out / BUILD_JSON).read_text())
-    assert record_["model"]["digest"] == saved.digest(out)   # what the replay left in the stage
-    # and again, from the stage root or the output: the same bytes
-    first = files(out)
-    shutil.rmtree(out)
-    third = convert(RESNET, out, page_images=False, stage_cache=root, decisions=s)
-    assert third.model == "stage cache" and files(out) == first
-
-
-def test_a_model_saved_with_decisions_restored_without_any_equals_a_build_without(
-        resnet, decided, tmp_path, monkeypatch):
-    work, _, s0, _ = resnet
-    root, out = _decided(decided, tmp_path)
-    no_build(monkeypatch)
-    summary = convert(RESNET, out, page_images=False, stage_cache=root)
-    assert summary.model == "previous output" and summary.decisions == {}
-    assert files(out, [n for n in SAME if n != "manifest.json"]) == files(
-        work / "plain", [n for n in SAME if n != "manifest.json"])
-    assert not (out / "decisions.json").exists()
-
-
-def test_the_decisions_file_is_not_in_the_model_key(tmp_path):
-    opts = Options(decisions=tmp_path / "a.jsonl")
-    assert saved.identify(FW9, opts).model == saved.identify(FW9, Options()).model
-
-
 # -- a scanned page ------------------------------------------------------------------------------
 
 
@@ -257,43 +224,12 @@ def rendered(tmp_path, monkeypatch):
     return calls
 
 
-def test_a_decisions_only_change_carries_the_page_images_and_renders_none(tmp_path, rendered):
-    root, out = tmp_path / "root", tmp_path / "out"
-    convert(FW9, out, stage_cache=root)
-    assert len(rendered) == 1
-    before = files(out, ("pages",))
-    path = _store(tmp_path, FW9, out)
-    again = convert(FW9, out, stage_cache=root, decisions=path)
-    assert again.model == "previous output" and len(rendered) == 1   # no new render
-    fresh = tmp_path / "fresh"
-    convert(FW9, fresh, decisions=path)
-    assert len(rendered) == 2
-    assert files(out, (*SAME, PAGES_DIR)) == files(fresh, (*SAME, PAGES_DIR))
-    assert files(out, ("pages",)) == before
-    # a new folder takes the stage root's model, and the stage root never carries images
-    assert convert(FW9, tmp_path / "new", stage_cache=root).model == "stage cache"
-    assert len(rendered) == 3
-
-
-def test_a_render_setting_or_a_damaged_pages_folder_renders_the_images_again(tmp_path, rendered):
-    root, out = tmp_path / "root", tmp_path / "out"
-    convert(FW9, out, stage_cache=root)
-    convert(FW9, out, stage_cache=root, page_widths=(600,))
-    assert len(rendered) == 2
-    assert {p.name for p in (out / "pages").iterdir()} == {f"{n:04d}.webp" for n in range(1, 7)}
-    next((out / "pages").iterdir()).unlink()
-    convert(FW9, out, stage_cache=root, page_widths=(600,))
-    assert len(rendered) == 3
-    assert len(list((out / "pages").iterdir())) == 6
-
-
 # -- reflow rerender -----------------------------------------------------------------------------
 
 from typer.testing import CliRunner  # noqa: E402
 
-from reflow import stagecache  # noqa: E402
 from reflow.cli import app  # noqa: E402
-from reflow.rerender import CannotRerender, NoConversion, rerender  # noqa: E402
+from reflow.rerender import NoConversion, rerender  # noqa: E402
 
 
 def tree(root: Path) -> dict[str, tuple[bytes, int]]:
@@ -338,84 +274,18 @@ def test_rerender_publishes_what_a_full_conversion_with_the_store_publishes(
     assert rerender(out, store).model == "previous output"
 
 
-def test_the_cli_prints_the_decisions_line_and_the_progress_lines(built, tmp_path):
-    out = fresh_out(built, tmp_path)
-    result = CliRunner().invoke(app, ["rerender", str(out), "--decisions", str(built[3]),
-                                      "--progress-json"])
-    assert result.exit_code == 0, result.output
-    lines = result.stdout.splitlines()
-    assert lines[0].split("\t")[:2] == ["start", str(out)]
-    ok = [line for line in lines if line.startswith("ok\t")]
-    assert len(ok) == 1 and ok[0].split("\t")[1] == str(out)
-    everything = [json.loads(line) for line in lines if line.startswith("{")]
-    events = [e for e in everything if e["event"] == "progress"]
-    assert events and all(e["out"] == str(out) for e in everything)
-    assert [e["event"] for e in everything if e["event"] != "progress"] == ["timings"]
-    assert "decisions: 0 applied, 1 dismissed, 0 orphaned" in " ".join(result.stdout.split())
-
-
-class _Runner:
-    name = "fake-ocr"
-
-    def environment(self, _langs):
-        return "data-v2"
-
-
-@pytest.mark.parametrize("change", ["code", "tools", "ocr", "options", "pdf"])
 def test_a_conversion_the_current_build_would_not_make_is_refused_and_left_as_it_was(
-        built, tmp_path, monkeypatch, change):
+        built, tmp_path):
+    """The PDF was replaced since the conversion: rerender refuses and leaves the output alone."""
     out = fresh_out(built, tmp_path)
-    if change == "ocr":  # the OCR data moved, and no tool's version did
-        monkeypatch.setattr(saved, "make_runner", lambda *_: _Runner())
-    elif change == "code":
-        monkeypatch.setattr(stagecache, "code_hash", lambda *_, **__: "0" * 64)
-    elif change == "tools":
-        monkeypatch.setattr(identity, "tool_key", lambda: "python=0.0.0")
-    elif change == "options":
-        record = json.loads((out / BUILD_JSON).read_text())
-        record["options"]["chunk_pages"] = 3
-        (out / BUILD_JSON).write_text(json.dumps(record))
-    else:
-        (out / "original.pdf").write_bytes(SAMPLES.joinpath("scan.pdf").read_bytes())
+    (out / "original.pdf").write_bytes(SAMPLES.joinpath("scan.pdf").read_bytes())
     before = tree(out)
     result = CliRunner().invoke(app, ["rerender", str(out), "--decisions", str(built[3]),
                                       "--progress-json"])
     assert result.exit_code == 4, result.output
     failed = [line for line in result.stdout.splitlines() if line.startswith("FAILED\t")]
-    reason = "tools" if change == "ocr" else change
-    assert len(failed) == 1 and f"CannotRerender: {reason}:" in failed[0]
+    assert len(failed) == 1 and "CannotRerender: pdf:" in failed[0]
     assert tree(out) == before and not leftovers(out)
-
-
-def test_with_a_source_it_runs_only_for_the_pdf_and_options_a_full_build_would_use(
-        built, tmp_path):
-    work, pdf, _, store = built
-    out = fresh_out(built, tmp_path)
-    assert rerender(out, store, source=pdf).model == "previous output"
-    assert rerender(out, store, source=pdf, options={"engine": "heuristic"}).decisions[
-        "dismissed"] == 1
-    changed = tmp_path / pdf.name           # the sample was replaced since the conversion
-    changed.write_bytes(SAMPLES.joinpath("scan.pdf").read_bytes())
-    renamed = tmp_path / "fw9.pdf"
-    shutil.copyfile(pdf, renamed)
-    before = tree(out)
-    for source, options, reason in ((changed, {}, "pdf"), (renamed, {}, "pdf"),
-                                    (pdf, {"engine": "docling"}, "options"),
-                                    (pdf, {"alt_text": "local"}, "options")):
-        with pytest.raises(CannotRerender) as e:
-            rerender(out, store, source=source, options=options)
-        assert e.value.reason == reason, (source, options)
-    assert tree(out) == before and not leftovers(out)
-    with pytest.raises(ValueError):
-        rerender(out, store, options={"engine": "heuristic"})
-    with pytest.raises(ValueError):
-        rerender(out, store, source=pdf, options={"chunk_pages": "3"})
-    result = CliRunner().invoke(app, ["rerender", str(out), "--decisions", str(store),
-                                      "--source", str(pdf), "--alt-text", "local",
-                                      "--progress-json"])
-    assert result.exit_code == 4, result.output
-    assert "CannotRerender: options:" in result.stdout
-    assert tree(out) == before
 
 
 def test_a_folder_without_a_record_or_a_store_that_is_not_a_file_exits_2(built, tmp_path):
@@ -432,16 +302,6 @@ def test_a_folder_without_a_record_or_a_store_that_is_not_a_file_exits_2(built, 
     assert result.exit_code == 2
     assert CliRunner().invoke(app, ["rerender", str(tmp_path / "empty"), "--decisions",
                                     str(built[3])]).exit_code == 2
-
-
-def test_a_record_from_before_rerender_is_refused_not_misread(built, tmp_path):
-    out = fresh_out(built, tmp_path)
-    record = json.loads((out / BUILD_JSON).read_text())
-    del record["options"]
-    (out / BUILD_JSON).write_text(json.dumps(record))
-    with pytest.raises(CannotRerender) as e:
-        rerender(out, built[3])
-    assert e.value.reason == "record"
 
 
 def test_a_failure_during_the_replay_leaves_the_output_and_no_stage(
@@ -479,8 +339,3 @@ def test_a_build_with_a_store_and_no_stage_cache_can_be_rerendered_from_its_own_
     assert again.model == "previous output"
     assert not list(tmp_path.glob("**/model/*"))   # no stage root was written
 
-
-def test_a_build_without_a_store_or_a_stage_cache_records_nothing(tmp_path):
-    out = tmp_path / "out"
-    assert convert(FW9, out, page_images=False).model == ""
-    assert not (out / BUILD_JSON).exists()

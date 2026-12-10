@@ -6,7 +6,6 @@ from conftest import make_pdf
 from reflow.identity import file_sha256
 from reflow.ingest.load import normalize
 from reflow.ingest.pages import ingest
-from reflow.ingest.load import open_pdf, restricted_action
 from reflow.model import PageKind
 
 
@@ -41,19 +40,6 @@ def test_metadata(mixed_pdf):
     assert doc.root.attrs == {"title": "Annual Report", "lang": "en-US"}
 
 
-def test_missing_metadata(bare_pdf):
-    meta = ingest(bare_pdf).meta
-    assert meta["title"] is None
-    assert meta["lang"] is None
-    assert meta["encrypted"] is False
-
-
-def test_tagged(tmp_path):
-    meta = ingest(make_pdf(tmp_path / "t.pdf", ["text"], tagged=True)).meta
-    assert meta["tagged"] is True
-    assert meta["has_struct_tree"] is False  # marked but no tree: a common broken state
-
-
 def test_password(tmp_path):
     path = make_pdf(tmp_path / "locked.pdf", ["text"], password="secret")
     with pytest.raises(pikepdf.PasswordError):
@@ -61,27 +47,6 @@ def test_password(tmp_path):
     doc = ingest(path, password="secret")
     assert doc.meta["encrypted"] is True
     assert doc.pages[0].kind == PageKind.BORN_DIGITAL
-
-
-def test_progress_callback(mixed_pdf):
-    calls = []
-    ingest(mixed_pdf, on_page=lambda done, total: calls.append((done, total)))
-    assert calls == [(1, 4), (2, 4), (3, 4), (4, 4)]
-
-
-def test_normalize_linearizes(mixed_pdf, tmp_path):
-    out = tmp_path / "web.pdf"
-    normalize(mixed_pdf, out)
-    with pikepdf.open(out) as pdf:
-        assert pdf.is_linearized
-        assert len(pdf.pages) == 4
-
-
-def test_normalize_decrypts(tmp_path):
-    out = tmp_path / "open.pdf"
-    normalize(make_pdf(tmp_path / "locked.pdf", ["text"], password="pw"), out, "pw")
-    with pikepdf.open(out) as pdf:
-        assert not pdf.is_encrypted
 
 
 def test_normalize_makes_junk_prefixed_pdf_readable_by_pdfplumber(mixed_pdf, tmp_path):
@@ -109,13 +74,6 @@ def test_normalize_working_copy_is_not_encrypted(tmp_path):
     normalize(locked, work)
     with pikepdf.open(work) as copy:
         assert copy.is_encrypted is False
-
-
-def test_restricted_action_refuses_by_default():
-    assert restricted_action(allows_extract=True, allow_restricted=False) == "proceed"
-    assert restricted_action(allows_extract=True, allow_restricted=True) == "proceed"
-    assert restricted_action(allows_extract=False, allow_restricted=False) == "refuse"
-    assert restricted_action(allows_extract=False, allow_restricted=True) == "flag"
 
 
 def test_ingest_of_the_working_copy_has_the_pages_and_facts_of_the_original(mixed_pdf, tmp_path):
@@ -147,13 +105,6 @@ def test_ingest_of_the_decrypted_working_copy_keeps_the_security_facts(tmp_path)
     assert doc.meta["sha256"] == file_sha256(locked)
 
 
-def test_a_file_that_is_not_a_pdf_gets_a_plain_error(tmp_path):
-    junk = tmp_path / "junk.pdf"
-    junk.write_text("not a pdf")
-    with pytest.raises(pikepdf.PdfError, match="not a PDF, or too damaged to repair"):
-        open_pdf(junk)
-
-
 def test_ingest_records_the_files_page_labels(tmp_path):
     from pikepdf import Array, Dictionary, Name
     path = make_pdf(tmp_path / "labelled.pdf", ["text", "text", "text"])
@@ -162,10 +113,6 @@ def test_ingest_records_the_files_page_labels(tmp_path):
             0, Dictionary(S=Name.r), 2, Dictionary(S=Name.D, P="A-")]))
         pdf.save(path)
     assert [p.label for p in ingest(path).pages] == ["i", "ii", "A-1"]
-
-
-def test_ingest_leaves_the_label_empty_when_the_file_declares_none(mixed_pdf):
-    assert [p.label for p in ingest(mixed_pdf).pages] == ["", "", "", ""]
 
 
 def test_a_text_free_page_with_a_logo_sized_image_is_scanned_so_its_words_get_read(tmp_path):

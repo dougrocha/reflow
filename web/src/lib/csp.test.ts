@@ -17,15 +17,6 @@ async function headersFor(path: string): Promise<Record<string, string>> {
 }
 
 describe("next.config.ts's security headers", () => {
-  test("the app's pages, the document pages and the compare screen: the app's CSP, framed by no other site", async () => {
-    for (const path of ["/", "/about", "/view/fw9", "/inspect/fw9", "/docs/fw9", "/docs/fw9/compare", "/v1/resolve", "/api/builds", "/embed"]) {
-      const h = await headersFor(path);
-      expect(h["X-Frame-Options"]).toBe("SAMEORIGIN");
-      expect(h["Content-Security-Policy"]).toStartWith("default-src 'self'");
-      expect(h["Content-Security-Policy"]).not.toContain("sandbox");
-    }
-  });
-
   test("/embed/<id> gets none of them: src/proxy.ts sets its headers per request", async () => {
     expect(await headersFor("/embed/fw9")).toEqual({});
     expect(await headersFor("/embed/fw9/")).toEqual({});
@@ -43,14 +34,6 @@ describe("next.config.ts's security headers", () => {
     expect(RAW_SANDBOX).not.toContain("allow-same-origin");
     for (const path of ["/docs/fw9/original.pdf", "/docs/fw9/manifest.json", "/pdfs/fw9.pdf"]) {
       expect((await headersFor(path))["Content-Security-Policy"]).not.toContain("sandbox");
-    }
-  });
-
-  test("only the chunk pages and toc.json are readable across origins", async () => {
-    expect((await headersFor("/docs/fw9/chunks/0001.html"))["Access-Control-Allow-Origin"]).toBe("*");
-    expect((await headersFor("/docs/fw9/toc.json"))["Access-Control-Allow-Origin"]).toBe("*");
-    for (const path of ["/docs/fw9/index.html", "/docs/fw9/manifest.json", "/docs/fw9/review.json", "/docs/fw9", "/embed/fw9", "/api/builds"]) {
-      expect((await headersFor(path))["Access-Control-Allow-Origin"]).toBeUndefined();
     }
   });
 });

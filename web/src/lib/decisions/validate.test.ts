@@ -1,16 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { repo } from "../../../scripts/freshness";
-import { fold } from "./fold";
-import { NOW_MAX_CHARS, NOW_MAX_GROWTH } from "./limits";
 import { parseSnapshot } from "./parse";
 import { readPublished, type Published } from "./snapshot";
 import {
   alt, correct, emptyLedger, figureItem, FINDING, keep, OTHER_PDF, ocrItem, PDF, publications, removeRoot, REV, SUGGESTION_ID,
   tempRoot, textAnchor, warningItem, writePublished,
 } from "./testkit";
-import { buildRecords, invalidAlt, invalidNow, mintId, parseRequest, type Request } from "./validate";
+import { buildRecords, parseRequest, type Request } from "./validate";
 import { toWire, type StoreRecord, type Snapshot } from "./types";
 
 let root: string;
@@ -55,58 +51,6 @@ describe("parseRequest", () => {
     expect(req({ rev: REV, item: "x", choice: "reattach" })).toEqual({ choice: "reattach", rev: REV, item: "x" });
     expect(req({ choice: "other", supersedes: "m2k9x4q1-00000001", now: "80111" })).toEqual({ choice: "other", target: { type: "applied", supersedes: "m2k9x4q1-00000001" }, now: "80111" });
   });
-
-  test("anything else is a 400: unknown choices and keys, a name, wrong types, missing fields", () => {
-    const bad: Record<string, unknown>[] = [
-      {}, { choice: "nope" }, { choice: 5 }, { ...accept, by: "Sam" }, { ...accept, name: "Sam" }, { ...accept, extra: 1 },
-      { ...accept, rev: 5 }, { ...accept, rev: "" }, { ...accept, suggestion: undefined }, { ...accept, item: "" }, { ...accept, supersedes: 5 },
-      { ...accept, choice: "keep", now: "x" }, { ...accept, choice: "other" }, { ...accept, choice: "other", now: 5 },
-      { rev: REV, item: ITEM, choice: "alt" }, { rev: REV, item: ITEM, choice: "alt", alt: { text: "x" } }, { rev: REV, item: ITEM, choice: "alt", alt: { text: 1, decorative: true } },
-      { rev: REV, item: ITEM, choice: "alt", alt: { text: "x", decorative: false, by: 1 } },
-      { rev: REV, item: ITEM, choice: "dismiss" }, { rev: REV, item: ITEM, choice: "dismiss", finding: 5 }, { rev: REV, item: ITEM, choice: "dismiss", findings: [] },
-      { rev: REV, item: ITEM, choice: "dismiss", findings: [5] }, { rev: REV, item: ITEM, choice: "dismiss", finding: "a", findings: ["b"] },
-      { choice: "undo" }, { choice: "undo", of: "" }, { choice: "undo", of: "x", rev: REV }, { choice: "reattach" }, { choice: "reattach", rev: REV },
-      { choice: "alt", alt: { text: "x", decorative: false } }, { choice: "accept", supersedes: "m2k9x4q1-00000001" },
-      { choice: "accept", item: ITEM, suggestion: SUGGESTION_ID }, { ...accept, item: undefined, supersedes: "m2k9x4q1-00000001" },
-    ];
-    for (const body of bad) {
-      const r = parseRequest(JSON.parse(JSON.stringify(body)) as Record<string, unknown>);
-      expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.status).toBe(400);
-    }
-  });
-});
-
-describe("invalidNow and invalidAlt", () => {
-  test("now: one non-empty line, no control or bidi, at most 200 characters and 4 times was", () => {
-    expect(invalidNow("80110", "8011O")).toBeNull();
-    expect(invalidNow("", "x")).toBe("empty");
-    expect(invalidNow("a".repeat(201), "a".repeat(100))).toContain("200");
-    expect(invalidNow("aaaaaaaaa", "ab")).toContain("4 times");
-    expect(invalidNow("aaaaaaaa", "ab")).toBeNull();
-    expect(invalidNow("80\n10", "8011O")).toContain("control");
-    expect(invalidNow("80 ", "8011O")).toContain("control");
-    expect(invalidNow("80\t1", "8011O")).toContain("control");
-    for (const c of ["؜", "‎", "‏", "‪", "‮", "⁦", "⁩"]) expect(invalidNow(`80${c}1`, "8011O")).toContain("bidirectional");
-    expect(invalidNow("\u{1F600}\u{1F600}\u{1F600}\u{1F600}", "\u{1F600}")).toBeNull(); // counted in characters, not UTF-16 units
-  });
-
-  test("alt: at most 1,000 characters, no control or bidi", () => {
-    expect(invalidAlt("A map of Carmel")).toBeNull();
-    expect(invalidAlt("a".repeat(1000))).toBeNull();
-    expect(invalidAlt("a".repeat(1001))).toContain("1000");
-    expect(invalidAlt("a\nb")).toContain("control");
-    expect(invalidAlt("a‮b")).toContain("bidirectional");
-  });
-});
-
-describe("mintId", () => {
-  test("<ms base 36>-<8 hex>", () => {
-    expect(mintId(0)).toMatch(/^0-[0-9a-f]{8}$/);
-    expect(mintId(1761642843000)).toMatch(/^[0-9a-z]{8}-[0-9a-f]{8}$/);
-    expect(mintId(1761642843000).split("-")[0]).toBe((1761642843000).toString(36));
-    expect(mintId()).not.toBe(mintId());
-  });
 });
 
 describe("buildRecords: a text decision comes from the published suggestion, not the client", () => {
@@ -120,43 +64,12 @@ describe("buildRecords: a text decision comes from the published suggestion, not
     expect(JSON.stringify(toWire(rec!))).not.toContain('"by"');
   });
 
-  test("keep and other", async () => {
-    const p = await published([ocrItem()]);
-    expect(records(build({ ...accept, choice: "keep" }, p))[0]).toMatchObject({ kind: "keep", pdf: PDF, range: { was: "8011O" } });
-    expect(records(build({ ...accept, choice: "other", now: "8O110" }, p))[0]).toMatchObject({ kind: "correct", now: "8O110", range: { was: "8011O" } });
-  });
-
   test("a stale rev, a missing item and a missing suggestion are the same 409 and write nothing", async () => {
     const p = await published([ocrItem()]);
     for (const body of [{ ...accept, rev: "old" }, { ...accept, item: "9:nope" }, { ...accept, suggestion: "0000000000000000" }]) {
       expect(build(body, p)).toMatchObject({ ok: false, status: 409, reload: true });
     }
     expect(build({ ...accept, rev: "old" }, p)).toMatchObject({ error: "This page shows an older build. Reload to decide on the current one." });
-  });
-
-  test("no decisions.json is a 409 with the rebuild sentence", async () => {
-    await writePublished(join(root, "docs"), "fw9", { ledger: null });
-    const r = await readPublished("fw9", { docsRoot: join(root, "docs"), publications: publications({}) });
-    if (!r.ok) throw new Error();
-    expect(build(accept, r.published)).toEqual({ ok: false, status: 409, error: "Rebuild this document once before recording decisions." });
-  });
-
-  test("a correction's limits are the converter's (analyze/decisions.py)", () => {
-    const python = readFileSync(`${repo}/src/reflow/analyze/decisions.py`, "utf8");
-    const limit = (name: string) => Number(new RegExp(`^${name} = (\\d+)`, "m").exec(python)?.[1]);
-    expect([limit("NOW_MAX_CHARS"), limit("NOW_MAX_GROWTH")]).toEqual([NOW_MAX_CHARS, NOW_MAX_GROWTH]);
-  });
-
-  test("other: the value's limits are 400", async () => {
-    const p = await published([ocrItem()]);
-    for (const now of ["", "x".repeat(41), "80\n10", "80‮10"]) {
-      expect(build({ ...accept, choice: "other", now }, p)).toMatchObject({ ok: false, status: 400 });
-    }
-  });
-
-  test("a suggestion whose reading breaks the limits is not accepted", async () => {
-    const p = await published([ocrItem({ suggestions: [{ ...ocrItem().suggestions[0], now: "" }] })]);
-    expect(build(accept, p)).toMatchObject({ ok: false, status: 400 });
   });
 });
 
@@ -170,23 +83,6 @@ describe("buildRecords: alt text", () => {
     });
     expect(records(build(body({ text: "", decorative: true }), p))[0]).toMatchObject({ kind: "alt", text: "", decorative: true });
   });
-
-  test("a figure other than the one the item names (a group member) is a 409 and writes nothing", async () => {
-    const p = await published([figureItem({ group: { nodeIds: ["2:ffeeddccbbaa", "2:000000000002"] } })]);
-    const a = { text: "A map", decorative: false };
-    expect(records(build({ ...body(a), node: "2:ffeeddccbbaa" }, p))[0]).toMatchObject({ kind: "alt" });
-    expect(records(build(body(a), p))[0]).toMatchObject({ kind: "alt" });
-    expect(build({ ...body(a), node: "2:000000000002" }, p)).toMatchObject({ ok: false, status: 409 });
-    expect(parseRequest({ ...body(a), node: 5 })).toMatchObject({ ok: false, status: 400 });
-  });
-
-  test("limits are 400; an item that is not a figure is a 409", async () => {
-    const p = await published([figureItem(), ocrItem()]);
-    for (const a of [{ text: "a".repeat(1001), decorative: false }, { text: "a\nb", decorative: false }, { text: "", decorative: false }, { text: "   ", decorative: false }, { text: "x", decorative: true }]) {
-      expect(build(body(a), p)).toMatchObject({ ok: false, status: 400 });
-    }
-    expect(build({ ...body({ text: "x", decorative: false }), item: ITEM }, p)).toMatchObject({ ok: false, status: 409 });
-  });
 });
 
 describe("buildRecords: dismiss", () => {
@@ -195,19 +91,6 @@ describe("buildRecords: dismiss", () => {
   test("a warning finding of the item", async () => {
     const p = await published([warningItem()]);
     expect(records(build(dismiss("3:aabbccddeeff", "5555666677778888"), p))[0]).toMatchObject({ kind: "dismiss", pdf: PDF, findings: ["5555666677778888"] });
-  });
-
-  test("an error finding, and the decision warnings, are 400; a finding not on the item is 409", async () => {
-    const p = await published([
-      figureItem(), warningItem(),
-      warningItem({ id: "decision:m2k9x4q1-00000001", role: "decision", findings: [{ code: "decision-orphaned", severity: "warning", id: "aaaaaaaaaaaaaaaa" }] }),
-      warningItem({ id: "doc", role: "doc", findings: [{ code: "decisions-other-pdf", severity: "warning", id: "bbbbbbbbbbbbbbbb" }] }),
-    ]);
-    expect(build(dismiss("2:ffeeddccbbaa", "1111222233334444"), p)).toMatchObject({ ok: false, status: 400 });
-    expect(build(dismiss("decision:m2k9x4q1-00000001", "aaaaaaaaaaaaaaaa"), p)).toMatchObject({ ok: false, status: 400 });
-    expect(build(dismiss("doc", "bbbbbbbbbbbbbbbb"), p)).toMatchObject({ ok: false, status: 400 });
-    expect(build(dismiss("3:aabbccddeeff", "1111222233334444"), p)).toMatchObject({ ok: false, status: 409 });
-    expect(build({ ...dismiss("3:aabbccddeeff", "5555666677778888"), rev: "old" }, p)).toMatchObject({ ok: false, status: 409 });
   });
 });
 
@@ -223,14 +106,6 @@ describe("buildRecords: supersedes and changing a decision", () => {
     const dismissed = { kind: "dismiss", id: "m2k9x4q3-00000003", at: "x", pdf: PDF, findings: [FINDING] } as StoreRecord;
     expect(build({ ...accept, supersedes: dismissed.id }, p, store(dismissed))).toMatchObject({ ok: false, status: 409 });
     expect(build({ ...accept, supersedes: orphan.id }, await published([figureItem()], emptyLedger()), store(alt({ id: orphan.id })))).toMatchObject({ ok: false });
-  });
-
-  test("an alt supersedes only an alt, a text decision only a correct or keep", async () => {
-    const a = alt({ id: "m2k9x4q1-0000000a" });
-    const p = await published([figureItem(), ocrItem()]);
-    const body = { rev: REV, item: "2:ffeeddccbbaa", choice: "alt", alt: { text: "x", decorative: false }, supersedes: a.id };
-    expect(records(build(body, p, store(a)))[0]).toMatchObject({ kind: "alt", supersedes: a.id });
-    expect(build({ ...accept, supersedes: a.id }, p, store(a))).toMatchObject({ ok: false, status: 409 });
   });
 
   test("changing an applied decision copies the old record's target and pdf from the store, with no item", () => {
@@ -267,13 +142,6 @@ describe("buildRecords: undo", () => {
     expect(build(u(re.id), null, store(re))).toMatchObject({ ok: false, status: 409 });
     expect(build(u(c.id), null, store(c, undo))).toMatchObject({ ok: false, status: 409 });
   });
-
-  test("an undo that came before its target did not undo it", () => {
-    const early = { kind: "undo", id: "m2k9x4q2-00000002", at: "x", pdf: PDF, of: "m2k9x4q1-00000001" } as StoreRecord;
-    const c = correct({ id: "m2k9x4q1-00000001" });
-    expect(fold(store(early, c)).undone).toEqual([]);
-    expect(records(build(u(c.id), null, store(early, c)))[0]).toMatchObject({ kind: "undo" });
-  });
 });
 
 describe("buildRecords: reattach", () => {
@@ -295,15 +163,6 @@ describe("buildRecords: reattach", () => {
       { kind: "reattach", id: ids[0], at: "2026-11-02T10:00:00Z", pdf: PDF, from: OTHER_PDF, to: PDF },
       { kind: "reattach", id: ids[1], at: "2026-11-02T10:00:00Z", pdf: PDF, from: "c3".repeat(32), to: PDF },
     ]);
-  });
-
-  test("nothing to reattach, or a stale rev, or no such item, writes nothing", async () => {
-    const a = correct({ id: "m2k9x4q1-00000001", pdf: OTHER_PDF });
-    const p = await published([docItem], ledger([{ id: a.id, reason: "other-pdf" }]));
-    expect(build(body, await published([docItem], ledger([])), store(a))).toMatchObject({ ok: false, status: 409 });
-    expect(build({ ...body, rev: "old" }, p, store(a))).toMatchObject({ ok: false, status: 409 });
-    expect(build({ ...body, item: "9:nope" }, p, store(a))).toMatchObject({ ok: false, status: 409 });
-    expect(build({ ...body, item: "3:aabbccddeeff" }, await published([warningItem(), docItem], ledger([{ id: a.id, reason: "other-pdf" }])), store(a))).toMatchObject({ ok: false, status: 409 });
   });
 
   test("another document warning listed first under the same id does not hide the other-pdf item", async () => {

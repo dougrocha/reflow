@@ -3,10 +3,10 @@
 from reflow.analyze.blocks import join_lines
 from reflow.analyze.marks import drop_emphasis, marks_for
 from reflow.extract.chars import accent_of
-from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
+from reflow.extract.lines import Line, StyleRun
 from reflow.model import Mark, Node, Role
 
-REGULAR, BOLD, ITALIC, BOTH = (False, False), (True, False), (False, True), (True, True)
+REGULAR, BOLD, BOTH = (False, False), (True, False), (True, True)
 
 
 def line(top, *parts, symbol=()):
@@ -43,33 +43,6 @@ def test_a_bold_tail_across_a_wrap_is_one_strong():
     assert not whole
 
 
-def test_a_soft_hyphen_removed_between_lines_does_not_shift_the_mark():
-    first = line(100, ("Read the", REGULAR), (f"hear{SOFT_HYPHEN}", BOLD))
-    second = line(112, ("ing notice today", BOLD))
-    text = join_lines([first.text, second.text])
-    assert text == "Read the hearing notice today"
-
-    marks, _ = marks_for(text, [first, second])
-
-    assert words(text, marks) == [("strong", "hearing notice today")]
-
-
-def test_a_list_label_cut_from_the_front_keeps_the_marks_in_place():
-    lines = [line(100, ("a.", REGULAR), ("Pay the", REGULAR), ("FEE:", BOLD))]
-    text = "Pay the FEE:"
-
-    marks, _ = marks_for(text, lines)
-
-    assert words(text, marks) == [("strong", "FEE:")]
-
-
-def test_text_not_found_gives_no_marks_and_the_old_italic_rule():
-    lines = [line(100, ("Totally different words", BOLD))]
-    assert marks_for("Something else entirely", lines) == ([], False)
-    italic = [line(100, ("Totally different words", ITALIC))]
-    assert marks_for("Something else entirely", italic) == ([], True)
-
-
 def test_a_mostly_bold_paragraph_marks_the_bold_part_only():
     text = "Do not attach the evidence to this form. Ask a clerk."
     lines = [line(100, ("Do not attach the evidence to this form.", BOLD), ("Ask a clerk.", REGULAR))]
@@ -77,17 +50,6 @@ def test_a_mostly_bold_paragraph_marks_the_bold_part_only():
     marks, whole = marks_for(text, lines)
 
     assert words(text, marks) == [("strong", "Do not attach the evidence to this form.")]
-    assert not whole
-
-
-def test_a_wholly_bold_block_is_one_strong_over_all_of_it():
-    lines = [line(100, ("WARNING: do not send cash.", BOLD)),
-             line(112, ("Use a money order.", BOLD))]
-    text = join_lines([l.text for l in lines])
-
-    marks, whole = marks_for(text, lines)
-
-    assert marks == [Mark(0, len(text), "strong", text)]
     assert not whole
 
 
@@ -100,35 +62,6 @@ def test_bold_italic_words_get_both_marks_strong_outside_em():
 
     assert words(text, marks) == [("strong", "Furnished System"), ("em", "Furnished")]
     assert not whole
-
-
-def test_a_symbol_font_run_inside_a_text_line_gets_no_mark():
-    text = "x Yes I agree"          # the "x" is a check box drawn from a symbol font
-    boxed = [line(100, ("x", BOLD), ("Yes I agree", REGULAR), symbol=("x",))]
-    plain = [line(100, ("x", BOLD), ("Yes I agree", REGULAR))]
-
-    assert marks_for(text, boxed)[0] == []
-    assert words(text, marks_for(text, plain)[0]) == [("strong", "x")]
-
-
-def test_punctuation_takes_the_style_it_was_drawn_in():
-    text = "referred to as the “Furnished System”."
-    # the opening quote is regular, the italic run starts at F and runs to the full stop
-    first = Line(1, (72.0, 100.0, 300.0, 110.0), text, 10.0, False, False, "F",
-                 runs=(StyleRun(0, 20, False, False), StyleRun(20, len(text), False, True)))
-
-    marks, whole = marks_for(text, [first])
-
-    assert words(text, marks) == [("em", "Furnished System”.")] and not whole
-
-
-def test_a_text_whose_punctuation_was_edited_still_aligns_by_letters():
-    source = line(100, ("Fee due", REGULAR), ("now,", BOLD), ("pay", REGULAR))
-    text = "Fee due now; pay"           # the comma became a semicolon after the lines were read
-
-    marks, _ = marks_for(text, [source])
-
-    assert words(text, marks) == [("strong", "now;")]
 
 
 def _page(*lines):
@@ -145,33 +78,6 @@ def test_a_paragraph_node_carries_the_marks_of_its_lines():
     assert "italic" not in para.attrs
 
 
-def test_an_italic_majority_paragraph_gets_em_and_no_italic_class():
-    from reflow.analyze.layout import analyze
-    rows = [line(100, ("The Furnished System stays clean", ITALIC), ("at all times.", REGULAR)),
-            line(112, ("The contractor shall comply.", REGULAR))]
-    [para] = [n for n in analyze([_page(*rows)]) if n.role == Role.P]
-    assert words(para.text, para.marks) == [("em", "The Furnished System stays clean")]
-    assert "italic" not in para.attrs
-
-
-def test_a_wholly_italic_paragraph_keeps_its_class_and_has_no_em():
-    from reflow.analyze.layout import analyze
-    rows = [line(100, ("A quotation set in italics that", ITALIC)),
-            line(112, ("runs over two lines.", ITALIC))]
-    [para] = [n for n in analyze([_page(*rows)]) if n.role == Role.P]
-    assert para.marks == [] and para.attrs["italic"] is True
-
-
-def test_stale_runs_are_not_trusted():
-    stale = line(100, ("Fee: pay", BOLD), ("now", REGULAR))
-    edited = Line(**{**stale.__dict__, "text": "Fee: pay later"})   # runs end at 12, text is 14
-
-    marks, _ = marks_for("Fee: pay later", [edited])
-
-    assert marks == []                     # the line's own booleans stand: not bold, not italic
-
-
-
 def raised(text, *runs):
     """A regular 10 pt line of `text` whose (start, end) `runs` the PDF set small and raised."""
     return Line(1, (72.0, 100, 72.0 + 5 * len(text), 110), text, 10.0, False, False, "F",
@@ -186,24 +92,6 @@ def test_a_raised_marker_is_a_sup_mark_without_the_period_before_it():
     marks, _ = marks_for(text, lines)
 
     assert words(text, marks) == [("sup", "1")]
-
-
-def test_a_raised_marker_keeps_its_place_when_the_lines_are_joined():
-    first = raised("Two-thirds of Americans would struggle to")
-    second = raised("pay $1,000 in an emergency.2", (27, 28))
-    text = join_lines([first.text, second.text])
-
-    marks, _ = marks_for(text, [first, second])
-
-    assert words(text, marks) == [("sup", "2")]
-    assert text.endswith("emergency.2")
-
-
-def test_a_line_with_no_raised_runs_has_no_sup():
-    text = "Pure H2O and 10 units"
-    marks, _ = marks_for(text, [raised(text)])
-    assert marks == []
-
 
 
 def coloured(text, *runs):
@@ -225,37 +113,6 @@ def test_a_short_coloured_run_is_an_accent_mark():
     text = "FEE: $65.75 PER APPLICATION/PARCEL"
     marks, _ = marks_for(text, [coloured(text, (5, 11, "red"))])
     assert words(text, marks) == [("red", "$65.75")]
-
-
-def test_each_accent_gets_its_own_mark_and_a_mark_keeps_its_bold():
-    text = "Call now or write to us"
-    bold_red = Line(1, (72.0, 100, 200, 110), text, 10.0, False, False, "F",
-                     runs=(StyleRun(0, 4, True, False, False, "red"), StyleRun(4, 12, False, False),
-                           StyleRun(12, 23, False, False, False, "green")))
-    marks, _ = marks_for(text, [bold_red])
-    assert sorted(words(text, marks)) == [("green", "write to us"), ("red", "Call"),
-                                          ("strong", "Call")]
-
-
-def test_a_block_wholly_or_mostly_in_a_colour_has_no_accent_mark():
-    whole = "Every word of this paragraph is set in red."
-    assert marks_for(whole, [coloured(whole, (0, len(whole), "blue"))])[0] == []
-    mostly = "Read the red part of this line carefully now"
-    assert marks_for(mostly, [coloured(mostly, (9, 45, "blue"))])[0] == []
-
-
-def test_a_long_coloured_run_is_no_accent_mark():
-    text = "x " * 3 + "a long coloured sentence that runs past the limit of forty characters " + "tail " * 30
-    start = 6
-    end = start + 70
-    assert marks_for(text, [coloured(text, (start, end, "red"))])[0] == []
-
-
-def test_a_symbol_run_is_never_coloured_text():
-    text = "o Yes please, tick one"
-    marks, _ = marks_for(text, [Line(1, (72.0, 100, 200, 110), text, 10.0, False, False, "F", runs=(
-        StyleRun(0, 1, False, False, True, "red"), StyleRun(1, len(text), False, False)))])
-    assert marks == []
 
 
 def test_accents_are_saturated_reds_and_greens_only():

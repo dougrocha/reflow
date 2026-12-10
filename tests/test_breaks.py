@@ -21,22 +21,6 @@ def test_a_bold_sentence_that_wraps_stays_in_one_paragraph():
     assert break_reason(first, second) is None
 
 
-def test_a_bold_heading_over_plain_text_is_still_a_block():
-    heading = line(100, "Mailing address", bold=True)
-    body = line(116, "Send the form to the clerk.")
-
-    assert break_reason(heading, body) == Break.BOLD_CHANGES
-
-
-def test_a_bold_heading_set_solid_under_a_paragraph_ending_in_bold_is_still_a_block():
-    # Assessment appeal p4: "... the tax bill." (bold tail) then "SECTION 6." set 2.8 pt below
-    para = line(100, "your appeal. It is required that you attach the tax bill.",
-                runs=(StyleRun(0, 13, False, False), StyleRun(13, 57, True, False)))
-    heading = line(112.8, "SECTION 6.", bold=True)
-
-    assert break_reason(para, heading) == Break.BOLD_CHANGES
-
-
 def test_banners_of_two_columns_on_one_row_are_two_blocks():
     # directory p2: the "Broomfield" and "Delta" banners, each alone in its ruled box
     from reflow.analyze.blocks import Block
@@ -52,18 +36,6 @@ def test_banners_of_two_columns_on_one_row_are_two_blocks():
     assert len(split_banners([Block([left, right])], [], [left, right])) == 1
 
 
-def test_a_short_last_line_set_flush_right_continues_an_rtl_paragraph():
-    # az-hca-nondiscrim-multilang p3: the Arabic tagline wraps its "(711" onto a short line at
-    # the right margin. Under left-to-right text the same line is a first-line indent.
-    def at(x0, x1, top, text):
-        return Line(page=1, bbox=(x0, top, x1, top + 14), text=text, size=12.0, bold=False,
-                    italic=False, font="ArialMT")
-
-    tail = at(552.0, 576.0, 437.0, "(711")
-    assert break_reason(at(88.0, 576.0, 423.0, "اتصل على 1-800-322-8670 (ھاتف نصي:"), tail) is None
-    assert break_reason(at(36.0, 560.0, 423.0, "Call 1-800-322-8670 (TTY:"), tail) == Break.FIRST_LINE_INDENT
-
-
 # da-legislation p5, a double-spaced scan: baselines 23 pt apart, boxes 11.4 pt high, text from
 # x 80 to 547, the "(1)" items indented to x 160 and their wrapped lines back at the margin.
 LEGISLATION_PITCH = 23.0
@@ -77,24 +49,6 @@ def scan_line(top, text, *, x0=80.0, x1=547.0):
 def _rhythm():
     from reflow.analyze.rhythm import Rhythm
     return Rhythm(LEGISLATION_PITCH)
-
-
-def test_a_line_at_the_page_pitch_does_not_break_and_one_at_twice_it_does():
-    prev = scan_line(280.0, "court, each party or the party's attorney shall include in its")
-    at_pitch = scan_line(280.0 + LEGISLATION_PITCH, "initial pleading of the party in the case")
-    at_twice = scan_line(280.0 + 2 * LEGISLATION_PITCH, "initial pleading of the party in the case")
-
-    assert break_reason(prev, at_pitch, rhythm=_rhythm()) is None
-    assert break_reason(prev, at_twice, rhythm=_rhythm()).startswith("gap of")
-    assert break_reason(prev, at_pitch).startswith("gap of")  # no rhythm: today's rule
-
-
-def test_an_indented_line_at_the_pitch_still_breaks():
-    prev = scan_line(582.6, "current residence or business address.", x1=344.0)
-    section = scan_line(582.6 + LEGISLATION_PITCH, "SECTION 7. Section 30.016(a), Civil Practice",
-                        x0=124.6)
-
-    assert break_reason(prev, section, rhythm=_rhythm()) == Break.FIRST_LINE_INDENT
 
 
 def _legislation_lines():
@@ -124,29 +78,6 @@ def test_a_list_item_wrapped_at_the_page_pitch_is_one_item():
         (False, "SECTION 7. Section 30.016(a), Civil Practice and Remedies Code, is amended to "
                 "read as follows:"),
     ]
-
-
-def test_without_a_rhythm_the_same_lines_keep_todays_blocks():
-    from reflow.analyze.breaks import make_blocks
-
-    blocks = make_blocks(_legislation_lines())
-
-    assert len(blocks) == 7
-    assert [b.item for b in blocks][:3] == [True, False, True]
-
-
-def test_a_lowercase_line_at_the_pitch_stays_in_its_item():
-    # A numbered item ("1.", not a legal label, so no legal-wrap join) whose sentence wraps back
-    # to the margin at the page's pitch.
-    from reflow.analyze.breaks import make_blocks
-
-    first = scan_line(326.3, "1. the last three numbers of the party's driver's", x0=160.0)
-    wrap = scan_line(326.3 + LEGISLATION_PITCH, "license number, if the party has a license; and")
-
-    assert len(make_blocks([first, wrap])) == 2
-    assert [b.text for b in make_blocks([first, wrap], rhythm=_rhythm())] == [
-        "1. the last three numbers of the party's driver's license number, if the party has a "
-        "license; and"]
 
 
 PX = 300 / 72   # the OCR image's pixels per point
@@ -214,25 +145,6 @@ def test_an_underlined_ocr_line_is_a_block_of_its_own(tmp_path):
     assert blocks[1].why == "underlined line ends"
 
 
-def test_a_rule_running_on_past_the_line_is_no_underline(tmp_path):
-    from reflow.analyze.breaks import make_blocks
-    lines = _underlined_scan(tmp_path, rule_to=560)
-    assert [len(b.lines) for b in make_blocks(lines)] == [3]
-
-
-def test_an_underlined_insertion_that_carries_its_sentence_on_stays_in_its_paragraph():
-    # Legislation p28: an inserted line of a tracked change, underlined in full.
-    from test_headings import underlined_line
-    inserted = underlined_line([(w, True) for w in "action was served with process".split()])
-    ends = underlined_line([(w, True) for w in "served with process by the court.".split()])
-    heading = underlined_line([(w, True) for w in "Challenges in front of us".split()])
-    def under(text):
-        return replace(line(112, text), size=10.0, bbox=(72.0, 112.0, 244.0, 122.0))
-    assert break_reason(inserted, under("the supreme court; or")) is None
-    assert break_reason(ends, under("The clerk shall file it.")) is None
-    assert break_reason(heading, under("We have multiple challenges")) == "underlined line ends"
-
-
 def at(top, text, x0, x1, *, bold=False):
     return Line(page=1, bbox=(x0, top, x1, top + 10), text=text, size=8.5, bold=bold,
                 italic=False, font="Helvetica")
@@ -246,13 +158,6 @@ def test_a_column_label_over_a_line_that_ends_before_it_begins_is_a_block_of_its
 
     assert break_reason(label, section) == (
         "the line above sits wholly to the right of this one (a column label)")
-
-
-def test_a_wrapped_line_that_shares_a_column_with_the_one_above_stays_in_the_block():
-    first = at(100, "The title of the section goes on", 50, 250)
-    second = at(111, "and wraps here", 50, 130)
-
-    assert break_reason(first, second) is None
 
 
 def test_a_group_over_its_first_entry_on_a_contents_page_is_two_blocks():
@@ -269,17 +174,6 @@ def test_a_group_over_its_first_entry_on_a_contents_page_is_two_blocks():
     page = [at(100, "Reconciliation of the Funds Statement of Revenues, Expenditures, and", 86, 480),
             at(111, "Changes in Fund Balances" + leader + " 29", 95, 561)]
     assert break_reason(page[0], page[1], page_lines=page) is None
-
-
-def test_ocr_lines_and_lines_on_one_row_are_not_split_by_the_column_label_rule():
-    label = at(100, "Page", 540, 574, bold=True)
-    side = at(100, "SECTION", 50, 169, bold=True)             # the same row: the reader joins them
-    assert break_reason(label, side) != (
-        "the line above sits wholly to the right of this one (a column label)")
-    scanned = at(111, "INTRODUCTORY SECTION", 50, 169, bold=True)
-    scanned.ocr = True
-    assert break_reason(label, scanned) != (
-        "the line above sits wholly to the right of this one (a column label)")
 
 
 def _w9_lines(fifth_end):

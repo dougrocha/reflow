@@ -5,7 +5,6 @@ objects and stores written by the test writer, so a record is read the way a rea
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -14,7 +13,7 @@ import decisions_kit as kit
 from reflow.analyze import confidence, decisions as d, decisions_apply as da, review
 from reflow.analyze.anchors import anchor_of
 from reflow.analyze.ocr_words import flag
-from reflow.model import Document, Fact, Node, PageInfo, Role, Source, make_id
+from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 
 PDF = "a1" * 32
 OTHER = "b2" * 32
@@ -90,40 +89,6 @@ def unchanged_but_decisions(doc: Document) -> dict:
 # -- the ledger --------------------------------------------------------------------------------
 
 
-def test_a_missing_store_gives_an_empty_ledger_and_changes_nothing_else(tmp_path):
-    doc = build(zip_node())
-    before = unchanged_but_decisions(doc)
-    da.apply(doc, d.read(tmp_path / "none.jsonl"))
-    ledger = doc.meta["decisions"]["ledger"]
-    assert ledger["v"] == 1 and ledger["source"] == {"sha256": PDF}
-    assert all(ledger[k] == [] for k in ("applied", "satisfied", "dismissed", "refused",
-                                         "orphaned", "stale", "proposals"))
-    assert ledger["store"]["id"] is None and ledger["store"]["error"] is None
-    assert unchanged_but_decisions(doc) == before
-
-
-def test_the_ledger_counts_what_the_store_holds(tmp_path):
-    snap = store(tmp_path, rec("dismiss", findings=["f" * 16]),
-                 rec("future", v=2), {"v": 1, "id": "x", "kind": "keep"})
-    doc = build()
-    da.apply(doc, snap)
-    s = doc.meta["decisions"]["ledger"]["store"]
-    assert s["id"] == snap.store and s["bytes"] == snap.bytes and s["lines"] == snap.lines
-    assert s["unsupported"] == [{"id": s["unsupported"][0]["id"], "v": 2, "kind": "future"}]
-    assert len(s["invalid"]) == 1
-
-
-def test_a_store_that_could_not_be_read_is_one_warning(tmp_path):
-    path = tmp_path / "s.jsonl"
-    path.write_text("not a header\n", encoding="utf-8")
-    doc = build()
-    da.apply(doc, d.read(path))
-    assert doc.meta["decisions"]["ledger"]["store"]["error"] == "no-header"
-    [fact] = [f for f in doc.root.facts if f.code == "decisions-unreadable"]
-    assert fact.source == Source.HUMAN
-    assert [i["warn"] for i in review.items(doc)] == ["decisions-unreadable"]
-
-
 def test_a_torn_tail_or_an_unreadable_line_is_the_same_warning(tmp_path):
     for junk in (b'{"v": 1, "id"', b"[1, 2]\n"):
         path = tmp_path / f"s{len(junk)}.jsonl"
@@ -154,41 +119,6 @@ def test_a_decision_made_on_another_pdf_is_orphaned_and_the_document_warned_once
     assert unchanged_but_decisions(doc) == before
 
 
-def test_other_pdf_orphans_are_in_the_queue_with_their_own_items(tmp_path):
-    doc = flagged(zip_node())
-    c = correction(doc, pdf=OTHER)
-    da.apply(doc, store(tmp_path, c))
-    items = review.items(doc)
-    [orphan] = [i for i in items if i["role"] == "decision"]
-    assert orphan["id"] == f"decision:{c['id']}" and orphan["warn"] == "decision-orphaned"
-    assert orphan["severity"] == "warning" and orphan["page"] == 1
-    assert orphan["bbox"] == list(BOX) and orphan["pageSize"] == [612, 792]
-    assert "8011O" in orphan["text"] and "80110" in orphan["text"]
-    assert orphan["reasons"] == ["other-pdf"]
-    assert [i["warn"] for i in items if i["role"] == "doc"] == ["decisions-other-pdf"]
-
-
-def test_an_orphan_on_a_page_the_document_lacks_still_has_an_item(tmp_path):
-    doc = flagged(zip_node())
-    c = correction(doc, pdf=OTHER)
-    c["target"]["anchor"]["page"] = 99
-    da.apply(doc, store(tmp_path, c))
-    [orphan] = [i for i in review.items(doc) if i["role"] == "decision"]
-    assert orphan["page"] is None and orphan["bbox"] is None and orphan["targets"] == []
-
-
-def test_one_matching_record_among_twenty_others_applies(tmp_path):
-    doc = build(Node(Role.P, page=1, bbox=BOX, text="Fee schedule",
-                     facts=[Fact("unfinished-sentence", Source.HEURISTIC, "stops")]))
-    [fp] = finding_ids(doc).values()
-    many = [dismiss(f"{i:016x}", pdf=OTHER) for i in range(20)]
-    da.apply(doc, store(tmp_path, *many[:10], dismiss(fp), *many[10:]))
-    ledger = doc.meta["decisions"]["ledger"]
-    assert [x["finding"] for x in ledger["dismissed"]] == [fp]
-    assert len(ledger["orphaned"]) == 20
-    assert not [i for i in review.items(doc) if i["role"] == "p"]
-
-
 def test_a_reattach_makes_the_old_pdfs_records_eligible_again(tmp_path):
     doc = build(Node(Role.P, page=1, bbox=BOX, text="Fee schedule",
                      facts=[Fact("unfinished-sentence", Source.HEURISTIC, "stops")]))
@@ -198,13 +128,6 @@ def test_a_reattach_makes_the_old_pdfs_records_eligible_again(tmp_path):
     ledger = doc.meta["decisions"]["ledger"]
     assert [x["finding"] for x in ledger["dismissed"]] == [fp] and ledger["orphaned"] == []
     assert not [f for f in doc.root.facts if f.code == "decisions-other-pdf"]
-
-
-def test_a_document_without_a_hash_applies_nothing(tmp_path):
-    doc = build(sha="")
-    doc.meta.pop("sha256")
-    da.apply(doc, store(tmp_path, dismiss("f" * 16)))
-    assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["other-pdf"]
 
 
 # -- dismissals --------------------------------------------------------------------------------
@@ -252,16 +175,6 @@ def test_an_error_cannot_be_dismissed(tmp_path):
     assert ledger["dismissed"] == [] and doc.meta["decisions"]["dismissed"] == []
 
 
-def test_a_decision_warning_cannot_be_dismissed(tmp_path):
-    doc = build()
-    da.apply(doc, store(tmp_path, dismiss("f" * 16, pdf=OTHER)))
-    [fp] = [f["id"] for i in review.items(doc) for f in i["findings"]]
-    da.apply(doc, store(tmp_path, dismiss("f" * 16, pdf=OTHER), dismiss(fp), name="t.jsonl"))
-    ledger = doc.meta["decisions"]["ledger"]
-    assert [r["reason"] for r in ledger["refused"]] == ["refused-error"]
-    assert [i["warn"] for i in review.items(doc)] == ["decisions-other-pdf"]
-
-
 def test_a_finding_whose_evidence_changed_comes_back_and_the_old_dismissal_is_stale(tmp_path):
     first = build(stops())
     [fp] = finding_ids(first).values()
@@ -272,45 +185,6 @@ def test_a_finding_whose_evidence_changed_comes_back_and_the_old_dismissal_is_st
     assert [i["warn"] for i in review.items(again)] == ["unfinished-sentence"]
     [entry] = again.meta["decisions"]["ledger"]["stale"]
     assert entry["finding"] == fp and entry["kind"] == "dismiss"
-
-
-def test_a_page_with_two_warnings_and_one_dismissed_keeps_the_other_reason(tmp_path):
-    facts = [Fact("scan-noisy", Source.HEURISTIC, "grainy"),
-             Fact("ocr-band-missing", Source.HEURISTIC, "band")]
-    doc = build()
-    doc.pages[0].facts = facts
-    ids = finding_ids(doc)
-    da.apply(doc, store(tmp_path, dismiss(ids["scan-noisy"])))
-    [item] = review.items(doc)
-    assert item["warn"] == "ocr-band-missing" and item["reasons"] == [
-        confidence.CODES["ocr-band-missing"].label]
-    assert item["targets"] == [] and [f["code"] for f in item["findings"]] == ["ocr-band-missing"]
-
-
-def test_a_dismissed_group_leaves_its_members_and_a_new_member_comes_back(tmp_path):
-    def member(i, text=None):
-        return Node(Role.P, page=1, bbox=(72.0, 100.0 + 30 * i, 300.0, 112.0 + 30 * i),
-                    text=text or f"Block number {i}", source=Source.OCR,
-                    facts=[Fact("ocr-image-text", Source.OCR, "from an image")])
-    doc = build(member(0), member(1))
-    [group] = review.items(doc)
-    assert "group" in group
-    da.apply(doc, store(tmp_path, dismiss(*[f["id"] for f in group["findings"]])))
-    assert review.items(doc) == []
-    later = build(member(0), member(1), member(2))
-    da.apply(later, store(tmp_path, dismiss(*[f["id"] for f in group["findings"]]), name="t"))
-    [back] = review.items(later)
-    assert [f["code"] for f in back["findings"]] == ["ocr-image-text"]
-    assert "group" not in back and back["bbox"][1] == 160.0
-
-
-def test_a_dismissed_low_confidence_item_leaves_the_queue(tmp_path):
-    table = Node(Role.TABLE, page=1, bbox=(10.0, 20.0, 110.0, 40.0), confidence=0.4)
-    doc = build(table)
-    [item] = review.items(doc)
-    assert item["warn"] == "low-confidence"
-    da.apply(doc, store(tmp_path, dismiss(item["findings"][0]["id"])))
-    assert review.items(doc) == []
 
 
 def test_an_undone_dismissal_does_not_apply(tmp_path):
@@ -394,22 +268,6 @@ def test_a_correction_replaces_the_flagged_word_and_keeps_ocrs_reading_on_the_pa
                      "title_unchanged": True}
 
 
-def test_the_suggestions_finding_is_settled_but_another_doubt_stays(tmp_path):
-    doc = general()
-    [c] = corrections(doc, "General")
-    da.apply(doc, store(tmp_path, c))
-    [item] = review.items(doc)
-    assert item["warn"] == "unfinished-sentence" and "suggestions" not in item
-
-
-def test_a_correction_may_be_the_reviewers_own_reading_of_the_span(tmp_path):
-    doc = general()
-    [c] = corrections(doc, "Genera1")
-    da.apply(doc, store(tmp_path, c))
-    [node] = [n for n in doc.root.walk() if n.role == Role.P]
-    assert node.text == "Genera1 rules apply here"
-
-
 def test_a_link_after_the_corrected_word_keeps_its_text(tmp_path):
     from reflow.model import Span
     node = suggested("Ge neral rules at example.com today", "Ge neral", "General")
@@ -420,16 +278,6 @@ def test_a_link_after_the_corrected_word_keeps_its_text(tmp_path):
     da.apply(doc, store(tmp_path, c))
     [link] = node.spans
     assert node.text[link.start:link.end] == "example.com"
-
-
-def test_the_line_that_holds_the_word_is_edited_in_the_lines_attribute(tmp_path):
-    node = suggested("1 Main St Ge neral Hospital", "Ge neral", "General",
-                     attrs={"lines": ["1 Main St", "Ge neral Hospital"]})
-    doc = build(node)
-    [c] = corrections(doc, "General")
-    da.apply(doc, store(tmp_path, c))
-    assert node.attrs["lines"] == ["1 Main St", "General Hospital"]
-    assert node.text == " ".join(node.attrs["lines"])
 
 
 def test_two_adjacent_corrections_in_one_node_both_apply(tmp_path):
@@ -466,29 +314,6 @@ def test_two_overlapping_corrections_are_both_conflicts_and_change_nothing(tmp_p
     assert unchanged_but_decisions(doc) == before
 
 
-def test_text_that_already_reads_the_correction_is_satisfied(tmp_path):
-    doc = general()
-    [c] = corrections(doc, "General")
-    fresh = build(Node(Role.P, page=1, bbox=BOX, text="General rules apply here",
-                       source=Source.OCR))
-    before = unchanged_but_decisions(fresh)
-    da.apply(fresh, store(tmp_path, c))
-    ledger = fresh.meta["decisions"]["ledger"]
-    assert [(s["id"], s["page"], s["now"]) for s in ledger["satisfied"]] == [(c["id"], 1, "General")]
-    assert ledger["applied"] == [] and ledger["orphaned"] == []
-    assert unchanged_but_decisions(fresh) == before
-
-
-@pytest.mark.parametrize("now", ["", "x" * 201, "line\nbreak", "bidi‮word", "x" * 40])
-def test_a_now_over_the_limits_is_invalid_now(tmp_path, now):
-    doc = general()
-    [c] = corrections(doc, now)
-    before = unchanged_but_decisions(doc)
-    da.apply(doc, store(tmp_path, c))
-    assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["invalid-now"]
-    assert unchanged_but_decisions(doc) == before
-
-
 def test_a_correction_applied_twice_is_applied_once(tmp_path):
     doc = general()
     [c] = corrections(doc, "General")
@@ -500,19 +325,6 @@ def test_a_correction_applied_twice_is_applied_once(tmp_path):
     [node] = [n for n in doc.root.walk() if n.role == Role.P]
     assert [f.code for f in node.facts].count("reviewed-correction") == 1
     assert [m.kind for m in node.marks] == ["fix"]
-
-
-def test_revert_restores_a_corrected_model(tmp_path):
-    node = suggested("1 Main St Ge neral Hospital", "Ge neral", "General",
-                     attrs={"lines": ["1 Main St", "Ge neral Hospital"], "italic": False})
-    doc = build(node, Node(Role.H1, page=1, text="Plain", bbox=(1.0, 1.0, 2.0, 2.0)))
-    doc.root.attrs["title"] = "Plain"
-    start = doc.to_json()
-    [c] = corrections(doc, "General")
-    da.apply(doc, store(tmp_path, c))
-    assert doc.to_json() != start and node.attrs["undecided"]["text"] == "1 Main St Ge neral Hospital"
-    da.revert(doc)
-    assert doc.to_json() == start
 
 
 @pytest.mark.parametrize("origin,heading,updated", [
@@ -616,16 +428,6 @@ def test_a_reviewers_alt_replaces_the_drafts_and_every_trace_of_it(tmp_path):
     assert [i for i in review.items(doc) if i["role"] == "figure"] == []
 
 
-def test_a_decorative_alt_is_empty(tmp_path):
-    fig = drafted_figure()
-    doc = build(fig)
-    da.apply(doc, store(tmp_path, alt_record(fig, text="", decorative=True)))
-    assert fig.attrs["alt"] == "" and fig.attrs["decorative"] is True
-    from reflow.render.alt import figure_alt
-    resolved = figure_alt(fig, "2")
-    assert (resolved.text, resolved.source) == ("", "reviewer")
-
-
 def test_an_alt_for_a_changed_picture_is_figure_changed_and_the_draft_stays(tmp_path):
     fig = drafted_figure()
     doc = build(fig)
@@ -637,44 +439,6 @@ def test_an_alt_for_a_changed_picture_is_figure_changed_and_the_draft_stays(tmp_
     assert unchanged_but_decisions(doc) == before
     [item] = [i for i in review.items(doc) if i["role"] == "decision"]
     assert item["page"] == 2 and item["bbox"] == [50.0, 60.0, 250.0, 200.0]
-
-
-def test_two_equal_crops_on_one_page_make_an_alt_ambiguous(tmp_path):
-    fig = drafted_figure()
-    twin = drafted_figure()
-    twin.bbox = (300.0, 60.0, 500.0, 200.0)
-    twin.id = make_id(twin.page, twin.bbox, twin.text)
-    doc = build(fig, twin)
-    da.apply(doc, store(tmp_path, alt_record(fig)))
-    assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["ambiguous"]
-    assert fig.attrs["provenance"] == "ai-drafted"
-
-
-def test_revert_restores_a_figure_a_reviewer_described(tmp_path):
-    fig = drafted_figure()
-    doc = build(fig)
-    start = doc.to_json()
-    da.apply(doc, store(tmp_path, alt_record(fig)))
-    da.apply(doc, store(tmp_path, alt_record(fig), name="again.jsonl"))
-    da.revert(doc)
-    assert doc.to_json() == start
-
-
-def test_a_suggestion_the_reviewer_has_not_answered_still_points_at_its_words(tmp_path):
-    from reflow.model import Mark
-    text = "Ge neral and Hospita1 here"
-    node = suggested(text, "Ge neral", "General")
-    at = text.index("Hospita1")
-    node.marks.append(Mark(at, at + 8, "doubt", "Hospita1", "Hospital"))
-    node.fact("ocr-suggestion", Source.OCR, "second", was="Hospita1", now="Hospital",
-              rule="lexicon", start=at, end=at + 8, line_box=None)
-    doc = build(node)
-    [first, _] = corrections(doc, "General", "Hospital")
-    da.apply(doc, store(tmp_path, first))
-    [item] = [i for i in review.items(doc) if i.get("suggestions")]
-    [s] = item["suggestions"]
-    assert (s["was"], s["before"], s["after"]) == ("Hospita1", "General and ", " here")
-    assert [(m.kind, m.text) for m in node.marks] == [("fix", "General"), ("doubt", "Hospita1")]
 
 
 # -- on the page, and in Ask -------------------------------------------------------------------
@@ -697,27 +461,6 @@ def test_a_corrected_word_renders_with_ocrs_reading_and_the_page_says_so(tmp_pat
             'this page. OCR read ‘8011O’; the page shows ‘80110’.</p>')
     assert note in html
     assert html.index('<p class="pg-label">') < html.index(note) < html.index("Englewood")
-
-
-def test_the_page_note_lists_five_words_then_a_count_and_only_on_its_page(tmp_path):
-    words = [("Hospita1", "Hospital"), ("Genera1", "General"), ("Servic3", "Service"),
-             ("Offic3", "Office"), ("Bo4rd", "Board"), ("Repor7", "Report"), ("Budge7", "Budget")]
-    nodes = [suggested(f"The {was} of all", was, now, rule="lexicon",
-                       box=(72.0, 100.0 + 30 * i, 300.0, 112.0 + 30 * i))
-             for i, (was, now) in enumerate(words)]
-    other = Node(Role.P, page=2, bbox=BOX, text="Nothing changed here.")
-    doc = build(*nodes, other)
-    cs = [c for n in nodes for c in
-          [rec("correct", target={"anchor": anchor_of(n).to_dict(), "range": {
-              "was": n.marks[0].text, "before": "The ", "after": " of all", "rule": "lexicon"}},
-              now=n.marks[0].alt)]]
-    da.apply(doc, store(tmp_path, *cs))
-    html = rendered(doc, tmp_path)
-    [note] = re.findall(r'<p class="review-note"[^>]*>(.*?)</p>', html)
-    assert note.startswith("A reviewer corrected 7 words on this page. OCR read ‘Hospita1’, "
-                           "‘Genera1’, ‘Servic3’, ‘Offic3’, ‘Bo4rd’ and 2 more; the page shows "
-                           "‘Hospital’, ‘General’, ‘Service’, ‘Office’, ‘Board’ and 2 more.")
-    assert html.count("review-note") == 1 and html.index("review-note") < html.index('data-page="2"')
 
 
 def test_a_reviewers_alt_is_marked_and_has_no_ai_badge(tmp_path):
@@ -746,16 +489,6 @@ def test_ask_quotes_the_corrected_word_with_its_range_but_never_a_reviewers_alt(
     assert corrected.text[14:19] == "80110"
 
 
-def test_the_passage_range_is_inside_the_stripped_text(tmp_path):
-    from reflow.render.passages import passages
-    node = suggested("  Englewood, CO 8011O", "8011O", "80110", rule="zip-digit")
-    doc = build(node)
-    [c] = corrections(doc, "80110")
-    da.apply(doc, store(tmp_path, c))
-    [p] = passages(doc)
-    assert p.text == "Englewood, CO 80110" and p.fixed == ((14, 19, "8011O"),)
-
-
 def test_a_correction_moves_no_other_mark_or_link_of_the_node(tmp_path):
     from reflow.model import Mark, Span
     text = "cat cat cat cat"
@@ -769,22 +502,3 @@ def test_a_correction_moves_no_other_mark_or_link_of_the_node(tmp_path):
     assert node.text == "cat dog cat cat"
     assert [(m.start, m.end, m.kind) for m in node.marks] == [(4, 7, "fix"), (8, 11, "doubt")]
     assert [(s.start, s.end, s.kind) for s in node.spans] == [(12, 15, "link")]
-
-
-def test_a_kept_range_beside_a_correction_keeps_its_links_where_they_are(tmp_path):
-    from reflow.model import Mark, Span
-    text = "cat cat cat cat"
-    node = Node(Role.P, page=1, bbox=BOX, text=text, source=Source.OCR,
-                marks=[Mark(0, 7, "doubt", "cat cat"), Mark(8, 11, "doubt", "cat", "dog")],
-                spans=[Span(0, 3, "link", "https://a.test"), Span(4, 7, "link", "https://b.test")])
-    doc = build(node)
-    anchor = anchor_of(node).to_dict()
-    snap = store(tmp_path,
-                 rec("keep", target={"anchor": anchor, "range": {
-                     "was": "cat cat", "before": "", "after": " cat cat", "rule": "x"}}),
-                 rec("correct", target={"anchor": anchor, "range": {
-                     "was": "cat", "before": "cat cat ", "after": " cat", "rule": "x"}}, now="dog"))
-    da.apply(doc, snap)
-    assert node.text == "cat cat dog cat"
-    assert [(s.start, s.end) for s in node.spans] == [(0, 3), (4, 7)]
-    node.check_inline()

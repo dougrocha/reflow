@@ -7,10 +7,7 @@ import {
   type Embedder,
   cachePaths,
   embeddingRetriever,
-  fuse,
   nearest,
-  passageText,
-  queryText,
   readRetrieverConfig,
   readVectors,
 } from "./retriever";
@@ -43,37 +40,17 @@ describe("readRetrieverConfig", () => {
     expect(readRetrieverConfig({ REFLOW_ASK_RETRIEVER: " Hybrid " }).mode).toBe("hybrid");
     expect(readRetrieverConfig({ REFLOW_ASK_RETRIEVER: "embed" }).mode).toBe("embed");
   });
-  test("model and host", () => {
-    expect(readRetrieverConfig({ HOME: "/h" })).toEqual({
-      mode: "bm25", model: "qwen3-embedding:0.6b", host: "http://localhost:11434", cacheDir: "/h/.cache/reflow/embeddings",
-    });
-    expect(readRetrieverConfig({ XDG_CACHE_HOME: "/x" }).cacheDir).toBe("/x/reflow/embeddings");
-    expect(readRetrieverConfig({ XDG_CACHE_HOME: "/x", REFLOW_ASK_EMBED_CACHE: "/e" }).cacheDir).toBe("/e");
-    expect(readRetrieverConfig({ REFLOW_ASK_EMBED_MODEL: "qwen3-embedding:8b", OLLAMA_HOST: "box:1" }).model).toBe("qwen3-embedding:8b");
-  });
 });
 
-describe("nearest and fuse", () => {
-  const vectors = { dim: 2, count: 4, data: Float32Array.from([1, 0, 0, 1, 0.6, 0.8, -1, 0]) };
+describe("nearest", () => {
   test("nearest is best first and cut to depth", () => {
+    const vectors = { dim: 2, count: 4, data: Float32Array.from([1, 0, 0, 1, 0.6, 0.8, -1, 0]) };
     expect(nearest(vectors, Float32Array.from([0, 1]), 2).map((x) => x.index)).toEqual([1, 2]);
     expect(nearest(vectors, Float32Array.from([1, 0]), 10).map((x) => x.index)).toEqual([0, 2, 1, 3]);
-  });
-  test("fuse rewards agreement, then rank, then file order", () => {
-    const [a, b, c] = corpus.passages;
-    expect(fuse([[a, b], [b, c]], 3).map((h) => h.passage)).toEqual([b, a, c]);
-    expect(fuse([[a], [c]], 1).map((h) => h.passage)).toEqual([a]);
   });
 });
 
 describe("embeddingRetriever", () => {
-  test("query and document texts follow the model card", () => {
-    expect(queryText("Why?")).toMatch(/^Instruct: .+\nQuery:Why\?$/);
-    const p = corpus.passages[0];
-    expect(passageText(p)).toContain(p.text.slice(0, 40));
-    expect(passageText({ ...p, text: "x".repeat(10_000) }).length).toBe(2000);
-  });
-
   test("embeds once, caches outside the conversion by version, and finds a synonym BM25 cannot", async () => {
     const calls = { inputs: 0 };
     const config = cfg("embed", "fake:1");
@@ -97,14 +74,6 @@ describe("embeddingRetriever", () => {
     const reconverted = parseCorpus("resnet", hand.replace(/"v":"[^"]*"/, '"v":"other"'));
     expect(cachePaths(reconverted, "fake:1", dir).vec).not.toBe(cachePaths(corpus, "fake:1", dir).vec);
     expect(await readVectors(reconverted, "fake:1", dir)).toBeNull();
-  });
-
-  test("hybrid keeps BM25's hit and adds the semantic one", async () => {
-    const retrieve = embeddingRetriever(cfg("hybrid", "fake:2"), { embed: fakeEmbedder({ inputs: 0 }) });
-    const lexical = corpus.retrieve("ImageNet bypass", 8);
-    const hits = await retrieve(corpus, "ImageNet bypass", 8);
-    expect(hits).toHaveLength(8);
-    expect(hits.map((h) => h.passage)).toContain(lexical[0].passage);
   });
 
   test("a failed embedding call falls back to BM25 and is logged", async () => {

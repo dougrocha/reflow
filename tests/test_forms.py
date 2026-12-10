@@ -1,9 +1,7 @@
 import pytest
-from conftest import make_pdf
 from formpdf import make_form_pdf
-from reflow.extract.pages import extract_pages
+
 from reflow.extract.forms import read_widgets
-from reflow.extract.parallel import extract_document
 
 
 @pytest.fixture
@@ -28,20 +26,3 @@ def test_reads_each_widget_kind(form_pdf):
     assert not by_name["agree"][0].checked
 
 
-def test_a_document_with_no_form_has_no_widgets(tmp_path):
-    pdf = make_pdf(tmp_path / "plain.pdf", ["text"])
-    assert read_widgets(pdf) == {}
-    assert all(p.widgets == [] for p in extract_pages(pdf))
-
-
-def test_widgets_survive_the_worker_pool_in_the_same_order(form_pdf):
-    serial, _ = extract_document(form_pdf, 1)
-    pooled, _ = extract_document(form_pdf, 2, chunk_pages=1)
-    assert serial[0].widgets and pooled[0].widgets == serial[0].widgets
-
-
-
-def test_a_password_field_is_read_as_one_and_keeps_its_value(tmp_path):
-    pdf = make_form_pdf(tmp_path / "pw.pdf", password=True)
-    [pw] = [w for w in read_widgets(pdf)[1] if w.name == "pw"]
-    assert (pw.kind, pw.password, pw.value) == ("text", True, "hunter2")

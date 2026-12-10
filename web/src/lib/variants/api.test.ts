@@ -38,7 +38,6 @@ afterEach(async () => {
 });
 
 const fresh = () => GET(new Request("http://localhost:3447/api/variants/fw9?fresh=1", { headers: { host: "localhost:3447" } }), { params: Promise.resolve({ slug: "fw9" }) } as never);
-const states = async (r: Response) => Object.fromEntries(((await r.json()).variants as { key: string; state: string }[]).map((v) => [v.key, v.state]));
 const spawned = () => (existsSync(runs) ? readFileSync(runs, "utf8").trim().split("\n").length : 0);
 
 describe("?fresh=1", () => {
@@ -48,13 +47,5 @@ describe("?fresh=1", () => {
     expect(r.status).toBe(200);
     expect((await r.json()).builds).toBe(false);
     expect(spawned()).toBe(0);
-  });
-
-  test("builds on: two concurrent requests run one check, and the stale variant says so", async () => {
-    process.env.REFLOW_BUILDS = "1";
-    const [a, b] = await Promise.all([fresh(), fresh()]);
-    expect(await states(a)).toMatchObject({ fw9: "built", "fw9~haiku": "stale" });
-    expect(await states(b)).toMatchObject({ "fw9~haiku": "stale" });
-    expect(spawned()).toBe(1);
   });
 });

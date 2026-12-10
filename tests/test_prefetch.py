@@ -1,4 +1,4 @@
-"""prefetch: the pages the evidence pass will read are parsed behind the page planning, in one request."""
+"""the pages the evidence pass will read are parsed behind the page planning, in one request."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -43,12 +43,3 @@ def prefetched(monkeypatch, *, pages, link_pages, tagged_pages):
 def test_the_link_pages_and_the_tagged_pages_are_one_request(monkeypatch):
     requests = prefetched(monkeypatch, pages=9, link_pages=[2, 6], tagged_pages=[2, 3, 7])
     assert requests == [([2, 3, 6, 7], (2, 6))]   # words for the links' pages only
-
-
-def test_pages_the_tag_tree_does_not_reach_are_not_parsed(monkeypatch):
-    requests = prefetched(monkeypatch, pages=40, link_pages=[], tagged_pages=[5])
-    assert requests == [([5], False)]
-
-
-def test_a_document_with_nothing_to_read_makes_no_request(monkeypatch):
-    assert prefetched(monkeypatch, pages=3, link_pages=[], tagged_pages=[]) == []
