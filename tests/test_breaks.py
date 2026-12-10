@@ -318,3 +318,18 @@ def test_a_capitalised_line_after_a_finished_sentence_ends_the_item():
     blocks = make_blocks(_w9_lines(("See the notes.", "FATCA Reporting, later, for details.")))
 
     assert [b.item for b in blocks] == [True, True, False, False]
+
+
+def test_an_uncased_line_carries_a_bold_sentence_on_only_under_an_unfinished_one():
+    # cdc-antibiotics-korean p1: a bold lead sentence wraps, and the second line opens in bold
+    # and goes on in plain weight. Hangul has no lowercase to say the sentence goes on.
+    def bold_line(top, text):
+        return line(top, text, bold=True, runs=(StyleRun(0, len(text), True, False),))
+
+    lead = bold_line(100, "항생제를 복용하면 내성을 가진 박테리아가")
+    finished = bold_line(100, "항생제를 복용하면 내성이 생깁니다.")
+    text = "생깁니다. 항생제 내성은 박테리아를 죽이기 위해"
+    second = line(110, text, runs=(StyleRun(0, 6, True, False), StyleRun(6, len(text), False, False)))
+
+    assert break_reason(lead, second) is None
+    assert break_reason(finished, second) == Break.BOLD_CHANGES
