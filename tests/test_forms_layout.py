@@ -316,6 +316,25 @@ def test_a_group_without_a_question_has_no_internal_name_fallback(kind):
     assert [f.code for f in group.facts] == ["label-missing"]
 
 
+@pytest.mark.parametrize("tips, named", [
+    (["Did you enroll in Medicare Part B?"] * 2, True),    # the question, on every box
+    (["Yes", "Yes"], False),                                # an option's own name
+    (["Part_B_enrolled"] * 2, False),                       # the author's field-name parts
+    (["Did you enroll in Medicare Part B?", "Plan start"], False),   # not one question
+])
+def test_a_group_with_no_printed_question_is_named_by_the_tooltip_its_boxes_share(tips, named):
+    widgets = [Widget(1, i, "checkbox", (495 + 37 * i, 195, 504 + 37 * i, 204), name="Check Box11",
+                      tooltip=tip, export=option)
+               for i, (tip, option) in enumerate(zip(tips, ("Yes", "No"), strict=True))]
+    lines = [_line("Yes", (506, 195, 522, 204)), _line("No", (543, 195, 556, 204))]
+    [group] = [n for n in _plan(widgets, lines).flow if n.role == Role.GROUP]
+    if named:
+        assert (group.attrs["aria"], group.attrs["label"]) == (tips[0], "tooltip")
+        assert not group.facts
+    else:
+        assert group.attrs["label"] == "none" and [f.code for f in group.facts] == ["label-missing"]
+
+
 def test_fw9_classification_boxes_share_the_printed_question(tmp_path):
     html, doc = _converted(Path(__file__).parents[1] / "samples" / "fw9.pdf", tmp_path)
     groups = [n for n in walk_json(doc["root"]) if n["role"] == "group"]
