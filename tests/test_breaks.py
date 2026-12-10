@@ -280,3 +280,41 @@ def test_ocr_lines_and_lines_on_one_row_are_not_split_by_the_column_label_rule()
     scanned.ocr = True
     assert break_reason(label, scanned) != (
         "the line above sits wholly to the right of this one (a column label)")
+
+
+def _w9_lines(fifth_end):
+    # fw9 p2: the numbered certifications are set in at x 44 and wrap back to the margin (x 36),
+    # in a column that ends at x 285.
+    def row(top, text, x0, x1=284.7):
+        return Line(page=2, bbox=(x0, top, x1, top + 9.3), text=text, size=8.0, bold=False,
+                    italic=False, font="Helvetica")
+
+    return [
+        row(395.1, "4. Certify to your non-foreign status for purposes of withholding under", 44.0),
+        row(404.1, "chapter 3 or 4 of the Code (if applicable); and", 36.0, 197.8),
+        row(416.1, "5. Certify that FATCA code(s) entered on this form (if any) indicating", 44.0),
+        row(425.1, f"that you are exempt from the FATCA reporting is correct. {fifth_end[0]}", 36.0),
+        row(434.1, fifth_end[1], 36.0, 203.4),
+        row(445.9, "Note: If you are a U.S. person and a requester gives you a form other", 36.0),
+    ]
+
+
+def test_a_capitalised_line_that_finishes_an_unfinished_sentence_stays_in_its_item():
+    from reflow.analyze.breaks import make_blocks
+
+    blocks = make_blocks(_w9_lines(("See What Is", "FATCA Reporting, later, for further information.")))
+
+    assert [(b.item, b.text) for b in blocks][1:] == [
+        (True, "5. Certify that FATCA code(s) entered on this form (if any) indicating that you "
+               "are exempt from the FATCA reporting is correct. See What Is FATCA Reporting, "
+               "later, for further information."),
+        (False, "Note: If you are a U.S. person and a requester gives you a form other"),
+    ]
+
+
+def test_a_capitalised_line_after_a_finished_sentence_ends_the_item():
+    from reflow.analyze.breaks import make_blocks
+
+    blocks = make_blocks(_w9_lines(("See the notes.", "FATCA Reporting, later, for details.")))
+
+    assert [b.item for b in blocks] == [True, True, False, False]
