@@ -9,11 +9,11 @@ from pathlib import Path
 import pikepdf
 import pytest
 from conftest import extract_cached
+from testkit import blank_pdf
 
 from reflow import stagecache
 from reflow.ingest.ocr import OcrmypdfRunner, OcrPage, OcrPlan
 from reflow.stagecache import CachedRunner, ClosureError, code_hash
-from testkit import blank_pdf
 
 
 def _tree(root: Path, files: dict[str, str]) -> Path:
@@ -45,12 +45,26 @@ def test_a_relative_import_is_in_the_key(tmp_path):
     assert _changes(root, ("reflow.extract.a",), "reflow/extract/c.py", "def f(): return 1\n")
 
 
+def test_a_parent_relative_import_is_in_the_key(tmp_path):
+    root = _tree(tmp_path, {"reflow/extract/a.py": "from ..model import BBox\n",
+                            "reflow/model.py": "BBox = tuple\n"})
+    assert _changes(root, ("reflow.extract.a",), "reflow/model.py", "BBox = list\n")
+
+
 # Hole 2: a parent package's own imports run whenever one of its modules is imported.
 
 def test_a_parent_package_s_imports_are_in_the_key(tmp_path):
     root = _tree(tmp_path, {"reflow/extract/__init__.py": "from reflow import helper\n",
                             "reflow/extract/a.py": "X = 1\n", "reflow/helper.py": "Y = 1\n"})
     assert _changes(root, ("reflow.extract.a",), "reflow/helper.py", "Y = 2\n")
+
+
+def test_the_else_of_a_type_checking_block_is_in_the_key(tmp_path):
+    root = _tree(tmp_path, {
+        "reflow/a.py": "if TYPE_CHECKING:\n    from reflow import t\nelse:\n    from reflow import e\n",
+        "reflow/t.py": "", "reflow/e.py": "Z = 1\n"})
+    assert not _changes(root, ("reflow.a",), "reflow/t.py", "Z = 2\n")
+    assert _changes(root, ("reflow.a",), "reflow/e.py", "Z = 2\n")
 
 
 # Hole 3: imports the scanner can't resolve fail closed.
@@ -76,6 +90,25 @@ def test_a_literal_dynamic_import_is_followed_and_one_outside_reflow_is_not(tmp_
                        "o = importlib.import_module('ocrmypdf')\n",
         "reflow/b.py": "X = 1\n"})
     assert _changes(root, ("reflow.a",), "reflow/b.py", "X = 2\n")
+
+
+def test_an_aliased_literal_dynamic_import_is_followed(tmp_path):
+    root = _tree(tmp_path, {
+        "reflow/a.py": "from importlib import import_module as load\nm = load('reflow.b')\n",
+        "reflow/b.py": "X = 1\n"})
+    assert _changes(root, ("reflow.a",), "reflow/b.py", "X = 2\n")
+
+
+def test_the_body_of_if_not_type_checking_is_in_the_key(tmp_path):
+    root = _tree(tmp_path, {"reflow/a.py": "if not TYPE_CHECKING:\n    from reflow import e\n",
+                            "reflow/e.py": "Z = 1\n"})
+    assert _changes(root, ("reflow.a",), "reflow/e.py", "Z = 2\n")
+
+
+def test_an_entry_that_does_not_exist_fails_closed(tmp_path):
+    root = _tree(tmp_path, {"reflow/a.py": ""})
+    with pytest.raises(ClosureError):
+        code_hash(("reflow.gone",), root)
 
 
 # Hole 4: the non-Python files beside the stage's code.
@@ -133,6 +166,26 @@ def test_the_ocr_entry_is_keyed_on_the_working_copy_it_reads(tmp_path):
     assert inner.calls == 2
 
 
+def test_the_ocr_entry_is_keyed_on_the_engine_s_data(tmp_path):
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    inner = Runner()
+    runner = CachedRunner(inner, root, pdf)
+    _ocr(runner, tmp_path, pdf, 1)
+    inner.env = "data-2"
+    _ocr(runner, tmp_path, pdf, 2)
+    assert inner.calls == 2
+
+
+def test_ocr_is_not_cached_when_its_data_cannot_be_identified(tmp_path):
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    inner = Runner()
+    inner.env = None
+    runner = CachedRunner(inner, root, pdf)
+    _ocr(runner, tmp_path, pdf, 1)
+    _ocr(runner, tmp_path, pdf, 2)
+    assert inner.calls == 2 and not root.exists()
+
+
 def _tessdata(path: Path) -> Path:
     (path / "configs").mkdir(parents=True)
     (path / "eng.traineddata").write_bytes(b"english model 1")
@@ -158,6 +211,11 @@ def test_the_ocr_environment_holds_traineddata_configs_and_tessdata_prefix(tmp_p
     other = shutil.copytree(data, tmp_path / "other")
     monkeypatch.setenv("TESSDATA_PREFIX", str(other))
     assert OcrmypdfRunner().environment(("eng",)) != third
+
+
+def test_the_ocr_environment_is_unknown_without_the_language_s_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("TESSDATA_PREFIX", str(_tessdata(tmp_path / "tessdata")))
+    assert OcrmypdfRunner().environment(("fra",)) is None
 
 
 # Hole 6 continued: extraction reads the OCR word grades beside the working copy.
@@ -189,12 +247,84 @@ def test_a_build_outside_the_stage_s_closure_is_refused(tmp_path):
         stagecache.cached(root, "pages", stagecache.STAGES["pages"], pdf, partial(outside), "part")
 
 
+def test_the_real_builds_are_inside_their_stage_s_closure(tmp_path):
+    from reflow.extract.parallel import extract_document
+    from reflow.ingest.pages import read_source
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    assert stagecache.cached_extract(root, pdf, pdf, partial(extract_document, pdf, 1))[1] is False
+    with pytest.raises(ClosureError):
+        stagecache.cached_extract(root, pdf, pdf, partial(read_source, pdf, tmp_path / "w.pdf"))
 
 
+# The boundary: each stage's closure, by name. A module joining one must be added here on
+# purpose, after checking that an edit to it should rebuild the stage.
+
+ALLOWED = {
+    "ingest": {
+        "reflow/__init__.py", "reflow/identity.py", "reflow/model.py", "reflow/pdfobjects.py",
+        "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/frame.py",
+        "reflow/ingest/load.py",
+        "reflow/ingest/pages.py", "reflow/pool.py",
+    },
+    "ocr": {
+        "reflow/__init__.py", "reflow/identity.py", "reflow/model.py", "reflow/pdfobjects.py",
+        "reflow/ingest/__init__.py", "reflow/ingest/ocr.py", "reflow/ingest/ocr_trust.py",
+        "reflow/tessdata.py",
+    },
+    # The text witness renders a page and runs Tesseract: none of replacement OCR, none of the
+    # trust judge (reflow.ingest.text_trust), which reads its words.
+    "witness": {
+        "reflow/__init__.py", "reflow/identity.py", "reflow/model.py", "reflow/tessdata.py",
+        "reflow/ingest/__init__.py", "reflow/ingest/witness.py",
+    },
+    "extract": {
+        "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py", "reflow/leaders.py",
+        "reflow/cachedir.py", "reflow/stagecache.py", "reflow/names.py", "reflow/identity.py",
+        "reflow/geometry.py", "reflow/text_quality.py", "reflow/patterns.py", "reflow/pool.py",
+        "reflow/fontcensus.py",   # the "f" width a font declares, read at its encoding's code
+        "reflow/extract/__init__.py", "reflow/extract/chars.py", "reflow/extract/drawings.py",
+        "reflow/extract/fonts.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
+        "reflow/extract/images.py", "reflow/extract/lines.py", "reflow/extract/ocrwords.py",
+        "reflow/extract/pagecontent.py", "reflow/extract/pages.py", "reflow/extract/parallel.py",
+        "reflow/extract/redraws.py", "reflow/extract/rtl.py", "reflow/extract/rulings.py", "reflow/extract/scan.py",
+        "reflow/extract/tables/__init__.py", "reflow/extract/tables/cells.py",
+        "reflow/extract/tables/ruled.py", "reflow/extract/text.py", "reflow/extract/weights.py",
+        "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/ocr_trust.py",
+    },
+    # The pdfplumber parse reads none of the text extractor (extract/__init__.py is empty).
+    "pages": {
+        "reflow/__init__.py", "reflow/model.py", "reflow/cachedir.py", "reflow/stagecache.py",
+        "reflow/names.py", "reflow/identity.py", "reflow/geometry.py", "reflow/pool.py",
+        "reflow/extract/__init__.py", "reflow/extract/pagecontent.py", "reflow/extract/redraws.py",
+        "reflow/extract/weights.py", "reflow/ingest/__init__.py", "reflow/ingest/ocr_trust.py",
+    },
+}
+
+
+def test_each_stage_s_closure_is_its_allow_list():
+    closures = {kind: {p.relative_to(stagecache.PACKAGE_ROOT).as_posix()
+                       for p in stagecache.closure(entries)}
+                for kind, entries in stagecache.STAGES.items() if kind != "model"}
+    assert closures == ALLOWED
+    assert all(not stagecache.resources(stagecache.closure(entries))
+               for entries in stagecache.STAGES.values())
+
+
+def test_every_reflow_module_s_imports_resolve():
+    """The scanner fails closed, so an import it cannot resolve anywhere in the package would
+    break the cache the day a stage reaches it."""
+    package = stagecache.PACKAGE_ROOT / "reflow"
+    modules = tuple(".".join(p.relative_to(stagecache.PACKAGE_ROOT).with_suffix("").parts)
+                    .removesuffix(".__init__") for p in package.rglob("*.py"))
+    assert len(stagecache.closure(modules)) == len(modules)
+
+
+READING = ("ingest", "ocr", "extract", "pages")   # the stages that read the PDF
 
 
 # The model stage: the model's key holds every pass and none of the renderer.
 
+RENDERER = ("reflow/output.py", "reflow/convert.py", "reflow/saved.py", "reflow/cli.py")
 
 
 def _copy(tmp_path: Path) -> Path:
@@ -204,7 +334,8 @@ def _copy(tmp_path: Path) -> Path:
     return copy
 
 
-@pytest.mark.parametrize("name", ["reflow/pipeline.py"])
+@pytest.mark.parametrize("name", ["reflow/pipeline.py", "reflow/prepare.py",
+                                  "reflow/analyze/headings.py", "reflow/run.py"])
 def test_a_model_edit_changes_both_keys(tmp_path, name):
     from reflow.saved import RENDER_ENTRIES
     copy = _copy(tmp_path)

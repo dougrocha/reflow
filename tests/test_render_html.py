@@ -263,11 +263,6 @@ def _marked(text, *marks, spans=()):
     return Node(Role.P, page=1, text=text, marks=list(marks), spans=list(spans))
 
 
-def _m(text, word, kind, **kw):
-    at = text.index(word)
-    return Mark(at, at + len(word), kind, word, **kw)
-
-
 def test_a_raised_marker_no_note_claims_is_a_sup():
     # az-accident-insurance-flyer p1: "each year.¹" read "each year.1" before the sup mark.
     text = "42.2 million times each year.1"
