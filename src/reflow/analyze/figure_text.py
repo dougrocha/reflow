@@ -7,11 +7,18 @@ READ_SCALE and read by Tesseract:
                checks ("suggested-alt"). When OCR reads no confident word of LETTERS letters, or
                OCR is off or unavailable, the figure is removed: what reflow did before it
                looked for lettering at all.
-  text image   any other figure still waiting for its alt whose reading is text the page lacks:
+  text image   a figure still waiting for its alt (its caption aside, which it keeps) whose
+               reading is text the page lacks:
                TEXT_WORDS confident words or more that the page's transcript does not already
                hold (live text set over or beside a picture is read back from its render), at
                least TEXT_SHARE of the words it read, and more than half of its confident words
-               (a photo or a diagram reads a few labels among noise). Its lines are listed under
+               (a photo or a diagram reads a few labels among noise). TEXT_MANY new words are
+               text whatever else the picture holds (a notice in several scripts, a screenshot).
+  mark         a figure waiting for its alt that is not a text image, whose confident words (at
+               most MARK_WORDS) cover MARK_COVER of its area or more: a logo, a seal, a badge, a
+               picture that is mostly words, is named by them as lettering is. Any other keeps
+               waiting for its alt.
+A figure under BIG_AREA of the page is read at READ_SCALE, a larger one at TEXT_SCALE. Its lines are listed under
                it as labels, as on a scanned page (placement.attach_figures, "ocr-in-picture"),
                so its words reach the transcript. It still needs its alt: what the picture is
                remains a reviewer's or a model's to say."""
@@ -39,11 +46,14 @@ PAD = 8             # white px around a crop: Tesseract misses ink touching the 
 READ_CONF = 80.0    # a word under this is noise read as letters (an emblem's "VV", "@")
 LETTERS = 3         # one word this long makes the region lettering
 LETTERING_CONF = 0.6
-TEXT_WORDS = 30
+TEXT_WORDS = 20
 TEXT_SHARE = 0.75
-TEXT_MIN_AREA = 0.02    # of the page: a smaller picture is a logo or an icon, never a notice
+TEXT_MANY = 90
+MARK_COVER = 0.15
+BIG_AREA = 0.05     # of the page
+MARK_WORDS = 20
 LINE_OVERLAP = 0.5      # words share a line when their heights overlap by this much
-WHY = "lettering read by OCR: "
+WHY = "words read by OCR: "
 MARKS = "®™©℠"
 
 
@@ -58,11 +68,17 @@ def _letters(word: str) -> int:
     return sum(c.isalpha() for c in word)
 
 
+def _confident(words: Sequence[witness.WitnessWord]) -> list[witness.WitnessWord]:
+    """The confident words of a text image, in order: any with a letter or a digit ("1-800",
+    "864-4884" are a phone number's)."""
+    return [w for w in words if w.conf >= READ_CONF and any(c.isalnum() for c in w.text)]
+
+
 def _keep(words: Sequence[witness.WitnessWord]) -> list[witness.WitnessWord]:
-    """The confident words, in order. A lone character is a word only when it is a letter
-    inside the reading ("of the" reads "a" too): at either end it is a bar of an emblem beside
-    the words ("I"), and a lone digit or symbol is an emblem's ink. A registered or trade mark
-    is not read aloud ("Association®" is "Association")."""
+    """The confident words of a name, in order: words of print (`_a_word`). A lone character is
+    a word only when it is a letter inside the reading ("of the" reads "a" too): at either end
+    it is a bar of an emblem beside the words ("I"), and a lone digit or symbol is an emblem's
+    ink. A registered or trade mark is not read aloud ("Association®" is "Association")."""
     kept = []
     for w in words:
         text = w.text.strip(MARKS)
@@ -120,9 +136,10 @@ def _jobs(doc: Document) -> list[Job]:
             continue
         if n.attrs.get("lettering"):
             jobs.append(Job(n, READ_SCALE, True))
-        elif (n.page in born and n.attrs.get("needs") == "alt" and not n.children
-              and geometry.area(n.bbox) >= TEXT_MIN_AREA * born[n.page]):
-            jobs.append(Job(n, TEXT_SCALE, False))
+        elif (n.page in born and n.attrs.get("needs") == "alt"
+              and all(c.role == Role.CAPTION for c in n.children)):
+            big = geometry.area(n.bbox) >= BIG_AREA * born[n.page]
+            jobs.append(Job(n, TEXT_SCALE if big else READ_SCALE, False))
     return jobs
 
 
@@ -182,14 +199,21 @@ def _new(words: Sequence[witness.WitnessWord], said: Counter[str]) -> int:
     return new
 
 
+def _covers(node: Node, words: Sequence[witness.WitnessWord]) -> bool:
+    """Whether the words cover MARK_COVER of the figure: a picture that is mostly words."""
+    return (node.bbox is not None
+            and sum(geometry.area(w.box) for w in words) >= MARK_COVER * geometry.area(node.bbox))
+
+
 def _transcribe(node: Node, read: Sequence[witness.WitnessWord],
                 words: list[witness.WitnessWord], said: Counter[str]) -> bool:
     """List a text image's lines under it; False when its reading is not text the page lacks."""
     new = _new(words, said)
-    if new < TEXT_WORDS or 2 * new <= len(words) or len(words) < TEXT_SHARE * len(read):
+    noisy = len(words) < TEXT_SHARE * len(read) and new < TEXT_MANY
+    if new < TEXT_WORDS or 2 * new <= len(words) or noisy:
         return False
     lines = _lines(words)
-    node.children = [Node(Role.P, page=node.page, bbox=box, text=text,
+    node.children += [Node(Role.P, page=node.page, bbox=box, text=text,
                           attrs={"figure_label": True}, confidence=CONF_PARAGRAPH,
                           source=Source.OCR) for text, box in lines]
     node.fact("ocr-in-picture", Source.OCR,
@@ -230,7 +254,10 @@ def read_figures(doc: Document, working: Path, *, lock, enabled: bool, jobs: int
         words = _keep(read_words)
         if not job.lettering:
             page = said.get(job.node.page or 0, Counter())
-            stats["transcribed"] += _transcribe(job.node, read_words, words, page)
+            if _transcribe(job.node, read_words, _confident(read_words), page):
+                stats["transcribed"] += 1
+            elif len(words) <= MARK_WORDS and _covers(job.node, words) and _name(job.node, words):
+                stats["named"] += 1
         elif _name(job.node, words):
             stats["named"] += 1
         else:

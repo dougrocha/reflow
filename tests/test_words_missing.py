@@ -236,10 +236,11 @@ NOTICE = ["Language assistance services are available to you free of charge.",
           "We provide qualified interpreters and written information in other",
           "formats such as large print, audio and accessible electronic files.",
           "If you believe we failed to provide these services you can file a",
-          "grievance with the civil rights coordinator by mail or by phone."]
+          "grievance with the civil rights coordinator by mail or by phone.",
+          "Para obtener asistencia en espanol llame al 1-800 232-2345 ext. 4884."]
 
 
-def with_text_image(tmp_path: Path, lines: list[str], box=(72, 300, 540, 460),
+def with_text_image(tmp_path: Path, lines: list[str], box=(72, 300, 540, 480),
                     text: list[tuple] = PARAGRAPH) -> Path:
     """The `text` page with a picture of `lines` (set at 2 px per point) placed in `box`
     (top-left points): a notice printed as an image, with no text layer of its own."""
@@ -268,14 +269,19 @@ def with_text_image(tmp_path: Path, lines: list[str], box=(72, 300, 540, 460),
 
 
 @needs_tesseract
-def test_an_image_of_text_on_a_born_digital_page_lists_its_lines_under_the_figure(tmp_path):
+@pytest.mark.parametrize("caption", [None, "Figure 1. How to get help in your language"])
+def test_an_image_of_text_on_a_born_digital_page_lists_its_lines_under_the_figure(tmp_path, caption):
+    under = [(72, 496, 10, caption)] if caption else []
     out = tmp_path / "out"
-    convert(with_text_image(tmp_path, NOTICE), out, page_images=False)
+    convert(with_text_image(tmp_path, NOTICE, text=[*PARAGRAPH, *under]), out, page_images=False)
     doc = json.loads((out / DOCUMENT_JSON).read_text())
     [figure] = [n for n in _walk(doc["root"]) if n["role"] == "figure"]
+    # a caption stays the figure's caption, and the lines read inside the picture join it
+    assert [c["text"] for c in figure["children"] if c["role"] == "caption"] == ([caption] if caption else [])
     lines = [c["text"] for c in figure["children"] if c["attrs"].get("figure_label")]
-    assert len(lines) == len(NOTICE) and "grievance" in lines[-1] and "interpreters" in lines[2]
-    assert all(c.get("source") == "ocr" for c in figure["children"])
+    assert len(lines) == len(NOTICE) and "grievance" in lines[-2] and "interpreters" in lines[2]
+    assert "1-800 232-2345" in lines[-1]    # a phone number is the notice's text too
+    assert all(c.get("source") == "ocr" for c in figure["children"] if c["role"] != "caption")
     # its words are in the transcript now; what the picture is still needs saying
     assert not [f for f in doc["pages"][0].get("facts", []) if f["code"] == FACT_MISSING]
     assert "ocr-in-picture" in {f["code"] for f in figure["facts"]}
@@ -304,3 +310,16 @@ def test_a_picture_under_live_text_is_not_transcribed_again(tmp_path):
     figures = [n for n in _walk(doc["root"]) if n["role"] == "figure"]
     assert not any(c["attrs"].get("figure_label") for f in figures for c in f.get("children", []))
     assert "grievance" in json.dumps(doc)
+
+
+@needs_tesseract
+def test_a_small_picture_that_is_mostly_words_is_named_by_them(tmp_path):
+    # A logo printed as a picture: a few words that fill it. Too few to transcribe, its words are
+    # its name, a suggestion to check. A photo with a caption line under it is not named.
+    out = tmp_path / "out"
+    convert(with_text_image(tmp_path, ["HARBOUR TRUST", "Member Services"], box=(72, 300, 192, 350)),
+            out, page_images=False)
+    doc = json.loads((out / DOCUMENT_JSON).read_text())
+    [logo] = [n for n in _walk(doc["root"]) if n["role"] == "figure"]
+    assert logo["attrs"]["alt"] == "HARBOUR TRUST Member Services"
+    assert logo["attrs"]["warn"] == "suggested-alt" and "needs" not in logo["attrs"]
