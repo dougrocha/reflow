@@ -1,0 +1,10 @@
+{
+  "doc": "census-p60-273",
+  "page": 45,
+  "description": "Census P60-273, a landscape page turned 90 degrees: the continuation of Table A-2 (households by income, 1972 to 1999), ruled over its header and body only, with the stub column and the Mean income columns outside the rules.",
+  "assertions": [
+    {"why": "The rules stop short of the stub and the Mean income columns. The widened grid is read in the turned page's coordinates, and each year is one row.",
+     "table": {"rows": 30, "cols": 16,
+               "cells": ["Race and Hispanic origin of householder and year", "Mean income (dollars)", "$200,000 and over", "1999⁹", "62,946", "1972²¹", "48,962"]}}
+  ]
+}

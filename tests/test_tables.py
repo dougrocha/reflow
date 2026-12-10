@@ -405,6 +405,15 @@ def test_a_spanning_heading_outside_the_cells_is_added_with_a_colspan():
     assert "Full-time, year-round workers" in fixed.why
 
 
+def test_a_cell_that_raises_a_note_mark_holds_the_line_that_reads_it_level():
+    # Census table A-2: the stub cell writes the year's note mark raised ("1999⁹"); the text
+    # line reads it level, with the leaders ("19999 . . . .").
+    grid = [[(100, 100, 250, 120), (250, 100, 400, 120)]]
+    table = _ruled([["1999⁹", "9,579"]], grid, bbox=(100, 100, 400, 120))
+    lines = [_line_at(102, 104, "19999 . . . . . . .", x1=240), _line_at(260, 104, "9,579")]
+    assert unheld_lines(table, lines) == []
+
+
 def test_cell_words_take_the_case_of_the_text_lines():
     # ADA dental claim form p1: the cells' reader maps small-capital glyphs one by one and
     # gave "OTHER COVERAgE"; the text layer's /ActualText says "other coverage".
