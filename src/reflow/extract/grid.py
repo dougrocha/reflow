@@ -168,6 +168,32 @@ class RuledFinder(TableFinder):
         self.tables = [Table(self.page, group) for group in cells_to_tables(self.cells)]
 
 
+JOIN_GAP = 1.0  # points: rule segments on one line this close end to end are one rule
+
+
+def _joined_rules(edges: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The horizontal rules of `edges`, segments that meet end to end on one line joined: a
+    table drawn one cell border at a time has its rules in pieces, one per column. Each rule
+    says how many `pieces` it was drawn in."""
+    rows: dict[float, list[tuple[float, float, float]]] = {}
+    for e in edges:
+        if e.get("orientation") == "h":
+            rows.setdefault(round(e["top"], 1), []).append((e["x0"], e["x1"], e["top"]))
+    out: list[dict[str, Any]] = []
+    for pieces in rows.values():
+        pieces.sort()
+        a, b, y = pieces[0]
+        n = 1
+        for p0, p1, py in pieces[1:]:
+            if p0 <= b + JOIN_GAP:
+                b, n = max(b, p1), n + 1
+            else:
+                out.append({"top": y, "x0": a, "x1": b, "pieces": n})
+                a, b, y, n = p0, p1, py, 1
+        out.append({"top": y, "x0": a, "x1": b, "pieces": n})
+    return out
+
+
 def wider_rule_groups(edges: Iterable[Mapping[str, Any]], bbox: tuple[float, float, float, float]
                       ) -> list[tuple[float, float, list[Mapping[str, Any]]]]:
     """The groups of three or more horizontal rules that span a table of box `bbox` and run
@@ -175,8 +201,8 @@ def wider_rule_groups(edges: Iterable[Mapping[str, Any]], bbox: tuple[float, flo
     borderless outside column may sit (ruled._complete_open_sides)."""
     x0, top, x1, bottom = bbox
     groups: dict[tuple[float, float], list[Mapping[str, Any]]] = {}
-    for rule in edges:
-        if (rule.get("orientation") == "h" and top - 1 <= rule["top"] <= bottom + 1
+    for rule in _joined_rules(edges):
+        if (top - 1 <= rule["top"] <= bottom + 1
                 and rule["x0"] <= x0 + 1 and rule["x1"] >= x1 - 1):
             groups.setdefault((round(rule["x0"], 1), round(rule["x1"], 1)), []).append(rule)
     return [(left, right, group)

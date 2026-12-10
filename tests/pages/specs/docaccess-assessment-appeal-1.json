@@ -44,11 +44,15 @@
       }
     },
     {
-      "heading": {
-        "text": "4. VALUE",
-        "levels": [
-          2,
-          2
+      "why": "Section 4 is a ruled grid drawn one cell border at a time with no rule at its left edge: its title is the stub's head, its rows the kinds of value, its columns who states them.",
+      "table": {
+        "rows": 10,
+        "cols": 4,
+        "cells": [
+          "4. VALUE",
+          "A. VALUE ON ROLL",
+          "LAND",
+          "PENALTIES (amount or percent)"
         ]
       }
     },
