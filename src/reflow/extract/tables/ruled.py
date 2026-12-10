@@ -423,7 +423,7 @@ def _records(row: list[str | None], boxes: list[BBox | None],
                 continue
         b_top, b_bottom = held[0][0][0], held[-1][0][1]
         joined = [None if box is None else
-                  " ".join(t for h in held if (t := h[1][j])) for j, box in enumerate(boxes)]
+                  " ".join(cell for h in held if (cell := h[1][j])) for j, box in enumerate(boxes)]
         out_rows.append(joined)
         out_grid.append([None if box is None else
                          (box[0], round(b_top, 2), box[2], round(b_bottom, 2)) for box in boxes])

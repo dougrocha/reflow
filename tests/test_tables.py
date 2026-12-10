@@ -2,8 +2,6 @@ from dataclasses import replace
 
 import pytest
 
-from reflow.extract.drawings import Drawing
-from reflow.extract.lines import Line
 from reflow.analyze.tables.aligned import aligned_tables, layout_gutter
 from reflow.analyze.tables.records import split_records
 from reflow.analyze.tables.repair import (
@@ -14,6 +12,8 @@ from reflow.analyze.tables.repair import (
 )
 from reflow.analyze.tables.rows import SANS_WIDTHS, join_signs
 from reflow.analyze.tables.vetoes import chart_grid
+from reflow.extract.drawings import Drawing
+from reflow.extract.lines import Line
 from reflow.extract.tables.cells import TableData
 from reflow.extract.tables.ruled import find_tables
 from reflow.model import Role
@@ -23,7 +23,6 @@ PAGE_WIDTH = 612.0
 
 def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tmp_path):
     import pikepdf
-
     from conftest import make_text_pdf
 
     path = make_text_pdf(tmp_path / "blocks.pdf", [[
@@ -62,7 +61,6 @@ def _ruled_pdf(path, texts, rules):
     """A page of `texts` (x, top, size, text) and `rules` ((x0, top, x1, bottom) strokes,
     top-down points)."""
     import pikepdf
-
     from conftest import make_text_pdf
 
     make_text_pdf(path, [texts])
