@@ -375,6 +375,7 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "label": str,
     "label_caps": bool,
     "layer_text": str,
+    "lettering": bool,
     "level": int,
     "lines": list[str],
     "marker": str,

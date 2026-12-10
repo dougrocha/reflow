@@ -121,6 +121,35 @@ def test_a_described_figure_covers_its_words_and_a_placeholder_alt_does_not(tmp_
 
 @needs_tesseract
 @needs_gs
+@pytest.mark.parametrize("rule", [False, True])
+def test_a_wordmark_drawn_as_shapes_is_a_figure_whose_alt_is_its_reading(tmp_path, rule):
+    # A letterhead's logo set as outlines (no text behind it): a figure, its words the alt. A
+    # filled rule across the page under it is the letterhead's, not part of the logo.
+    pdf = outlined(tmp_path, PARAGRAPH, [(400, 36, 10, "HarbourTrust", "B"),
+                                         (400, 49, 10, "Arizona", "B"),
+                                         (400, 62, 5, "An Independent Licensee of the Harbour Trust")])
+    if rule:
+        with pikepdf.open(pdf, allow_overwriting_input=True) as doc:
+            doc.pages[0].contents_add(doc.make_stream(b"0 0 0 rg 36 718 540 1 re f"))
+            doc.save(pdf)
+    out = tmp_path / "out"
+    convert(pdf, out, page_images=False)
+    doc = json.loads((out / DOCUMENT_JSON).read_text())
+    [logo] = [n for n in _walk(doc["root"]) if n["role"] == "figure"]
+    assert 395 < logo["bbox"][0] and logo["bbox"][3] < 75
+    assert {"HarbourTrust", "Arizona", "Licensee"} <= set(logo["attrs"]["alt"].split())
+    assert logo["attrs"]["warn"] == "suggested-alt"
+    assert not [f for f in doc["pages"][0].get("facts", []) if f["code"] == FACT_MISSING]
+
+
+def _walk(node: dict):
+    yield node
+    for child in node.get("children", []):
+        yield from _walk(child)
+
+
+@needs_tesseract
+@needs_gs
 def test_each_missing_occurrence_of_a_repeated_number_is_found(tmp_path):
     text = [*PARAGRAPH, (72, 400, 12, "Total due: 100")]
     pdf = outlined(tmp_path, text, [(72, 440, 12, "Fee: 100"), (72, 470, 12, "Tax: 100"),
@@ -317,3 +346,20 @@ def test_a_tall_token_read_a_little_under_the_word_bar_is_still_missing(tmp_path
         pages=[PageInfo(1, 612, 792)])
     flag_missing(doc, pdf, trust, lock=LOCK)
     assert [f.data["words"] for f in doc.pages[0].facts if f.code == FACT_MISSING] == [["W=9"]]
+
+
+@needs_tesseract
+def test_lettering_ocr_cannot_read_is_removed_and_none_is_read_with_ocr_off(tmp_path):
+    from reflow.analyze.lettering import read_lettering
+    pdf = make_text_pdf(tmp_path / "page.pdf", [PARAGRAPH])
+
+    def figure(box):
+        return Node(Role.FIGURE, page=1, bbox=box, attrs={"needs": "alt", "lettering": True})
+    blank, words = figure((300.0, 400.0, 400.0, 440.0)), figure(PARAGRAPH_BOX)
+    doc = document(paragraph(), blank, words)
+    assert read_lettering(doc, pdf, lock=LOCK, enabled=True) == {"read": 1, "removed": 1}
+    assert [n for n in doc.root.children if n.role == Role.FIGURE] == [words]
+    assert "official" in words.attrs["alt"] and "needs" not in words.attrs
+    off = document(paragraph(), figure(PARAGRAPH_BOX))
+    assert read_lettering(off, pdf, lock=LOCK, enabled=False) == {"read": 0, "removed": 1}
+    assert [n.role for n in off.root.children] == [Role.P]
