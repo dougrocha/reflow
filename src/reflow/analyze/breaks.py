@@ -18,6 +18,7 @@ from reflow.analyze.blocks import (
     line_fills,
     marker_of,
     reads_rtl,
+    runs_on,
     shares_column,
     text_offset,
     wrap_offsets,
@@ -93,7 +94,7 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     # next line must carry the sentence on (lowercase): a bold heading in capitals under a
     # paragraph that ends in a bold run ("SECTION 6.") still starts a block.
     continues = (prev.edge_style("tail")[0] == line.edge_style("head")[0]
-                 and line.text.strip()[:1].islower())
+                 and runs_on(prev.text, line.text))
     if prev.bold != line.bold and not word_split and not continues:
         return Break.BOLD_CHANGES
     gap = line_gap(prev, line, rhythm)
