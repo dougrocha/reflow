@@ -324,6 +324,22 @@ def _display_title(page: PageContent, body: float) -> tuple[list[Line], Line | N
     return joined, min(after, key=lambda l: l.bbox[1]) if after else None
 
 
+def _refused_display(pages: Sequence[PageContent], body: float, c: Candidate
+                     ) -> tuple[Line, str] | None:
+    """The largest line of display size in the top of the candidate's cover page, set larger
+    than the candidate and above it, that the line checks refuse, with the reason; None when
+    there is none."""
+    page = next((p for p in pages if p.number == c.page), None)
+    if page is None or not c.font_size or not c.lines or c.lines[0].bbox is None:
+        return None
+    top = c.lines[0].bbox[1]
+    refused = [(line, why) for line in page.lines
+               if not line.rotated and line.text.strip() and line.size >= DISPLAY_RATIO * body
+               and line.size > c.font_size and line.bbox[1] <= COVER_TOP * page.height
+               and line.bbox[1] < top and (why := _line_reason(line)) is not None]
+    return max(refused, key=lambda r: r[0].size) if refused else None
+
+
 def _centred_head(page: PageContent) -> list[Line] | None:
     """The topmost line of the page when it is centred, has two words or more and is all capitals
     ("BUILDING PERMIT APPLICATIONS")."""
@@ -606,6 +622,16 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
                 if any(_same_line(line, own) for own in c.lines):
                     scored[i] = (0.0, line.gate)
                     break
+
+    # A cover whose largest display line is refused (OCR doubted its outlined type) has a title
+    # no one can read: a smaller heading under it (the "Arizona" of a logo) is not that title.
+    for i, c in enumerate(cands):
+        if (c.origin not in ("heading", "docling") or scored[i][1] is not None
+                or (refused := _refused_display(cover_pages, body, c)) is None):
+            continue
+        line, why = refused
+        scored[i] = (0.0, f"the cover's larger line {line.text.strip()!r} is refused ({why}), "
+                          f"so a smaller heading under it is not the title")
 
     # The page's spelling wins: a cover that corrects the metadata title replaces it, and a cover
     # that prints the first bookmark's words and more ("Section 19 Claim Submission" over the

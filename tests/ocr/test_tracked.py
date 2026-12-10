@@ -127,6 +127,16 @@ def test_a_struck_word_below_read_keeps_only_its_brackets_on_a_tracked_page():
     assert by_text["a"].underlined and by_text["court"].layer_text == "court"
 
 
+def test_a_struck_reading_that_is_no_word_keeps_only_its_brackets_however_sure():
+    # Tesseract 5.5.5 reads legislation p5's struck "[or]" as "[e¥]" at 82.
+    image, boxes, base, _ = page(["a", "[or]", "court"], {"[or]": "strike", "a": "under"})
+    raw = raw_words({"a": boxes["a"], "[e¥]": boxes["[or]"], "court": boxes["court"]}, base,
+                    {"[e¥]": 82})
+    words, tracked = track_changes(grade_words(raw, image), raw, image)
+    assert tracked
+    assert (words[1].grade, words[1].layer_text) == (Grade.UNREAD, "[]")
+
+
 def test_a_struck_doubt_on_an_untracked_page_is_graded_as_usual():
     words, tracked = _tracked([("this", "strike"), ("that", "strike")], {"this": 67})
     assert not tracked

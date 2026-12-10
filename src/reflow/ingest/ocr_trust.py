@@ -3,7 +3,8 @@
 Tesseract scores every word it reads (hOCR's `x_wconf`, 0-100), and OCRmyPDF throws that away
 once the text layer is drawn. This module keeps it. Loaded as an OCRmyPDF plugin
 (`--plugin <this file>`), it takes over the engine's `generate_hocr`: it lets Tesseract read the
-page, grades each word (`grade_words`), writes the grades with their boxes to
+page, reads each word it scored under UNREAD_CONF again from its own crop (`second_reading`),
+grades each word (`grade_words`), writes the grades with their boxes to
 `<--reflow-evidence>/<page>.json`, and with `--reflow-drop on` removes the words it cannot read
 from the hOCR (`clean_hocr`), so they never enter the text layer. A dropped word keeps its box in
 the evidence, so the conversion can report it on its page.
@@ -14,7 +15,8 @@ the evidence, so the conversion can report it on its page.
 
 It also measures each word's pixels for a line through it or under it, and the brackets at its
 ends (`track_changes`): a page with struck and underlined words is a tracked-change page,
-on which a struck word below READ_CONF is never printed; only its brackets stay in the layer.
+on which a struck word below READ_CONF, or not read as a word, is never printed; only its
+brackets stay in the layer.
 
 `ingest.ocr.ocr_pages` checks the evidence and keeps it beside the working copy as the sidecar
 `ocr-words.json` (`write_sidecar`), tied to that PDF by its hash and to this policy by
@@ -26,13 +28,17 @@ has Pillow and no numpy, and loads this file by path. The venv imports it as an 
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import html
 import importlib.util
+import io
 import json
 import os
 import re
+import shutil
 import statistics
+import subprocess
 import tempfile
 import unicodedata
 from collections.abc import Iterable, Sequence
@@ -45,7 +51,7 @@ from typing import Literal
 from PIL import Image, ImageChops, ImageDraw
 
 # Bump when the grading changes what a sidecar means: an older sidecar then reads as stale.
-POLICY_VERSION = 7
+POLICY_VERSION = 8
 SIDECAR_NAME = "ocr-words.json"
 
 # The grading policy (grade_words), set from the grade report over fixtures captured through
@@ -53,6 +59,10 @@ SIDECAR_NAME = "ocr-words.json"
 READ_CONF = 80        # a word at or above this confidence is read, whatever its colour
 UNREAD_CONF = 40      # below this nothing is printed
 SHAPE_CONF = 60       # below this a token that is neither all letters nor all digits is unread
+# Rule 5's floor: bold print beside bold print OCR read well is kept down to this confidence.
+# Its evidence is the strokes, not the score, which moves by 20 for the same pixels from one
+# Tesseract to the next (scan p1's "What's": 54 under 5.5.4, 32 under 5.5.5).
+KEEP_CONF = 25
 PEN_UNREAD = 0.5      # a doubtful word whose dark pixels are this chromatic is pen: unread
 SCRIPT_HEIGHT = 1.5   # a doubtful word this many times the page's read height is script: unread
 STRAY_CHARS = 3       # a read word this short...
@@ -239,15 +249,20 @@ _LINE_TAG = re.compile(r"<span\b[^>]*\bclass=['\"](?:%s)['\"][^>]*>"
                        % "|".join(sorted(_LINE_CLASSES)))
 
 
-def clean_hocr(hocr: str, words: Sequence[Word], ids: Sequence[str]) -> str:
+def clean_hocr(hocr: str, words: Sequence[Word], ids: Sequence[str],
+               texts: Sequence[str] | None = None) -> str:
     """The hOCR without its UNREAD words: each word element whose id is graded UNREAD is removed,
     whole, so the text layer never holds it, unless the word keeps a `layer_text` (the brackets
     of a struck word, `track_changes`): then that is its only text. `ids[i]` is the hOCR id of
-    `words[i]` (RawWord.id).
+    `words[i]` (RawWord.id). `texts[i]`, when given, is what the hOCR reads for it: a word whose
+    `layer_text` differs (a second reading, `second_reading`) gets its `layer_text`.
     OCRmyPDF sizes a line's font from the height of its box, so a line that lost a word has the
     top of its box lowered to the top of the words it keeps (an upright line only; the bottom
     and the baseline, measured from it, stay). Every other element is kept as it was."""
     unread = {i: w.layer_text for w, i in zip(words, ids) if w.grade is Grade.UNREAD and i}
+    if texts is not None:
+        unread.update({i: w.layer_text for w, i, t in zip(words, ids, texts, strict=True)
+                       if i and w.grade is not Grade.UNREAD and w.layer_text != t})
 
     def clean(segment: str) -> str:
         kept: list[int] = []
@@ -309,6 +324,13 @@ def _plausible(text: str) -> bool:
     return bool(core) and (core.isalpha() or core.isdigit() or bool(_ADDRESS.fullmatch(core)))
 
 
+def _a_word(text: str) -> bool:
+    """A reading of print: `_plausible`, with no symbol print sets only by itself ("¥", "©",
+    "|"); ASCII's "$", "%", "&", "+", "<", "=", ">" stay."""
+    return _plausible(text) and not any(
+        unicodedata.category(ch).startswith("S") and ch not in "$%&+<=>" for ch in text)
+
+
 def _letters(text: str) -> bool:
     """Letters only, once the punctuation around it is set aside (as `_plausible`)."""
     return _JOINERS.sub("", _core(text)).isalpha()
@@ -339,7 +361,7 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
          large type ("Carmel Area Wastewater District", a map's "CHAMBERLIN AVENUE").
       4. a READ word of at most STRAY_CHARS characters in a line whose words are at least
          STRAY_LINE UNREAD: UNREAD (stray confident letters of handwriting).
-      5. a word rule 3 left UNREAD (conf >= UNREAD_CONF) is DOUBT when it is bold print
+      5. a word rules 2 and 3 left UNREAD (conf >= KEEP_CONF) is DOUBT when it is bold print
          beside bold print OCR read well (the "What's" of the heading "What's New"): a
          word next to it in its line, no further off than the taller of the two, is READ, all
          letters and of its colour (both pen >= PEN_UNREAD or neither), and both stroke weights
@@ -412,7 +434,7 @@ def _keep_print(words: list[Word], by_line: dict[int, list[int]], grey: Image.Im
         return (w.pen or 0.0) >= PEN_UNREAD
 
     candidates = {i for i, w in enumerate(words) if w.grade is Grade.UNREAD
-                  and UNREAD_CONF <= w.conf < READ_CONF and _plausible(w.text)}
+                  and KEEP_CONF <= w.conf < READ_CONF and _plausible(w.text)}
     if not candidates:
         return
     read = [x for x in (stroke(i) for i, w in enumerate(words) if w.grade is Grade.READ) if x]
@@ -900,8 +922,8 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
     """The words with `struck`, `underlined` and `under` measured, and whether the page is a
     tracked-change page: one struck word with brackets at both ends, or two struck words, and
     one underline, all on this page (no count is pooled across pages, so an excerpt decides as
-    the whole document does). On a tracked page a struck word below READ_CONF is never
-    printed, whatever its grade: it is UNREAD, and its text layer holds only the brackets
+    the whole document does). On a tracked page a struck word below READ_CONF, or one whose
+    reading is not a word (`_a_word`), is never printed, whatever its grade: it is UNREAD, and its text layer holds only the brackets
     measured at its ends ("[]", "[", "]" or nothing). So is every word of a strike whose words
     are mostly below READ_CONF, and the "]" a strike ends at, struck with it and kept out of the
     layer. Elsewhere the flags stay and nothing changes."""
@@ -952,12 +974,16 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
             else:
                 group[i] = i
                 last = (out[i].line, i, runs[i][2])
-        lost: dict[int, list[bool]] = {}
+        # A strike through letters makes Tesseract see symbols in them ("[or]" read "[e¥]", at
+        # 82 under Tesseract 5.5.5): a struck reading that is not a word is no reading, however
+        # sure.
+        lost = {i: out[i].conf < READ_CONF or not _a_word(out[i].text) for i in struck_words}
+        below: dict[int, list[bool]] = {}
         for i in struck_words:
-            lost.setdefault(group[i], []).append(out[i].conf < READ_CONF)
-        unread = {g for g, below in lost.items() if sum(below) * 2 > len(below)}
+            below.setdefault(group[i], []).append(lost[i])
+        unread = {g for g, b in below.items() if sum(b) * 2 > len(b)}
         for i in struck_words:
-            if out[i].conf < READ_CONF or group[i] in unread:
+            if lost[i] or group[i] in unread:
                 left, right = brackets[i]
                 out[i] = replace(out[i], grade=Grade.UNREAD,
                                  layer_text=("[" if left else "") + ("]" if right else ""))
@@ -974,6 +1000,88 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
             if ends is not None and _bare(ink, w.box, right, ends):
                 out[i] = replace(w, struck=True, grade=Grade.UNREAD, layer_text="", closes=True)
     return out, tracked
+
+
+# -- the second reading -------------------------------------------------------------------------
+
+REREAD_HEIGHT = 40    # a word's crop is scaled up to this height in pixels for its second reading
+REREAD_MAX = 200      # a page with more words to read again is writing: none is read again
+REREAD_TIMEOUT = 60   # seconds the second reading of one page may take
+
+
+def _rereadable(w: RawWord) -> bool:
+    return w.conf < UNREAD_CONF and any(ch.isalnum() for ch in w.text)
+
+
+def second_reading(raw: Sequence[RawWord], image: Image.Image, languages: str
+                   ) -> list[RawWord]:
+    """The words, with each one Tesseract read under UNREAD_CONF read again from its own crop.
+
+    Tesseract's confidence in one word moves by 20 or more from one release to the next for the
+    same pixels, and a word it misreads in its line it often reads right alone (brochure p1's
+    "Bronson", read "Bromnson" at 7 in its line and "Bronson" at 65 alone). Each such word's
+    crop, padded and scaled up to REREAD_HEIGHT, is set on a row of its own in one strip image,
+    and one `tesseract --psm 6` reads the strip. A second reading replaces the first when it
+    is one word, reads alike (`_alike`: the same letters and digits, but for one misread
+    character) and scores higher: writing read again is a new guess, never alike, and keeps its
+    first reading. The grading then runs on the words as usual. A page with more than
+    REREAD_MAX such words, or no tesseract, or any failure keeps every first reading."""
+    todo = [i for i, w in enumerate(raw) if _rereadable(w)]
+    tesseract = shutil.which("tesseract")
+    if not todo or len(todo) > REREAD_MAX or tesseract is None:
+        return list(raw)
+    grey = image.convert("L")
+    crops = []
+    for i in todo:
+        x0, y0, x1, y1 = raw[i].box
+        h = max(1, y1 - y0)
+        py, px = int(0.4 * h) + 2, int(0.2 * h) + 2
+        crop = grey.crop((max(0, x0 - px), max(0, y0 - py),
+                          min(grey.width, x1 + px), min(grey.height, y1 + py)))
+        if h < REREAD_HEIGHT:
+            k = REREAD_HEIGHT / h
+            crop = crop.resize((max(1, round(crop.width * k)), max(1, round(crop.height * k))),
+                               Image.Resampling.LANCZOS)
+        crops.append(crop)
+    gap = max(c.height for c in crops)
+    strip = Image.new("L", (max(c.width for c in crops) + 2 * gap,
+                            sum(c.height for c in crops) + gap * (len(crops) + 1)), 255)
+    rows: list[tuple[int, int]] = []
+    y = gap
+    for crop in crops:
+        strip.paste(crop, (gap, y))
+        rows.append((y, y + crop.height))
+        y += crop.height + gap
+    with tempfile.TemporaryDirectory(prefix="reflow-reread-") as tmp:
+        path = Path(tmp) / "strip.png"
+        strip.save(path)
+        try:
+            done = subprocess.run([tesseract, str(path), "-", "--psm", "6", "-l", languages,
+                                   "tsv"], capture_output=True, text=True, check=True,
+                                  timeout=REREAD_TIMEOUT,
+                                  env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+        except (OSError, subprocess.SubprocessError):
+            return list(raw)
+    found: dict[int, list[tuple[str, int]]] = {}
+    for row in csv.DictReader(io.StringIO(done.stdout), delimiter="\t", quoting=csv.QUOTE_NONE):
+        text = (row.get("text") or "").strip()
+        if row.get("level") != "5" or not text:
+            continue
+        try:
+            centre = int(row["top"]) + int(row["height"]) / 2
+            conf = round(float(row["conf"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        k = next((k for k, (a, b) in enumerate(rows) if a - gap / 2 <= centre <= b + gap / 2),
+                 None)
+        if k is not None:
+            found.setdefault(k, []).append((text, conf))
+    out = list(raw)
+    for k, i in enumerate(todo):
+        got = found.get(k, [])
+        if len(got) == 1 and got[0][1] > raw[i].conf and _alike(got[0][0], raw[i].text):
+            out[i] = replace(raw[i], text=got[0][0], conf=got[0][1])
+    return out
 
 
 # -- the sidecar --------------------------------------------------------------------------------
@@ -1052,20 +1160,24 @@ def page_of(output_hocr: str | os.PathLike) -> int:
 
 
 def grade_page(input_file: Path, output_hocr: Path, mode: Mode, evidence: Path | None,
-               drop: bool) -> PageGrade:
+               drop: bool, languages: str | None = None) -> PageGrade:
     """Grade the hOCR Tesseract wrote for the page image `input_file`, write the evidence file
-    and, with `drop`, rewrite the hOCR without its UNREAD words."""
+    and, with `drop`, rewrite the hOCR without its UNREAD words. With `drop` and `languages`,
+    the words under UNREAD_CONF are read again first (`second_reading`), and the hOCR holds
+    the second readings that won."""
     hocr = output_hocr.read_text(encoding="utf-8")
-    raw = parse_hocr(hocr)
+    first = parse_hocr(hocr)
     with Image.open(input_file) as image:
         image.load()
         size = image.size
+        raw = second_reading(first, image, languages) if drop and languages else first
         words, tracked = track_changes(grade_words(raw, image), raw, image)
     grade = PageGrade(page_of(output_hocr), mode, size, tuple(words), tracked)
     if evidence is not None:
         _write_json(Path(evidence) / f"{grade.page}.json", grade.to_dict())
     if drop:
-        output_hocr.write_text(clean_hocr(hocr, words, [w.id for w in raw]), encoding="utf-8")
+        output_hocr.write_text(clean_hocr(hocr, words, [w.id for w in raw],
+                                          [w.text for w in first]), encoding="utf-8")
     return grade
 
 
@@ -1074,6 +1186,14 @@ def _option(options, name: str):
     if value is None:
         value = (getattr(options, "extra_attrs", None) or {}).get(name)
     return value
+
+
+def _languages(options) -> str | None:
+    """The Tesseract languages of the run ("eng+spa"), from OCRmyPDF's `languages`."""
+    langs = getattr(options, "languages", None)
+    if isinstance(langs, str):
+        return langs or None
+    return "+".join(langs) if langs else None
 
 
 def _mode(options) -> Mode:
@@ -1133,7 +1253,7 @@ if importlib.util.find_spec("ocrmypdf") is not None:   # loaded by OCRmyPDF, not
             evidence = _option(options, "reflow_evidence")
             grade_page(Path(input_file), Path(output_hocr), _mode(options),
                        Path(evidence) if evidence else None,
-                       _option(options, "reflow_drop") == "on")
+                       _option(options, "reflow_drop") == "on", _languages(options))
 
     @hookimpl
     def get_ocr_engine(options):
