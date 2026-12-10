@@ -21,7 +21,7 @@
     {"doc": "docaccess-assessment-appeal", "page": 3, "text": "BOE-305-AH (P3) REV. 12 (05-24)", "gate": "form-id"},
     {"doc": "docaccess-budget", "page": 8, "text": "Adopted", "gate": "no-witness"},
     {"doc": "docaccess-budget", "page": 8, "text": "Actual 6/30/2024", "gate": "no-witness"},
-    {"doc": "docaccess-budget", "page": 8, "text": "Adopted Budget 2024 2025", "gate": "no-witness"},
+    {"doc": "docaccess-budget", "page": 8, "text": "Adopted Estimate Budget 2024 2025", "gate": "no-witness"},
     {"doc": "docaccess-permit", "page": 1, "text": "DATE OF APPLICATION", "gate": "no-witness"},
     {"doc": "docaccess-permit", "page": 1, "text": "VALUATION", "gate": "no-witness"},
     {"doc": "docaccess-permit", "page": 1, "text": "PERMIT #", "gate": "no-witness"},

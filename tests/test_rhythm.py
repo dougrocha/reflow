@@ -128,3 +128,35 @@ def test_a_bold_ocr_line_keeps_its_size():
     snap_ocr_sizes(lines + [title])
 
     assert title.size == 9.8
+
+
+def test_prose_beside_more_lines_of_small_print_keeps_its_size():
+    # claim p4: a picture of a form in 4 pt print whose boxes run 4 to 6 pt high, and prose
+    # about it at 9 to 10 pt in 11.4 pt boxes. The prose's box height is the page's commonest,
+    # but not its size's: the prose must not snap to the print's size.
+    form = [line(100.0 + 7 * i, size=4.0, height=(4.2, 5.4, 6.3)[i % 3]) for i in range(12)]
+    prose = [line(300.0 + 14 * i, size=(9.2, 9.6, 10.4)[i % 3], height=11.4) for i in range(9)]
+
+    snap_ocr_sizes(form + prose)
+
+    assert {f.size for f in form} == {4.0}
+    assert all(p.size > 9 for p in prose)
+
+
+def test_writing_ocr_doubted_sets_no_size():
+    # permit p4: a ledger's handwritten rows are read with doubt. Their sizes are a reading's
+    # jitter, so the page has no size to snap its lines to.
+    from reflow.extract.ocrwords import GradedWord
+    from reflow.ingest.ocr_trust import Grade
+
+    def doubted(row):
+        row.grades = tuple(GradedWord((0, 0, 1, 1), w, w, 50, Grade.DOUBT, None, 1.0)
+                           for w in row.text.split())
+        return row
+
+    rows = [doubted(r) for r in column(10, size=9.0)]
+    header = line(600.0, size=10.6, text="DATE OF APPLICATION")
+
+    snap_ocr_sizes(rows + [header])
+
+    assert header.size == 10.6
