@@ -301,3 +301,19 @@ def test_a_word_missing_at_the_same_place_on_two_pages_is_a_running_mark(tmp_pat
     flag_missing(doc, pdf, trust, lock=LOCK)
     assert [[f.data["words"] for f in p.facts if f.code == FACT_MISSING] for p in doc.pages] \
         == [[], [], [["Harbourside"]]]
+
+
+def test_a_tall_token_read_a_little_under_the_word_bar_is_still_missing(tmp_path, monkeypatch):
+    # The annotation's "W=9" reads at 79 under Tesseract 5.5.5 and 80 under 5.5.4 (#342): a
+    # display face scores low and unsteadily, so a tall token has a lower bar than a word.
+    monkeypatch.setattr(witness, "available", lambda: True)
+    monkeypatch.setattr(witness, "languages", lambda lang: ("eng",))
+    pdf = make_text_pdf(tmp_path / "a.pdf", [PARAGRAPH])
+    title = WitnessWord("W=9", (56.0, 36.0, 96.0, 54.0), 74.0)
+    small = WitnessWord("Fee", (400.0, 30.0, 420.0, 40.0), 74.0)   # a word needs MISSING_CONF
+    trust = TrustReport(witnessed={1: (title, small)})
+    doc = Document(root=Node(Role.DOC, children=[
+        Node(Role.P, page=1, bbox=PARAGRAPH_BOX, text=paragraph().text)]),
+        pages=[PageInfo(1, 612, 792)])
+    flag_missing(doc, pdf, trust, lock=LOCK)
+    assert [f.data["words"] for f in doc.pages[0].facts if f.code == FACT_MISSING] == [["W=9"]]
