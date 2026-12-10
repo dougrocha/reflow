@@ -309,10 +309,12 @@ def _inside(page, box: BBox, hidden: _Hidden | None = None) -> list[tuple[float,
 
 RECORD_LINES = 2      # a ruled row holding this many lines of figures or more may be records
 RECORD_SHARE = 0.75   # ... when this share of its lines put text in two cells or more
-RECORD_FIGURES = 0.6  # ... and this share of their cell texts are figures
+RECORD_FIGURES = 0.6  # ... and this share of the cell texts on each are figures
 LEADER_END = re.compile(rf"\s*{LEADER.pattern}\s*$")  # dot leaders after a stub label
 SUP_SIZE = 0.8        # a digit this much smaller than its line, and raised, is a footnote mark
 SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+MARKS_END = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+(?:,\s*[⁰¹²³⁴⁵⁶⁷⁸⁹]+)*$")   # "1974¹⁸, ¹⁹"
+DATA_SYMBOL = re.compile(r"\(?(?:[A-Z]{1,2}|[-–—…])\)?$")  # "N", "(NA)", "X", "–": no figure to give
 
 
 def _raised(c: dict, size: float) -> dict:
@@ -349,6 +351,12 @@ def _line_of(v: float, bands: list[tuple[float, float]]) -> int:
                                                  bands[i][0] < v))
 
 
+def _datum(text: str) -> bool:
+    """Whether a cell text is what a column of figures holds: a figure, with its note marks
+    ("1987¹³"), or a statistical table's symbol for a figure it cannot give ("N", "(NA)")."""
+    return looks_numeric(MARKS_END.sub("", text)) or bool(DATA_SYMBOL.match(text))
+
+
 def _split_records(rows: list[list[str | None]], grid: list[list[BBox | None]],
                    inside: list[tuple[float, float, dict]], start: int
                    ) -> tuple[list[list[str | None]], list[list[BBox | None]], int | None]:
@@ -356,7 +364,8 @@ def _split_records(rows: list[list[str | None]], grid: list[list[BBox | None]],
     statistical table often rules its header and its column groups but not its rows: the
     body is one ruled row, each cell a column of figures. When RECORD_LINES lines or more
     run across the row, RECORD_SHARE of them with text in two cells or more and RECORD_FIGURES
-    of those cell texts figures, each line is a row of its own, its cells read from the
+    of the cell texts on each of those lines figures, each line is a row of its own, its cells
+    read from the
     chars on it. A line with text in one cell only (a stub label that wraps) joins the line
     under it. Rows of prose, wrapped in two columns, are left whole: their texts are words.
     The third value is the index of the first row split, None when none was."""
@@ -411,9 +420,10 @@ def _records(row: list[str | None], boxes: list[BBox | None],
     across = [t for _b, t in lines if sum(1 for c in t if c) >= 2]
     if len(across) < RECORD_LINES or len(across) < RECORD_SHARE * len(lines):
         return None
-    filled = [c for t in across for c in t if c]
-    if sum(map(looks_numeric, filled)) < RECORD_FIGURES * len(filled):
-        return None
+    for t in across:   # a line of words across cells wraps their text: one record, not two
+        filled = [c for c in t if c]
+        if sum(map(_datum, filled)) < RECORD_FIGURES * len(filled):
+            return None
     out_rows: list[list[str | None]] = []
     out_grid: list[list[BBox | None]] = []
     held: list[tuple[tuple[float, float], list[str | None]]] = []
@@ -612,7 +622,8 @@ def _join_block_rows(rows: list[list[str | None]], grid: list[list[BBox | None]]
 
 
 PANEL_WORDS = 5  # a lone cell of this many words is a line of text, not a table's row ...
-PANEL_LINES = 2  # ... when this many lines of it, one of them prose, run from a grid's edge
+PANEL_LINES = 3  # ... when this many lines of it, one of them prose, run from a grid's edge
+#                   (a paragraph; a form's last two prompts are rows)
 PANEL_SPAN = 0.75  # ... each across this share of the grid's width or more
 
 
