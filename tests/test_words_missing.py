@@ -373,8 +373,9 @@ NOTICE = ["Language assistance services are available to you free of charge.",
           "grievance with the civil rights coordinator by mail or by phone."]
 
 
-def with_text_image(tmp_path: Path, lines: list[str], box=(72, 300, 540, 460)) -> Path:
-    """The PARAGRAPH page with a picture of `lines` (set at 2 px per point) placed in `box`
+def with_text_image(tmp_path: Path, lines: list[str], box=(72, 300, 540, 460),
+                    text: list[tuple] = PARAGRAPH) -> Path:
+    """The `text` page with a picture of `lines` (set at 2 px per point) placed in `box`
     (top-left points): a notice printed as an image, with no text layer of its own."""
     import zlib
 
@@ -386,7 +387,7 @@ def with_text_image(tmp_path: Path, lines: list[str], box=(72, 300, 540, 460)) -
     draw, font = ImageDraw.Draw(image), ImageFont.load_default(size=22)
     for i, line in enumerate(lines):
         draw.text((16, 16 + 48 * i), line, fill=0, font=font)
-    pdf = make_text_pdf(tmp_path / "page.pdf", [PARAGRAPH])
+    pdf = make_text_pdf(tmp_path / "page.pdf", [text])
     with pikepdf.open(pdf, allow_overwriting_input=True) as doc:
         stream = pikepdf.Stream(doc, zlib.compress(image.tobytes()), Type=pikepdf.Name.XObject,
                                 Subtype=pikepdf.Name.Image, Width=w, Height=h,
@@ -424,3 +425,16 @@ def test_a_picture_with_a_few_words_in_it_is_not_transcribed(tmp_path):
     doc = json.loads((out / DOCUMENT_JSON).read_text())
     [figure] = [n for n in _walk(doc["root"]) if n["role"] == "figure"]
     assert not figure.get("children")
+
+
+@needs_tesseract
+def test_a_picture_under_live_text_is_not_transcribed_again(tmp_path):
+    # The notice is the page's own text, set over a picture that prints it too: its words are
+    # in the transcript already, so the figure lists none of them a second time.
+    live = [(80, 316 + 24 * i, 11, line) for i, line in enumerate(NOTICE)]
+    out = tmp_path / "out"
+    convert(with_text_image(tmp_path, NOTICE, text=[*PARAGRAPH, *live]), out, page_images=False)
+    doc = json.loads((out / DOCUMENT_JSON).read_text())
+    figures = [n for n in _walk(doc["root"]) if n["role"] == "figure"]
+    assert not any(c["attrs"].get("figure_label") for f in figures for c in f.get("children", []))
+    assert "grievance" in json.dumps(doc)
