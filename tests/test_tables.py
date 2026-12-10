@@ -58,6 +58,86 @@ def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tm
     assert table.bbox == (40, 40, 280, 130)
 
 
+def _ruled_pdf(path, texts, rules):
+    """A page of `texts` (x, top, size, text) and `rules` ((x0, top, x1, bottom) strokes,
+    top-down points)."""
+    import pikepdf
+
+    from conftest import make_text_pdf
+
+    make_text_pdf(path, [texts])
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        ops = [f"{x0} {792 - y0} m {x1} {792 - y1} l S" for x0, y0, x1, y1 in rules]
+        pdf.pages[0].Contents = pdf.make_stream(
+            pdf.pages[0].Contents.read_bytes() + b"\n" + "\n".join(ops).encode())
+        pdf.save(path)
+    return path
+
+
+def test_a_ruled_body_of_figure_columns_is_one_row_per_record(tmp_path):
+    # A statistical table (the census income tables) rules its header and its columns but not
+    # its rows, draws each rule one cell at a time, and leaves the stub of years open at its
+    # left: the body is one ruled row whose cells are columns of figures. Each line is a row,
+    # the stub is a column, a label in capitals heads its rows, a footnote mark stays raised
+    # and the leaders go.
+    columns = (40, 100, 160, 220, 280)
+    rules = [(a, y, b, y) for y in (40, 60, 130) for a, b in zip(columns, columns[1:])]
+    rules += [(x, 40, x, 130) for x in columns[1:]]
+    figures = [("2020 . . . . .", "1,200", "340", "28.3"), ("2019", "1,150", "330", "28.7"),
+               ("2018", "1,120", "301", "26.9"), ("2017", "1,090", "297", "27.2")]
+    texts = [(42, 45, 8, "Year"), (120, 45, 8, "Total"), (172, 45, 8, "Number"),
+             (230, 45, 8, "Percent"), (42, 65, 8, "ALL RACES")]
+    for i, (year, total, number, percent) in enumerate(figures):
+        top = 77 + 12 * i
+        texts += [(42, top, 8, year), (125, top, 8, total), (190, top, 8, number),
+                  (245, top, 8, percent)]
+    texts.append((60, 87.5, 5, "1"))   # the mark on 2019, raised
+    path = _ruled_pdf(tmp_path / "records.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert table.rows == [["Year", "Total", "Number", "Percent"], ["ALL RACES", "", "", ""],
+                          ["2020", "1,200", "340", "28.3"], ["2019¹", "1,150", "330", "28.7"],
+                          ["2018", "1,120", "301", "26.9"], ["2017", "1,090", "297", "27.2"]]
+    assert table.header_rows == 1 and table.bbox[0] == 40
+
+
+def test_lines_of_prose_ruled_around_a_table_are_not_its_rows(tmp_path):
+    # A shaded panel (EPA's inventory): each line of the text around a table sits on its own
+    # box, so the box edges rule every line as a full-width row of one grid with the table.
+    # The table is the rows between them; the lines are the page's text.
+    rules = [(40, y, 300, y) for y in (40, 52, 64, 76, 88, 100, 112, 124)]
+    rules += [(x, 40, x, 124) for x in (40, 300)] + [(x, 64, x, 100) for x in (120, 200)]
+    texts = [(45, 43, 8, "The table below sets out what each plan pays for care."),
+             (45, 55, 8, "It covers the visits most members make in a year."),
+             (45, 67, 8, "Visit"), (125, 67, 8, "Plan A"), (205, 67, 8, "Plan B"),
+             (45, 79, 8, "Primary"), (125, 79, 8, "$20"), (205, 79, 8, "$30"),
+             (45, 91, 8, "Specialist"), (125, 91, 8, "$40"), (205, 91, 8, "$55"),
+             (45, 103, 8, "Prices are those in force on the first of January."),
+             (45, 115, 8, "Ask the plan for the prices that apply to you.")]
+    path = _ruled_pdf(tmp_path / "panel.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert table.rows == [["Visit", "Plan A", "Plan B"], ["Primary", "$20", "$30"],
+                          ["Specialist", "$40", "$55"]]
+    assert table.bbox[1] == 64 and table.bbox[3] == 100
+
+
+def test_a_ruled_row_of_wrapped_prose_stays_one_row(tmp_path):
+    # Two cells of words wrapped on as many lines are one record, not three.
+    columns = (40, 140, 300)
+    rules = [(40, y, 300, y) for y in (40, 60, 110)] + [(x, 40, x, 110) for x in columns]
+    texts = [(45, 45, 8, "Benefit"), (145, 45, 8, "What you pay"),
+             (45, 65, 8, "Primary care"), (45, 77, 8, "visit to treat an"),
+             (45, 89, 8, "injury or illness"), (145, 65, 8, "No charge after the"),
+             (145, 77, 8, "deductible is met for"), (145, 89, 8, "each covered person")]
+    path = _ruled_pdf(tmp_path / "prose.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert len(table.rows) == 2
+    assert table.rows[1] == ["Primary care visit to treat an injury or illness",
+                             "No charge after the deductible is met for each covered person"]
+
+
 def test_a_ruled_cells_words_split_at_a_word_space_written_as_kerning(tmp_path):
     # fw9 and the I-9 with their word spaces written as TJ kerning, as pdfTeX writes them (#324):
     # an 8 pt space is 2.2 pt, under pdfplumber's default 3 pt at any size, and the cells read
