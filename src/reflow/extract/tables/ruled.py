@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import ctypes
 import math
+import re
+import statistics
 from collections.abc import Iterable, Sequence
 from contextlib import ExitStack, closing
 from pathlib import Path
@@ -23,8 +25,9 @@ from reflow import geometry
 from reflow.extract import pagecontent
 from reflow.extract.chars import font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
-from reflow.extract.grid import find_ruled_tables, shown_edges, wider_rule_groups
+from reflow.extract.grid import JOIN_GAP, find_ruled_tables, shown_edges, wider_rule_groups
 from reflow.extract.redraws import Redraws
+from reflow.leaders import LEADER
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.extract.text import hidden_indices
 from reflow.model import BBox
@@ -101,7 +104,9 @@ def find_tables(path: Path, pages: Iterable[int],
                         text_pdf = stack.enter_context(pdfium.PdfDocument(path))
                     if hidden is None:
                         hidden = _Hidden.of(text_pdf, n, page)
-                    if complete is not table and hidden.any_in(page, complete.bbox):
+                    # pdfium reads a turned page unturned, so its boxes are not the grid's.
+                    if complete is not table and (page.rotation % 360
+                                                  or hidden.any_in(page, complete.bbox)):
                         rows = [[_clean(c) for c in row] for row in _extract(page, complete, hidden)]
                         table = complete
                     elif complete is not table:
@@ -126,10 +131,24 @@ def find_tables(path: Path, pages: Iterable[int],
                     cols = max(len(r) for r in rows)
                     grid = [[None if c is None else tuple(round(v, 2) for v in c) for c in row.cells]
                             for row in table.rows]
+                    above, below = _prose_edges(rows, grid)
+                    if above or below:
+                        rows, grid = _without_empty_edges(rows[above:len(rows) - below],
+                                                          grid[above:len(grid) - below])
+                        if len(rows) < 2 or max(len(r) for r in rows) < 2:
+                            continue  # lines of prose on boxes of shading: no table
+                        x0, top, x1, bottom = geometry.union(
+                            [b for row in grid for b in row if b]) or table.bbox
+                        cols = max(len(r) for r in rows)
                     lead = _header_block(rows, grid)
                     rows_, grid_ = _join_block_rows(rows[lead:], grid[lead:])
                     rows, grid = rows[:lead] + rows_, grid[:lead] + grid_
                     heads = lead or ruled_header_rows(rows)
+                    rows, grid, first = _split_records(rows, grid, _inside(page, table.bbox, hidden),
+                                                       heads)
+                    if first is not None and not any(
+                            looks_numeric(c) for row in rows[heads:first] for c in row):
+                        heads = first   # the rows over the records, without figures, head them
                     found.setdefault(n, []).append(TableData(
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
                         method=TableMethod.RULED, header_rows=heads, grid=grid,
@@ -273,6 +292,159 @@ class _Hidden:
             and c in self for c in page.chars)
 
 
+def _inside(page, box: BBox, hidden: _Hidden | None = None) -> list[tuple[float, float, dict]]:
+    """The chars centred in `box` as (centre x, centre y, char): not `hidden`, and a glyph drawn
+    again in place once (reflow.extract.redraws)."""
+    x0, top, x1, bottom = box
+    inside = []
+    redraws = Redraws()
+    for c in page.chars:
+        h, v = (c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2
+        if (x0 <= h < x1 and top <= v < bottom and not (hidden is not None and c in hidden)
+                and not redraws.seen(c["text"], (c["x0"], c["top"], c["x1"], c["bottom"]),
+                                     c["size"] or 0.0)):
+            inside.append((h, v, c))
+    return inside
+
+
+RECORD_LINES = 2      # a ruled row holding this many lines of figures or more may be records
+RECORD_SHARE = 0.75   # ... when this share of its lines put text in two cells or more
+RECORD_FIGURES = 0.6  # ... and this share of the cell texts on each are figures
+LEADER_END = re.compile(rf"\s*{LEADER.pattern}\s*$")  # dot leaders after a stub label
+SUP_SIZE = 0.8        # a digit this much smaller than its line, and raised, is a footnote mark
+SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+MARKS_END = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+(?:,\s*[⁰¹²³⁴⁵⁶⁷⁸⁹]+)*$")   # "1974¹⁸, ¹⁹"
+DATA_SYMBOL = re.compile(r"\(?(?:[A-Z]{1,2}|[-–—…])\)?$")  # "N", "(NA)", "X", "–": no figure to give
+
+
+def _raised(c: dict, size: float) -> dict:
+    """`c`, its digit written as a superscript when it is a footnote mark: smaller than the
+    line's type and raised off its baseline ("2017¹"), so it never runs into the number."""
+    if (c["text"].isdigit() and size and (c["size"] or 0.0) < SUP_SIZE * size
+            and c["bottom"] < c["top"] + size * 0.9):
+        return {**c, "text": c["text"].translate(SUPERSCRIPT)}
+    return c
+
+
+def _bands(chars: list[tuple[float, float, dict]]) -> list[tuple[float, float]]:
+    """The text lines of `chars`, top to bottom, as (top, bottom): a char whose centre falls
+    inside a line's span is on it. Marks in smaller type (a raised footnote mark) make no line
+    of their own: _line_of puts them on one."""
+    if not chars:
+        return []
+    size = statistics.median(c["size"] or 0.0 for _h, _v, c in chars)
+    bands: list[list[float]] = []
+    for _h, v, c in sorted(chars, key=lambda m: m[1]):
+        if (c["size"] or 0.0) < SUP_SIZE * size:
+            continue
+        if bands and bands[-1][0] <= v <= bands[-1][1]:
+            bands[-1][1] = max(bands[-1][1], c["bottom"])
+        else:
+            bands.append([c["top"], c["bottom"]])
+    return [(a, b) for a, b in bands]
+
+
+def _line_of(v: float, bands: list[tuple[float, float]]) -> int:
+    """The band a char centred at height `v` is on: the one holding it, else the nearest, the
+    one below on a tie (a raised mark sits over the middle of its own line)."""
+    return min(range(len(bands)), key=lambda i: (max(bands[i][0] - v, v - bands[i][1], 0.0),
+                                                 bands[i][0] < v))
+
+
+def _datum(text: str) -> bool:
+    """Whether a cell text is what a column of figures holds: a figure, with its note marks
+    ("1987¹³"), or a statistical table's symbol for a figure it cannot give ("N", "(NA)")."""
+    return looks_numeric(MARKS_END.sub("", text)) or bool(DATA_SYMBOL.match(text))
+
+
+def _split_records(rows: list[list[str | None]], grid: list[list[BBox | None]],
+                   inside: list[tuple[float, float, dict]], start: int
+                   ) -> tuple[list[list[str | None]], list[list[BBox | None]], int | None]:
+    """Rows from `start` on that hold several records, split into one row per record. A
+    statistical table often rules its header and its column groups but not its rows: the
+    body is one ruled row, each cell a column of figures. When RECORD_LINES lines or more
+    run across the row, RECORD_SHARE of them with text in two cells or more and RECORD_FIGURES
+    of the cell texts on each of those lines figures, each line is a row of its own, its cells
+    read from the
+    chars on it. A line with text in one cell only (a stub label that wraps) joins the line
+    under it. Rows of prose, wrapped in two columns, are left whole: their texts are words.
+    The third value is the index of the first row split, None when none was."""
+    out_rows, out_grid = rows[:start], grid[:start]
+    first: int | None = None
+    for row, boxes in zip(rows[start:], grid[start:], strict=True):
+        split = _records(row, boxes, inside)
+        if split is None:
+            out_rows.append(row)
+            out_grid.append(boxes)
+        else:
+            if first is None:
+                first = len(out_rows)
+            out_rows += split[0]
+            out_grid += split[1]
+    return out_rows, out_grid, first
+
+
+def _records(row: list[str | None], boxes: list[BBox | None],
+             inside: list[tuple[float, float, dict]]
+             ) -> tuple[list[list[str | None]], list[list[BBox | None]]] | None:
+    cells = [b for b in boxes if b is not None]
+    if len(cells) < 2:
+        return None
+    top, bottom = min(b[1] for b in cells), max(b[3] for b in cells)
+    if any(abs(b[1] - top) > JOIN_GAP or abs(b[3] - bottom) > JOIN_GAP for b in cells):
+        return None   # a cell spans rows its neighbours rule apart: the row is not one band
+    chars = [m for m in inside if top <= m[1] < bottom]
+    bands = _bands(chars)
+    if len(bands) < RECORD_LINES:
+        return None
+
+    on_line: dict[int, list[dict]] = {}
+    for m in chars:
+        on_line.setdefault(_line_of(m[1], bands), []).append(m[2])
+
+    def texts(i: int) -> list[str | None]:
+        on = on_line.get(i, [])
+        size = statistics.median(c["size"] or 0.0 for c in on) if on else 0.0
+        out: list[str | None] = []
+        for box in boxes:
+            if box is None:
+                out.append(None)
+                continue
+            got = [_raised(c, size) for c in on if box[0] <= (c["x0"] + c["x1"]) / 2 < box[2]]
+            text = _clean(pdfplumber.utils.extract_text(
+                got, x_tolerance_ratio=pagecontent.WORD_GAP)) if got else ""
+            out.append(LEADER_END.sub("", text) if text else text)
+        return out
+
+    lines = [(band, texts(i)) for i, band in enumerate(bands)]
+    across = [t for _b, t in lines if sum(1 for c in t if c) >= 2]
+    if len(across) < RECORD_LINES or len(across) < RECORD_SHARE * len(lines):
+        return None
+    for t in across:   # a line of words across cells wraps their text: one record, not two
+        filled = [c for c in t if c]
+        if sum(map(_datum, filled)) < RECORD_FIGURES * len(filled):
+            return None
+    out_rows: list[list[str | None]] = []
+    out_grid: list[list[BBox | None]] = []
+    held: list[tuple[tuple[float, float], list[str | None]]] = []
+    for band, t in lines:
+        alone = sum(1 for c in t if c) < 2
+        if alone and held == [] and any(c and c.isupper() for c in t):
+            held = [(band, t)]   # a label in capitals ("ALL RACES") heads the rows under it
+        else:
+            held.append((band, t))
+            if alone and (band, t) != lines[-1]:
+                continue
+        b_top, b_bottom = held[0][0][0], held[-1][0][1]
+        joined = [None if box is None else
+                  " ".join(cell for h in held if (cell := h[1][j])) for j, box in enumerate(boxes)]
+        out_rows.append(joined)
+        out_grid.append([None if box is None else
+                         (box[0], round(b_top, 2), box[2], round(b_bottom, 2)) for box in boxes])
+        held = []
+    return out_rows, out_grid
+
+
 def _extract(page, table, hidden: _Hidden | None = None) -> list[list[str | None]]:
     """table.extract(x_tolerance_ratio=WORD_GAP), with the same text. Table.extract tests every
     char of the page against every row and then every cell of the row, and works out each char's
@@ -282,15 +454,7 @@ def _extract(page, table, hidden: _Hidden | None = None) -> list[list[str | None
     is pdfplumber's extract_text, with words split at a gap of pagecontent.WORD_GAP font sizes.
     A `hidden` char is text the page's lines leave out as hidden (_Hidden), and is left out
     here too. A glyph drawn again in place is read once (reflow.extract.redraws)."""
-    x0, top, x1, bottom = table.bbox
-    inside = []
-    redraws = Redraws()
-    for c in page.chars:
-        h, v = (c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2
-        if (x0 <= h < x1 and top <= v < bottom and not (hidden is not None and c in hidden)
-                and not redraws.seen(c["text"], (c["x0"], c["top"], c["x1"], c["bottom"]),
-                                     c["size"] or 0.0)):
-            inside.append((h, v, c))
+    inside = _inside(page, table.bbox, hidden)
     out: list[list[str | None]] = []
     for row in table.rows:
         left, upper, right, lower = row.bbox
@@ -369,10 +533,26 @@ def _complete_open_sides(page, table, edges=None):
         for candidate in candidates:
             if all(abs(a - b) <= 1 for a, b in
                    zip(candidate.bbox, (left, top, right, bottom))) \
-                    and any(_stacked_block(a.cells, b.cells)
-                            for a, b in zip(candidate.rows, candidate.rows[1:])):
+                    and (any(_stacked_block(a.cells, b.cells)
+                             for a, b in zip(candidate.rows, candidate.rows[1:]))
+                         or (all(e["pieces"] > 1 for e in group)
+                             and _extends(page, table, candidate))):
                 return candidate
     return table
+
+
+def _extends(page, table, candidate) -> bool:
+    """Whether `candidate` is `table` with columns added at its open sides, and each column
+    added holds text: a stub of row labels with no rule at its outer edge, beside a grid
+    drawn one cell border at a time (the caller checks its rules are in pieces: a booktabs
+    table's rules are whole, and its text lines read it better, see merge_tables)."""
+    x0, top, x1, bottom = table.bbox
+    c0, _, c1, _ = candidate.bbox
+    strips = ([(c0, top, x0, bottom)] if c0 < x0 - 1 else []) + \
+             ([(x1, top, c1, bottom)] if c1 > x1 + 1 else [])
+    return bool(strips) and c0 <= x0 + 1 and c1 >= x1 - 1 and all(any(
+        s0 <= (c["x0"] + c["x1"]) / 2 < s1 and t <= (c["top"] + c["bottom"]) / 2 < b
+        for c in page.chars) for s0, t, s1, b in strips)
 
 
 def _stacked_block(above: Sequence[BBox | None], below: Sequence[BBox | None]) -> bool:
@@ -439,6 +619,69 @@ def _join_block_rows(rows: list[list[str | None]], grid: list[list[BBox | None]]
                 boxes[-1][j] = geometry.union([previous, box]) if previous else box
         bottom = max(bottom, end)
     return out, boxes
+
+
+PANEL_WORDS = 5  # a lone cell of this many words is a line of text, not a table's row ...
+PANEL_LINES = 3  # ... when this many lines of it, one of them prose, run from a grid's edge
+#                   (a paragraph; a form's last two prompts are rows)
+PANEL_SPAN = 0.75  # ... each across this share of the grid's width or more
+
+
+def _prose_edges(rows: list[list[str | None]], grid: list[list[BBox | None]]
+                 ) -> tuple[int, int]:
+    """How many rows at the top and at the bottom of a ruled grid are text set around a table:
+    rows with text in one cell at most, from the edge in to the last one of PANEL_WORDS words or
+    more across PANEL_SPAN of the grid, when there are PANEL_LINES such lines and one of them is prose (most of its words in
+    lower case). Shaded text around a table (each line on its own box of shading) rules every
+    line as a full-width row: those lines are the page's text, and the table is the rows
+    between them. A table's banner ("BLUEVALUE RATES") is short, and a form's section titles
+    ("Tell Us Whose Coverage Is Being Replaced") are no prose: they stay rows.
+    """
+    def single(i: int) -> bool:
+        return sum(1 for t in rows[i] if t) <= 1
+
+    boxes = [b for row in grid for b in row if b]
+    width = max(b[2] for b in boxes) - min(b[0] for b in boxes) if boxes else 0.0
+
+    def words(i: int) -> list[str]:
+        texts = [(t, b) for t, b in zip(rows[i], grid[i], strict=True) if t and b]
+        if len(texts) != 1 or texts[0][1][2] - texts[0][1][0] < PANEL_SPAN * width:
+            return []   # a label in its column beside empty boxes is a checklist's row
+        return texts[0][0].split()
+
+    def edge(order: list[int]) -> int:
+        # the run of one-text rows from this edge, up to its innermost line of PANEL_WORDS
+        # words, when it holds PANEL_LINES of them and one is prose
+        cut = lines = prose = 0
+        for k, i in enumerate(order):
+            if not single(i):
+                break
+            line = words(i)
+            if len(line) >= PANEL_WORDS:
+                cut, lines = k + 1, lines + 1
+                lettered = [w for w in line if w[0].isalpha()]
+                prose += sum(w[0].islower() for w in lettered) > len(lettered) / 2
+        return cut if lines >= PANEL_LINES and prose else 0
+    top = edge(list(range(len(rows))))
+    bottom = edge(list(range(len(rows) - 1, top - 1, -1)))
+    return top, bottom
+
+
+def _without_empty_edges(rows: list[list[str | None]], grid: list[list[BBox | None]]
+                         ) -> tuple[list[list[str | None]], list[list[BBox | None]]]:
+    """The grid without the columns at its left and right edge that hold no text: the margin
+    of the shading a table was set on."""
+    if not rows:
+        return rows, grid
+    width = min(len(r) for r in rows)
+    lo, hi = 0, width
+    while lo < hi and not any(r[lo] for r in rows):
+        lo += 1
+    while hi > lo and not any(r[hi - 1] for r in rows):
+        hi -= 1
+    kept = [(r[lo:hi], g[lo:hi]) for r, g in zip(rows, grid, strict=True)
+            if any(b is not None for b in g[lo:hi])]   # a row only in those columns goes too
+    return [r for r, _ in kept], [g for _, g in kept]
 
 
 def is_entry_box(rows: list[list[str | None]]) -> bool:

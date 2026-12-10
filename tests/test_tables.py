@@ -2,8 +2,6 @@ from dataclasses import replace
 
 import pytest
 
-from reflow.extract.drawings import Drawing
-from reflow.extract.lines import Line
 from reflow.analyze.tables.aligned import aligned_tables, layout_gutter
 from reflow.analyze.tables.records import split_records
 from reflow.analyze.tables.repair import (
@@ -14,6 +12,8 @@ from reflow.analyze.tables.repair import (
 )
 from reflow.analyze.tables.rows import SANS_WIDTHS, join_signs
 from reflow.analyze.tables.vetoes import chart_grid
+from reflow.extract.drawings import Drawing
+from reflow.extract.lines import Line
 from reflow.extract.tables.cells import TableData
 from reflow.extract.tables.ruled import find_tables
 from reflow.model import Role
@@ -23,7 +23,6 @@ PAGE_WIDTH = 612.0
 
 def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tmp_path):
     import pikepdf
-
     from conftest import make_text_pdf
 
     path = make_text_pdf(tmp_path / "blocks.pdf", [[
@@ -56,6 +55,141 @@ def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tm
         ["block B", "16x16", "fifth", "sixth"],
     ]
     assert table.bbox == (40, 40, 280, 130)
+
+
+def _ruled_pdf(path, texts, rules):
+    """A page of `texts` (x, top, size, text) and `rules` ((x0, top, x1, bottom) strokes,
+    top-down points)."""
+    import pikepdf
+    from conftest import make_text_pdf
+
+    make_text_pdf(path, [texts])
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        ops = [f"{x0} {792 - y0} m {x1} {792 - y1} l S" for x0, y0, x1, y1 in rules]
+        pdf.pages[0].Contents = pdf.make_stream(
+            pdf.pages[0].Contents.read_bytes() + b"\n" + "\n".join(ops).encode())
+        pdf.save(path)
+    return path
+
+
+def test_a_ruled_body_of_figure_columns_is_one_row_per_record(tmp_path):
+    # A statistical table (the census income tables) rules its header and its columns but not
+    # its rows, draws each rule one cell at a time, and leaves the stub of years open at its
+    # left: the body is one ruled row whose cells are columns of figures. Each line is a row,
+    # the stub is a column, a label in capitals heads its rows, a footnote mark stays raised,
+    # the leaders go, and "N" (no figure to give) is a figure's place.
+    columns = (40, 100, 160, 220, 280)
+    rules = [(a, y, b, y) for y in (40, 60, 130) for a, b in zip(columns, columns[1:], strict=False)]
+    rules += [(x, 40, x, 130) for x in columns[1:]]
+    figures = [("2020 . . . . .", "1,200", "340", "28.3"), ("2019", "1,150", "330", "28.7"),
+               ("2018", "N", "N", "26.9"), ("2017", "1,090", "297", "27.2")]
+    texts = [(42, 45, 8, "Year"), (120, 45, 8, "Total"), (172, 45, 8, "Number"),
+             (230, 45, 8, "Percent"), (42, 65, 8, "ALL RACES")]
+    for i, (year, total, number, percent) in enumerate(figures):
+        top = 77 + 12 * i
+        texts += [(42, top, 8, year), (125, top, 8, total), (190, top, 8, number),
+                  (245, top, 8, percent)]
+    texts.append((60, 87.5, 5, "1"))   # the mark on 2019, raised
+    path = _ruled_pdf(tmp_path / "records.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert table.rows == [["Year", "Total", "Number", "Percent"], ["ALL RACES", "", "", ""],
+                          ["2020", "1,200", "340", "28.3"], ["2019¹", "1,150", "330", "28.7"],
+                          ["2018", "N", "N", "26.9"], ["2017", "1,090", "297", "27.2"]]
+    assert table.header_rows == 1 and table.bbox[0] == 40
+
+
+def test_a_tall_cell_beside_ruled_rows_does_not_split_its_row(tmp_path):
+    # The IRS tax table: the figure columns rule every line, the column of income brackets
+    # beside them does not, so its one tall cell sits in the first ruled row. The figures of
+    # the rows below it are theirs, not that row's records.
+    columns = (40, 100, 160, 220)
+    rules = [(40, y, 220, y) for y in (40, 60, 120)] + [(100, y, 220, y) for y in (75, 90, 105)]
+    rules += [(x, 40, x, 120) for x in columns]
+    texts = [(42, 45, 8, "Income"), (110, 45, 8, "Single"), (170, 45, 8, "Joint")]
+    figures = [("3,000", "303", "301"), ("3,050", "308", "306"), ("3,100", "313", "311"),
+               ("3,150", "318", "316")]
+    for i, (income, single, joint) in enumerate(figures):
+        top = 63 + 15 * i
+        texts += [(42, top, 8, income), (110, top, 8, single), (170, top, 8, joint)]
+    path = _ruled_pdf(tmp_path / "brackets.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    cells = [c for row in table.rows for c in row if c]
+    for _income, single, joint in figures:
+        assert sum(single in c.split() for c in cells) == 1
+        assert sum(joint in c.split() for c in cells) == 1
+
+
+def test_lines_of_prose_ruled_around_a_table_are_not_its_rows(tmp_path):
+    # A shaded panel (EPA's inventory): each line of the text around a table sits on its own
+    # box, so the box edges rule every line as a full-width row of one grid with the table.
+    # The table is the rows between them; the lines are the page's text.
+    rules = [(40, y, 300, y) for y in (28, 40, 52, 64, 76, 88, 100, 112, 124, 136)]
+    rules += [(x, 28, x, 136) for x in (40, 300)] + [(x, 64, x, 100) for x in (120, 200)]
+    texts = [(45, 31, 8, "Members often ask what a visit to the doctor will cost them."),
+             (45, 43, 8, "The table below sets out what each plan pays for care."),
+             (45, 55, 8, "It covers the visits most members make in a year."),
+             (45, 67, 8, "Visit"), (125, 67, 8, "Plan A"), (205, 67, 8, "Plan B"),
+             (45, 79, 8, "Primary"), (125, 79, 8, "$20"), (205, 79, 8, "$30"),
+             (45, 91, 8, "Specialist"), (125, 91, 8, "$40"), (205, 91, 8, "$55"),
+             (45, 103, 8, "Prices are those in force on the first of January."),
+             (45, 115, 8, "Ask the plan for the prices that apply to you."),
+             (45, 127, 8, "They may change when the plan year starts again.")]
+    path = _ruled_pdf(tmp_path / "panel.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert table.rows == [["Visit", "Plan A", "Plan B"], ["Primary", "$20", "$30"],
+                          ["Specialist", "$40", "$55"]]
+    assert table.bbox[1] == 64 and table.bbox[3] == 100
+
+
+def test_the_last_prompts_of_a_ruled_form_stay_its_rows(tmp_path):
+    # A Medicare supplement application: under the boxes of names, two prompts run across the
+    # form, each in its own box, in lower case. Two lines are a form's rows, not a paragraph.
+    rules = [(40, y, 300, y) for y in (40, 64, 88, 112, 136)]
+    rules += [(x, 40, x, 136) for x in (40, 300)] + [(x, 40, x, 88) for x in (120, 200)]
+    texts = [(45, 43, 8, "MEMBER 1"), (125, 43, 8, "First Name"), (205, 43, 8, "Last Name"),
+             (45, 67, 8, "MEMBER 2"), (125, 67, 8, "First Name"), (205, 67, 8, "Last Name"),
+             (45, 91, 8, "Member ID Number (leave blank if it has not been issued)"),
+             (45, 115, 8, "Check here if the address of member 2 is that of member 1")]
+    path = _ruled_pdf(tmp_path / "form.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert [next(c for c in row if c) for row in table.rows] == [
+        "MEMBER 1", "MEMBER 2", "Member ID Number (leave blank if it has not been issued)",
+        "Check here if the address of member 2 is that of member 1"]
+
+
+def test_a_ruled_row_of_amounts_with_a_wrapped_note_stays_one_row(tmp_path):
+    # A Medicare supplement outline: each benefit is a ruled row, and an amount wraps onto a
+    # second line ("$283" over "(Part B deductible)") in two cells at once, beside the "$0" of
+    # the cells set level with that line. The note is no record.
+    rules = [(40, y, 400, y) for y in (40, 60, 90)] + [(x, 40, x, 90) for x in (40, 130, 220, 310, 400)]
+    texts = [(42, 45, 8, "Plan Pays"), (132, 45, 8, "You Pay"), (222, 45, 8, "Plan Pays"),
+             (312, 45, 8, "You Pay"),
+             (132, 65, 8, "$283"), (222, 65, 8, "$283"), (42, 76, 8, "$0"), (312, 76, 8, "$0"),
+             (132, 76, 8, "(Part B deductible)"), (222, 76, 8, "(Part B deductible)")]
+    path = _ruled_pdf(tmp_path / "outline.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert table.rows[1:] == [["$0", "$283 (Part B deductible)", "$283 (Part B deductible)", "$0"]]
+
+
+def test_a_ruled_row_of_wrapped_prose_stays_one_row(tmp_path):
+    # Two cells of words wrapped on as many lines are one record, not three.
+    columns = (40, 140, 300)
+    rules = [(40, y, 300, y) for y in (40, 60, 110)] + [(x, 40, x, 110) for x in columns]
+    texts = [(45, 45, 8, "Benefit"), (145, 45, 8, "What you pay"),
+             (45, 65, 8, "Primary care"), (45, 77, 8, "visit to treat an"),
+             (45, 89, 8, "injury or illness"), (145, 65, 8, "No charge after the"),
+             (145, 77, 8, "deductible is met for"), (145, 89, 8, "each covered person")]
+    path = _ruled_pdf(tmp_path / "prose.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    assert len(table.rows) == 2
+    assert table.rows[1] == ["Primary care visit to treat an injury or illness",
+                             "No charge after the deductible is met for each covered person"]
 
 
 def test_a_ruled_cells_words_split_at_a_word_space_written_as_kerning(tmp_path):
@@ -325,6 +459,15 @@ def test_a_spanning_heading_outside_the_cells_is_added_with_a_colspan():
     assert fixed.rows[0] == ["Total workers", None, "Full-time, year-round workers", None]
     assert unheld_lines(fixed, [heading]) == []
     assert "Full-time, year-round workers" in fixed.why
+
+
+def test_a_cell_that_raises_a_note_mark_holds_the_line_that_reads_it_level():
+    # Census table A-2: the stub cell writes the year's note mark raised ("1999⁹"); the text
+    # line reads it level, with the leaders ("19999 . . . .").
+    grid = [[(100, 100, 250, 120), (250, 100, 400, 120)]]
+    table = _ruled([["1999⁹", "9,579"]], grid, bbox=(100, 100, 400, 120))
+    lines = [_line_at(102, 104, "19999 . . . . . . .", x1=240), _line_at(260, 104, "9,579")]
+    assert unheld_lines(table, lines) == []
 
 
 def test_cell_words_take_the_case_of_the_text_lines():
