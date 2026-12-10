@@ -148,7 +148,7 @@ class UnreadEvidence:
 class FigureCandidate:
     """One figure as detection found it, carried unchanged from detection to the FIGURE node."""
     bbox: BBox
-    source: Literal["object", "picture", "drawing", "chart", "pen"]
+    source: Literal["object", "picture", "drawing", "chart", "pen", "lettering"]
     why: str                                # inspector text only; never parsed
     # Indexes into PageContent.lines of the lines that move into the figure, in reading order.
     # None: the figure takes no text, and a ruled table it overlaps vetoes it. (): it keeps its
@@ -305,6 +305,95 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
             f"vector drawing of {d.paths} paths ({d.outlines} outlined), {size_text(grown)}, "
             "with outlines, not a solid backdrop", labels))
     return _with_unread(page, found)
+
+
+# Lettering drawn as shapes (a logo's wordmark: "BlueCross BlueShield of Arizona" as outlines, no
+# text): each glyph, or run of touching glyphs, is a small drawing filled with no stroke, no
+# wider than LETTER_WIDTH times its height. Glyphs in one row (their heights overlap by half) and
+# within LETTER_GAP heights of each other make a run of letters; a run LETTER_HEIGHT tall at most
+# (capitals and descenders: a heading drawn as shapes is taller, and stays "words-missing"), of
+# LETTER_PATHS paths and LETTER_RUN heights wide, is a word or more. Runs that stack (within
+# LETTER_LEADING heights) are one wordmark, and an emblem drawn the same way beside it joins it.
+# Only a wordmark under LETTERING_AREA of the page with no live text centred on it is lettering: outlined
+# prose stays "words-missing". The figure
+# is a hypothesis until OCR reads its crop (analyze.figure_text).
+LETTER_HEIGHT = 16.0
+LETTER_MIN = 2.5
+LETTER_WIDTH = 8.0
+LETTER_GAP = 0.8
+LETTER_PATHS = 3
+LETTER_RUN = 2.0
+LETTER_LEADING = 1.0
+LETTERING_AREA = 0.03
+LETTERING_WHY = "lettering drawn as shapes, no text"
+
+
+def _rows(glyphs: list[BBox]) -> list[tuple[BBox, int]]:
+    """The glyph boxes chained into rows: (row box, glyph count), left to right per row."""
+    rows: list[list[BBox]] = []
+    for g in sorted(glyphs, key=lambda b: b[0]):
+        h = g[3] - g[1]
+        for row in rows:
+            last = row[-1]
+            lh = last[3] - last[1]
+            shared = min(g[3], last[3]) - max(g[1], last[1])
+            if shared >= 0.5 * min(h, lh) and g[0] - last[2] <= LETTER_GAP * max(h, lh):
+                row.append(g)
+                break
+        else:
+            rows.append([g])
+    return [(geometry.union(row), len(row)) for row in rows]  # type: ignore[misc]
+
+
+def lettering(page: PageContent, lines: Sequence[Line], taken: Sequence[BBox] = ()
+              ) -> list[FigureCandidate]:
+    """The wordmarks drawn as shapes on the page (see LETTER_HEIGHT), outside the boxes `taken`
+    (figures found already), as figures that take no text."""
+    pieces = [d for d in page.drawings if d.strokes == 0 and d.fills > 0 and not d.only_rules
+              and LETTER_MIN <= d.bbox[3] - d.bbox[1] <= 2 * LETTER_HEIGHT
+              and d.bbox[2] - d.bbox[0] <= LETTER_WIDTH * (d.bbox[3] - d.bbox[1])]
+    paths = {d.bbox: d.paths for d in pieces}
+    words = []
+    for box, _ in _rows([d.bbox for d in pieces]):
+        h = box[3] - box[1]
+        inked = sum(n for b, n in paths.items() if geometry.inside(b, box, slack=0.5))
+        if h <= LETTER_HEIGHT and inked >= LETTER_PATHS and box[2] - box[0] >= LETTER_RUN * h:
+            words.append(box)
+    blocks: list[BBox] = []
+    for box in sorted(words, key=lambda b: (b[1], b[0])):
+        for i, block in enumerate(blocks):
+            reach = LETTER_LEADING * max(box[3] - box[1], 1.0)
+            near = box[1] - block[3] <= reach and block[1] - box[3] <= reach
+            if near and min(box[2], block[2]) > max(box[0], block[0]) - reach:
+                blocks[i] = geometry.union((block, box))  # type: ignore[assignment]
+                break
+        else:
+            blocks.append(box)
+    area = page.width * page.height
+    grown_boxes: list[BBox] = []
+    for block in blocks:
+        reach = LETTER_GAP * max(LETTER_MIN, min(block[3] - block[1], 2 * LETTER_HEIGHT))
+        tall = 1.5 * (block[3] - block[1]) + reach
+        box, grew = block, True
+        while grew:   # an emblem beside the words, and one beside that
+            grown = (box[0] - reach, box[1] - reach, box[2] + reach, box[3] + reach)
+            more = geometry.union([box, *(d.bbox for d in page.drawings
+                                          if d.strokes == 0 and d.fills > 0 and not d.only_rules
+                                          and d.bbox[3] - d.bbox[1] <= tall
+                                          and d.bbox[2] - d.bbox[0] <= tall
+                                          and geometry.intersects(d.bbox, grown))]) or box
+            box, grew = more, more != box
+        for i, other in enumerate(grown_boxes):   # a line under a logo grows into the logo
+            if geometry.intersects(box, other):
+                grown_boxes[i] = geometry.union((box, other))  # type: ignore[assignment]
+                break
+        else:
+            grown_boxes.append(box)
+    return [FigureCandidate(box, "lettering", f"{LETTERING_WHY}, {size_text(box)}", None)
+            for box in grown_boxes
+            if geometry.area(box) < LETTERING_AREA * area
+            and not any(geometry.centre_in(line.bbox, box) for line in lines)
+            and not any(geometry.intersects(t, box) for t in taken)]
 
 
 # A pen region lying this much inside the image objects found as figures belongs to them, and
@@ -658,6 +747,7 @@ def find_figures(page: PageContent, lines: list[Line], body: float, artifacts: s
             box, sources.pop() if len(sources) == 1 else "drawing",
             f"{len(group)} pieces under one caption, {size_text(box)}", labels))
     figures += unread
+    figures += lettering(page, page.lines, [f.bbox for f in figures])
     # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
     # move into the figure (as a rescued chart's do), so no text is left only in a picture.
     figures = [replace(f, labels=line_indexes(page, chart_labels(f.bbox, lines)))
@@ -699,6 +789,8 @@ def figure_node(fig: FigureCandidate, page: int) -> Node:
     node = Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT)
     if fig.unread is None:
         node.attrs = {"needs": "alt", "why": why}
+        if fig.source == "lettering":
+            node.attrs["lettering"] = True   # analyze.figure_text reads its alt
         return node
     pen = fig.unread.pen_share is not None and fig.unread.pen_share >= PEN_UNREAD
     kind, alt, code = UNREAD_KINDS[pen]
