@@ -7,8 +7,10 @@ READ_SCALE and read by Tesseract:
                checks ("suggested-alt"). When OCR reads no confident word of LETTERS letters, or
                OCR is off or unavailable, the figure is removed: what reflow did before it
                looked for lettering at all.
-  text image   any other figure still waiting for its alt whose reading is text: TEXT_WORDS
-               confident words or more, and at least TEXT_SHARE of the words it read confident
+  text image   any other figure still waiting for its alt whose reading is text the page lacks:
+               TEXT_WORDS confident words or more that the page's transcript does not already
+               hold (live text set over or beside a picture is read back from its render), at
+               least TEXT_SHARE of the words it read, and more than half of its confident words
                (a photo or a diagram reads a few labels among noise). Its lines are listed under
                it as labels, as on a scanned page (placement.attach_figures, "ocr-in-picture"),
                so its words reach the transcript. It still needs its alt: what the picture is
@@ -16,6 +18,7 @@ READ_SCALE and read by Tesseract:
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -27,6 +30,7 @@ from reflow import geometry
 from reflow.analyze.constants import CONF_PARAGRAPH
 from reflow.ingest import witness
 from reflow.ingest.ocr_trust import _a_word
+from reflow.ingest.text_trust import _tokens
 from reflow.model import BBox, Document, Node, PageKind, Role, Source
 
 READ_SCALE = 4.0    # px per point: a licensee line set 4 pt high is 16 px
@@ -166,10 +170,23 @@ def _name(node: Node, words: list[witness.WitnessWord]) -> bool:
     return True
 
 
+def _new(words: Sequence[witness.WitnessWord], said: Counter[str]) -> int:
+    """How many of `words` the page's transcript lacks: each token it holds covers one."""
+    pool, new = Counter(said), 0
+    for w in words:
+        tokens = _tokens(w.text)
+        if tokens and all(pool[t] > 0 for t in tokens):
+            pool.subtract(tokens)
+        else:
+            new += 1
+    return new
+
+
 def _transcribe(node: Node, read: Sequence[witness.WitnessWord],
-                words: list[witness.WitnessWord]) -> bool:
-    """List a text image's lines under it; False when its reading is not text."""
-    if len(words) < TEXT_WORDS or len(words) < TEXT_SHARE * len(read):
+                words: list[witness.WitnessWord], said: Counter[str]) -> bool:
+    """List a text image's lines under it; False when its reading is not text the page lacks."""
+    new = _new(words, said)
+    if new < TEXT_WORDS or 2 * new <= len(words) or len(words) < TEXT_SHARE * len(read):
         return False
     lines = _lines(words)
     node.children = [Node(Role.P, page=node.page, bbox=box, text=text,
@@ -204,11 +221,16 @@ def read_figures(doc: Document, working: Path, *, lock, enabled: bool, jobs: int
 
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
         readings = list(pool.map(read, todo))
+    said: dict[int, Counter[str]] = {}
+    for n in doc.root.walk():
+        if n.page is not None and n.role not in (Role.FIGURE, Role.TR) and n.text:
+            said.setdefault(n.page, Counter()).update(_tokens(n.text))
     gone: set[int] = set()
     for job, read_words in zip(todo, readings, strict=True):
         words = _keep(read_words)
         if not job.lettering:
-            stats["transcribed"] += _transcribe(job.node, read_words, words)
+            page = said.get(job.node.page or 0, Counter())
+            stats["transcribed"] += _transcribe(job.node, read_words, words, page)
         elif _name(job.node, words):
             stats["named"] += 1
         else:
