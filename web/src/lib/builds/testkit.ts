@@ -66,3 +66,9 @@ export function fakeSpawn(procs: FakeProcs, opts: { failToStart?: boolean } = {}
 }
 
 export const tick = () => new Promise((r) => setTimeout(r, 200));
+
+/** Wait until `ok()` holds, up to `ms`; a loaded machine slows the runner's file writes, so a
+ *  fixed sleep is not enough to wait on them. */
+export async function until(ok: () => boolean, ms = 10_000): Promise<void> {
+  for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+}

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Runner, type RunnerOptions } from "./runner";
 import { BuildStore } from "./store";
-import { FakeProcs, fakeSpawn, removeDir, tempDir, tick } from "./testkit";
+import { FakeProcs, fakeSpawn, removeDir, tempDir, tick, until } from "./testkit";
 
 let dir: string;
 let procs: FakeProcs;
@@ -35,10 +35,10 @@ describe("the runner", () => {
     expect((await running.store.get(b.job.id))?.state).toBe("queued");
 
     fake.children[0].exit(0);
-    await tick();
+    await until(() => fake.children.length > 1);
     expect(fake.children.map((c) => c.job.slug)).toEqual(["fw9", "resnet"]);
     fake.children[1].exit(0);
-    await tick();
+    await until(() => fake.children.length > 2);
     expect(fake.children.map((c) => c.job.slug)).toEqual(["fw9", "resnet", "p17"]);
     expect((await running.store.get(c.job.id))?.state).toBe("running");
   });
