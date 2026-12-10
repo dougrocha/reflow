@@ -280,3 +280,56 @@ def test_ocr_lines_and_lines_on_one_row_are_not_split_by_the_column_label_rule()
     scanned.ocr = True
     assert break_reason(label, scanned) != (
         "the line above sits wholly to the right of this one (a column label)")
+
+
+def _w9_lines(fifth_end):
+    # fw9 p2: the numbered certifications are set in at x 44 and wrap back to the margin (x 36),
+    # in a column that ends at x 285.
+    def row(top, text, x0, x1=284.7):
+        return Line(page=2, bbox=(x0, top, x1, top + 9.3), text=text, size=8.0, bold=False,
+                    italic=False, font="Helvetica")
+
+    return [
+        row(395.1, "4. Certify to your non-foreign status for purposes of withholding under", 44.0),
+        row(404.1, "chapter 3 or 4 of the Code (if applicable); and", 36.0, 197.8),
+        row(416.1, "5. Certify that FATCA code(s) entered on this form (if any) indicating", 44.0),
+        row(425.1, f"that you are exempt from the FATCA reporting is correct. {fifth_end[0]}", 36.0),
+        row(434.1, fifth_end[1], 36.0, 203.4),
+        row(445.9, "Note: If you are a U.S. person and a requester gives you a form other", 36.0),
+    ]
+
+
+def test_a_capitalised_line_that_finishes_an_unfinished_sentence_stays_in_its_item():
+    from reflow.analyze.breaks import make_blocks
+
+    blocks = make_blocks(_w9_lines(("See What Is", "FATCA Reporting, later, for further information.")))
+
+    assert [(b.item, b.text) for b in blocks][1:] == [
+        (True, "5. Certify that FATCA code(s) entered on this form (if any) indicating that you "
+               "are exempt from the FATCA reporting is correct. See What Is FATCA Reporting, "
+               "later, for further information."),
+        (False, "Note: If you are a U.S. person and a requester gives you a form other"),
+    ]
+
+
+def test_a_capitalised_line_after_a_finished_sentence_ends_the_item():
+    from reflow.analyze.breaks import make_blocks
+
+    blocks = make_blocks(_w9_lines(("See the notes.", "FATCA Reporting, later, for details.")))
+
+    assert [b.item for b in blocks] == [True, True, False, False]
+
+
+def test_an_uncased_line_carries_a_bold_sentence_on_only_under_an_unfinished_one():
+    # cdc-antibiotics-korean p1: a bold lead sentence wraps, and the second line opens in bold
+    # and goes on in plain weight. Hangul has no lowercase to say the sentence goes on.
+    def bold_line(top, text):
+        return line(top, text, bold=True, runs=(StyleRun(0, len(text), True, False),))
+
+    lead = bold_line(100, "항생제를 복용하면 내성을 가진 박테리아가")
+    finished = bold_line(100, "항생제를 복용하면 내성이 생깁니다.")
+    text = "생깁니다. 항생제 내성은 박테리아를 죽이기 위해"
+    second = line(110, text, runs=(StyleRun(0, 6, True, False), StyleRun(6, len(text), False, False)))
+
+    assert break_reason(lead, second) is None
+    assert break_reason(finished, second) == Break.BOLD_CHANGES
