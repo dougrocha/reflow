@@ -1039,8 +1039,9 @@ def second_reading(raw: Sequence[RawWord], image: Image.Image, languages: str
         crop = grey.crop((max(0, x0 - px), max(0, y0 - py),
                           min(grey.width, x1 + px), min(grey.height, y1 + py)))
         if h < REREAD_HEIGHT:
-            k = REREAD_HEIGHT / h
-            crop = crop.resize((max(1, round(crop.width * k)), max(1, round(crop.height * k))),
+            scale = REREAD_HEIGHT / h
+            crop = crop.resize((max(1, round(crop.width * scale)),
+                                max(1, round(crop.height * scale))),
                                Image.Resampling.LANCZOS)
         crops.append(crop)
     gap = max(c.height for c in crops)
@@ -1072,10 +1073,10 @@ def second_reading(raw: Sequence[RawWord], image: Image.Image, languages: str
             conf = round(float(row["conf"]))
         except (KeyError, TypeError, ValueError):
             continue
-        k = next((k for k, (a, b) in enumerate(rows) if a - gap / 2 <= centre <= b + gap / 2),
-                 None)
-        if k is not None:
-            found.setdefault(k, []).append((text, conf))
+        slot = next((n for n, (a, b) in enumerate(rows) if a - gap / 2 <= centre <= b + gap / 2),
+                    None)
+        if slot is not None:
+            found.setdefault(slot, []).append((text, conf))
     out = list(raw)
     for k, i in enumerate(todo):
         got = found.get(k, [])

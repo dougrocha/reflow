@@ -197,3 +197,11 @@ def test_the_structure_pass_runs_it():
                                                         routing=None))
     assert [f.code for f in node.facts] == ["ocr-suggestion"]
     assert node.marks == [Mark(14, 19, "doubt", "8011O", "80110")]
+
+
+def test_a_heading_gets_the_suggestion_for_review_but_no_doubt_mark():
+    # carmel p4 under Tesseract 5.5.5: the heading "Message from the Ge neral Manager".
+    node = address(["Englewood, CO 8011O"])
+    node.role = Role.H3
+    assert flag(doc_of(node), None) == 1
+    assert not node.marks and [f.code for f in node.facts] == ["ocr-suggestion"]
