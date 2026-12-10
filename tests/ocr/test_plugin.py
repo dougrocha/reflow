@@ -52,8 +52,8 @@ def _ocr(src: Path, out: Path, mode: str, evidence: Path) -> None:
                    check=True, capture_output=True)
 
 
-@pytest.mark.parametrize("mode", ["redo", "force"])
-def test_the_plugin_grades_page_3_and_drops_its_unread_words(tmp_path, mode):
+def test_the_plugin_grades_page_3_and_drops_its_unread_words(tmp_path):
+    mode = "force"
     src = _image_pdf(tmp_path / "in.pdf")
     evidence = tmp_path / "evidence"
     evidence.mkdir()

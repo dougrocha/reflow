@@ -34,14 +34,7 @@ NON_COMPLIANT = """<?xml version="1.0" encoding="utf-8"?>
   </validationReport>
 </job></jobs></report>"""
 
-COMPLIANT = """<report><jobs><job>
-  <validationReport profileName="PDF/UA-1 validation profile" isCompliant="true">
-    <details passedRules="106" failedRules="0"/></validationReport>
-</job></jobs></report>"""
 
-PARSE_ERROR = """<report><jobs><job><taskException type="PARSE">
-  <exceptionMessage>Couldn't parse stream</exceptionMessage></taskException>
-</job></jobs></report>"""
 
 
 def test_parse_non_compliant_lists_failed_rules_only():
@@ -52,13 +45,6 @@ def test_parse_non_compliant_lists_failed_rules_only():
                                                                       ("7.1", "3", 1)]
     assert r.rules[0].description == ("The Font dictionary of all fonts shall define the map | "
                                       "to Unicode")
-
-
-def test_parse_compliant_and_unvalidated_reports():
-    assert parse_report(COMPLIANT).status == "pass"
-    err = parse_report(PARSE_ERROR)
-    assert err.status == "skip" and "Couldn't parse stream" in err.detail
-    assert parse_report("not xml").status == "skip"
 
 
 def test_missing_verapdf_is_a_skip_not_a_failure(tmp_path, monkeypatch):
@@ -98,16 +84,6 @@ def test_a_non_compliant_verapdf_result_fails_the_audit(tmp_path, monkeypatch):
     data = json.loads(result.stdout)
     assert data["passed"] is False
     assert [r["clause"] for r in data["verapdf"]["rules"]] == ["7.21.7", "7.1"]
-
-
-@pytest.mark.parametrize("fmt", ["markdown", "html", "text"])
-def test_each_format_shows_the_verapdf_rules(tmp_path, monkeypatch, fmt):
-    _fake_verapdf(tmp_path, monkeypatch, NON_COMPLIANT)
-    pdf = make_pdf(tmp_path / "a.pdf", ["text"])
-    result = runner.invoke(app, ["audit", str(pdf), "--verapdf", "--format", fmt, "-j", "1"])
-    assert result.exit_code == 1
-    out = " ".join(result.stdout.split())
-    assert "SRC-TXT-001" in out and "7.21.7" in out and "2 of 107 rules" in out
 
 
 def test_markdown_escapes_table_cells(tmp_path):

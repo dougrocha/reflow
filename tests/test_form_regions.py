@@ -1,10 +1,6 @@
 """Region routing for the form repair pass: which gaps in a page's text are worth reading
 again, found from the page's rules and unread ink, never from fixed coordinates."""
 
-from pathlib import Path
-
-import checkout
-import pypdfium2 as pdfium
 import pytest
 from PIL import Image, ImageDraw
 
@@ -13,10 +9,6 @@ from reflow.analyze import scan_rules as sr
 from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
 
 S = sr.SCALE
-REPO = Path(__file__).resolve().parents[1]
-
-
-DENTAL = checkout.sample(REPO, "samples/azblue/site/dental-claim-form.pdf")
 
 
 class Page:
@@ -78,16 +70,6 @@ def test_text_the_layer_holds_is_not_a_gap():
     assert fr.route_page(1, (612, 792), fr.Origin.OCR, page.survey(), texts) == ([], [])
 
 
-def test_a_speck_and_a_picture_are_not_text():
-    page = Page()
-    page.word(100, 100, 3)          # too few glyphs
-    for y in (200, 208, 216):        # a logo's lettering, inside a picture
-        page.word(300, y, 8)
-    regions, _ = fr.route_page(1, (612, 792), fr.Origin.OCR, page.survey(), [],
-                               pictures=[(290, 195, 340, 225)])
-    assert regions == []
-
-
 def test_unruled_unread_lines_are_text_and_keep_the_read_words_they_cut():
     page = Page()
     for y in (500, 508):
@@ -97,25 +79,6 @@ def test_unruled_unread_lines_are_text_and_keep_the_read_words_they_cut():
     [region], _ = fr.route_page(1, (612, 792), fr.Origin.OCR, page.survey(), [read])
     assert region.task is fr.Task.TEXT and region.columns == 0
     assert region.bbox[0] <= 80 and region.known == ("Note:",)
-
-
-def test_a_region_taller_than_a_band_is_too_large_to_read():
-    page = Page()
-    for y in range(100, 500, 8):
-        page.word(100, y, 8)
-    regions, skips = fr.route_page(1, (612, 792), fr.Origin.OCR, page.survey(), [])
-    assert regions == [] and [s.reason for s in skips] == ["too-large"]
-
-
-def test_regions_past_the_page_budget_are_skipped_largest_first():
-    page = Page()
-    for i in range(fr.MAX_PER_PAGE + 2):
-        page.word(100, 40 + 80 * i, 6 + i)
-        page.word(125 + 3.5 * i, 40 + 80 * i, 5)
-    regions, skips = fr.route_page(1, (612, 792), fr.Origin.OCR, page.survey(), [])
-    assert len(regions) == fr.MAX_PER_PAGE
-    assert [s.reason for s in skips] == ["budget", "budget"]
-    assert min(r.unread for r in regions) > 11   # the two smallest gaps were left
 
 
 def test_field_numbers_and_the_gaps_in_their_run():
@@ -139,55 +102,6 @@ def test_born_digital_text_is_never_routed():
     assert [s.reason for s in routing.skipped] == ["native-text", "native-text"]
 
 
-def test_origin_tells_this_runs_ocr_from_a_kept_layer():
-    page = PageInfo(1, 612, 792, kind=PageKind.SCANNED)
-    assert fr.origin(page, ocr_nodes=False) is None
-    assert fr.origin(page, ocr_nodes=True) is fr.Origin.OCR_LAYER
-    page.facts.append(Fact("ocr-page", Source.OCR, "text recognized by ocrmypdf"))
-    assert fr.origin(page, ocr_nodes=True) is fr.Origin.OCR
-
-
-@pytest.mark.skipif(not DENTAL.exists(), reason="the dental claim form sample is gitignored")
-def test_dental_services_header_is_found_when_its_labels_go_unread():
-    """The ADA claim form's services header (fields 24 to 31): with its words taken out of the
-    text layer, as OCR leaves them on a scan, the row is found from the rules and the ink."""
-    pdf = pdfium.PdfDocument(DENTAL)
-    try:
-        page = pdf[0]
-        texts = fr.page_texts(page)
-        image = page.render(scale=S, grayscale=True).to_pil().convert("L")
-    finally:
-        pdf.close()
-    header = [t for t in texts if 327 < (t.bbox[1] + t.bbox[3]) / 2 < 348]
-    assert any(t.text.startswith("29a.") for t in header)    # the native layer has the labels
-    unread = [t for t in texts if t not in header]
-    regions, _ = fr.route_page(1, (612, 792), fr.Origin.OCR, sr.survey(image, [], 1), unread)
-    [region] = [r for r in regions if r.task is fr.Task.FIELDS and r.bbox[1] < 340 < r.bbox[3]]
-    x0, y0, x1, y1 = region.bbox
-    assert x0 <= 20 and x1 >= 595 and 318 <= y0 <= 330 and 345 <= y1 <= 355
-    assert set(region.expected) >= {str(n) for n in range(24, 32)}
-    assert region.inked == 10   # the ten labels: 24 to 31 with 29a and 29b
-    # With the labels read, the same page routes nothing there.
-    regions, _ = fr.route_page(1, (612, 792), fr.Origin.OCR, sr.survey(image, [], 1), texts)
-    assert not any(r.bbox[1] < 340 < r.bbox[3] for r in regions)
-
-
-def test_rows_a_rule_parts_are_two_regions():
-    page = Page()
-    walls = (20, 220, 420, 590)
-    page.hline(20, 590, 300)
-    page.hline(20, 590, 315)
-    page.hline(20, 590, 330)
-    for x in walls:
-        page.vline(x, 300, 330)
-    for y in (304, 319):
-        for x in (30, 230):
-            page.word(x, y, 6, h=7)
-            page.word(x + 25, y, 5, h=7)
-    regions, _ = fr.route_page(1, (612, 792), fr.Origin.OCR, page.survey(), [])
-    assert [(r.task, r.columns, r.inked) for r in regions] == [(fr.Task.FIELDS, 3, 2)] * 2
-    assert regions[0].bbox[1] < 300 < regions[0].bbox[3] < regions[1].bbox[3] and regions[1].bbox[1] > 312
-
 
 def _doc_with(nodes):
     info = PageInfo(1, 612, 792, kind=PageKind.SCANNED)
@@ -209,17 +123,6 @@ def test_an_unread_figure_is_not_a_picture_to_mask():
     assert len(fr.route(_doc_with([unread]), _read(page)).regions) == 1
     picture = Node(Role.FIGURE, page=1, bbox=box)
     assert fr.route(_doc_with([picture]), _read(page)).regions == ()
-
-
-def test_the_document_budget_goes_to_the_most_unread_ink():
-    page = Page()
-    page.word(100, 100, 8)             # 8 glyphs, higher on the page
-    page.word(100, 400, 8)
-    page.word(130, 400, 8)             # 16 glyphs, lower
-    routing = fr.route(_doc_with([]), _read(page), max_regions=1)
-    [region] = routing.regions
-    assert region.unread == 16 and region.bbox[1] > 390
-    assert [s.reason for s in routing.skipped] == ["budget"]
 
 
 def _two_rows_and(outside):

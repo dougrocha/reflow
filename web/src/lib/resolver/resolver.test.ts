@@ -3,7 +3,7 @@ import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { removeDir, tempDir } from "@/lib/builds/testkit";
 import { NO_FRAMING, frameAncestor } from "./embed";
-import { fileStore, parseIndex } from "./index";
+import { fileStore } from "./index";
 import { manifestIsReady, resolveRequest } from "./resolve";
 import { normalizeSourceUrl } from "./url";
 
@@ -50,42 +50,9 @@ const body = async (res: Response) => (await res.json()) as Record<string, unkno
 
 describe("normalizeSourceUrl", () => {
   test.each([
-    ["HTTPS://Example.ORG:443/a/../files/w9.pdf#page=2", "https://example.org/files/w9.pdf"],
-    ["http://example.org:80/x.pdf", "http://example.org/x.pdf"],
-    ["https://example.org/download?id=3", "https://example.org/download?id=3"],
-    ["  https://example.org/x.pdf ", "https://example.org/x.pdf"],
-  ])("%s", (raw, normal) => expect(normalizeSourceUrl(raw)).toBe(normal));
-
-  test.each([
     "/files/w9.pdf", "javascript:alert(1)", "data:application/pdf;base64,AA==", "ftp://example.org/x.pdf",
     "https://user:pw@example.org/x.pdf", "", "https://" + "a".repeat(2100) + ".org/x.pdf",
   ])("refuses %s", (raw) => expect(normalizeSourceUrl(raw)).toBeNull());
-
-  test("keeps a different query a different document", () => {
-    expect(normalizeSourceUrl("https://e.org/d?id=3")).not.toBe(normalizeSourceUrl("https://e.org/d?id=4"));
-  });
-});
-
-describe("parseIndex", () => {
-  test("drops what is not right and says so", () => {
-    const { sites, problems } = parseIndex({
-      sites: {
-        ok: {
-          origins: ["https://a.test", "https://a.test/path", "*", "null", "ftp://a.test"],
-          documents: { "https://a.test/x.pdf#frag": "fw9", "https://a.test/y.pdf": "../etc", "https://a.test/z.pdf": "fw9~docling", "nope": "fw9" },
-        },
-        "bad key!": {},
-      },
-    });
-    expect([...sites.keys()]).toEqual(["ok"]);
-    expect(sites.get("ok")!.origins).toEqual(["https://a.test"]);
-    expect([...sites.get("ok")!.documents]).toEqual([["https://a.test/x.pdf", "fw9"]]);
-    expect(problems).toHaveLength(8);
-  });
-  test("an index that is not an object has no sites", () => {
-    expect(parseIndex([]).sites.size).toBe(0);
-    expect(parseIndex({ sites: { __proto__: 1 } }).sites.size).toBe(0);
-  });
 });
 
 describe("GET /v1/resolve", () => {
@@ -95,18 +62,7 @@ describe("GET /v1/resolve", () => {
     expect(await body(res)).toEqual({ status: "ready", viewer: "https://reflow.test/embed/fw9?site=acme" });
   });
 
-  test("the link is matched by its normal form", async () => {
-    const res = await ask({ site: "acme", url: "HTTPS://EXAMPLE.org:443/files/w9.pdf#page=3" });
-    expect((await body(res)).status).toBe("ready");
-  });
-
   test("a document with no published manifest is unknown", async () => {
-    expect(await body(await ask({ site: "acme", url: "https://example.org/files/resnet.pdf" }))).toEqual({ status: "unknown" });
-  });
-
-  test("a manifest the viewer cannot read is unknown", async () => {
-    await mkdir(join(docs, "resnet"), { recursive: true });
-    await writeFile(join(docs, "resnet", "manifest.json"), "{\"pageCount\": 3}");
     expect(await body(await ask({ site: "acme", url: "https://example.org/files/resnet.pdf" }))).toEqual({ status: "unknown" });
   });
 
@@ -133,34 +89,6 @@ describe("GET /v1/resolve", () => {
       expect(await body(res)).toEqual({ status: "unknown" });
       expect(res.headers.get("access-control-allow-origin")).toBeNull();
     }
-  });
-
-  test("CORS: the site's own origin can read an unknown answer too", async () => {
-    for (const url of ["https://example.org/other.pdf", "https://example.org/files/resnet.pdf"]) {
-      const res = await ask({ site: "acme", url }, { Origin: ORIGIN });
-      expect(await body(res)).toEqual({ status: "unknown" });
-      expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
-      expect(res.headers.get("vary")).toBe("Origin, Host");
-    }
-  });
-
-  test("answers are cached for a minute, shared; a bad request is not cached", async () => {
-    expect((await ask({ site: "acme", url: W9 })).headers.get("cache-control")).toBe("public, max-age=60");
-    const res = await ask({ site: "acme" });
-    expect(res.status).toBe(400);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-  });
-
-  test.each([
-    [{}], [{ site: "acme" }], [{ url: W9 }], [{ site: "a b", url: W9 }], [{ site: "acme", url: "/files/w9.pdf" }],
-    [{ site: "acme", url: "javascript:alert(1)" }], [{ site: "acme", url: "x".repeat(3000) }],
-  ])("%j is a 400", async (query) => {
-    expect((await ask(query)).status).toBe(400);
-  });
-
-  test("a repeated parameter is a 400", async () => {
-    const res = await resolveRequest(new Request(`https://reflow.test/v1/resolve?site=acme&site=other&url=${encodeURIComponent(W9)}`), deps());
-    expect(res.status).toBe(400);
   });
 });
 

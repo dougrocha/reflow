@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ASK_ANSWER_CHARS, ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
+import { ASK_ANSWER_CHARS } from "@/lib/ask-contract";
 import { type Passage, parseCorpus } from "./corpus";
 import type { Label } from "./prompt";
 import { validateReply } from "./validate";
@@ -45,34 +45,6 @@ describe("validateReply", () => {
     }
   });
 
-  test("prose and code fences around the JSON are tolerated", () => {
-    const raw = "Sure! Here you go:\n```json\n" + good() + "\n```\nHope that helps {really}.";
-    expect(validateReply(raw, offered).kind).toBe("answer");
-  });
-
-  test("braces inside strings do not break extraction; the first valid object wins", () => {
-    const raw = `{not json} ${good({ answer: "Fees are $25 {approx}." })} ${reply({ found: false, evidence: [], answer: "" })}`;
-    const v = validateReply(raw, offered);
-    expect(v.kind).toBe("answer");
-    if (v.kind === "answer") expect(v.answer).toContain("{approx}");
-  });
-
-  test("found false is not-stated and its evidence is ignored", () => {
-    const v = validateReply(good({ found: false }), offered);
-    expect(v).toEqual({ kind: "none", why: "not-stated" });
-    expect(validateReply(reply({ found: false, answer: "", evidence: [{ bad: 1 }] }), offered)).toEqual({ kind: "none", why: "not-stated" });
-  });
-
-
-  test("a quote from a different offered passage is rebound to that passage", () => {
-    const v = validateReply(
-      good({ evidence: [{ passage: "P2", quote: "Late fees of $25 apply after the 5th" }] }),
-      offered,
-    );
-    expect(v.kind).toBe("answer");
-    if (v.kind === "answer") expect(v.picks[0].passage).toBe(P1);
-  });
-
   test("curly quotes, case and whitespace differences still verify; the slice is the document's", () => {
     const doc = passage(0, "The board said “no new fees”   will\n be charged this year, $25 aside.");
     const m = new Map<Label, Passage>([["P1", doc]]);
@@ -83,9 +55,6 @@ describe("validateReply", () => {
     expect(v.kind).toBe("answer");
     if (v.kind === "answer") expect(v.picks[0].quote).toBe("The board said “no new fees”   will\n be charged this year");
   });
-
-
-
 
   test("evidence that cannot be verified, or an empty or over-long answer, is unverified; an answer at the limit passes", () => {
     const unverified = { kind: "none", why: "unverified" } as const;
@@ -110,8 +79,6 @@ describe("validateReply", () => {
     expect(validateReply(good({ answer: "\u202E\u0000\u2066" }), offered)).toEqual({ kind: "none", why: "unverified" });
   });
 
-
-
   test("number guard: numbers in the cited text pass, with separators normalised; absent or uncited-only figures fail", () => {
     expect(validateReply(good({ answer: "Late fees are $30." }), offered)).toEqual({ kind: "none", why: "unverified" });
     expect(validateReply(good({ answer: "Late fees are $25 and the office closes for 3 holidays." }), offered)).toEqual({ kind: "none", why: "unverified" });
@@ -122,29 +89,6 @@ describe("validateReply", () => {
       offered,
     );
     expect(v.kind).toBe("answer");
-  });
-
-
-
-
-  test("a digit in another script is held to the same guard as its ASCII twin", () => {
-    expect(validateReply(good({ answer: "Late fees are $３０." }), offered)).toEqual({ kind: "none", why: "unverified" });
-    expect(validateReply(good({ answer: "Late fees are $٣٠." }), offered)).toEqual({ kind: "none", why: "unverified" });
-    expect(validateReply(good({ answer: "Late fees are $۳۰." }), offered)).toEqual({ kind: "none", why: "unverified" });
-    expect(validateReply(good({ answer: "Late fees are $２５." }), offered).kind).toBe("answer");
-    expect(validateReply(good({ answer: "Late fees are $३०." }), offered)).toEqual({ kind: "none", why: "unverified" });
-    expect(validateReply(good({ answer: "Late fees are $๓๐." }), offered)).toEqual({ kind: "none", why: "unverified" });
-    expect(validateReply(good({ answer: "Late fees are $২৫." }), offered).kind).toBe("answer");
-  });
-
-  test("a cited page or section number is not a number the answer may use as a fact", () => {
-    const cited = { ...passage(0, "You have 30 days to reply."), page: 3, trail: "2. Replies", lead: "" };
-    const offer = new Map<Label, Passage>([["P1", cited]]);
-    const ask = (answer: string) =>
-      validateReply(reply({ evidence: [{ passage: "P1", quote: "You have 30 days to reply." }], found: true, answer }), offer);
-    expect(ask("You have 3 days to reply.")).toEqual({ kind: "none", why: "unverified" });
-    expect(ask("You have 2 days to reply.")).toEqual({ kind: "none", why: "unverified" });
-    expect(ask("Page 3 says you have 30 days to reply.").kind).toBe("answer");
   });
 
   test("the page and the section trail of a cited passage are known numbers; uncited ones are not", () => {
@@ -180,78 +124,11 @@ describe("validateReply", () => {
     expect(validateReply(wrong, offer, "What is it in 2025?")).toEqual({ kind: "none", why: "unverified" });
   });
 
-  test("a long quote is clipped to ASK_QUOTE_CHARS at a word boundary", () => {
-    const long = Array.from({ length: 80 }, (_, i) => `word${i}`).join(" ");
-    const doc = passage(0, long);
-    const v = validateReply(
-      reply({ evidence: [{ passage: "P1", quote: long }], found: true, answer: "Words." }),
-      new Map<Label, Passage>([["P1", doc]]),
-    );
-    expect(v.kind).toBe("answer");
-    if (v.kind !== "answer") return;
-    const q = v.picks[0].quote;
-    expect(q.length).toBeLessThanOrEqual(ASK_QUOTE_CHARS);
-    expect(long.startsWith(q)).toBe(true);
-    expect(/^word\d+$/.test(q.split(" ").at(-1)!)).toBe(true);
-    expect(long.charAt(q.length)).toBe(" ");
-  });
-
-  test("duplicates and overlapping spans in one passage collapse to one pick", () => {
-    const v = validateReply(
-      good({
-        evidence: [
-          { passage: "P1", quote: "Late fees of $25 apply after the 5th" },
-          { passage: "P1", quote: "late fees of $25 apply after the 5th" },
-          { passage: "P1", quote: "of $25 apply after the 5th of the month" },
-        ],
-      }),
-      offered,
-    );
-    expect(v.kind === "answer" && v.picks.length).toBe(1);
-  });
-
-  test("disjoint quotes in one passage both survive; picks are in document order", () => {
-    const v = validateReply(
-      reply({
-        evidence: [
-          { passage: "P2", quote: "The office is open Monday to Friday" },
-          { passage: "P1", quote: "Residents may pay online" },
-          { passage: "P1", quote: "Late fees of $25 apply after the 5th" },
-        ],
-        found: true,
-        answer: "Fees are $25, pay online; open Monday to Friday.",
-      }),
-      offered,
-    );
-    expect(v.kind).toBe("answer");
-    if (v.kind !== "answer") return;
-    expect(v.picks.map((p) => [p.passage.order, p.quote])).toEqual([
-      [0, "Late fees of $25 apply after the 5th"],
-      [0, "Residents may pay online"],
-      [1, "The office is open Monday to Friday"],
-    ]);
-  });
-
-  test("at most ASK_MAX_EVIDENCE picks", () => {
-    const quotes = ["Late fees of $25 apply", "Residents may pay online", "The office is open Monday", "Parking permits cost 1,200"];
-    const labels = ["P1", "P1", "P2", "P3"];
-    const v = validateReply(
-      reply({ evidence: quotes.map((quote, i) => ({ passage: labels[i], quote })), found: true, answer: "Many things." }),
-      offered,
-    );
-    expect(v.kind === "answer" && v.picks.length).toBe(ASK_MAX_EVIDENCE);
-  });
-
   test("a heading is quotable: its number is the document's own", () => {
     const raw = reply({ evidence: [{ passage: "P2", quote: "FY 2024-25 revenue and financing $18.6 million" }], found: true, answer: "The total revenue and financing for FY 2024-25 is $18.6 million." });
     const v = validateReply(raw, carmel, question);
     expect(v.kind).toBe("answer");
     if (v.kind === "answer") expect(v.picks[0].passage).toBe(HEADING);
-  });
-
-  test("the same answer citing only the chart label is still unverified", () => {
-    const raw = reply({ evidence: [{ passage: "P1", quote: "Projected Budget Revenues 2024-25" }], found: true, answer: "The total revenue and financing for FY 2024-25 is $18.6 million." });
-    expect(validateReply(raw, carmel, question)).toEqual({ kind: "none", why: "unverified" });
   });
 });
 

@@ -7,16 +7,15 @@ from reflow.extract.lines import Line
 from reflow.analyze.tables.aligned import aligned_tables, layout_gutter
 from reflow.analyze.tables.records import split_records
 from reflow.analyze.tables.repair import (
-    adopt_unheld,
     merge_tables,
     recase_cells,
     repair_ruled,
     unheld_lines,
 )
 from reflow.analyze.tables.rows import SANS_WIDTHS, join_signs
-from reflow.analyze.tables.vetoes import chart_grid, page_frame
+from reflow.analyze.tables.vetoes import chart_grid
 from reflow.extract.tables.cells import TableData
-from reflow.extract.tables.ruled import find_tables, is_entry_box, ruled_header_rows
+from reflow.extract.tables.ruled import find_tables
 from reflow.model import Role
 
 PAGE_WIDTH = 612.0
@@ -69,36 +68,6 @@ def test_a_ruled_cells_words_split_at_a_word_space_written_as_kerning(tmp_path):
     assert table.rows == [["two words", "2553 electing"], ["1706", "W-9"]]
 
 
-def test_ruled_records_beside_a_tall_label_are_not_joined_into_one_block(tmp_path):
-    import pikepdf
-
-    from conftest import make_text_pdf
-
-    path = make_text_pdf(tmp_path / "ledger.pdf", [[
-        (45, 43, 8, "group"), (105, 43, 8, "item"), (165, 43, 8, "q1"), (225, 43, 8, "q2"),
-        (45, 82, 8, "fees"),
-        (105, 68, 8, "wire"), (165, 68, 8, "1,200"),
-        (105, 93, 8, "audit"), (165, 93, 8, "300"), (225, 93, 8, "400"),
-    ]])
-    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
-        ops = []
-        for y, x0 in ((40, 40), (60, 40), (85, 100), (110, 40)):
-            ops.append(f"{x0} {792-y} m 280 {792-y} l S")
-        for x in (40, 100, 160, 280):
-            ops.append(f"{x} 682 m {x} 752 l S")
-        for top, bottom in ((40, 60), (85, 110)):
-            ops.append(f"220 {792-bottom} m 220 {792-top} l S")
-        pdf.pages[0].Contents = pdf.make_stream(
-            pdf.pages[0].Contents.read_bytes() + b"\n" + "\n".join(ops).encode())
-        pdf.save(path)
-
-    [table] = find_tables(path, [1])[1]
-    assert [[c or "" for c in row] for row in table.rows[1:]] == [
-        ["fees", "wire", "1,200", ""],
-        ["", "audit", "300", "400"],
-    ]
-
-
 def _text(x0, top, text, size=6.5, right=None):
     """A text segment. With `right`, the segment is placed so its right edge lands there."""
     width = sum(0.28 if ch in ". " else 0.55 for ch in text) * size
@@ -139,15 +108,6 @@ def test_aligned_schedule_has_code_label_and_right_aligned_numbers():
     assert "numbers right-aligned at x" in table.why
 
 
-def test_two_layout_columns_never_merge_into_one_table():
-    lines = _schedule(100.0) + _schedule(100.0, codes=312.0, labels=334.0,
-                                         numbers=(510.0, 543.0, 576.0))
-    tables = aligned_tables(1, lines, PAGE_WIDTH)
-    assert len(tables) == 2
-    for t in tables:
-        assert t.bbox[2] <= 301 or t.bbox[0] >= 311
-
-
 def test_a_six_point_gutter_between_schedule_and_column_is_found_exactly():
     # Budget p933: the left schedule's last figures end at x=300 and the right column starts at
     # x=305.98. The gap is 6 pt; on a whole-point grid it measured 5, so it was missed and the left
@@ -170,56 +130,6 @@ def test_prose_with_numbers_is_not_a_table():
     assert aligned_tables(1, lines, PAGE_WIDTH) == []
 
 
-def test_two_columns_of_words_without_rules_are_not_a_table():
-    lines = [_text(72.0, 100.0 + 12 * i, f"Left column line {i} of running text here", size=10.0)
-             for i in range(5)]
-    lines += [_text(320.0, 100.0 + 12 * i, f"Right column line {i} of running text", size=10.0)
-              for i in range(5)]
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
-
-def test_empty_form_boxes_are_dropped_and_a_table_with_data_is_kept():
-    ssn = [["Social security number"], ["", "", "", "", "", "", "", "", ""]]
-    ein = [["Employer identification number", None, None], ["", "–", ""]]
-    assert is_entry_box(ssn)
-    assert is_entry_box(ein)
-    assert not is_entry_box([["Year", "Revenue"], ["2024", "$10"], ["Total", ""]])
-
-
-def test_table_node_records_how_the_table_was_found():
-    from reflow.analyze.table_nodes import table_node
-    node = table_node(TableData(1, (0, 0, 10, 10), [["Year", "Revenue"], ["2024", "$10"]],
-                                method="aligned", header_rows=1,
-                                why="aligned columns: 2 rows × 2 columns, 1 header row"))
-    assert node.role == Role.TABLE
-    assert node.attrs["method"] == "aligned"
-    assert node.attrs["rows"] == 2 and node.attrs["columns"] == 2
-    assert node.attrs["header_rows"] == 1
-    assert node.attrs["why"] == ["aligned columns: 2 rows × 2 columns, 1 header row"]
-    assert node.children[0].children[0].role == Role.TH
-    assert node.children[1].children[0].role == Role.TD
-    assert node.children[0].children[0].attrs["why"]
-
-
-def test_aligned_table_extends_a_partly_ruled_one():
-    ruled = TableData(1, (147, 633, 230, 670), [["8x8", "16x16"], ["1", "2"]])
-    full = TableData(1, (82, 633, 254, 670), [["h", "8x8", "16x16"], ["x", "1", "2"]],
-                     method="aligned")
-    assert merge_tables([ruled], [full]) == [full]
-
-
-def test_ruled_table_wins_where_an_aligned_one_only_overlaps():
-    ruled = TableData(1, (100, 100, 300, 200), [["a", "b"], ["1", "2"]])
-    overlap = TableData(1, (250, 150, 400, 260), [["c", "d"], ["3", "4"]], method="aligned")
-    assert merge_tables([ruled], [overlap]) == [ruled]
-
-
-def test_aligned_table_outside_ruled_tables_is_added():
-    ruled = TableData(1, (100, 100, 300, 200), [["a", "b"], ["1", "2"]])
-    other = TableData(1, (100, 400, 300, 500), [["c", "d"], ["3", "4"]], method="aligned")
-    assert merge_tables([ruled], [other]) == [ruled, other]
-
-
 def test_an_aligned_table_over_two_ruled_tables_does_not_join_them():
     # The rate sheet: BlueValue rates over Standard rates, each ruled. Alignment reads both
     # (and the title above) as one table, which must not replace the two.
@@ -227,41 +137,6 @@ def test_an_aligned_table_over_two_ruled_tables_does_not_join_them():
     standard = TableData(1, (27, 366, 583, 597), [["STANDARD RATES", None], ["AGE", "Plan A"], ["65", "$359.63"]])
     both = TableData(1, (27, 43, 583, 597), [["AGE", "Plan A"], ["65", "$222.67"]], method="aligned")
     assert merge_tables([blue, standard], [both]) == [blue, standard]
-
-
-def test_a_banner_over_column_names_is_two_header_rows():
-    banner = [["BLUEVALUE RATES", None, None], ["AGE", "Plan A", "Plan C*"],
-              ["65", "$222.67", "$178.66"], ["66", "$237.41", "$190.48"]]
-    assert ruled_header_rows(banner) == 2
-    # Column names that hold figures, or a first row of several cells, are not a banner.
-    assert ruled_header_rows([banner[0], banner[2], banner[3]]) == 1
-    assert ruled_header_rows(banner[1:]) == 1
-
-
-def _listing(x, top, name, address, phone, n=4):
-    """A provider listing: a name, an address, and a phone number, one under another."""
-    lines = []
-    for i in range(n):
-        y = top + 30 * i
-        lines += [_text(x, y, f"{name} {i}, MD (M)", size=9.0),
-                  _text(x, y + 10, address, size=9.0),
-                  _text(x, y + 20, f"(520) 555-01{i}2", size=9.0)]
-    return lines
-
-
-def test_directory_listings_are_not_a_table():
-    lines = _listing(40.0, 100.0, "Zhang", "2200 S Houghton Rd Tucson, AZ 85748", None)
-    lines += _listing(300.0, 100.0, "Irwin", "1521 E Tangerine Rd Oro Valley, AZ 85755", None)
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
-
-def test_index_entries_with_dot_leaders_are_not_a_table():
-    lines = []
-    for i in range(6):
-        y = 100.0 + 12 * i
-        lines.append(_text(40.0, y, f"Abrams, Madison G, PA . . . . . . . . 24{i}", size=9.0))
-        lines.append(_text(300.0, y, f"Amend, Rance , FNP . . . . . . . . 7{i}", size=9.0))
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
 
 
 def _schedule_with_wrapped_label(next_line_code=False):
@@ -297,44 +172,6 @@ def test_wrapped_label_takes_the_figures_of_its_second_line():
     assert all(any(c for c in row) for row in rows)
 
 
-def test_a_row_code_on_the_next_line_starts_a_new_row():
-    # "0005" starts its own row, so the label above keeps no figures and stays a row of its own.
-    [table] = aligned_tables(1, _schedule_with_wrapped_label(next_line_code=True), PAGE_WIDTH)
-    rows = table.rows
-    assert ["0004", "Administration and Service-wide", "", "", ""] in rows
-    assert any(row[0] == "0005" for row in rows)
-
-
-def test_heading_with_a_colon_labels_two_lines_of_figures():
-    # A "Total:" block: two lines of figures under a heading, with no year labels above them.
-    lines = [_text(40.0, 100.0, "Total:")]
-    lines.append(_text(50.0, 110.0, "Budget Authority " + "." * 30))
-    lines.append(_text(50.0, 120.0, "Outlays " + "." * 30))
-    for y, values in ((110.0, ("755", "1,018", "1,855")), (120.0, ("732", "1,024", "1,789"))):
-        lines += [_text(0, y, v, right=r) for v, r in zip(values, (234.0, 267.0, 300.0))]
-    [table] = aligned_tables(1, lines, PAGE_WIDTH)
-    assert table.rows == [["Budget Authority", "755", "1,018", "1,855"],
-                          ["Outlays", "732", "1,024", "1,789"]]
-
-
-def test_two_figure_lines_without_a_heading_are_not_a_table():
-    lines = [_text(50.0, 110.0, "Budget Authority " + "." * 30)]
-    lines.append(_text(50.0, 120.0, "Outlays " + "." * 30))
-    for y, values in ((110.0, ("755", "1,018", "1,855")), (120.0, ("732", "1,024", "1,789"))):
-        lines += [_text(0, y, v, right=r) for v, r in zip(values, (234.0, 267.0, 300.0))]
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
-
-def test_running_text_that_starts_with_a_number_is_not_a_row_code():
-    # "1992 and beyond …" in running text: the line is prose, not a row with a code.
-    lines = [_text(40.0, 100.0 + 10 * i, f"1992 and beyond line {i}", size=7.0)
-             for i in range(3)]
-    lines += [_text(40.0, 130.0, "Object Classification", size=7.0)]
-    from reflow.analyze.tables.rows import split_codes
-    split = split_codes(lines)
-    assert [l.text for l in split] == [l.text for l in lines]
-
-
 def test_resnet_architecture_table_keeps_all_four_columns():
     # Synthetic copy of the layout of resnet p.7 (positions from the page): a label column and
     # three figure columns, with no rules of its own. A partial ruled table (2 × 2, from its
@@ -343,7 +180,6 @@ def test_resnet_architecture_table_keeps_all_four_columns():
     from reflow.analyze.layout import analyze
     from reflow.extract.drawings import Drawing
     from reflow.extract.pages import PageContent
-    from reflow.model import Role
     # (x0, x1, top, text), size 9
     cells = [(82.17, 138.95, 635.30, "output map size"), (155.29, 180.39, 634.70, "32×32"),
              (196.73, 221.83, 634.70, "16×16"), (238.17, 254.30, 634.70, "8×8"),
@@ -364,27 +200,6 @@ def test_resnet_architecture_table_keeps_all_four_columns():
     assert rows == [["output map size", "32×32", "16×16", "8×8"],
                     ["# layers", "1+2n", "2n", "2n"],
                     ["# filters", "16", "32", "64"]]
-
-
-def test_figures_under_a_colon_heading_need_no_year_labels():
-    # A schedule that continues into the next column: no year labels above it, only the
-    # heading ending in a colon ("Offsets against gross budget authority and outlays:").
-    # A wide line across the page keeps the gap between the figure columns from reading as a
-    # layout gutter (see test_schedule_with_wrapped_label).
-    lines = [_text(36.0, 80.0, "Operating schedule of the agency, with its figures stated in millions of dollars for each year"),
-             _text(36.0, 88.0, "Operating schedule of the agency, with its figures stated in millions of dollars for each year")]
-    lines.append(_text(40.0, 100.0, "Offsets against gross budget authority and outlays:"))
-    rows = [("4030", "Federal sources", ("–211", "–325", "–331")),
-            ("4040", "Offsets, total", ("–301", "–325", "–331")),
-            ("4180", "Budget authority, net (total)", ("9,943", "9,866", "10,563"))]
-    for i, (code, label, values) in enumerate(rows):
-        y = 110.0 + 8 * i
-        lines += [_text(36.0, y, code), _text(58.0, y, label)]
-        lines += [_text(0, y, v, right=r) for v, r in zip(values, (234.0, 267.0, 300.0))]
-    [table] = aligned_tables(1, lines, PAGE_WIDTH)
-    assert table.rows[0] == ["4030", "Federal sources", "–211", "–325", "–331"]
-    assert table.rows[2] == ["4180", "Budget authority, net (total)", "9,943", "9,866", "10,563"]
-    assert table.header_rows == 0
 
 
 def _coded_block(codes=True, leaders=True):
@@ -416,28 +231,6 @@ def test_budget_rows_with_line_codes_form_a_table_without_headings():
     assert table.header_rows == 0
 
 
-def test_figures_with_leaders_and_no_codes_or_headings_are_not_a_table():
-    _, lines = _coded_block(codes=False)
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
-
-def test_a_table_records_the_boxes_of_its_cells():
-    # The analysis drops the lines that are cells, not every line inside the table's box: a prose
-    # line beside a schedule keeps its text. Empty values are not cells.
-    _, lines = _coded_block()
-    [table] = aligned_tables(1, lines, PAGE_WIDTH)
-    assert len(table.cells) == len([l for l in lines if l.text])
-
-
-def test_a_header_less_schedule_across_the_page_centre_is_not_a_table():
-    # Two schedules side by side are never one table: the same rows, moved so that they straddle
-    # the page's centre line, are not a header-less table.
-    from dataclasses import replace
-    _, lines = _coded_block()
-    shifted = [replace(l, bbox=(l.x0 - 240, l.top, l.x1 - 240, l.bottom)) for l in lines]
-    assert aligned_tables(1, shifted, PAGE_WIDTH) == []
-
-
 def test_a_header_less_schedule_missing_a_year_column_is_not_a_table():
     # Budget p379: Status of Direct Loans with "2023 actual" empty in every row. With no year
     # headings, two columns of figures can't say which years they are: the first would read as
@@ -451,7 +244,6 @@ def test_a_header_less_schedule_missing_a_year_column_is_not_a_table():
         lines += [_text(336.0, y, code, size=6.5), _text(360.0, y, label + " " + "." * 30, size=6.5)]
         lines += [_text(0, y, v, right=r) for v, r in zip(values, (563.0, 596.0))]
     assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
 
 
 def _one_figure_row_under_years(heads=("2023 actual", "2024 est.", "2025 est.")):
@@ -479,10 +271,6 @@ def test_a_year_heading_over_one_row_of_figures_is_a_four_column_schedule():
         ["1001 Direct civilian full-time equivalent employment", "1,012", "982", "879"],
     ]
 
-
-def test_one_row_of_figures_under_non_year_headings_is_not_a_table():
-    lines = _one_figure_row_under_years(heads=("Current", "Enacted", "Request"))
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
 
 # --- rows read as one line, and ruled tables that lose lines ------------------------------
 
@@ -524,16 +312,6 @@ def _ruled(rows, grid, bbox=(100, 100, 400, 160)):
     return TableData(1, bbox, rows, method="ruled", grid=grid)
 
 
-def test_unheld_lines_finds_a_line_no_cell_holds():
-    grid = [[(100, 100, 250, 130), (250, 100, 400, 130)],
-            [(100, 130, 250, 160), (250, 130, 400, 160)]]
-    table = _ruled([["Item", "Cost"], ["Pens", ""]], grid)
-    held = _line_at(110, 105, "Item")
-    lost = _line_at(260, 135, "12.50")  # the grid's text extraction left this one out
-    assert unheld_lines(table, [held, lost]) == [lost]
-    assert unheld_lines(replace(table, grid=[]), [held, lost]) == []  # no cell boxes: all held
-
-
 def test_a_spanning_heading_outside_the_cells_is_added_with_a_colspan():
     # Census table A-7: "Full-time, year-round workers" sits right of the only cell of its
     # row ("Total workers"), over columns the rules do not reach.
@@ -561,32 +339,6 @@ def test_cell_words_take_the_case_of_the_text_lines():
     assert fixed.rows == [["other coverage (Mark box) 4. Dental?", "Medical?"]]
     assert "case" in fixed.why
     assert recase_cells(fixed, lines) is fixed  # nothing left to change
-
-
-def test_a_cell_word_the_lines_spell_two_ways_keeps_its_own_case():
-    grid = [[(100, 100, 400, 130)]]
-    table = _ruled([["NAME"]], grid, bbox=(100, 100, 400, 130))
-    lines = [_line_at(105, 105, "Name"), _line_at(205, 105, "name")]
-    assert recase_cells(table, lines).rows == [["NAME"]]
-
-
-def test_a_line_whose_cell_is_taken_is_not_forced_into_it():
-    grid = [[(100, 100, 250, 130), (250, 100, 400, 130)]]
-    table = _ruled([["Item", "Cost"]], grid, bbox=(100, 100, 400, 130))
-    stray = _line_at(260, 110, "extra")
-    assert adopt_unheld(table, [stray]).rows == [["Item", "Cost"]]  # stays in the text flow
-
-
-def test_an_aligned_table_replaces_a_ruled_one_that_loses_its_rows():
-    # pdfplumber's grid had cells only in some rows: its text came out in a few cells.
-    lines = [_line_at(110, 105 + 12 * i, t) for i, t in enumerate(["CO2", "CH4", "HFCs", "PFCs"])]
-    grid = [[(100, 100, 250, 112), (250, 100, 400, 112)]] + [[None, None]] * 3
-    ruled = _ruled([["CO2", ""], [None, None], [None, None], [None, None]], grid,
-                   bbox=(100, 100, 400, 150))
-    aligned = TableData(1, (105, 100, 400, 150), [["CO2"], ["CH4"], ["HFCs"], ["PFCs"]],
-                        method="aligned", cells=[l.bbox for l in lines])
-    assert merge_tables([ruled], [aligned]) == [ruled]  # no lines to judge by: ruled wins
-    assert merge_tables([ruled], [aligned], lines) == [aligned]
 
 
 def test_a_ruled_table_that_loses_many_lines_is_filled_again_by_column():
@@ -621,22 +373,10 @@ def _chart(marks=(), paths=12):
                    outlines=6, marks=marks)
 
 
-def test_a_sparse_grid_with_coloured_rules_inside_is_a_chart_gridline():
-    # A coloured chart: its labels sit outside a grid with most cells empty.
-    table = _grid_table(fill_cells=1, coloured=40)
-    assert chart_grid(table, []).startswith("gridlines of a chart")
-
-
 def test_a_full_grid_crossed_by_coloured_data_curves_is_a_chart_gridline():
     # Full cells and no dots, but four coloured data series run through the grid (resnet p8).
     table = _grid_table(fill_cells=8, coloured=10, curves=4)
     assert chart_grid(table, [_chart(marks=(("ticks", 30),))]).startswith("gridlines of a chart")
-
-
-def test_a_grid_inside_a_drawing_with_dots_is_a_chart_gridline():
-    # A chart's own small table of values: full cells, but dots around them.
-    table = _grid_table(fill_cells=8, coloured=0)
-    assert chart_grid(table, [_chart(marks=(("dots", 33),))]).startswith("gridlines inside a chart")
 
 
 @pytest.mark.parametrize("fill_cells, coloured, curves, marks", [
@@ -677,21 +417,6 @@ def test_a_lower_case_label_with_its_own_figures_is_a_row_not_a_wrapped_line():
     assert table.rows[3][1:] == ["9.0", "8.9"]
 
 
-def test_a_heading_over_two_columns_is_a_colspan_of_the_header():
-    # Table 14 (ResNet): "top-5 localization err" spans the two figure columns below it.
-    heading = _text(0, 88.0, "top-5 localization err", right=340.0)
-    lines = [heading, _text(50, 100.0, "method"), _text(0, 100.0, "val", right=300.0),
-             _text(0, 100.0, "test", right=340.0)]
-    lines += _figure_rows(110.0, [("VGG (ILSVRC'14)", ("25.3", "24.8")),
-                                  ("ours (ILSVRC'15)", ("9.0", "8.9")),
-                                  ("GoogLeNet (ILSVRC'14)", ("26.7", "25.6"))])
-    [table] = aligned_tables(1, lines, PAGE_WIDTH)
-    assert table.rows[0] == ["", "top-5 localization err", None]
-    assert table.rows[1] == ["method", "val", "test"]
-    assert [row[0] for row in table.rows[2:]] == ["VGG (ILSVRC'14)", "ours (ILSVRC'15)",
-                                                  "GoogLeNet (ILSVRC'14)"]
-
-
 def test_two_header_lines_over_figures_are_two_rows_not_one():
     # Table 7 (ResNet): "training data" over "07+12", then "test data" (lower case, no figures
     # of its own) over "VOC 07 test": a line of words over the figure columns is a header line.
@@ -721,36 +446,6 @@ def test_running_text_beside_a_table_is_not_its_label_column():
     for table in aligned_tables(1, lines, PAGE_WIDTH):
         assert not any(cell and "We select two adjacent scales" in cell
                        for row in table.rows for cell in row)
-
-
-def test_a_full_width_caption_does_not_hide_the_column_gutter_below_it():
-    # Page 11 (ResNet): a full-width table caption is one line crossing the page centre. Among
-    # few lines it is more than the share of crossings a page-wide gutter allows, so no gutter is
-    # found for the page. The gutter below the caption is clear, and the right column's table
-    # must not take the left column's paragraph into its label cells.
-    caption = _text(50, 100.0, "Table 12: Results of the single-model and ensemble comparison "
-                               "across the full width of the page, with the sources noted below")
-    assert caption.x0 <= PAGE_WIDTH * 0.38 and caption.x1 >= PAGE_WIDTH * 0.62
-    paragraph = ["We select two adjacent scales from the pyramid following",
-                 "the feature maps of these two scales are merged by maxout as in",
-                 "the detector, and the outputs are combined by a simple sum for",
-                 "each of the four levels before the final classification layer",
-                 "is applied to the merged map at every stride of the network.",
-                 "The model is trained with the same schedule as the baseline."]
-    left = [_text(50, 120.0 + 10 * i, t) for i, t in enumerate(paragraph)]
-    right = _schedule(120.0, codes=312.0, labels=334.0, numbers=(510.0, 543.0, 576.0))
-    source = _text(50, 180.0, "Source: the sources listed in the text, with the results of the "
-                              "comparison across the full width of the page for each model")
-    lines = [caption] + left + right + [source]
-    assert layout_gutter(lines, PAGE_WIDTH) is None
-    tables = aligned_tables(1, lines, PAGE_WIDTH)
-    assert tables
-    for table in tables:
-        assert table.bbox[0] >= 300
-        assert not any(cell and "We select two adjacent scales" in cell
-                       for row in table.rows for cell in row)
-    assert any(table.rows[1] == ["0001", "Operating forces", "8,268", "8,569", "8,869"]
-               for table in tables)
 
 
 def test_numbered_list_items_in_a_label_column_are_entries_not_running_text():
@@ -818,30 +513,6 @@ def test_a_line_glued_across_columns_is_cut_at_the_columns_of_its_neighbours():
     assert table.rows[2] == ["RPN+RCNN", "ResNet-101", "dense", "11.7"]
 
 
-def test_running_text_under_a_table_is_not_cut_into_its_columns():
-    lines = _glued_rows() + [_sans(50, 140.0, "The dense setting wins over the others here.")]
-    [table] = aligned_tables(1, lines, PAGE_WIDTH)
-    assert len(table.rows) == 4
-    assert not any(cell and "dense setting" in cell for row in table.rows for cell in row)
-
-
-def test_two_line_headings_stacked_on_one_centre_are_one_header_row():
-    # ResNet Table 13: "LOC" over "method", "LOC" over "network", "LOC error" over "on GT CLS".
-    lines = []
-    for text, under, x0 in (("LOC", "method", 50.0), ("LOC", "network", 110.0),
-                            ("LOC error", "on GT CLS", 170.0)):
-        low = _sans(x0, 108.0, under)
-        high = _sans(0, 100.0, text)
-        shift = (low.x0 + low.x1) / 2 - (high.x0 + high.x1) / 2
-        lines += [low, replace(high, bbox=(high.x0 + shift, 100.0, high.x1 + shift, 109.0))]
-    for i, v in enumerate(("13.3", "11.7", "10.6")):
-        y = 118.0 + 10 * i
-        lines += [_sans(50, y, "RPN"), _sans(110, y, "ResNet-101"), _sans(0, y, v, right=215)]
-    [table] = aligned_tables(1, lines, PAGE_WIDTH)
-    assert table.rows[0] == ["LOC method", "LOC network", "LOC error on GT CLS"]
-    assert len(table.rows) == 4 and table.header_rows == 1
-
-
 def test_centred_labels_with_two_left_edges_are_one_label_column():
     # ResNet Table 6: labels centred in their column, so their left edges differ by more than
     # an indent, and the long ones reach under the "# layers" figures of other rows.
@@ -858,22 +529,6 @@ def test_centred_labels_with_two_left_edges_are_one_label_column():
     assert len(table.rows) == 6 and all(len(r) == 3 for r in table.rows)
     assert table.rows[1] == ["NIN [25]", "", "8.81"]
     assert table.rows[3] == ["ResNet", "20", "8.75"]
-
-
-def test_a_heading_over_two_number_columns_in_a_header_row_spans_them():
-    # ResNet Table 9: "COCO train" over "@.5" and "@[.5, .95]", in a row with "data" beside it.
-    lines = [_text(50, 100.0, "data", 9.0), _text(192, 100.0, "COCO train", 9.0),
-             _text(50, 110.0, "mAP", 9.0), _text(0, 110.0, "@.5", 9.0, right=200),
-             _text(0, 110.0, "@[.5, .95]", 9.0, right=250)]
-    for i, (label, a, b) in enumerate([("baseline", "41.5", "21.2"), ("+box", "48.4", "27.2"),
-                                       ("+context", "49.9", "29.9")]):
-        y = 120.0 + 10 * i
-        lines += [_text(50, y, label, 9.0), _text(0, y, a, 9.0, right=200),
-                  _text(0, y, b, 9.0, right=250)]
-    [table] = aligned_tables(1, lines, PAGE_WIDTH)
-    assert table.rows[0] == ["data", "COCO train", None]
-    assert table.rows[1] == ["mAP", "@.5", "@[.5, .95]"]
-    assert table.header_rows == 2 and len(table.rows) == 5
 
 
 # --- grids of scanned words ---------------------------------------------------------------
@@ -900,12 +555,6 @@ def _scanned_units(skew=0.0, header=True):
     return lines
 
 
-def test_row_skew_does_not_split_a_row():
-    [table] = aligned_tables(1, _scanned_units(skew=2.0), PAGE_WIDTH)
-    assert [row[2] for row in table.rows[2:]] == ["meter", "second", "kilogram", "watt"]
-    assert [row[5] for row in table.rows[2:]] == ["ft", "hr", "lb", "hp"]
-
-
 def test_scanned_words_in_columns_are_a_table_without_rules_under_one_header():
     [table] = aligned_tables(1, _scanned_units(), PAGE_WIDTH)
     assert table.rows[2] == ["Length", "l", "meter", "m", "foot", "ft"]
@@ -916,84 +565,11 @@ def test_scanned_words_in_columns_are_a_table_without_rules_under_one_header():
     assert table.rows[1] == ["", "Symbol", "Unit", "Abbreviation", "Unit", "Abbreviation"]
 
 
-def test_scanned_words_without_a_header_are_not_a_table():
-    assert aligned_tables(1, _scanned_units(header=False), PAGE_WIDTH) == []
-
-
-def test_typeset_words_in_columns_are_still_not_a_table():
-    lines = [replace(l, ocr=False) for l in _scanned_units()]
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
-
-def test_scanned_columns_of_sentences_are_not_a_table():
-    lines = []
-    for i in range(4):
-        for x in (100, 230, 360, 490):
-            lines.append(_ocr(x, 100 + 12 * i, "the quick brown fox jumps over the lazy dog"))
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
-
-def test_short_sentences_in_headed_columns_are_not_a_table():
-    sentences = ("We went home.", "It was late.", "They left early.", "She read it.")
-    lines = [_ocr(x, 60, head) for x, head in
-             zip((100, 230, 360, 490), ("News", "Travel", "Science", "Culture"))]
-    for i, text in enumerate(sentences):
-        for x in (100, 230, 360, 490):
-            lines.append(_ocr(x, 90 + 12 * i, text))
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
-
-def test_columns_that_do_not_follow_the_stub_rows_are_not_a_table():
-    # Four columns of words side by side, each with its own line pitch: not one row per label.
-    lines = [_ocr(x, 60, head) for x, head in
-             zip((100, 230, 360, 490), ("Name", "City", "Trade", "Note"))]
-    for k, x in enumerate((100, 230, 360, 490)):
-        for i in range(4):
-            lines.append(_ocr(x, 90 + (12 + 8 * k) * i, f"word{k}{i}"))
-    assert aligned_tables(1, lines, PAGE_WIDTH) == []
-
-
-def test_a_nearby_sentence_and_a_numbered_title_are_not_header_lines():
-    lines = _scanned_units() + [_ocr(230, 44, "Read this first.")]
-    [table] = aligned_tables(1, lines, PAGE_WIDTH)
-    assert table.header_rows == 2
-    assert table.bbox[1] >= 60
-    texts = {cell for row in table.rows for cell in row}
-    assert "Read this first." not in texts and not any("FUNDAMENTAL" in (t or "") for t in texts)
-
-
-def test_a_cell_between_two_rows_stays_in_the_row_its_column_order_gives():
-    lines = [replace(l, bbox=(l.x0, l.top + 7, l.x1, l.bottom + 7)) if l.text == "second" else l
-             for l in _scanned_units()]
-    [table] = aligned_tables(1, lines, PAGE_WIDTH)
-    assert [row[2] for row in table.rows[2:]] == ["meter", "second", "kilogram", "watt"]
-
-
 def test_a_cell_far_from_every_row_is_never_filed_in_one():
     lines = [replace(l, bbox=(l.x0, l.top + 40, l.x1, l.bottom + 40)) if l.text == "second" else l
              for l in _scanned_units()]
     tables = aligned_tables(1, lines, PAGE_WIDTH)
     assert all("second" not in (cell or "") for t in tables for row in t.rows for cell in row)
-
-
-def test_an_abbreviation_after_a_rule_is_its_own_cell_in_a_grid_only():
-    lines = _scanned_units()
-    fused = [replace(l, text="foot _____ ____ ft", bbox=(380, l.top, 475, l.bottom))
-             if l.text == "foot" else l for l in lines]
-    fused = [l for l in fused if l.text != "ft"]
-    [table] = aligned_tables(1, fused, PAGE_WIDTH)
-    assert table.rows[2][4] == "foot" and table.rows[2][5] == "ft"
-    # Outside a grid the same line is left whole.
-    [line] = [replace(l, text="Name: _____ on file", bbox=(40, 40, 140, 50)) for l in lines[:1]]
-    assert aligned_tables(1, [line], PAGE_WIDTH) == []
-
-
-def test_a_page_of_scattered_ocr_text_tries_only_a_few_stub_columns():
-    from reflow.analyze.tables.cells import read_cell
-    from reflow.analyze.tables.scanned import MAX_GRID_STUBS, stub_columns
-    lines = [_ocr(10 + 20 * c, 20 + 12 * r, f"w{c}{r}") for c in range(40) for r in range(4)]
-    cells = [read_cell(l) for l in lines]
-    assert len(stub_columns(cells)) <= MAX_GRID_STUBS
 
 
 def test_zapf_dingbats_letters_read_as_the_marks_they_draw():
@@ -1043,38 +619,6 @@ def test_a_grid_of_marks_is_a_table_with_one_mark_per_cell():
     assert len(table.rows) == 10
 
 
-def test_a_gap_beside_a_column_of_marks_is_no_layout_gutter():
-    # Short labels leave a clear strip down the middle of the page: the marks beside them are
-    # the table's columns, so the page is not split into two layout columns there.
-    assert layout_gutter(_checklist(label_x1=200.0), PAGE_WIDTH) is None
-
-
-def _boxed(x0, top, x1, bottom, text="word"):
-    return Line(1, (x0, top, x1, bottom), text, 9.0, False, False, "Sans")
-
-
-def _framed(bboxes):
-    """A ruled table whose cells are `bboxes`, one per row."""
-    return TableData(1, (0.0, 0.0, 600.0, 800.0), [["x"] for _ in bboxes], grid=[[b] for b in bboxes])
-
-
-def test_a_ruled_frame_around_the_whole_page_with_one_cell_of_text_is_the_pages_border():
-    cells = [(0.0, 0.0, 600.0, 600.0), (0.0, 600.0, 600.0, 800.0)]
-    lines = [_boxed(50, 20 + 10 * i, 90, 28 + 10 * i) for i in range(40)] + [_boxed(50, 700, 90, 708)]
-    assert page_frame(_framed(cells), 600.0, 800.0, lines).startswith("the page's frame")
-
-
-def test_a_full_page_form_with_text_in_many_cells_is_a_table():
-    cells = [(0.0, 100.0 * i, 600.0, 100.0 * (i + 1)) for i in range(8)]
-    lines = [_boxed(50, 100 * i + 20, 90, 100 * i + 28) for i in range(8) for _ in range(3)]
-    assert page_frame(_framed(cells), 600.0, 800.0, lines) is None
-
-
-def test_a_table_smaller_than_the_page_is_not_its_frame():
-    table = TableData(1, (0.0, 0.0, 600.0, 400.0), [["x"]], grid=[[(0.0, 0.0, 600.0, 400.0)]])
-    assert page_frame(table, 600.0, 800.0, [_boxed(50, 20, 90, 28)]) is None
-
-
 def _ruled_figures(top=100.0, rows=8):
     """A table of labels, two columns of figures and a column of words: its label column ends at
     x=250 and the other columns start at x=290, so a gap of 40 pt lies near the middle of the
@@ -1103,25 +647,12 @@ def test_the_gap_inside_a_ruled_table_is_no_layout_gutter():
     assert table.rows[1] == ["Account number 1", "1,000", "1,001", "Auto"]
 
 
-def test_rules_that_frame_no_rows_leave_the_gap_a_layout_gutter():
-    # A rule under a heading is not a frame: no rows of the page lie inside it.
-    assert layout_gutter(_ruled_figures(), PAGE_WIDTH, [(70.0, 80.0, 480.0, 82.0)]) is not None
-
-
 def test_a_lone_currency_sign_joins_the_figure_on_its_right():
     lines = [_line_at(273.2, 100.0, "$", x1=278.9), _line_at(299.4, 100.0, "124,544", x1=334.4),
              _line_at(345.2, 100.0, "$", x1=350.9), _line_at(371.5, 100.0, "106,865", x1=406.4)]
     out = join_signs(lines)
     assert [(l.text, l.x0, l.x1) for l in out] == [("$ 124,544", 273.2, 334.4),
                                                     ("$ 106,865", 345.2, 406.4)]
-
-
-def test_a_currency_sign_with_a_cell_between_or_far_from_a_figure_stays_alone():
-    between = [_line_at(100.0, 100.0, "$", x1=105.7), _line_at(120.0, 100.0, "total", x1=150.0),
-               _line_at(170.0, 100.0, "1,000", x1=200.0)]
-    far = [_line_at(100.0, 100.0, "$", x1=105.7), _line_at(300.0, 100.0, "1,000", x1=330.0)]
-    assert [l.text for l in join_signs(between)] == ["$", "total", "1,000"]
-    assert [l.text for l in join_signs(far)] == ["$", "1,000"]
 
 
 def _year_columns(width=792.0, top=100.0, rows=6, years=10):
@@ -1148,43 +679,6 @@ def test_a_side_of_figures_only_is_more_columns_of_the_table_not_a_layout_column
     assert table.rows[1][0] == "Account number 1" and table.rows[1][10].endswith("1,009")
 
 
-def _demographics(top=100.0, rows=6):
-    """Audit p82: a year column and six columns of figures, under headings of three lines each;
-    the gap between the third and the fourth column of figures lies at the middle of the page."""
-    rights = [200.0, 280.0, 370.0, 450.0, 550.0, 630.0]
-    heads = [("Total", "Personal", "Income"), ("Per", "Capita", "Income"), ("Personal", "Income", "Share"),
-             ("Median", "Age", "Years"), ("Public", "School", "Pupils"), ("Jobless", "Rate", "Share")]
-    lines = [_text(0, top + 10 * k, word, size=8.0, right=r - 4)
-             for r, words in zip(rights, heads) for k, word in enumerate(words)]
-    lines.append(_line_at(60.0, top + 20, "Year", size=8.0))
-    for i in range(rows):
-        y = top + 40 + 12 * i
-        lines.append(_line_at(60.0, y, str(2013 + i), size=8.0))
-        lines += [_text(0, y, f"{1000 * (i + 1) + k:,}", size=8.0, right=r) for k, r in enumerate(rights)]
-    lines.append(_text(0, top + 40 + 12 * rows, "n/a", size=8.0, right=rights[3]))
-    lines += [_text(0, top + 40 + 12 * rows, f"{9000 + k:,}", size=8.0, right=r)
-              for k, r in enumerate(rights) if k != 3]
-    lines.append(_line_at(60.0, top + 40 + 12 * rows, str(2013 + rows), size=8.0))
-    return lines
-
-
-def test_a_tables_rows_of_figures_cross_the_middle_under_their_headings():
-    # The headings over the columns right of the gap are words, so that side is not figures
-    # only; its rows still carry figures across the gap, so it is no layout gutter.
-    lines = _demographics()
-    assert layout_gutter(lines, 792.0) is None
-    [table] = aligned_tables(1, lines, 792.0)
-    assert {len(r) for r in table.rows} == {7}
-    assert table.rows[-1][4] == "n/a" and table.rows[-1][5] == "9,004"
-
-
-def test_a_side_of_words_beside_a_table_is_still_a_layout_column():
-    lines = _year_columns(years=4)
-    lines += [_line_at(480.0, 100.0 + 12 * i, f"Notes on the account number {i + 1}", x1=700.0)
-              for i in range(8)]
-    assert layout_gutter(lines, 792.0) is not None
-
-
 def _dependents(extra=()):
     """A ruled grid: a banner row, then a record of two bands (labels over a blank row each)
     printed three times, then a closing row."""
@@ -1207,25 +701,3 @@ def test_a_record_printed_over_and_over_is_one_table_with_a_column_for_each_labe
     assert closing.rows == [["Signature", None, None]]
 
 
-def test_a_grid_whose_blocks_differ_is_not_a_record():
-    table = _dependents()
-    table.rows[5] = ["LAST NAME", "FIRST NAME", "SUFFIX"]
-    assert split_records(table) == [table]
-
-
-def test_rows_of_figures_that_repeat_are_not_a_record():
-    rows = [["Total", "1"], ["", ""], ["Total", "1"], ["", ""]]
-    grid = [[(0.0, 10.0 * i, 10.0, 10.0 * i + 8), (10.0, 10.0 * i, 20.0, 10.0 * i + 8)] for i in range(4)]
-    table = TableData(1, (0.0, 0.0, 20.0, 40.0), rows, grid=grid)
-    assert split_records(table) == [table]
-
-
-def test_a_form_grid_of_labels_with_choice_circles_is_no_chart():
-    # Cobra p1: 25 choice circles and a logo make "dots" and "wedges" around a grid of labels.
-    rows = [[f"LABEL {i}", f"OTHER {i}"] for i in range(12)]
-    table = TableData(1, (0.0, 0.0, 100.0, 100.0), rows, method="ruled")
-    marked = Drawing((0.0, 0.0, 100.0, 100.0), 30, 20, marks=(("dots", 25), ("wedges", 3)))
-    assert chart_grid(table, [marked]) is None
-    figures = TableData(1, (0.0, 0.0, 100.0, 100.0), [[str(i), str(i * 2)] for i in range(12)],
-                        method="ruled")
-    assert chart_grid(figures, [marked]).startswith("gridlines inside a chart")

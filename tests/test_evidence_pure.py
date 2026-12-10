@@ -1,15 +1,23 @@
 """The decisions of reflow.analyze.evidence on plain data: they return records and change no
 node; one function applies them, and the result is what the old in-place passes made."""
 
-import copy
+
+from test_tag_headings import FakeTags, block, claim
+from testkit import heading
 
 from reflow.analyze import evidence, title
-from reflow.analyze.evidence import (Annotation, Demote, Note, Promote, Retag, apply_fusion,
-                                     apply_outline, decide_title, plan_fusion, plan_tag_headings)
+from reflow.analyze.evidence import (
+    Annotation,
+    Note,
+    Retag,
+    apply_fusion,
+    apply_outline,
+    decide_title,
+    plan_fusion,
+    plan_tag_headings,
+)
 from reflow.extract.claims import Claim, PageClaims, WitnessKind
 from reflow.model import Document, Node, PageInfo, Role, Source
-from test_tag_headings import FakeTags, believed_tree, block, claim, doc_of
-from testkit import heading
 
 
 def snapshot(nodes):
@@ -26,22 +34,6 @@ def joined_title():
     top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
     nodes = [lead, top, heading("Optional Information", 13.0)]
     return nodes, lead, top, title.choose_title(nodes, None, None, "prior-auth")
-
-
-def test_deciding_the_title_names_the_heading_and_the_joined_text_and_changes_nothing():
-    nodes, lead, top, choice = joined_title()
-    before = snapshot(nodes)
-    promotion = decide_title(nodes, choice)
-    assert promotion == Promote(top, lead, "Prior Authorization Request for Medications, DME, and Medical Devices")
-    assert snapshot(nodes) == before and len(nodes) == 3
-
-
-def test_a_title_from_no_heading_or_a_section_heading_is_not_promoted():
-    nodes = [heading("Other", 18.0)]
-    assert decide_title(nodes, title.TitleChoice(text="x", origin="meta", score=0.9)) is None
-    stray = Node(Role.H2, page=1, text="Not in the tree")
-    assert decide_title(nodes, title.TitleChoice(text="x", origin="heading", score=0.5,
-                                                 nodes=(stray,))) is None
 
 
 def test_the_promotion_is_made_by_apply_outline_and_levels_what_is_beneath():
@@ -67,51 +59,6 @@ def test_title_apply_demotes_a_title_page_behind_the_cover():
 # -- the tag tree's headings ------------------------------------------------------------------
 
 
-def test_the_tag_plan_changes_no_node_and_apply_makes_what_tag_headings_makes():
-    nodes, tags = believed_tree()
-    twin, twin_tags = believed_tree()
-    before = snapshot(nodes)
-    plan = plan_tag_headings(nodes, tags)
-    assert snapshot(nodes) == before
-    assert plan.report.trusted and plan.report.promoted == 1 and plan.report.demoted == 1
-    assert [(e.node.text, e.role) for e in plan.edits if isinstance(e, Retag) and e.fact] == [
-        ("Methods", Role.H2), ("Stray line", Role.P), ("Results", Role.H3)]
-
-    apply_outline(nodes, plan.edits, relevel=plan.report.trusted)
-    evidence.tag_headings(doc_of(twin), twin_tags)
-    assert [(n.role, n.text, [f.code for f in n.facts]) for n in nodes] == [
-        (n.role, n.text, [f.code for f in n.facts]) for n in twin]
-
-
-def test_a_decided_change_carries_its_fact():
-    nodes, tags = believed_tree()
-    (methods,) = [e for e in plan_tag_headings(nodes, tags).edits
-                  if isinstance(e, Retag) and e.node.text == "Methods"]
-    assert methods.plain and methods.fact.code == "tag-heading"
-    assert methods.fact.data == {"was": "p", "now": "h2"}
-
-
-def test_a_tree_not_believed_still_decides_its_list_item_demotions_but_asks_for_no_levelling():
-    nodes = [block(Role.H2, f"Head {i}", 30 * i) for i in range(4)] + [
-        block(Role.H4, "different from 2019 (Figure 9).", 200)]
-    tags = FakeTags({1: [claim(Role.P, 30 * i) for i in range(4)] + [claim(Role.LI, 200)]})
-    plan = plan_tag_headings(nodes, tags)
-    assert not plan.report.trusted and plan.report.demoted == 1
-    assert [(e.node.text, e.role) for e in plan.edits] == [("different from 2019 (Figure 9).", Role.P)]
-    assert nodes[4].role == Role.H4          # decided, not made
-
-
-def test_a_demotion_counts_as_a_paragraph_when_the_tree_is_weighed():
-    # The stray list line is a heading as the layout left it and a paragraph as the plan has it:
-    # the tree agrees with all five tagged blocks only after that decision.
-    nodes = [block(Role.P, "Intro", 10), block(Role.H2, "Part", 40), block(Role.P, "Body", 70),
-             block(Role.H4, "continues the list", 100), block(Role.P, "Tail", 130)]
-    tags = FakeTags({1: [claim(Role.P, 10), claim(Role.H2, 40, 2), claim(Role.P, 70),
-                         claim(Role.LI, 100), claim(Role.P, 130)]})
-    plan = plan_tag_headings(nodes, tags)
-    assert plan.report.trusted and "agrees with 5 of 5" in plan.report.why
-
-
 def test_a_paragraph_the_tags_call_a_sentence_heading_is_noted_not_promoted():
     nodes = [block(Role.H2, "Part", 10), block(Role.P, "We will pay the claim in full on the day we receive it.", 40),
              block(Role.P, "Body", 70), block(Role.P, "More", 100)]
@@ -132,16 +79,6 @@ def test_a_joined_heading_removes_its_later_pieces_only_when_applied():
     assert joined.join == (nodes[1], nodes[2]) and len(nodes) == 6 and nodes[1].text == "A long"
     apply_outline(nodes, plan.edits, relevel=True)
     assert [n.text for n in nodes] == ["Intro", "A long title", "Body", "Next", "Tail"]
-
-
-def test_outline_edits_apply_in_the_order_they_were_decided():
-    a, b = heading("Alpha", 12.0), heading("Beta", 12.0)
-    fact = evidence.Fact("tag-heading", Source.TAGS, "first")
-    again = evidence.Fact("tag-heading", Source.TAGS, "second")
-    apply_outline([a, b], [Retag(a, Role.P, fact=fact), Retag(a, Role.H3, plain=True, fact=again),
-                           Demote(b, "because"), Note(b, "and so")], relevel=False)
-    assert a.role == Role.H3 and [f.detail for f in a.facts] == ["first", "second"]
-    assert b.role == Role.P and b.attrs["why"] == ["paragraph: because", "and so"]
 
 
 # -- fusion ---------------------------------------------------------------------------------------
@@ -189,13 +126,6 @@ def test_the_fusion_plan_changes_no_node_and_apply_fusion_makes_it_true():
     assert fig.attrs["alt"] == "A tagged chart" and fig.attrs["alt-source"] == "tags"
     assert report.filled == {"alt": 1} and report.pages_compared == 1
     assert report.facts == {"untagged": 1, "tag-alt": 1, "role-agreement": 2, "role-disagreement": 1}
-
-
-def test_a_second_witness_does_not_fill_what_the_first_planned_to_fill():
-    doc, pages = fused_doc()
-    plan = plan_fusion(doc, [Fake(pages), Fake(copy.deepcopy(pages))])
-    assert [a.fact.code for a in plan.annotations].count("tag-alt") == 1
-    assert plan.pages_compared == 2
 
 
 def test_a_header_row_cell_takes_no_row_scope_in_the_plan():

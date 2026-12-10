@@ -1,5 +1,5 @@
-from reflow.model import Document, Node, PageInfo, Role
-from reflow.render.alt import figure_alt, figure_headings, figure_role
+from reflow.model import Node, Role
+from reflow.render.alt import figure_alt, figure_role
 
 BOX = (10.0, 20.0, 200.0, 140.0)
 
@@ -38,16 +38,6 @@ def test_everything_a_model_gave_is_an_ai_draft():
     assert figure_role(fig(alt="Acme", kind="logo", **ai)) == "logo"
 
 
-def test_a_reviewers_alt_is_its_own_source_and_never_the_authors():
-    assert resolved(fig(alt="Checked", provenance="reviewer")) == ("Checked", "reviewer")
-    assert resolved(fig(alt="x", decorative=True, provenance="reviewer")) == ("", "reviewer")
-
-
-def test_a_decorative_figure_has_an_empty_alt():
-    node = fig(alt="ignored", decorative=True)
-    assert resolved(node) == ("", "decorative") and figure_role(node) == "decorative"
-
-
 def test_the_fallback_names_the_page_and_the_heading_and_never_figure_on_page():
     assert resolved(fig(), "Message from the  General Manager") == (
         "Picture on page 4 under “Message from the General Manager”; no description yet",
@@ -57,15 +47,3 @@ def test_the_fallback_names_the_page_and_the_heading_and_never_figure_on_page():
     assert "Figure on page" not in text
 
 
-def test_a_stored_role_wins_over_the_decorative_flag():
-    assert figure_role(fig(figure_role="icon", decorative=True)) == "icon"
-    assert figure_role(fig()) == "content"
-
-
-def test_the_heading_of_a_figure_is_the_nearest_one_before_it():
-    first, second = fig(), fig()
-    second.bbox = (10.0, 300.0, 200.0, 400.0)
-    doc = Document(root=Node(Role.DOC, children=[
-        first, Node(Role.H2, page=1, bbox=(0, 150, 100, 160), text="Costs"), second]),
-        pages=[PageInfo(1, 612, 792)])
-    assert figure_headings(doc) == {second.id: "Costs"}

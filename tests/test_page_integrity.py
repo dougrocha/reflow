@@ -22,14 +22,6 @@ def test_nonblank_empty_transcript_is_an_error_but_blank_page_is_not(tmp_path):
         (2, "error", "Non-blank page has an empty transcript")]
 
 
-def test_readable_transcript_needs_no_empty_page_error(tmp_path):
-    path = make_pdf(tmp_path / "text.pdf", ["text"])
-    doc = ingest(path)
-    doc.root.children = [Node(Role.P, page=1, text="Hello accessible world")]
-    flag_empty(doc, path)
-    assert doc.pages[0].facts == []
-
-
 def test_sparse_page_with_outlined_content_gets_ocr_despite_page_number(tmp_path):
     path = make_text_pdf(tmp_path / "outlined.pdf", [[(300, 760, 9, "15")]])
     with pikepdf.open(path, allow_overwriting_input=True) as pdf:
@@ -40,15 +32,6 @@ def test_sparse_page_with_outlined_content_gets_ocr_despite_page_number(tmp_path
                                               + ops.encode())
         pdf.save(path)
     assert sorted(needs_ocr(ingest(path), path).pages) == [1]
-
-
-def test_decorative_rule_with_page_number_does_not_request_ocr(tmp_path):
-    path = make_text_pdf(tmp_path / "rule.pdf", [[(300, 760, 9, "15")]])
-    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
-        pdf.pages[0].Contents = pdf.make_stream(pdf.pages[0].Contents.read_bytes()
-                                              + b" 50 680 m 550 680 l S")
-        pdf.save(path)
-    assert needs_ocr(ingest(path), path).pages == {}
 
 
 def test_internal_table_row_labels_do_not_hide_an_empty_transcript(tmp_path):

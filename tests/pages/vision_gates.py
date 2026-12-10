@@ -8,8 +8,6 @@ harness's conversion, with the block before it in the page's reading order. A re
 is judged whatever role reflow gave it, since the model might be the one to propose it.
 
     PYTHONPATH=src:tests/pages .venv/bin/python tests/pages/vision_gates.py [--list] [--whole]
-
-tests/pages/test_vision_gate_pages.py asserts the same verdicts one case at a time.
 """
 
 from __future__ import annotations

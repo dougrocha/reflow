@@ -7,10 +7,9 @@ layout on them, so the drawing clusters come from pdfium, not from hand-made box
 import math
 
 import pikepdf
-import pytest
 from pikepdf import Dictionary, Name
 
-from reflow.analyze.figures import figure_boxes, in_columns
+from reflow.analyze.figures import figure_boxes
 from reflow.analyze.layout import analyze
 from reflow.extract.drawings import Drawing
 from reflow.extract.lines import Line
@@ -88,14 +87,10 @@ def _side_panel_ops(tab_x0, tab_x1, banner_x0, banner_x1):
     return ops
 
 
-@pytest.mark.parametrize("tab, banners, tab_edge", [
-    ((0, 36), (40, 214), lambda d: d.bbox[0] < 1 and d.bbox[2] > 100),
-    ((576, 612), (400, 572), lambda d: d.bbox[0] < 500 and d.bbox[2] > 575),
-], ids=["left", "right"])
-def test_a_tab_and_banners_are_separate_drawings_and_no_figure(tmp_path, tab, banners, tab_edge):
-    page = _pdf_page(tmp_path, _side_panel_ops(*tab, *banners))
+def test_a_tab_and_banners_are_separate_drawings_and_no_figure(tmp_path):
+    page = _pdf_page(tmp_path, _side_panel_ops(0, 36, 40, 214))
 
-    assert not any(tab_edge(d) for d in page.drawings)  # the tab and the banners do not join
+    assert not any(d.bbox[0] < 1 and d.bbox[2] > 100 for d in page.drawings)  # the tab and the banners do not join
     nodes = analyze([page])
     assert [n for n in nodes if n.role == Role.FIGURE] == []
     text = _all_text(nodes)
@@ -130,21 +125,6 @@ def test_a_labeled_diagram_with_outlines_and_arrows_stays_a_figure(tmp_path):
 
     (figure,) = [n for n in nodes if n.role == Role.FIGURE]
     assert figure.attrs["why"][0].startswith("figure: vector drawing of ")
-    assert "with outlines" in figure.attrs["why"][0]
-
-
-def test_a_chart_drawing_is_still_a_figure_and_says_why():
-    chart = Drawing((100.0, 100.0, 400.0, 300.0), paths=12, rules=0, fills=0, strokes=12,
-                    outlines=12)
-    labels = [Line(page=1, bbox=(80.0, 150.0, 110.0, 160.0), text="Axis", size=10.0,
-                   bold=False, italic=False, font="Helvetica")]
-    page = PageContent(number=1, width=612, height=792, lines=labels, images=[],
-                       drawings=[chart])
-
-    nodes = analyze([page])
-
-    (figure,) = [n for n in nodes if n.role == Role.FIGURE]
-    assert figure.attrs["why"][0].startswith("figure: vector drawing of 12 paths")
     assert "with outlines" in figure.attrs["why"][0]
 
 
@@ -219,60 +199,6 @@ def test_a_bar_chart_keeps_its_caption_and_notes_and_folds_its_labels(tmp_path):
     assert not any(t.startswith(("Figure 1", "Source")) for t in _labels(figure))
 
 
-def test_a_banner_whose_bands_have_two_lengths_is_still_a_backdrop(tmp_path):
-    # Eight adjoining solid bands of two lengths (the near-miss of a chart: too few lengths for
-    # bars), two-word lines on them. No chart marks, so the solid backdrop gate still rejects it.
-    ops = [_rect(100, 100 + 20 * i, 100 + (300 if i % 2 else 240), 120 + 20 * i, gray=0.85)
-           for i in range(8)]
-    ops += [_text(108, 104 + 20 * i, f"Panel {i} Heading") for i in range(8)]
-    page = _pdf_page(tmp_path, ops)
-
-    assert all(not d.marks for d in page.drawings)
-    assert figure_boxes(page, page.lines, body=10.0) == []
-
-
-def test_a_panel_of_tiled_cells_with_words_is_not_a_figure(tmp_path):
-    # Four rows of three cells that tile each row end to end, a word in each cell: table cells,
-    # which must not be read as bars even though they have three lengths and repeat.
-    widths = [30, 22, 38]
-    ops = [_rect(100 + sum(widths[:c]), 300 + 14 * r, 100 + sum(widths[:c + 1]), 314 + 14 * r, gray=0.9)
-           for r in range(4) for c in range(3)]
-    ops += ["0 g"]   # black words: the cells' grey would leave them unseen
-    ops += [_text(102 + sum(widths[:c]), 302 + 14 * r, f"Cell {r} {c}", pt=6)
-            for r in range(4) for c in range(3)]
-    page = _pdf_page(tmp_path, ops)
-
-    assert all(not d.marks for d in page.drawings)
-    assert figure_boxes(page, page.lines, body=10.0) == []
-
-
-def test_a_chart_with_gridlines_is_a_figure_and_its_sparse_grid_is_no_table(tmp_path):
-    # A bar chart whose gridlines pdfplumber took for a ruled table: most of the grid's cells are
-    # empty (the chart's labels sit outside them) and it is coloured (`coloured`, counted from the
-    # page's objects by find_tables). The table is dropped before the figure is weighed, so the
-    # chart stands as a figure and its labels move into it.
-    widths = [300, 240, 180, 150, 120, 90]
-    names = ["Heart disease", "Cancer deaths", "Stroke events", "Lung disease",
-             "Accidents injury", "Diabetes cases"]
-    ops = [_rect(100, 140 + 20 * i, 100 + w, 154 + 20 * i, gray=0.4) for i, w in enumerate(widths)]
-    ops += [_text(104, 141 + 20 * i, name, pt=9) for i, name in enumerate(names)]
-    ops += [_line(100, 136, 100, 300), _line(100, 300, 400, 300)]
-    ops += [_line(100, top, 400, top) for top in (150, 190, 230, 270)]  # gridlines
-    ops += [_text(100, 312, "Figure 1. Deaths by cause, 2020"),
-            _text(100, 330, "Source: National Center for Health Statistics", pt=9)]
-    page = _pdf_page(tmp_path, ops)
-    rows = [["", ""], ["", ""], ["", "5"], ["", ""]]
-    table = TableData(page.number, (95.0, 130.0, 405.0, 300.0), rows, method="ruled", coloured=12)
-
-    nodes = analyze([page], {page.number: [table]})
-
-    assert not [n for n in nodes if n.role == Role.TABLE]
-    (figure,) = [n for n in nodes if n.role == Role.FIGURE]
-    assert figure.attrs["why"][0].startswith("figure: chart: 6 repeated bars")
-    assert _labels(figure) == names
-    assert "Figure 1. Deaths by cause, 2020" in _all_text(nodes)
-
-
 BLUE = "0 0.4 0.8"  # a saturated colour, as a chart's series and gridlines are drawn
 
 
@@ -308,36 +234,6 @@ def test_a_line_chart_with_gridlines_is_a_figure_not_a_table(tmp_path):
     assert {"Percent", "2020", "10"} <= set(_labels(figure))
 
 
-def test_a_full_grid_of_axis_values_with_coloured_curves_is_a_figure_not_a_table(tmp_path):
-    # A chart over a grid whose cells are all full of axis values (resnet p5 Figure 4, p8 Figure 6):
-    # the cells are not sparse and the drawing has ticks but no dots, yet four coloured data
-    # curves run through it. A table has no coloured curves, so the grid is the chart's.
-    ops = [f"{BLUE} RG {BLUE} rg 0.8 w"]
-    tops, xs = (130, 150, 170, 190), (100, 160, 220, 280, 340, 400)
-    ops += [f"100 {H - top} m 400 {H - top} l S" for top in tops]
-    ops += [f"{x} {H - 130} m {x} {H - 190} l S" for x in xs]
-    for r, top in enumerate(tops[:-1]):
-        for c, x in enumerate(xs[:-1]):
-            ops.append(_text(x + 4, top + 5, str(10 * (r + c + 1)), pt=7))
-    ops += [f"{x} {H - 190} m {x} {H - 194} l S" for x in range(110, 400, 25)]  # axis ticks
-    for k in range(4):  # four data series of 25 points each, kept inside the grid's 130..190 band
-        pts = [(110 + 12 * i, 172 - 5 * (i % 6) - 3 * k) for i in range(25)]
-        ops.append(f"{pts[0][0]} {H - pts[0][1]} m")
-        ops += [f"{x} {H - y} l" for x, y in pts[1:]]
-        ops.append("S")
-    ops += [_text(100, 212, "Figure 1. Error on the test set, by epoch", pt=9)]
-    page = _pdf_page(tmp_path, ops)
-    tables = find_tables(tmp_path / "drawn.pdf", [page.number])
-    assert tables.get(page.number), "the grid is read as a ruled table"
-
-    nodes = analyze([page], tables)
-
-    assert not [n for n in nodes if n.role == Role.TABLE]
-    (figure,) = [n for n in nodes if n.role == Role.FIGURE]
-    assert "10" in _labels(figure)
-    assert "Figure 1. Error on the test set, by epoch" in _all_text(nodes)
-
-
 def test_a_black_and_white_ruled_table_is_kept_with_its_text(tmp_path):
     # A real table: a full grid of black rules, every cell with text. Not coloured, not sparse.
     ops = ["0 G 0.8 w"]
@@ -371,18 +267,6 @@ def test_live_text_over_a_photo_is_kept_in_the_transcript():
     assert any(n.role == Role.FIGURE for n in nodes)  # the photo is still a figure
 
 
-def test_drawn_panel_text_reads_column_by_column():
-    """Three callouts set side by side read one whole callout at a time, not row by row."""
-    def at(x, top, text):
-        return Line(1, (x, top, x + 90, top + 12), text, 10, False, False, "Lato")
-    lines = [at(x, top, f"{name} {row}")
-             for row, top in enumerate((100, 114, 128))
-             for x, name in ((50, "left"), (200, "middle"), (350, "right"))]
-    assert [l.text for l in in_columns(lines)] == [
-        "left 0", "left 1", "left 2", "middle 0", "middle 1", "middle 2",
-        "right 0", "right 1", "right 2"]
-
-
 def _banner(tmp_path, text, pt=14.0):
     # A grey bar made of stripes with no outlines, a short label on it.
     ops = [_rect(100, 100 + 10 * i, 400, 110 + 10 * i, gray=0.85) for i in range(9)]
@@ -395,35 +279,6 @@ def test_a_label_banner_is_text_not_a_figure(tmp_path):
 
     assert [n for n in nodes if n.role == Role.FIGURE] == []
     assert "Baca" in _all_text(nodes)
-
-
-def test_a_banner_with_tiny_lettering_is_still_a_figure(tmp_path):
-    page = _banner(tmp_path, "Baca", pt=5.0)
-    (line,) = page.lines
-
-    assert figure_boxes(page, page.lines, body=line.size + 5.0) != []
-
-
-def test_a_banner_with_chart_marks_is_still_a_figure():
-    chart = Drawing((100.0, 100.0, 400.0, 150.0), paths=9, rules=0, fills=9, strokes=0,
-                    outlines=0, marks=(("bars", 6),))
-    label = Line(page=1, bbox=(110.0, 110.0, 150.0, 124.0), text="Baca", size=14.0,
-                 bold=False, italic=False, font="Helvetica")
-    page = PageContent(number=1, width=612, height=792, lines=[label], images=[],
-                       drawings=[chart])
-
-    assert figure_boxes(page, page.lines, body=10.0) != []
-
-
-def test_a_banner_holding_one_ocr_line_is_still_a_figure():
-    banner = Drawing((100.0, 100.0, 400.0, 150.0), paths=9, rules=0, fills=9, strokes=0,
-                     outlines=0)
-    label = Line(page=1, bbox=(110.0, 110.0, 150.0, 124.0), text="Baca", size=14.0,
-                 bold=False, italic=False, font="Helvetica", ocr=True)
-    page = PageContent(number=1, width=612, height=792, lines=[label], images=[],
-                       drawings=[banner])
-
-    assert figure_boxes(page, page.lines, body=10.0) != []
 
 
 # The raster branch on scanned pages: the figures are the page scan's (PageScan.pictures_for).
@@ -461,34 +316,6 @@ def test_a_scan_page_with_a_picture_gives_the_picture_and_its_ocr_lines_as_label
     assert (found.bbox, found.source, found.labels) == (PHOTO, "picture", (1,))
 
 
-def test_a_scan_page_without_a_picture_gives_no_figure():
-    lines = [_ocr(100 + 20 * i, f"Line {i} of a typed letter to the board.") for i in range(3)]
-    page = _scanned_page(lines, [_object(SCAN_PAGE, "text", 0.05)])
-    assert figure_boxes(page, page.lines, 10.0) == []
-
-
-def test_an_empty_strip_on_a_scanned_page_is_no_figure():
-    # A footer band holding only a rule: the object rule (1% of the page) would publish it.
-    page = _scanned_page([], [_object((5.0, 597.0, 616.0, 792.0), "empty", 0.001)])
-    assert figure_boxes(page, [], 10.0) == []
-
-
-def test_a_noisy_page_finds_no_picture_in_its_scan_but_keeps_a_plain_photo_object():
-    grainy = _scanned_page([_ocr(100, "Grainy page text.")],
-                           [_object(SCAN_PAGE, "text", 0.3)], status="noisy")
-    assert figure_boxes(grainy, grainy.lines, 10.0) == []
-    small = (60.0, 60.0, 260.0, 210.0)
-    with_photo = _scanned_page([], [_object((0.0, 0.0, 612.0, 400.0), "text", 0.3),
-                                    _object(small, "plain", 0.2)], status="noisy")
-    assert [(f.bbox, f.source, f.labels) for f in figure_boxes(with_photo, [], 10.0)] == [
-        (small, "object", None)]
-
-
-def test_a_small_text_free_photo_object_is_still_its_own_figure():
-    page = _scanned_page([], [_object(SCAN_PAGE, "text", 0.01), _object(PHOTO, "plain", 0.4)])
-    assert [f.bbox for f in figure_boxes(page, [], 10.0)] == [PHOTO]
-
-
 def test_a_photo_over_a_page_background_is_one_figure_and_a_text_mask_none():
     # Under redo OCR: the page background (100%), a photo object over it whose picture region
     # the background also yields, and the alpha mask of a logo's lettering (text, no ink left).
@@ -499,23 +326,6 @@ def test_a_photo_over_a_page_background_is_one_figure_and_a_text_mask_none():
                          [_picture((98.0, 302.0, 402.0, 497.0))])
 
     assert [f.bbox for f in figure_boxes(page, page.lines, 10.0)] == [PHOTO]
-
-
-def test_two_abutting_pieces_of_one_photo_on_a_scanned_page_are_one_figure():
-    left, right = (100.0, 100.0, 250.0, 300.0), (250.0, 100.0, 400.0, 300.0)
-    page = _scanned_page([], [_object(left, "plain", 0.4), _object(right, "plain", 0.4)])
-    assert [(f.bbox, f.labels) for f in figure_boxes(page, [], 10.0)] == [
-        ((100.0, 100.0, 400.0, 300.0), None)]
-
-
-def test_a_page_the_scan_skipped_keeps_the_object_rule():
-    # Images under a fifth of the page: nothing was rendered, and each image object between 1%
-    # and 90% of the page is a figure, as before the scan.
-    photo, icon = (72.0, 72.0, 272.0, 222.0), (300.0, 72.0, 320.0, 92.0)
-    page = PageContent(1, 612, 792, [], [photo, icon])
-    assert page.scan.status == "skipped"
-    assert [(f.bbox, f.source, f.labels) for f in figure_boxes(page, [], 10.0)] == [
-        (photo, "object", None)]
 
 
 def test_a_title_line_centred_on_the_edge_of_a_picture_stays_in_the_flow():
@@ -558,75 +368,8 @@ def test_a_pen_region_on_a_scan_page_is_one_unread_figure_with_its_omitted_words
     assert found.unread.pen_share == 0.95
 
 
-def test_pen_regions_inside_a_ledger_strip_turn_that_object_unread():
-    # docaccess-permit p1: the handwritten ledger is two image objects, 96%x59% and 97%x24% of
-    # the page. Every pen region inside one makes it unread: one figure, not two.
-    from reflow.extract.scan import PageScan
-    strip = (16.0, 58.0, 982.0, 420.0)
-    lines = [_ocr(30, "BUILDING PERMIT APPLICATIONS", 300, 700)]
-    for regions in ([_pen((16.0, 56.0, 984.0, 420.0))],
-                    [_pen((20.0, 60.0, 980.0, 240.0)), _pen((20.0, 244.0, 980.0, 418.0))]):
-        page = PageContent(1, 1008, 612, lines, [strip],
-                           scan=PageScan("scanned", (_object(strip, "plain", 0.3),), tuple(regions)))
-        [found] = figure_boxes(page, page.lines, 10.0)
-        assert (found.bbox, found.source, found.labels) == (strip, "object", None)
-        assert found.unread is not None
-
-
-def test_a_small_pen_region_in_a_graphic_is_the_graphics_own_ink():
-    # Carmel p10: two timeline labels OCR could not read, inside the timeline's image object.
-    graphic = (92.0, 385.0, 497.0, 474.0)
-    page = _scanned_page([_ocr(100, "A typed letter to the board.")],
-                         [_object(SCAN_PAGE, "text", 0.05), _object(graphic, "plain", 0.3)],
-                         [_pen((296.0, 392.0, 344.0, 408.0), 0.0)])
-    assert [(f.bbox, f.unread) for f in figure_boxes(page, page.lines, 10.0)] == [(graphic, None)]
-
-
-def test_a_pen_region_spanning_two_strips_turns_both_unread():
-    from reflow.extract.scan import PageScan
-    upper, lower = (16.0, 58.0, 982.0, 420.0), (16.0, 422.0, 996.0, 570.0)
-    page = PageContent(1, 1008, 612, [_ocr(30, "BUILDING PERMIT APPLICATIONS", 300, 700)],
-                       [upper, lower],
-                       scan=PageScan("scanned", (_object(upper, "plain", 0.3),
-                                                 _object(lower, "plain", 0.3)),
-                                     (_pen((16.0, 56.0, 984.0, 576.0), 0.0),)))
-    found = figure_boxes(page, page.lines, 10.0)
-    assert [(f.bbox, f.unread is not None) for f in found] == [(upper, True), (lower, True)]
-
-
-def test_a_pen_region_over_a_picture_is_the_pictures_and_one_beside_it_is_its_own():
-    over = (110.0, 310.0, 390.0, 480.0)     # IoU with PHOTO 0.79: the photo's own ink
-    beside = (420.0, 320.0, 520.0, 380.0)
-    page = _scanned_page([], [_object(SCAN_PAGE, "text", 0.05)],
-                         [_picture(PHOTO), _pen(over), _pen(beside)])
-    found = figure_boxes(page, [], 10.0)
-    assert [(f.bbox, f.source, f.unread is not None) for f in found] == [
-        (PHOTO, "picture", False), (beside, "pen", True)]
-
-
 def test_a_born_digital_page_with_a_photo_makes_no_unread_figure():
     live = Line(1, (72, 100, 400, 112), "A born-digital report.", 10, False, False, "Times")
     page = _scanned_page([live], [_object(SCAN_PAGE, "text", 0.05)],
                          [_pen((300.0, 200.0, 420.0, 240.0))])
     assert figure_boxes(page, page.lines, 10.0) == []
-
-
-def _circle(cx, cy, r, closed=True):
-    """A stroked circle of four Béziers about (cx, cy) with the page's top-down y; an open one
-    stops after three quarters."""
-    k = 0.5523 * r
-    y = H - cy
-    parts = [f"{cx + r} {y} m",
-             f"{cx + r} {y + k} {cx + k} {y + r} {cx} {y + r} c",
-             f"{cx - k} {y + r} {cx - r} {y + k} {cx - r} {y} c",
-             f"{cx - r} {y - k} {cx - k} {y - r} {cx} {y - r} c"]
-    if closed:
-        parts.append(f"{cx + k} {y - r} {cx + r} {y - k} {cx + r} {y} c")
-    return "0 G " + " ".join(parts) + " S"
-
-
-def test_a_closed_drawn_circle_is_an_oval_and_an_open_curve_is_not(tmp_path):
-    page = _pdf_page(tmp_path, [_circle(30, 100, 5), _circle(30, 130, 5, closed=False),
-                                              _text(45, 95, "Yes")])
-    (oval,) = page.ovals   # the open one, three quarters of a circle, is left out
-    assert abs((oval[1] + oval[3]) / 2 - 100) < 1

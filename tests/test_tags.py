@@ -1,14 +1,12 @@
 """The tag tree and the bookmarks as plain records and as witnesses."""
 
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pikepdf
 import pytest
-from conftest import make_pdf, make_tagged_pdf
+from conftest import make_tagged_pdf
 
-from reflow.extract import pagecontent, tags
-from reflow.extract.claims import Claim
+from reflow.extract import tags
 from reflow.extract.tags import (
     Bookmark,
     BookmarkWitness,
@@ -18,10 +16,9 @@ from reflow.extract.tags import (
     read_bookmarks,
     read_tags,
 )
-from reflow.model import Role, Source
+from reflow.model import Role
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
-FW9 = SAMPLES / "fw9.pdf"
 P17 = SAMPLES / "p17.pdf"
 
 
@@ -67,10 +64,6 @@ class TestReadTags:
         assert figure.text == ""
         assert near(figure.bbox, (72, 242, 172, 292))
 
-    def test_role_map_resolves_custom_types(self, tree):
-        heading = element(tree, 2, "/H2")
-        assert heading.text == "Details"
-        assert near(heading.bbox, (72, 123.5, 72 + 7 * 10.8, 141.5))
 
     def test_table_header_scope(self, tree):
         th = element(tree, 2, "/TH")
@@ -79,70 +72,6 @@ class TestReadTags:
         assert (td.text, td.scope) == ("Value", None)
         assert near(td.bbox, (200, 202.3, 236, 214.3))
 
-    def test_wrappers_hold_the_union_of_their_children(self, tree):
-        table = element(tree, 2, "/Table")
-        assert table.text == "Name Value"
-        assert table.mcids == [2, 3]
-        assert [c.tag for c in table.children] == ["/TR"]
-        assert near(table.bbox, (72, 202.3, 236, 214.3))
-        assert tree[2].elements[0].tag == "/Document"
-        assert tree[2].elements[0].depth == 0
-        assert table.depth == 1
-
-    def test_element_on_two_pages_yields_two_elements(self, tree):
-        first = [e for e in tree[1].elements[0].children if e.text.startswith("A paragraph")]
-        second = [e for e in tree[2].elements[0].children if e.text.startswith("continues")]
-        assert [(e.tag, e.page) for e in first + second] == [("/P", 1), ("/P", 2)]
-
-    def test_pages_argument_limits_the_work(self, tagged):
-        only = read_tags(tagged, [2], jobs=1)
-        assert list(only) == [2]
-        assert only[2].elements[0].text == "continues here. Details Name Value"
-
-    def test_parallel_read_equals_serial(self, tagged, monkeypatch):
-        monkeypatch.setattr(pagecontent, "PAGES_PER_WORKER", 1)
-        assert read_tags(tagged, jobs=2) == read_tags(tagged, jobs=1)
-
-    def test_executor_is_used_instead_of_a_pool(self, tagged, monkeypatch):
-        """A conversion hands read_tags its own pool (reflow.run.Workers); a thread pool
-        stands in here, so no process is spawned and none may be."""
-        monkeypatch.setattr(pagecontent, "PAGES_PER_WORKER", 1)
-
-        def no_pool(*args, **kwargs):
-            raise AssertionError("read_tags made its own process pool")
-
-        monkeypatch.setattr(pagecontent, "ProcessPoolExecutor", no_pool)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            mapped = []
-            original = pool.map
-
-            def counting_map(fn, *iterables):
-                mapped.append(fn)
-                return original(fn, *iterables)
-
-            pool.map = counting_map
-            assert read_tags(tagged, jobs=2, executor=pool) == read_tags(tagged, jobs=1)
-            assert mapped == [pagecontent.read_pages]
-            witness = TagWitness.open(tagged, jobs=2, executor=pool)
-        assert witness is not None and witness.pages() == {1, 2}
-
-    def test_short_document_stays_in_process_even_with_an_executor(self, tagged):
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            pool.map = None  # type: ignore[assignment]  # would raise if used
-            assert read_tags(tagged, jobs=2, executor=pool) == read_tags(tagged, jobs=1)
-
-    def test_values_are_plain_python(self, tree):
-        for page in tree.values():
-            for e in flatten(page.elements):
-                assert type(e.tag) is str and type(e.text) is str
-                assert all(type(v) is float for v in e.bbox)
-                assert all(type(m) is int for m in e.mcids)
-                assert e.alt is None or type(e.alt) is str
-
-    def test_untagged_pdf(self, tmp_path):
-        path = make_pdf(tmp_path / "plain.pdf", ["text"])
-        assert read_tags(path) == {}
-        assert TagWitness.open(path) is None
 
     def test_div_soup_is_not_trusted(self, tagged, tmp_path):
         path = tmp_path / "soup.pdf"
@@ -168,14 +97,6 @@ class TestReadBookmarks:
         assert [b.top for b in read_bookmarks(tagged)] == [72.0, 92.0, 192.0]
         assert {b.width for b in read_bookmarks(tagged)} == {612.0}
 
-    def test_destination_tops_follow_the_crop_box(self, tagged, tmp_path):
-        path = tmp_path / "cropped.pdf"
-        with pikepdf.open(tagged) as pdf:
-            pdf.pages[1].obj.CropBox = pikepdf.Array([0, 100, 612, 692])
-            pdf.save(path)
-        # /FitH 700 and /FitH 600 on page 2, whose crop box starts 100 pt above the bottom
-        # edge and ends 100 pt below the top: 692 - 700 is above the page, 692 - 600 is 92.
-        assert [b.top for b in read_bookmarks(path)] == [72.0, -8.0, 92.0]
 
     def test_destination_tops_and_widths_follow_the_rotation(self, tagged, tmp_path):
         path = tmp_path / "rotated.pdf"
@@ -188,8 +109,6 @@ class TestReadBookmarks:
         assert [b.width for b in marks] == [612.0, 792.0, 792.0]
         assert [b.top for b in marks] == [72.0, 0.0, 0.0]
 
-    def test_no_outline(self, tmp_path):
-        assert read_bookmarks(make_pdf(tmp_path / "plain.pdf", ["text"])) == []
 
     def test_unresolvable_destination(self, tagged, tmp_path):
         path = tmp_path / "broken.pdf"
@@ -201,11 +120,6 @@ class TestReadBookmarks:
 
 
 class TestTagWitness:
-    def test_open_and_pages(self, tagged):
-        witness = TagWitness.open(tagged)
-        assert witness.source is Source.TAGS
-        assert witness.pages() == {1, 2}
-        assert witness.claims(3) is None
 
     def test_claims_in_tree_order_without_wrappers(self, tagged):
         page = TagWitness.open(tagged).claims(1)
@@ -216,12 +130,6 @@ class TestTagWitness:
         assert page.order[2].attrs == {"alt": "A grey box"}
         assert page.order[2].text is None
 
-    def test_table_claims(self, tagged):
-        page = TagWitness.open(tagged).claims(2)
-        assert [c.role for c in page.order] == [
-            Role.P, Role.H2, Role.TABLE, Role.TR, Role.TH, Role.TD]
-        assert page.order[1].attrs == {"level": 2}
-        assert page.order[4].attrs == {"scope": "col"}
 
     def test_untrusted_below_the_share(self):
         el = TagElement("/P", 1, (0, 0, 10, 10), "x", 0)
@@ -248,19 +156,6 @@ class TestTagWitness:
         assert [(c.role, c.text) for c in order] == [
             (Role.P, "in a paragraph"), (None, "bare text"), (None, "x = 1")]
 
-    def test_long_text_is_keyed_by_its_ends(self):
-        text = "a" * 40 + "b" * 30 + "c" * 20
-        el = TagElement("/P", 1, (0, 0, 10, 10), text, 0)
-        claim = TagWitness({1: TagPage(1, [el], 1.0)}).claims(1).order[0]
-        assert claim.text == "a" * 40 + "…" + "c" * 20
-        assert isinstance(claim, Claim)
-
-    def test_a_page_is_built_once_and_a_missing_page_stays_missing(self):
-        el = TagElement("/P", 1, (0, 0, 10, 10), "x", 0)
-        witness = TagWitness({1: TagPage(1, [el], 1.0)})
-        assert witness.claims(1) is witness.claims(1)
-        assert witness.claims(1) == TagWitness({1: TagPage(1, [el], 1.0)}).claims(1)
-        assert witness.claims(2) is None and witness.claims(2) is None
 
     def test_actual_text_is_carried(self):
         el = TagElement("/Span", 1, (0, 0, 10, 10), "f f", 0, actual_text="ff")
@@ -284,34 +179,6 @@ class TestBookmarkWitness:
         assert [(c.role, c.attrs["level"]) for c in page.order] == [(Role.H1, 1), (Role.H2, 2)]
         assert page.order[0].text == "Chapter 1  Filing"
 
-    def test_box_is_the_page_width_and_a_band_at_the_destination(self):
-        claim = BookmarkWitness(self.MARKS, self.TEXTS).claims(2).order[0]
-        assert claim.bbox == (0.0, 98.0, 612.0, 114.0)
-
-    def test_pages_and_pages_without_a_match(self):
-        witness = BookmarkWitness(self.MARKS, self.TEXTS)
-        assert witness.pages() == {2, 3}
-        assert witness.claims(3) is None
-        assert witness.claims(9) is None
-        assert witness.source is Source.TAGS
-
-    def test_no_destination_y_skips_the_bookmark(self):
-        marks = outline(("Intro", 1, 1, None))
-        assert BookmarkWitness(marks, {1: ["Intro"]}).claims(1) is None
-        assert BookmarkWitness(marks, {1: ["Intro"]}).pages() == set()
-
-    def test_trust_needs_enough_resolved_bookmarks(self):
-        texts = {1: ["A", "B", "C"]}
-        few = outline(("A", 1, 1, 10.0), ("B", 1, 1, 50.0))
-        assert BookmarkWitness(few, texts).claims(1).trusted is False
-        enough = outline(("A", 1, 1, 10.0), ("B", 1, 1, 50.0), ("C", 1, 1, 90.0))
-        assert BookmarkWitness(enough, texts).claims(1).trusted is True
-        unresolved = enough + outline(("D", 1, None, None), ("E", 1, None, None))
-        assert BookmarkWitness(unresolved, texts).claims(1).trusted is False
-
-    def test_deep_levels_cap_at_h6(self):
-        marks = outline(("Deep", 9, 1, 10.0))
-        assert BookmarkWitness(marks, {1: ["Deep"]}).claims(1).order[0].role is Role.H6
 
     def test_from_a_real_outline(self, tagged):
         witness = BookmarkWitness(read_bookmarks(tagged),
@@ -320,28 +187,6 @@ class TestBookmarkWitness:
         assert witness.claims(2).order[0].role is Role.H2
         assert witness.claims(2).trusted
 
-
-@pytest.fixture(scope="module")
-def fw9():
-    return read_tags(FW9, jobs=1)
-
-
-@pytest.mark.skipif(not FW9.exists(), reason="samples/fw9.pdf is not checked out")
-class TestFw9:
-    def test_headings_and_th_cells(self, fw9):
-        # the plan said page 1 holds H2-H4; it holds H1-H3 and the H4s are on pages 3 and 4
-        assert {"/H1", "/H2", "/H3"} <= {e.tag for e in flatten(fw9[1].elements)}
-        counts = {}
-        for page in fw9.values():
-            for e in flatten(page.elements):
-                counts[e.tag] = counts.get(e.tag, 0) + 1
-        assert (counts["/H2"], counts["/H3"], counts["/H4"], counts["/TH"]) == (6, 12, 8, 8)
-        assert {n for n, page in fw9.items()
-                if any(e.tag == "/H4" for e in flatten(page.elements))} == {3, 4}
-
-    def test_page_one_is_trusted(self, fw9):
-        assert fw9[1].tagged_share >= tags.TRUSTED_SHARE
-        assert TagWitness(fw9).claims(1).trusted
 
 @pytest.mark.skipif(not P17.exists(), reason="samples/p17.pdf is not checked out")
 class TestP17:

@@ -59,7 +59,7 @@ export function collectFills(pageHtml: Iterable<string>, values: TypedValues): F
 }
 
 /** True when the standard (WinAnsi) font can draw every character of `text`. */
-export function drawable(encode: (text: string) => unknown, text: string): boolean {
+function drawable(encode: (text: string) => unknown, text: string): boolean {
   try {
     encode(text.replace(/[\r\n\t]/g, " "));
     return true;

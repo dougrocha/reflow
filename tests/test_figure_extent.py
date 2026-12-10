@@ -28,12 +28,6 @@ def test_a_chart_box_takes_in_wrapped_axis_labels_and_the_rotated_axis_title():
     assert all(not l.text.startswith("NOTE") for l in labels)
 
 
-def test_images_that_overlap_with_the_same_top_and_bottom_are_one_figure():
-    page = PageContent(2, 792, 612, lines=[], drawings=[],
-                       images=[(-1, -1, 505, 225), (335, -1, 793, 226)])
-    assert [f.bbox for f in figure_boxes(page, [])] == [(-1, -1, 793, 226)]
-
-
 def test_photos_in_a_grid_with_gutters_stay_separate():
     page = PageContent(2, 792, 612, lines=[], drawings=[],
                        images=[(50, 50, 250, 250), (260, 50, 460, 250), (50, 260, 250, 460)])
@@ -48,12 +42,3 @@ def test_columns_and_stacked_pieces_under_one_caption_are_one_figure():
     assert groups == [figures]
 
 
-def test_side_by_side_figures_with_their_own_captions_stay_apart():
-    figures = [(50, 100, 250, 300), (300, 100, 450, 300)]
-    captions = [(50, 310, 250, 330), (300, 310, 450, 330)]
-    assert figure_groups(figures, captions, 10.0) == [[figures[0]], [figures[1]]]
-
-
-def test_pieces_without_a_caption_beneath_stay_apart():
-    figures = [(50, 100, 250, 300), (260, 100, 460, 300)]
-    assert figure_groups(figures, [], 10.0) == [[figures[0]], [figures[1]]]

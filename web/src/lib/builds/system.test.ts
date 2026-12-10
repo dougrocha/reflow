@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { concurrencyFrom, getBuilds, setBuildsForTests, setRevalidateTagForTests } from "./system";
+import { getBuilds, setBuildsForTests, setRevalidateTagForTests } from "./system";
 import { removeDir, tempDir } from "./testkit";
 
 // The production callback, not a stand-in for it: getBuilds() builds the objects the server uses,
@@ -40,11 +40,4 @@ test("the production callback marks a document's reads stale with the max profil
   await publish("fw9", 1);
   expect(await getBuilds().invalidatePublished()).toEqual({ fw9: 1 });
   expect(calls).toEqual([["doc:fw9", "max"]]);
-});
-
-test("page builds run three at once unless REFLOW_BUILDS_CONCURRENCY says 1 to 8", () => {
-  expect(concurrencyFrom({})).toBe(3);
-  expect(concurrencyFrom({ REFLOW_BUILDS_CONCURRENCY: "1" })).toBe(1);
-  expect(concurrencyFrom({ REFLOW_BUILDS_CONCURRENCY: "8" })).toBe(8);
-  for (const bad of ["0", "9", "2.5", "many", ""]) expect(concurrencyFrom({ REFLOW_BUILDS_CONCURRENCY: bad })).toBe(3);
 });

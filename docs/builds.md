@@ -413,7 +413,7 @@ Run the automated tests from `web/`:
 ```sh
 cd web
 bun test src/lib/builds          # record, claims, queue, runner, recovery, cancel, gate, routes,
-                                 # races (races.test.ts) and real processes (process.integration.test.ts)
+                                 # and races (races.test.ts)
 bun run typecheck && bun run lint
 bun run check:crossing           # production cache race, real Next and Chromium, about 35 s; not part of bun test
 cd .. && .venv/bin/python -m pytest -o pythonpath=src -q tests/test_build_process.py   # the Python helper

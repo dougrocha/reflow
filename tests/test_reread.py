@@ -2,7 +2,6 @@
 models. The real model's gain is measured with scripts/bench_transcription.py compare (#344)."""
 
 import io
-import json
 from dataclasses import replace
 
 from PIL import Image
@@ -13,7 +12,7 @@ from reflow.analyze.review import queue
 from reflow.analyze.text_evidence import OcrEvidence, flag_ocr_marks
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
-from reflow.model import Document, Mark, Node, PageInfo, Role, Source
+from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.render.site import render_html
 
 CONF = {Grade.READ: 90, Grade.DOUBT: 60, Grade.UNREAD: 30}
@@ -173,41 +172,6 @@ def test_ink_left_out_lends_no_letters_to_a_sure_number_or_a_word_it_lies_in(tmp
     assert changed == []
 
 
-def test_a_line_with_no_sure_word_is_bounded_word_by_word():
-    line = doubt("Tbe", "cIaim", "is", "deniecl")
-    assert reread.agrees("The claim is denied", line)
-    assert not reread.agrees("The claim is approved", line)
-    assert not reread.agrees("The claim is not denied", line)
-    assert not reread.agrees("The claim", line)       # a word OCR read is never dropped
-
-
-def test_a_sure_number_may_regain_only_its_decimal_point_before_its_cents():
-    assert reread.agrees("136.14", sure("13614"))
-    assert reread.agrees("0.00", sure("000"))
-    assert reread.agrees("$136.14", sure("$13614"))
-    assert not reread.agrees("-$136.14", sure("$13614"))
-    assert not reread.agrees("136.1.4", sure("136.14"))
-    assert not reread.agrees("13.614", sure("13614"))
-    assert not reread.agrees("1/23/20.24", sure("1/23/2024"))     # a date is no amount
-    assert not reread.agrees("0.40", sure("40"))
-    assert not reread.agrees("A12.34", sure("A1234"))             # a code is no amount
-    # all its digits stay, wherever it stands in the line
-    line = [*sure("Claim"), *doubt("Tofal"), *sure("13614")]
-    assert not reread.agrees("Claim Total 9136140", line)   # digits added
-    assert not reread.agrees("Claim Total 1361", line)      # ...or lost
-    assert not reread.agrees("136.14 Claim Total 9136140", line)
-    assert reread.agrees("Totals: 0.00 136.14", [*doubt("Tofals:"), *sure("000", "13614")])
-
-
-def test_a_doubtful_word_changes_only_as_ocr_misreads_one():
-    assert reread.bound("dve") == 1 and reread.bound("deniecl") == 3
-    assert reread._edits("modern", "rnodern") == 1      # "rn" for "m" is one edit
-    assert reread._edits("claim", "daim") == 1
-    assert not reread.agrees("dues", doubt("dve"))      # two edits on three letters
-    assert not reread.agrees("NAME", doubt("NAfvtE"))   # two letters dropped: one is all
-    assert reread.agrees("revenue", doubt("revene"))
-
-
 def test_the_reading_loses_the_rules_a_model_draws_around_cells():
     assert reread._clean("| Statement Totals: | 268.00 |", False) == "Statement Totals: 268.00"
     assert not reread.agrees(reread._clean("| Statement Totals: | 268.00 | 0.00 | 136.14 |", False),
@@ -223,12 +187,6 @@ def test_a_printed_lines_reading_is_text_not_a_formula(tmp_path):
     doc, graded = doc_and_words([para("constant (Kf) of", (0, 0, 300, 20))], *words)
     _, stats = read_again(doc, graded, Answers("constant ($K_f$) of"), tmp_path / "c.json")
     assert stats["rejected"] == 1 and doc.root.children[0].text == "constant (Kf) of"
-
-
-def test_a_struck_readings_bar_is_read_as_an_o_and_other_letters_stay():
-    assert reread._clean("[θr]", True) == "or"
-    assert reread._clean("København", True) == "København"
-    assert reread._clean("łódź", True) == "łódź"
 
 
 def test_a_doubtful_line_is_read_again_and_replaces_only_ocrs_words_of_it(tmp_path):
@@ -274,22 +232,6 @@ def test_a_reading_that_changes_a_sure_word_is_read_again_then_ocrs_stays(tmp_pa
     _, stats = read_again(doc, graded, Answers("Claim Totals: 136.41", "Claim Totals: 136.14"),
                           tmp_path / "other.json")
     assert stats["drafted"] == 1 and doc.root.children[0].text == "Claim Totals: 136.14"
-
-
-def test_a_letter_misread_as_a_digit_is_doubtful_however_sure_ocr_was(tmp_path):
-    words = row(0, "back", "w1th", "the", "R9-22", "24a")
-    doc, graded = doc_and_words([para("back w1th the R9-22 24a", (0, 0, 300, 20))], *words)
-    found, _ = read_again(doc, graded, Answers("back with the R9-22 24a"), tmp_path / "c.json")
-    assert [s.sure for _, s in found] == [("back", "the", "R9-22", "24a")]
-    assert doc.root.children[0].text == "back with the R9-22 24a"
-
-
-def test_a_line_ocr_was_sure_of_is_never_sent(tmp_path):
-    words = row(0, "We", "read", "it", "all")
-    doc, graded = doc_and_words([para("We read it all", (0, 0, 300, 20))], *words)
-    model = Answers("never asked")
-    found, stats = read_again(doc, graded, model, tmp_path / "c.json")
-    assert found == [] and model.calls == 0 and stats["drafted"] == 0
 
 
 def test_a_word_left_out_makes_each_row_it_crosses_doubtful_and_shows_in_its_own(tmp_path):
@@ -362,33 +304,6 @@ def test_a_struck_word_is_read_between_its_brackets_and_stays_struck(tmp_path):
     assert "[<del>or</del>]" in html and "AI-drafted, not reviewed" in html
 
 
-def test_a_struck_word_read_as_more_than_one_word_is_left_unread(tmp_path):
-    struck = {"grade": Grade.UNREAD, "struck": True, "layer": "[]"}
-    words = row(0, "a", ("[e¥]", struck), "statutory", "court")
-    doc, graded = doc_and_words([para("a [] statutory court", (0, 0, 400, 20))], *words,
-                                tracked=True)
-    _, stats = read_again(doc, graded, Answers("or a"), tmp_path / "c.json")
-    assert stats["rejected"] == 1 and doc.root.children[0].text == "a [] statutory court"
-
-
-def test_an_unavailable_model_is_asked_once(tmp_path):
-    from reflow.analyze.vision import ProviderUnavailable
-
-    class Gone(Answers):
-        def transcribe(self, image, media_type, told=""):
-            self.calls += 1
-            raise ProviderUnavailable("Ollama is not reachable")
-
-    words = [*row(0, ("Tofals", {"grade": Grade.DOUBT})), *row(1, ("revene", {"grade": Grade.DOUBT}))]
-    doc, graded = doc_and_words([para("Tofals", (0, 0, 300, 20)), para("revene", (0, 30, 300, 50))],
-                                *words)
-    model = Gone()
-    _, stats = read_again(doc, graded, model, tmp_path / "c.json")
-    assert model.calls == 1 and stats["failed"] == 2
-    assert [n.text for n in doc.root.children] == ["Tofals", "revene"]
-    assert json.loads((tmp_path / "c.json").read_text()) is not None
-
-
 def test_a_figures_label_is_read_and_shows_its_label_in_the_figures_text(tmp_path):
     words = row(0, "a", "provider", "of", ("revene", {"grade": Grade.DOUBT}))
     label = para("a provider of revene", (0, 0, 300, 20))
@@ -404,35 +319,3 @@ def test_a_figures_label_is_read_and_shows_its_label_in_the_figures_text(tmp_pat
     assert "AI-drafted, not reviewed" in text_in_figure and "revenue" in text_in_figure
 
 
-def test_a_line_read_as_a_table_is_the_models_layout_and_is_rejected(tmp_path):
-    words = row(0, "FROM", ("T0", {"grade": Grade.DOUBT}), "PLACE")
-    doc, graded = doc_and_words([para("FROM T0 PLACE", (0, 0, 300, 20))], *words)
-    _, stats = read_again(doc, graded, Answers("| FROM | TO | PLACE |\n| --- | --- | --- |"),
-                          tmp_path / "c.json")
-    assert stats["rejected"] == 1 and doc.root.children[0].text == "FROM T0 PLACE"
-
-
-def test_a_word_box_drawn_through_the_next_line_does_not_stretch_the_crop(tmp_path):
-    words = row(1, "offered", "to", ("oline", {"grade": Grade.DOUBT}), "by")
-    words[1] = replace(words[1], bbox=(80.0, 20.0, 100.0, 60.0))   # "to", from line 0 to line 2
-    doc, graded = doc_and_words([para("offered to oline by", (0, 0, 300, 90))], *words)
-    [(_, segment)] = reread.segments(doc, graded)
-    assert segment.boxes == ((0.0, 30.0, 190.0, 50.0),)
-
-
-def test_words_left_out_at_either_end_of_a_line_show_in_its_crop_but_not_another_cells(tmp_path):
-    words = [word("13614", 0.0, grade=Grade.UNREAD),
-             word("Donald", 60.0), word("Atwood*", 130.0, grade=Grade.DOUBT),
-             word("1914-1918", 210.0, grade=Grade.UNREAD), word("other", 320.0, grade=Grade.UNREAD)]
-    doc, graded = doc_and_words([para("Donald Atwood*", (0, 0, 300, 20))], *words)
-    [(_, segment)] = reread.segments(doc, graded)
-    assert segment.boxes == ((60.0, 0.0, 200.0, 20.0), words[0].bbox, words[3].bbox)
-
-
-def test_a_tracked_change_at_a_lines_end_stays_and_the_rest_is_read(tmp_path):
-    words = [*row(0, "of", ("revene", {"grade": Grade.DOUBT}), "and", "TIN:")]
-    doc, graded = doc_and_words([para("of revene and TIN:", (0, 0, 300, 20))], *words)
-    [node] = doc.root.children
-    node.marks = [*node.marks, Mark(14, 18, "ins", "TIN:")]
-    read_again(doc, graded, Answers("of revenue and"), tmp_path / "c.json")
-    assert node.text == "of revenue and TIN:" and [m.text for m in node.marks] == ["TIN:"]

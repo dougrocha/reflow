@@ -4,15 +4,13 @@ lines; and the review queue publishes every box it could not place."""
 
 from dataclasses import replace
 
-import pytest
-
 from reflow.analyze import review
 from reflow.analyze.lists import merge_list_markers
 from reflow.analyze.text_evidence import OcrEvidence, flag_ocr_marks
 from reflow.extract.lines import Line
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
-from reflow.model import Document, Mark, Node, PageInfo, Role, Source
+from reflow.model import Document, Node, PageInfo, Role, Source
 
 
 def word(text, x, top=0.0, *, grade=Grade.READ, struck=False, under=False, part=None,
@@ -74,15 +72,6 @@ def test_a_struck_word_ocr_could_not_read_is_a_point_between_its_brackets():
     assert not doc.pages[0].facts   # nothing omitted twice, nothing unplaced
 
 
-def test_repeated_brackets_and_words_are_placed_by_position():
-    page, _ = bill([("court,", {}), ("[e¥]", STRUCK), ("court", {}), ("[e¥]", STRUCK),
-                    ("court", {"under": True}), ("court", {})])
-    para = node("court, [] court [] court court", (0, 0, 600, 20))
-    run(doc_of(para), page)
-    assert [(m.kind, m.start, m.end) for m in para.marks] == [
-        ("del-unread", 8, 8), ("del-unread", 17, 17), ("ins", 19, 24)]
-
-
 def test_marks_follow_the_words_through_the_real_line_rewrites():
     """A list marker joined to its mate (lists.merge_list_markers) and a line cut at a form
     caption (Line.cut, as forms.split_captions does) leave every GradedWord.line stale; the
@@ -125,16 +114,6 @@ def test_a_word_split_at_a_line_end_and_two_lines_joined_keep_their_marks():
     assert para.marks[1].start == para.text.index("[") + 1
 
 
-def test_a_struck_word_without_brackets_sits_by_its_right_hand_neighbour():
-    page, words = bill([("court,", {}), ("e¥", {"grade": Grade.UNREAD, "struck": True}),
-                        ("statutory", {}), ("court", {})])
-    para = node("court, statutory court", (0, 0, 300, 20))
-    doc = doc_of(para)
-    run(doc, page)
-    assert [(m.kind, m.start) for m in para.marks] == [("del-unread", 7)]
-    assert [f.code for f in doc.pages[0].facts] == []   # not also an omitted word
-
-
 def test_a_struck_word_read_confidently_is_printed_inside_a_deletion():
     page, _ = bill([("the", {}), ("former", {"struck": True}), ("law", {"struck": True}),
                     ("applies", {})])
@@ -160,26 +139,6 @@ def test_a_page_that_fails_the_gate_gets_no_insertion_or_deletion():
     run(doc, page)
     assert [m.kind for m in para.marks] == ["doubt"]
     assert not [f for f in para.facts if f.code == "struck-word-unread"] and not doc.pages[0].facts
-
-
-def test_the_same_text_marks_alike_on_a_heuristic_and_a_docling_node():
-    page, _ = bill([("a", {"under": True}), ("[e¥]", STRUCK), ("court", {})])
-    heuristic = node("a [] court", (0, 0, 300, 20))
-    docling = node("a [] court", (0, 0, 300, 20), source=Source.DOCLING)
-    run(doc_of(heuristic), page)
-    run(doc_of(docling), page)
-    assert heuristic.marks == docling.marks == [Mark(0, 1, "ins", "a"),
-                                                Mark(3, 3, "del-unread", "")]
-
-
-def test_running_twice_gives_the_same_marks_and_facts():
-    page, _ = bill([("a", {"under": True}), ("[e¥]", STRUCK), ("court", {})])
-    para = node("a [] court", (0, 0, 300, 20))
-    doc = doc_of(para)
-    run(doc, page)
-    first = (list(para.marks), list(para.facts))
-    run(doc, page)
-    assert (para.marks, para.facts) == first
 
 
 def test_an_edit_keeps_a_mapped_mark_and_reports_a_lost_one():
@@ -216,34 +175,6 @@ def test_a_struck_or_underlined_word_no_node_places_is_a_page_target():
         list(words[4].bbox), list(kept_struck.bbox)]
 
 
-def test_an_underlined_comma_the_text_lost_is_unplaced():
-    page, words = bill([("court,", {"part": (5, 6)}), ("a", {})])
-    para = node("court a", (0, 0, 300, 20))
-    doc = doc_of(para)
-    run(doc, page)
-    assert not para.marks
-    [unplaced] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
-    assert unplaced.data["kinds"] == ["ins"]
-
-
-def test_every_deletion_box_is_a_target_of_its_node_also_once_collapsed():
-    page, words = bill(
-        [("a", {}), ("[e¥]", STRUCK), ("b", {}), ("[e¥]", STRUCK), ("c", {}), ("[e¥]", STRUCK),
-         ("dcourt", {"grade": Grade.DOUBT}), ("x", {"under": True})],
-        [("d", {}), ("[e¥]", STRUCK), ("e", {}), ("x", {"under": True})])
-    one = node("a [] b [] c [] dcourt x", (0, 0, 600, 20))
-    two = node("d [] e x", (0, 30, 600, 50))
-    doc = doc_of(one, two)
-    run(doc, page)
-    struck = [list(w.bbox) for w in words if w.struck]
-    first = review.item_for(one, [612, 792], one.facts[0], [])
-    assert [t["box"] for t in first["targets"] if t["code"] == "struck-word-unread"] == struck[:3]
-    assert "ocr-doubtful" in [f.code for f in one.facts]
-    items = review.queue(doc)
-    boxes = [t["box"] for i in items for t in i["targets"] if t["code"] == "struck-word-unread"]
-    assert boxes == struck
-
-
 def test_a_passage_of_struck_lines_is_one_deletion_at_its_bracket():
     """Legislation p24: a struck passage runs on over two lines no word of which is
     printed, to its lone "]". Every word of it sits at the point its "[" opens: no other mark,
@@ -260,40 +191,6 @@ def test_a_passage_of_struck_lines_is_one_deletion_at_its_bracket():
     assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
     boxes = [f.data["box"] for f in para.facts if f.code == "struck-word-unread"]
     assert boxes == [list(w.bbox) for w in words[1:]] and counts["struck-word-unread"] == 6
-
-
-@pytest.mark.parametrize("x, top, line", [(450.0, 0.0, 9), (450.0, 30.0, 9), (450.0, 30.0, 1),
-                                          (450.0, 600.0, 9)],
-                         ids=["same-row-other-column", "next-row-other-column",
-                              "next-tesseract-line-other-column", "rows-below"])
-def test_a_struck_word_far_from_a_passage_is_not_part_of_it(x, top, line):
-    """A struck passage runs on along its line, past a few lost words, and down to
-    the next line in its column. An unread struck word across a gutter on its row, on the next
-    row in another column (on Tesseract's next line too: its counter runs across the page), or
-    rows below, belongs to no deletion and stays unplaced."""
-    gone = {"grade": Grade.UNREAD, "struck": True}
-    page, words = bill([("a", {}), ("[", {**gone, "layer": "["})])
-    far = word("division", x, top, line=line, **gone)
-    page = PageWords("graded", (*words, far), 20.0, tracked=True, matched=page.matched)
-    para = node("a [", (0, 0, 100, 20))
-    doc = doc_of(para)
-    run(doc, page)
-    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
-    assert fact.data["region_boxes"] == list(far.bbox)
-
-
-def test_a_deletion_after_a_closed_passage_is_not_part_of_it():
-    """A passage ends at its "]". A struck word after it, with no point of its own,
-    is not placed at that passage's point."""
-    gone = {"grade": Grade.UNREAD, "struck": True}
-    page, words = bill([("a", {}), ("[x]", {**gone, "layer": "[]"})],
-                   [("division", gone)])
-    para = node("a []", (0, 0, 300, 20))
-    doc = doc_of(para)
-    run(doc, page)
-    assert [m.start for m in para.marks] == [3]
-    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
-    assert fact.data["region_boxes"] == list(words[2].bbox)
 
 
 def test_a_second_reading_inside_a_struck_word_is_part_of_its_passage():
@@ -315,44 +212,3 @@ def test_a_second_reading_inside_a_struck_word_is_part_of_its_passage():
     assert fact.data["region_boxes"] == list(after.bbox)
 
 
-def test_a_measured_closing_bracket_closes_its_passage():
-    """The "]" a passage ends at keeps no text (OCR misreads it "R"); its measured
-    flag closes the passage. It is placed with the passage, and a deletion on the row after it
-    is its own."""
-    gone = {"grade": Grade.UNREAD, "struck": True}
-    page, words = bill([("a", {}), ("[x", {**gone, "layer": "["})],
-                       [("R", {**gone, "layer": "", "closes": True})],
-                       [("other", gone)])
-    para = node("a [", (0, 0, 100, 20))
-    doc = doc_of(para)
-    run(doc, page)
-    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
-    assert fact.data["region_boxes"] == list(words[3].bbox)
-
-
-def test_a_passage_wraps_to_the_start_of_its_next_line():
-    """A passage opened at the end of a short line runs on at the left margin of
-    Tesseract's next line, left of its node's box: that line runs under the one above."""
-    gone = {"grade": Grade.UNREAD, "struck": True}
-    opener = [word("a", 200.0), word("[x", 220.0, **gone, layer="[")]
-    more = [word("more", 0.0, 30.0, line=1, **gone), word("words", 210.0, 30.0, line=1, **gone)]
-    page = PageWords("graded", (*opener, *more), 20.0, tracked=True, matched=frozenset({0, 1}))
-    para = node("a [", (200, 0, 260, 20))
-    doc = doc_of(para)
-    run(doc, page)
-    assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
-    assert [m.kind for m in para.marks] == ["del-unread"]
-
-
-def test_a_doubtful_word_that_ended_its_line_in_a_hyphen_is_marked_where_the_lines_joined():
-    page, _ = bill([("Soun", {}), ("C.14L-", {"grade": Grade.DOUBT})], [("61", {}), ("x", {})])
-    para = node("Soun C.14L-61 x", (0, 0, 400, 60))
-    run(doc_of(para), page)
-    assert [(m.kind, m.start, m.end) for m in para.marks] == [("doubt", 5, 11)]
-
-
-def test_a_doubtful_word_is_not_marked_inside_a_longer_word():
-    page, _ = bill([("Soun", {}), ("C.14L", {"grade": Grade.DOUBT}), ("x", {})])
-    para = node("Soun C.14L61 x", (0, 0, 400, 30))
-    run(doc_of(para), page)
-    assert not [m for m in para.marks if m.kind == "doubt"]

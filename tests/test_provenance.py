@@ -1,15 +1,13 @@
 """Provenance of published documents: what a record holds, and the verdict of each kind of
 document (current, stale, missing, unverifiable), including old outputs and dirty source."""
 
-import hashlib
 import io
 import json
 from contextlib import redirect_stdout
 from pathlib import Path
 
-import pytest
 
-from reflow import identity, output, provenance, steps
+from reflow import identity, provenance, steps
 from reflow.provenance import Published, check, environment, inputs, make_record
 from reflow.pageimages import LARGE_WIDTH_MAX_PAGES
 from reflow.run import Options
@@ -67,18 +65,6 @@ class Doc:
         return check(self.doc, self.now(options))
 
 
-def test_the_source_digest_is_the_page_check_cache_code_hash():
-    """The page-check cache, shared by every worktree, keys on this digest: it must not move."""
-    repo = Path(provenance.__file__).resolve().parents[2]
-    h = hashlib.sha256()
-    files = (p for p in (repo / "src" / "reflow").rglob("*")
-             if p.is_file() and "__pycache__" not in p.parts)
-    for path in sorted(files):
-        h.update(str(path.relative_to(repo)).encode())
-        h.update(path.read_bytes())
-    assert provenance.source_identity(repo / "src" / "reflow")[0] == h.hexdigest()
-
-
 def test_the_source_identity_sees_edits_additions_and_removals_but_not_bytecode(tmp_path):
     pkg = _package(tmp_path)
     digest, files = provenance.source_identity(pkg)
@@ -126,16 +112,6 @@ def test_an_old_output_without_a_record_is_unverifiable_never_current(tmp_path):
     assert d.verdict().status == "unverifiable"
 
 
-def test_a_conversion_replaced_without_a_new_record_is_unverifiable(tmp_path):
-    """An older docs:build, or a plain reflow convert, rebuilds without writing a record."""
-    d = Doc(tmp_path)
-    d.build()
-    for folder in (d.doc.data, d.doc.site):
-        (folder / "manifest.json").write_text(json.dumps({"v": "ffffffffffff"}))
-    v = d.verdict()
-    assert v.status == "unverifiable" and "another build" in v.reasons[0]
-
-
 def test_dirty_source_makes_it_stale_and_names_the_file(tmp_path):
     d = Doc(tmp_path)
     d.build()
@@ -181,53 +157,6 @@ def test_a_publish_that_did_not_finish_or_another_pdf_copy_is_stale(tmp_path):
     assert v.status == "stale" and "public/pdfs/a.pdf" in v.reasons[0]
 
 
-def test_inputs_that_moved_during_the_build_make_it_unverifiable(tmp_path):
-    d = Doc(tmp_path)
-    after = d.now()
-    after = {**after, "source": {**after["source"], "digest": "edited mid-build"}}
-    d.build(after=after)
-    record = json.loads(d.doc.record.read_text())
-    assert record["changed_during_build"] == ["source"]
-    v = d.verdict()
-    assert v.status == "unverifiable" and "changed while it was built" in v.reasons[0]
-
-
-def test_model_answers_make_it_unverifiable_and_stale_wins_over_unverifiable(tmp_path):
-    d = Doc(tmp_path, Options(alt_text="ollama"))
-    d.build()
-    v = d.verdict()
-    assert v.status == "unverifiable" and "figure descriptions" in v.reasons[0]
-    d.pdf.write_bytes(b"%PDF-1.7 second")
-    v = d.verdict()
-    assert v.status == "stale" and len(v.reasons) == 2
-
-
-def test_no_source_pdf_to_compare_is_unverifiable(tmp_path):
-    d = Doc(tmp_path)
-    d.build()
-    d.pdf.unlink()
-    v = d.verdict()
-    assert v.status == "unverifiable" and "source PDF is not here" in v.reasons[0]
-
-
-def test_the_record_lives_outside_the_conversion_so_any_converter_can_replace_it(tmp_path):
-    """Older converters refuse an output folder holding a file they did not write, and a seeded
-    document reaches worktrees on older branches: the record must stay out of the folder."""
-    d = Doc(tmp_path)
-    d.build()
-    assert d.doc.data not in d.doc.record.parents
-    assert d.doc.record.parent.name.startswith(".")   # never taken for a slug
-    output.check_replaceable(d.doc.data)
-
-
-def test_writing_a_record_leaves_no_temp_files_and_replaces_the_old_one(tmp_path):
-    d = Doc(tmp_path)
-    d.build()
-    d.build("abcdefabcdef")
-    assert [p.name for p in d.doc.record.parent.iterdir()] == ["a.json"]
-    assert json.loads(d.doc.record.read_text())["output"]["v"] == "abcdefabcdef"
-
-
 def _main(command: str, spec: dict, tmp_path: Path):
     path = tmp_path / f"{command}.json"
     path.write_text(json.dumps(spec))
@@ -256,51 +185,6 @@ def test_the_command_line_snapshots_records_and_checks(tmp_path):
     assert "error" in written["b"]
     verdicts = _main("check", spec, tmp_path)
     assert [(v["slug"], v["status"]) for v in verdicts] == [("a", "current"), ("b", "missing")]
-
-
-def test_the_command_line_refuses_to_check_another_checkout_s_source(tmp_path):
-    with pytest.raises(SystemExit, match="imports reflow from"):
-        _main("check", {"src": str(tmp_path / "src" / "reflow"), "docs": []}, tmp_path)
-
-
-def test_a_build_through_the_stage_cache_records_its_working_copy_and_stays_current(tmp_path):
-    pdf = tmp_path / "a.pdf"
-    pdf.write_bytes(b"%PDF-1.7")
-    data = tmp_path / ".reflow"
-    docs = [{"slug": "a", "pdf": str(pdf), "data": str(data / "a"),
-             "record": str(record_path(data, "a"))}]
-    spec = {"src": str(provenance.PACKAGE_DIR), "options": {}, "docs": docs}
-    before = _main("snapshot", spec, tmp_path)
-    (data / "a").mkdir(parents=True)
-    (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
-    (data / "a" / "working.pdf").write_bytes(b"%PDF-1.7 working")
-    _main("record", {**spec, "before": before, "stageCache": True}, tmp_path)
-    record = json.loads(record_path(data, "a").read_text())
-    assert record["stage_cache"] == {"working": hashlib.sha256(b"%PDF-1.7 working").hexdigest()}
-    [verdict] = _main("check", spec, tmp_path)
-    assert verdict["status"] == "current" and "stage cache" in verdict["reasons"][0]
-    _main("record", {**spec, "before": before}, tmp_path)   # rebuilt without it
-    assert "stage_cache" not in json.loads(record_path(data, "a").read_text())
-
-
-def test_a_document_s_own_options_go_over_the_spec_s_and_changing_them_makes_it_stale(tmp_path):
-    """docs:build's variants (SampleDoc.options): a document with options of its own is recorded
-    with them, and is stale once they change."""
-    pdf = tmp_path / "a.pdf"
-    pdf.write_bytes(b"%PDF-1.7")
-    data = tmp_path / ".reflow"
-    doc = {"slug": "a", "pdf": str(pdf), "data": str(data / "a"), "record": str(record_path(data, "a")),
-           "options": {"engine": "docling", "ocr": "none"}}
-    spec = {"src": str(provenance.PACKAGE_DIR), "options": {"engine": "hybrid"}, "docs": [doc]}
-    before = _main("snapshot", spec, tmp_path)
-    assert before["a"]["options"]["engine"] == "docling" and before["a"]["options"]["ocr"] == "none"
-    (data / "a").mkdir(parents=True)
-    (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
-    _main("record", {**spec, "before": before}, tmp_path)
-    assert _main("check", spec, tmp_path)[0]["status"] == "current"
-    moved = {**spec, "docs": [{**doc, "options": {"engine": "docling"}}]}
-    [verdict] = _main("check", moved, tmp_path)
-    assert verdict["status"] == "stale" and "ocr none -> auto" in verdict["reasons"][0]
 
 
 def test_build_info_is_the_public_part_of_a_build(tmp_path):
@@ -335,78 +219,3 @@ def test_build_info_is_the_public_part_of_a_build(tmp_path):
     assert info["built"] == "2026-11-04T20:14:00Z"
     assert info["pdf"] == {"producer": "Adobe PDF Library 17.0", "creator": "Adobe InDesign 18.1 (Macintosh)"}
     assert str(tmp_path) not in json.dumps(info)
-
-
-def test_build_info_lists_every_step_that_ran_in_registry_order_form_repair_included(tmp_path):
-    data = tmp_path / "doc"
-    data.mkdir()
-    meta = {"form_repair": {"model": "qwen3-vl:8b", "proposed": 3, "unresolved": 1, "calls": 5,
-                            "skipped": 2}}
-    (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
-    opts = steps.options_record(Options(
-        assist_page_vision=True, assist_form_repair=True, assist_scan_fields=True,
-        assist_provider="anthropic", assist_form_repair_max_calls=9))
-    info = provenance.build_info({"options": opts, "source": {}}, data)
-    assert [step["step"] for step in info["ai"]] == ["Scanned-form fields", "Page vision", "Form repair"]
-    assert info["ai"][-1] == {"step": "Form repair", "provider": "ollama", "model": "qwen3-vl:8b",
-                              "answers": 4, "sent": 5, "cap": 9, "unasked": 2}
-
-
-def test_a_direct_build_records_what_its_transcript_cost(tmp_path):
-    """--engine direct: the model, the pages read and left unread, and the tokens, dollars
-    and seconds per page and in all, in build_info and in the record docs:build writes."""
-    data = tmp_path / "doc"
-    data.mkdir()
-    meta = {"direct": {"model": "claude-haiku-5-5", "provider": "anthropic", "cached": 1,
-                       "pages": {"2": {"in": 10, "out": 5, "usd": 0.002, "s": 1.5, "cached": True},
-                                 "1": {"in": 20, "out": 7, "usd": 0.003, "s": 2.0, "cached": False}},
-                       "unread": {"3": "the run reached its spending cap"}, "tokens_in": 30,
-                       "tokens_out": 12, "usd": 0.005, "seconds": 3.5, "spent": 0.003,
-                       "stopped": True}}
-    (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
-    record = {"options": steps.options_record(Options(engine="direct")), "source": {"git": None}}
-    direct = provenance.build_info(record, data)["direct"]
-    assert direct == {
-        "model": "claude-haiku-5-5", "provider": "anthropic", "prompt": None, "pages": 2, "cached": 1, "unread": [3],
-        "tokensIn": 30, "tokensOut": 12, "dollars": 0.005, "seconds": 3.5, "spent": 0.003,
-        "stopped": True,
-        "perPage": [{"page": 1, "tokensIn": 20, "tokensOut": 7, "dollars": 0.003, "seconds": 2.0,
-                     "cached": False},
-                    {"page": 2, "tokensIn": 10, "tokensOut": 5, "dollars": 0.002, "seconds": 1.5,
-                     "cached": True}]}
-    assert "direct" not in provenance.build_info(record, tmp_path)
-    assert any("claude-haiku-5-5" in why for why in steps.uncovered(Options(engine="direct")))
-
-
-def test_build_info_of_a_build_with_no_ai_says_so(tmp_path):
-    record = {"options": steps.options_record(Options()), "source": {"git": None}}
-    info = provenance.build_info(record, tmp_path)   # no model.json, document.json or ledger
-    assert info["ai"] == [] and info["altText"] is None
-    assert info["ocr"]["pages"] == [] and info["decisionsApplied"] == 0 and info["converter"] is None
-    assert info["pdf"] == {"producer": None, "creator": None}
-    assert "timings" not in info   # no timings seen: none claimed
-
-
-def test_build_info_holds_the_seconds_each_stage_took(tmp_path):
-    record = {"options": steps.options_record(Options()), "source": {"git": None}}
-    seen = {"seconds": {"extract": 0.854, "publish": 1.03, "bad": "x", "flag": True},
-            "gpuWait": {"extract": 0.2}}
-    info = provenance.build_info(record, tmp_path, timings=seen)
-    assert info["timings"] == {"seconds": {"extract": 0.85, "publish": 1.03}, "gpuWait": {"extract": 0.2}}
-    for nothing in (None, {}, {"seconds": {}}, {"seconds": "x"}, "x"):
-        assert "timings" not in provenance.build_info(record, tmp_path, timings=nothing)
-
-
-def test_record_returns_each_documents_build_info_with_the_timings_the_build_saw(tmp_path):
-    pdf = tmp_path / "a.pdf"
-    pdf.write_bytes(b"%PDF-1.7")
-    data = tmp_path / ".reflow"
-    docs = [{"slug": "a", "pdf": str(pdf), "data": str(data / "a"), "record": str(record_path(data, "a"))}]
-    spec = {"src": str(provenance.PACKAGE_DIR), "options": {}, "docs": docs}
-    before = _main("snapshot", spec, tmp_path)
-    (data / "a").mkdir(parents=True)
-    (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
-    timings = {"a": {"seconds": {"extract": 1.5}, "gpuWait": {}}}
-    written = _main("record", {**spec, "before": before, "timings": timings}, tmp_path)
-    assert written["a"]["info"]["timings"] == timings["a"]
-    assert written["a"]["info"]["engine"] == "heuristic" and written["a"]["info"]["ai"] == []

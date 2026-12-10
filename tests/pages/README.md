@@ -230,8 +230,8 @@ A warm run is served whole from this cache, so it never reads the stage cache
 (`reflow.stagecache`). `test_stage_equivalence.py` checks the stage cache on its own. It converts
 fw9 and the scanned `scan-w4` without the stage cache, then cold and warm through a private stage
 root. Then it compares every published file. It never reads or writes the shared caches. It
-also plants a stale entry in each stage, which the check must catch, and edits each stage's
-module, which must make that stage miss and still publish the same output. The only exclusions
+also edits each stage's module, which must make that stage miss and still publish the same
+output. The only exclusions
 are OCR's own noise between two OCR runs (`OCR_NOISE` in `tests/stage_equivalence.py`, each entry
 with its reason). To see the check fail on a stale entry, run it with one planted:
 

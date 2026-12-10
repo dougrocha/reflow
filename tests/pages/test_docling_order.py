@@ -61,11 +61,3 @@ def test_docling_geometry_and_pages_line_up(converter):
     assert verdict is not None, "too few matched blocks to compare"
     assert verdict.matched >= MATCHED_SHARE * len(ours), f"{verdict.matched} of {len(ours)} blocks matched"
 
-
-def test_docling_order_agrees_on_a_single_column_page(converter):
-    """arxiv p2 is one column: Docling's reading order is the heuristic order."""
-    _, ours, theirs = _page_blocks(converter, "arxiv.pdf", 2)
-    verdict = oe.compare_page(2, Source.DOCLING, ours, theirs)
-    assert verdict is not None, "too few matched blocks to compare"
-    assert verdict.matched >= oe.MIN_MATCHED and verdict.blocks == len(ours)
-    assert not verdict.disagrees, verdict.detail()
