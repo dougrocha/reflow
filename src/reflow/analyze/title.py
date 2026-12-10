@@ -629,8 +629,8 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
         if (c.origin not in ("heading", "docling") or scored[i][1] is not None
                 or (refused := _refused_display(cover_pages, body, c)) is None):
             continue
-        line, why = refused
-        scored[i] = (0.0, f"the cover's larger line {line.text.strip()!r} is refused ({why}), "
+        big, why = refused
+        scored[i] = (0.0, f"the cover's larger line {big.text.strip()!r} is refused ({why}), "
                           f"so a smaller heading under it is not the title")
 
     # The page's spelling wins: a cover that corrects the metadata title replaces it, and a cover
