@@ -88,7 +88,7 @@ describe("retrieve", () => {
     expect(top).toContain("8:95f0f97b9c2b");
   });
 
-  test.skipIf(!existsSync(join(FIXTURES, "resnet-passages.jsonl")))("every passage of the converter's fixture is found by its own words", () => {
+  test.skipIf(!existsSync(join(FIXTURES, "resnet-passages.jsonl")))("the converter's fixture parses, and each passage a query finds is found again by its own words", () => {
     const c = parseCorpus("resnet", readFileSync(join(FIXTURES, "resnet-passages.jsonl"), "utf8"));
     expect(c.passageCount).toBeGreaterThan(0);
     const sample = [...new Set(c.retrieve("residual learning", 8))];

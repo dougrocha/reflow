@@ -239,7 +239,6 @@
   "tests/test_scan_fields.py I001": 1,
   "tests/test_set_lines.py B905": 1,
   "tests/test_source_checks.py I001": 1,
-  "tests/test_stagecache_keys.py I001": 1,
   "tests/test_table_evidence.py I001": 1,
   "tests/test_tables.py B905": 16,
   "tests/test_tables.py E741": 2,
