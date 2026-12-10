@@ -81,7 +81,7 @@ def test_a_ruled_body_of_figure_columns_is_one_row_per_record(tmp_path):
     # the stub is a column, a label in capitals heads its rows, a footnote mark stays raised
     # and the leaders go.
     columns = (40, 100, 160, 220, 280)
-    rules = [(a, y, b, y) for y in (40, 60, 130) for a, b in zip(columns, columns[1:])]
+    rules = [(a, y, b, y) for y in (40, 60, 130) for a, b in zip(columns, columns[1:], strict=False)]
     rules += [(x, 40, x, 130) for x in columns[1:]]
     figures = [("2020 . . . . .", "1,200", "340", "28.3"), ("2019", "1,150", "330", "28.7"),
                ("2018", "1,120", "301", "26.9"), ("2017", "1,090", "297", "27.2")]
