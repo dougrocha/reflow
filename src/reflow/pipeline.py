@@ -24,6 +24,7 @@ from reflow.analyze import (
     enrich,
     evidence,
     label_assist,
+    lettering,
     order_evidence,
     page_integrity,
     form_repair,
@@ -212,6 +213,10 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     if providers.transcriber is not None:
         assist.transcribe(run, providers.transcriber)
         reread.transcribe(run, providers.transcriber, backbone.pages)   # lines OCR doubted
+    with run.step("lettering"):             # wordmarks drawn as shapes: OCR's alt, or gone
+        lettering.read_lettering(run.doc, run.working, lock=run.workers.pdfium,
+                                 enabled=opts.engine_info.needs_ocr and opts.ocr != "none",
+                                 jobs=run.workers.jobs)
     described = enrich.describe(run, providers.alt)   # figure crops + alt text
     providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:

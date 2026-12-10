@@ -378,6 +378,7 @@
   "src/reflow/analyze/layout.py arg-type": 3,
   "src/reflow/analyze/layout.py assignment": 2,
   "src/reflow/analyze/layout.py attr-defined": 1,
+  "src/reflow/analyze/lettering.py import-untyped": 1,
   "src/reflow/analyze/lists.py arg-type": 11,
   "src/reflow/analyze/lists.py assignment": 1,
   "src/reflow/analyze/lists.py index": 2,
