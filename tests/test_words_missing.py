@@ -269,15 +269,19 @@ def with_text_image(tmp_path: Path, lines: list[str], box=(72, 300, 540, 480),
 
 
 @needs_tesseract
-def test_an_image_of_text_on_a_born_digital_page_lists_its_lines_under_the_figure(tmp_path):
+@pytest.mark.parametrize("caption", [None, "Figure 1. How to get help in your language"])
+def test_an_image_of_text_on_a_born_digital_page_lists_its_lines_under_the_figure(tmp_path, caption):
+    under = [(72, 496, 10, caption)] if caption else []
     out = tmp_path / "out"
-    convert(with_text_image(tmp_path, NOTICE), out, page_images=False)
+    convert(with_text_image(tmp_path, NOTICE, text=[*PARAGRAPH, *under]), out, page_images=False)
     doc = json.loads((out / DOCUMENT_JSON).read_text())
     [figure] = [n for n in _walk(doc["root"]) if n["role"] == "figure"]
+    # a caption stays the figure's caption, and the lines read inside the picture join it
+    assert [c["text"] for c in figure["children"] if c["role"] == "caption"] == ([caption] if caption else [])
     lines = [c["text"] for c in figure["children"] if c["attrs"].get("figure_label")]
     assert len(lines) == len(NOTICE) and "grievance" in lines[-2] and "interpreters" in lines[2]
     assert "1-800 232-2345" in lines[-1]    # a phone number is the notice's text too
-    assert all(c.get("source") == "ocr" for c in figure["children"])
+    assert all(c.get("source") == "ocr" for c in figure["children"] if c["role"] != "caption")
     # its words are in the transcript now; what the picture is still needs saying
     assert not [f for f in doc["pages"][0].get("facts", []) if f["code"] == FACT_MISSING]
     assert "ocr-in-picture" in {f["code"] for f in figure["facts"]}
