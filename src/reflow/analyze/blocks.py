@@ -467,6 +467,16 @@ def leaves_item(piece: Block, line: Line, text_x: float | None,
     return True
 
 
+def runs_on(prev_text: str, text: str) -> bool:
+    """Whether `text` carries on the sentence `prev_text` left open. A lowercase letter says so.
+    A script with no case (Hangul, kana, Han, Arabic) cannot, so its first letter says so only
+    when the line above ended where a sentence cannot."""
+    first = text.strip()[:1]
+    if first.islower():
+        return True
+    return first.isalpha() and not first.isupper() and not ends_sentence(prev_text)
+
+
 def ends_sentence(text: str) -> bool:
     """Whether a line ends where a sentence can: at a full stop, a question or exclamation mark,
     a colon or a semicolon, with any closing bracket or quotation mark after it."""
