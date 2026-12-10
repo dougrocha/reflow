@@ -25,7 +25,7 @@ from reflow import geometry
 from reflow.extract import pagecontent
 from reflow.extract.chars import font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
-from reflow.extract.grid import find_ruled_tables, shown_edges, wider_rule_groups
+from reflow.extract.grid import JOIN_GAP, find_ruled_tables, shown_edges, wider_rule_groups
 from reflow.extract.redraws import Redraws
 from reflow.leaders import LEADER
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
@@ -382,6 +382,8 @@ def _records(row: list[str | None], boxes: list[BBox | None],
     if len(cells) < 2:
         return None
     top, bottom = min(b[1] for b in cells), max(b[3] for b in cells)
+    if any(abs(b[1] - top) > JOIN_GAP or abs(b[3] - bottom) > JOIN_GAP for b in cells):
+        return None   # a cell spans rows its neighbours rule apart: the row is not one band
     chars = [m for m in inside if top <= m[1] < bottom]
     bands = _bands(chars)
     if len(bands) < RECORD_LINES:
