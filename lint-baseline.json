@@ -81,7 +81,7 @@
   "src/reflow/analyze/proposals.py I001": 1,
   "src/reflow/analyze/review.py I001": 1,
   "src/reflow/analyze/rhythm.py B905": 1,
-  "src/reflow/analyze/rhythm.py E741": 7,
+  "src/reflow/analyze/rhythm.py E741": 6,
   "src/reflow/analyze/rhythm.py I001": 1,
   "src/reflow/analyze/rotated.py E741": 2,
   "src/reflow/analyze/scan_rules.py E741": 30,

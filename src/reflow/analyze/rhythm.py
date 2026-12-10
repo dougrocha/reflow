@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from reflow import geometry
 from reflow.extract.lines import Line
+from reflow.ingest.ocr_trust import Grade
 
 
 # A line with this many words is body text: its size and spacing are the page's.
@@ -89,18 +90,31 @@ def line_gap(prev: Line, line: Line, rhythm: Rhythm | None) -> float:
     return line.top - prev.bottom
 
 
+def _print(line: Line) -> bool:
+    """Whether OCR read most of the line's words with confidence, as it reads print. Writing
+    is read with doubt, at sizes that jitter with each reading: a ledger's rows of it would give
+    the page a mode one Tesseract finds and another does not (permit p4)."""
+    if not line.grades:
+        return line.grades is None
+    return 2 * sum(w.grade is Grade.READ for w in line.grades) > len(line.grades)
+
+
 def snap_ocr_sizes(lines: list[Line]) -> None:
     """Set a page's OCR lines in the page's size: the modal size of its OCR lines of
-    RHYTHM_WORDS words, when it has RHYTHM_MIN_LINES of them and a clear mode (see _mode). A
+    RHYTHM_WORDS words that OCR read as print (`_print`), when it has RHYTHM_MIN_LINES of them
+    and a clear mode (see _mode). A
     line takes it when its size or its box height is within SNAP_TOL of the page's mode (OCR
     sizes jitter by points, and an 18.7 pt size can come in an 11.3 pt box). A taller line keeps
     its size, and so does a bold one: an OCR layer that reports the weight reports the type
     ("TECHNICAL COMMITTEES" in bold over smaller names). Text-layer lines are never touched."""
     ocr = [l for l in lines if l.ocr and not l.rotated]
-    body = [l for l in ocr if _wordy(l)]
+    body = [l for l in ocr if _wordy(l) and _print(l)]
     if len(body) < RHYTHM_MIN_LINES or (size := _mode([l.size for l in body])) is None:
         return
-    height = Counter(round(l.height) for l in body).most_common(1)[0][0]
+    # The height of the lines set in that size: a page of small print and larger prose has two
+    # heights, and the prose's must not pull its lines down to the print's size (claim p4).
+    at = [b for b in body if abs(b.size - size) <= MODE_TOL * size] or body
+    height = Counter(round(b.height) for b in at).most_common(1)[0][0]
     for line in ocr:
         if not line.bold and (abs(line.size - size) <= SNAP_TOL * size
                               or abs(line.height - height) <= SNAP_TOL * height):

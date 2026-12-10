@@ -11,6 +11,6 @@
       "doc_title": "HOW TO COMPLETE YOUR Out-of-Network Claim Form"
     },
     {"xfail": "#291: OCR runs the condensed title together, and 'Out-of-Network' is a crop that says 'Not transcribed'.", "contains": ["HOW TO COMPLETE YOUR", "Out-of-Network Claim Form"]},
-    {"xfail": "#291: OCR's run-together reading of the title is kept.", "no_text": ["HOWTO", "Not transcribed"]}
+    {"no_text": ["HOWTO", "Not transcribed"], "why": "OCR's run-together reading of the title is no longer kept: its words are read again alone (ocr_trust.second_reading)."}
   ]
 }

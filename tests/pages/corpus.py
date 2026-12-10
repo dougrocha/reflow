@@ -524,9 +524,9 @@ class Corpus:
             if ocr_failed(result.summary):
                 # Tests read this run's output, but a conversion that lost pages to an OCR
                 # failure (a timeout under load) must not satisfy later runs.
-                print(f"warning: {slug}: OCR failed on pages "
-                      f"{sorted(result.summary.ocr.failed)}; the conversion is not cached",
-                      file=sys.stderr)
+                failed = result.summary.ocr.failed
+                print(f"warning: {slug}: OCR failed on pages {sorted(failed)}; the conversion "
+                      f"is not cached ({'; '.join(map(str, failed.values()))})", file=sys.stderr)
                 private = cachedir.temp_path(out, "unpublished")
                 tmps[slug].rename(private)
                 atexit.register(shutil.rmtree, private, ignore_errors=True)

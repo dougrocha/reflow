@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from reflow.extract.pages import PageContent
 from reflow import geometry
-from reflow.model import Document, Mark, Role, Source, is_ai_draft, mark_order
+from reflow.model import HEADING_ROLES, Document, Mark, Role, Source, is_ai_draft, mark_order
 
 WORD = re.compile(r"[^\W\d_]+")
 
@@ -206,7 +206,8 @@ def _place(node, s: Suggestion) -> None:
 
 def flag(doc: Document, pages: Sequence[PageContent] | None) -> int:
     """Mark every suggestion on the document's OCR nodes: a `doubt` mark with the suggestion as
-    its `alt`, and an "ocr-suggestion" fact for the review queue. The text never changes. The
+    its `alt` (not on a heading, whose text carries no doubt mark), and an "ocr-suggestion"
+    fact for the review queue. The text never changes. The
     pass is idempotent: run again, it finds the same ranges and sets the same marks and facts.
     Returns the number of suggestions."""
     lexicon = document_lexicon(doc.root.children)
@@ -216,7 +217,8 @@ def flag(doc: Document, pages: Sequence[PageContent] | None) -> int:
             continue
         node.facts = [f for f in node.facts if f.code != "ocr-suggestion"]
         for s in suggestions(node, lexicon):
-            _place(node, s)
+            if node.role not in HEADING_ROLES:   # a heading's text carries no doubt mark
+                _place(node, s)
             node.fact("ocr-suggestion", Source.OCR,
                       f"OCR read ‘{s.was}’; the document suggests ‘{s.now}’ ({RULE_LABEL[s.rule]})",
                       was=s.was, now=s.now, rule=s.rule, start=s.start, end=s.end,
