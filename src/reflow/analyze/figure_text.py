@@ -7,7 +7,8 @@ READ_SCALE and read by Tesseract:
                checks ("suggested-alt"). When OCR reads no confident word of LETTERS letters, or
                OCR is off or unavailable, the figure is removed: what reflow did before it
                looked for lettering at all.
-  text image   a figure still waiting for its alt whose reading is text the page lacks:
+  text image   a figure still waiting for its alt (its caption aside, which it keeps) whose
+               reading is text the page lacks:
                TEXT_WORDS confident words or more that the page's transcript does not already
                hold (live text set over or beside a picture is read back from its render), at
                least TEXT_SHARE of the words it read, and more than half of its confident words
@@ -135,7 +136,8 @@ def _jobs(doc: Document) -> list[Job]:
             continue
         if n.attrs.get("lettering"):
             jobs.append(Job(n, READ_SCALE, True))
-        elif n.page in born and n.attrs.get("needs") == "alt" and not n.children:
+        elif (n.page in born and n.attrs.get("needs") == "alt"
+              and all(c.role == Role.CAPTION for c in n.children)):
             big = geometry.area(n.bbox) >= BIG_AREA * born[n.page]
             jobs.append(Job(n, TEXT_SCALE if big else READ_SCALE, False))
     return jobs
@@ -211,7 +213,7 @@ def _transcribe(node: Node, read: Sequence[witness.WitnessWord],
     if new < TEXT_WORDS or 2 * new <= len(words) or noisy:
         return False
     lines = _lines(words)
-    node.children = [Node(Role.P, page=node.page, bbox=box, text=text,
+    node.children += [Node(Role.P, page=node.page, bbox=box, text=text,
                           attrs={"figure_label": True}, confidence=CONF_PARAGRAPH,
                           source=Source.OCR) for text, box in lines]
     node.fact("ocr-in-picture", Source.OCR,
