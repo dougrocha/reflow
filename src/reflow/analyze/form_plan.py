@@ -320,7 +320,10 @@ class _Planner(OptionLabels, Grouping):
             if legend is not None and not titled and self.consume(legend, self.place[members[0].index]):
                 text = legend.text
             attrs = {"kind": "group", "radio": is_radio}
-            if legend is None:
+            shared = _shared_tooltip(members, kids) if legend is None else ""
+            if shared:
+                attrs["aria"], attrs["label"] = shared[:MAX_ARIA], LabelSource.TOOLTIP.value
+            elif legend is None:
                 attrs["label"] = LabelSource.NONE.value
             elif text is None:
                 attrs["aria"] = legend.text.rstrip(" \u2610\u2611\u2612")[:MAX_ARIA]
@@ -330,12 +333,13 @@ class _Planner(OptionLabels, Grouping):
                 self._as_radio_group(attrs, kids, f"g{self.page.number}-{members[0].index}")
             node = Node(Role.GROUP, page=self.page.number, bbox=box, text=text,
                         attrs=attrs, children=kids)
-            if legend is None:
+            unnamed = legend is None and not shared
+            if unnamed:
                 node.fact("label-missing", Source.HEURISTIC,
                           "no tooltip, printed label or cell header")
             title = {id(l) for l in legend.lines} if titled else set()
             entries.append(_Group(node, list(members), title,
-                                  self._title_above(box[1]) if legend is None else None))
+                                  self._title_above(box[1]) if unnamed else None))
         entries = self._merge_unnamed(entries)
         for g in entries:
             self._exclusive_choice(g)
@@ -356,3 +360,15 @@ class _Planner(OptionLabels, Grouping):
                 self.tables[ti].rows[i][j] = norm(BOX_GLYPHS.sub(" ", held))
         result.consumed = self.consumed_now
         return result
+
+
+def _shared_tooltip(members: Sequence[Widget], kids: Sequence[Node]) -> str:
+    """The question a group's boxes all carry as their tooltip (each box is named by its option,
+    the group by the tooltip): one tooltip on every member, not an option's own name ("Yes") and
+    not the author's field-name parts joined by "_"."""
+    tips = {_tooltip(m.tooltip) for m in members}
+    if len(tips) != 1:
+        return ""
+    tip = tips.pop()
+    options = {norm(k.text or "").lower() for k in kids} | {norm(m.export or "").lower() for m in members}
+    return "" if not tip or "_" in tip or tip.lower() in options else tip
