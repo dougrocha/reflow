@@ -99,6 +99,28 @@ def test_a_ruled_body_of_figure_columns_is_one_row_per_record(tmp_path):
     assert table.header_rows == 1 and table.bbox[0] == 40
 
 
+def test_a_tall_cell_beside_ruled_rows_does_not_split_its_row(tmp_path):
+    # The IRS tax table: the figure columns rule every line, the column of income brackets
+    # beside them does not, so its one tall cell sits in the first ruled row. The figures of
+    # the rows below it are theirs, not that row's records.
+    columns = (40, 100, 160, 220)
+    rules = [(40, y, 220, y) for y in (40, 60, 120)] + [(100, y, 220, y) for y in (75, 90, 105)]
+    rules += [(x, 40, x, 120) for x in columns]
+    texts = [(42, 45, 8, "Income"), (110, 45, 8, "Single"), (170, 45, 8, "Joint")]
+    figures = [("3,000", "303", "301"), ("3,050", "308", "306"), ("3,100", "313", "311"),
+               ("3,150", "318", "316")]
+    for i, (income, single, joint) in enumerate(figures):
+        top = 63 + 15 * i
+        texts += [(42, top, 8, income), (110, top, 8, single), (170, top, 8, joint)]
+    path = _ruled_pdf(tmp_path / "brackets.pdf", texts, rules)
+
+    [table] = find_tables(path, [1])[1]
+    cells = [c for row in table.rows for c in row if c]
+    for _income, single, joint in figures:
+        assert sum(single in c.split() for c in cells) == 1
+        assert sum(joint in c.split() for c in cells) == 1
+
+
 def test_lines_of_prose_ruled_around_a_table_are_not_its_rows(tmp_path):
     # A shaded panel (EPA's inventory): each line of the text around a table sits on its own
     # box, so the box edges rule every line as a full-width row of one grid with the table.
