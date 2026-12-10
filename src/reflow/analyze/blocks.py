@@ -447,8 +447,10 @@ def leaves_item(piece: Block, line: Line, text_x: float | None,
     the item's text x, or when it starts in lowercase directly under the item and in the same
     column (a sentence the layout carried on). A legal item ("(2) at a place") also keeps a line
     that wraps back to the margin, left of its label, when the item's line above ran to the
-    column's edge. Anything else (a first-line indent, a line left of the marker) starts the
-    next paragraph. On a scan, a line at the page's leading (`rhythm`) is directly under."""
+    column's edge. So does any item's line that wraps under an unfinished sentence: the line above
+    ran to the column's edge and no full stop ended it ("... See What Is" / "FATCA Reporting,
+    later"), so a capital on the next line is a proper noun, not a new sentence. Anything else
+    (a first-line indent, a line left of the marker) starts the next paragraph. On a scan, a line at the page's leading (`rhythm`) is directly under."""
     last = piece.lines[-1]
     if text_x is not None and at_text_x(line.x0, text_x, piece.first.size):
         return False
@@ -460,7 +462,15 @@ def leaves_item(piece: Block, line: Line, text_x: float | None,
     if (under and lines and legal(piece.marker) and line.x0 < piece.first.x0
             and line_fills(last, lines)):
         return False
+    if under and lines and line_fills(last, lines) and not ends_sentence(last.text):
+        return False
     return True
+
+
+def ends_sentence(text: str) -> bool:
+    """Whether a line ends where a sentence can: at a full stop, a question or exclamation mark,
+    a colon or a semicolon, with any closing bracket or quotation mark after it."""
+    return text.rstrip().rstrip(")]}\"'\u201d\u2019").endswith((".", "?", "!", ":", ";"))
 
 
 def shares_column(a: Line, b: Line) -> bool:
