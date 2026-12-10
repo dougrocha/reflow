@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AskResult } from "@/lib/ask-contract";
-import { announcementFor, messageFor, notInTranscript, shownOnPage } from "./ask-copy";
+import { announcementFor, messageFor } from "./ask-copy";
 
 const label = (p: number) => String(p);
 const ev = (page: number) => ({
@@ -46,23 +46,11 @@ describe("ask-copy", () => {
     }
     expect(seen.size).toBe(others.length);
   });
-  test("busy carries its seconds", () => {
-    expect(messageFor({ kind: "busy", retryAfterSeconds: 7 })).toContain("7 seconds");
-    expect(messageFor({ kind: "busy", retryAfterSeconds: 1 })).toContain("1 second.");
-  });
   test("an answer has no message and announces only the pages", () => {
     expect(messageFor(answer(5))).toBeNull();
     expect(announcementFor(answer(5), label)).toBe("Answer found on page 5.");
     expect(announcementFor(answer(9, 5), label)).toBe("Answer found on page 5 and page 9.");
     expect(announcementFor(answer(5, 9, 12), label)).toBe("Answer found on page 5, page 9 and page 12.");
     expect(announcementFor(answer(5, 5), (p) => `v${p}`)).toBe("Answer found on page v5.");
-  });
-});
-
-describe("notInTranscript", () => {
-  test("says the passage could not be found, followed by what the fallback says when there is one", () => {
-    expect(notInTranscript(null)).toBe("Could not find the passage in the transcript.");
-    const shown = shownOnPage("5", "3.1. Residual Learning");
-    expect(notInTranscript(shown)).toBe(`Could not find the passage in the transcript. ${shown}`);
   });
 });

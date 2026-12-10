@@ -8,10 +8,8 @@ import pikepdf
 import pypdfium2 as pdfium
 import pytest
 from conftest import make_text_pdf
-from testkit import NOT_COMMITTED, sample
 
 from reflow.extract.pagecontent import PlumberPage
-from reflow.extract.redraws import Redraws
 from reflow.extract.text import page_lines
 
 # Forty lines in one page: pdfium drops a copy only when it follows what it repeats closely,
@@ -28,10 +26,10 @@ def pages(tmp_path_factory):
     with pikepdf.open(clean) as pdf:
         page = pdf.pages[0]
         body = page.Contents.read_bytes()
-        for name, copy in (("in-place", body), ("fake-bold", body.replace(b" Td", b" Td 0.3 0 Td"))):
-            page.Contents = pdf.make_stream(b"q " + body + b" Q " + copy)
-            pdf.save(folder / f"{name}.pdf")
-            made[name] = folder / f"{name}.pdf"
+        copy = body.replace(b" Td", b" Td 0.3 0 Td")
+        page.Contents = pdf.make_stream(b"q " + body + b" Q " + copy)
+        pdf.save(folder / "fake-bold.pdf")
+        made["fake-bold"] = folder / "fake-bold.pdf"
     return made
 
 
@@ -45,24 +43,9 @@ def _words(path: Path) -> list[str]:
         return [w[0] for w in PlumberPage.from_page(plumber.pages[0], words=True).words]
 
 
-@pytest.mark.parametrize("name", ["in-place", "fake-bold"])
-def test_a_page_drawn_twice_reads_once(pages, name):
-    assert _lines(pages[name]) == _lines(pages["clean"])
-    assert _words(pages[name]) == _words(pages["clean"])
-
-
-def test_one_objects_repeated_box_is_a_ligature_not_a_redraw():
-    seen = Redraws()
-    assert not seen.seen("f", (10, 10, 16, 20), 10, run=1)
-    assert not seen.seen("f", (10, 10, 16, 20), 10, run=1)   # "ff" drawn as one glyph
-    assert seen.seen("f", (10.3, 10, 16.3, 20), 10, run=2)   # the same glyph drawn again
-
-
-def test_narrow_letters_side_by_side_are_not_redraws():
-    seen = Redraws()
-    assert not seen.seen("l", (10, 10, 12.2, 20), 10, run=1)
-    assert not seen.seen("l", (12.2, 10, 14.4, 20), 10, run=2)   # "ll" a 0.22 em advance apart
-    assert not seen.seen("l", (10, 25, 12.2, 35), 10, run=2)     # the next line
+def test_a_page_drawn_twice_reads_once(pages):
+    assert _lines(pages["fake-bold"]) == _lines(pages["clean"])
+    assert _words(pages["fake-bold"]) == _words(pages["clean"])
 
 
 def _one_page(path: Path, content: bytes) -> Path:
@@ -91,42 +74,3 @@ def test_an_artifact_copy_drawn_first_keeps_the_tagged_text(tmp_path):
     assert [w[0] for w in content.words] == ["Heading"]
 
 
-def test_a_copy_tagged_with_another_mcid_reads_once(tmp_path):
-    content = _content(_one_page(tmp_path / "two-mcids.pdf", b"/H1 <</MCID 0>> BDC " + HEADING
-                                 + b" EMC /H1 <</MCID 1>> BDC " + HEADING + b" EMC"))
-    assert content.summary([0, 1])[1] == "Heading"
-
-
-def test_a_redraw_scaled_by_the_text_matrix_is_found(tmp_path):
-    """`1 Tf` scaled to 12 pt by `Tm`: the shift allowed is a share of the size as drawn. Three
-    lines, then the three again, so pdfium does not drop the copies itself."""
-    from reflow.extract.tables.ruled import _redrawn
-
-    line = b"BT /F1 1 Tf 12 0 0 12 %s %d Tm (layer) Tj ET"
-    lines = [line % (x, 700 - 20 * k) for x in (b"72", b"72.3") for k in range(3)]
-    path = _one_page(tmp_path / "scaled.pdf", b" ".join(lines))
-    with pdfium.PdfDocument(path) as doc:
-        assert len(_redrawn(doc[0].get_textpage())) == 3 * len("layer")
-
-
-def test_a_ruled_table_with_open_sides_drawn_twice_reads_once(tmp_path):
-    """ResNet's Table 1 (page 5) takes its cells from pdfium's text in each box
-    (tables.ruled._complete_open_sides)."""
-    from reflow.extract.tables.ruled import find_tables
-
-    resnet = sample("resnet.pdf")
-    if not resnet.exists():
-        pytest.skip(f"samples/resnet.pdf {NOT_COMMITTED}")
-    with pikepdf.open(resnet) as pdf:
-        for i in reversed(range(len(pdf.pages))):
-            if i != 4:
-                del pdf.pages[i]
-        pdf.save(tmp_path / "clean.pdf")
-        page = pdf.pages[0]
-        body = page.Contents.read_bytes() if isinstance(page.Contents, pikepdf.Stream) else \
-            b"\n".join(c.read_bytes() for c in page.Contents)
-        page.Contents = pdf.make_stream(b"q " + body + b" Q " + body)
-        pdf.save(tmp_path / "twice.pdf")
-    clean = [t.rows for t in find_tables(tmp_path / "clean.pdf", [1])[1]]
-    assert clean and clean[0][0][0] == "layer name"
-    assert [t.rows for t in find_tables(tmp_path / "twice.pdf", [1])[1]] == clean

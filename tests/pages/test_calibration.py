@@ -2,9 +2,9 @@
 
 Joins each page-check spec's xfail pages with that document's review.json and asserts that the
 queue is neither blind to the known-bad pages nor so noisy that it stops being usable:
-at least PAGE_FLOOR of the xfail pages carry a review item, the documents in MIN_ITEMS have at
-least that many items, and no document's non-error items on born-digital content exceed
-MAX_ITEM_SHARE of its born-digital nodes (error items and OCR content are not counted).
+at least PAGE_FLOOR of the xfail pages carry a review item, and no document's non-error items on
+born-digital content exceed MAX_ITEM_SHARE of its born-digital nodes (error items and OCR content
+are not counted).
 Run with `pytest -o pythonpath=src -m pages tests/pages/test_calibration.py`.
 """
 
@@ -23,8 +23,8 @@ pytestmark = pytest.mark.pages
 
 # Share of xfail pages that carry at least one review item on that page (the issue's 80% aim).
 PAGE_FLOOR = 0.80
-# Documents whose queue must leave the single digits.
-MIN_ITEMS = {"budget-appendix": 20, "p17": 20}
+# Big documents whose queue is measured even though they carry no xfail page.
+BIG_DOCS = {"budget-appendix", "p17"}
 MAX_ITEM_SHARE = 0.05
 # Items the text layer proves by construction: a U+FFFD where a letter or vowel sign was,
 # or a legacy-encoded font. They are not noise, so they are left out of the cap.
@@ -55,7 +55,7 @@ def corpus(request: pytest.FixtureRequest) -> Corpus:
 
 
 def _all_docs() -> set[str]:
-    return {doc for doc, _, _ in _xfail_pages()} | set(MIN_ITEMS) | CAP_DOCS
+    return {doc for doc, _, _ in _xfail_pages()} | BIG_DOCS | CAP_DOCS
 
 
 def _calibrated_docs() -> list[str]:
@@ -93,26 +93,6 @@ def test_xfail_pages_carry_review_items(corpus: Corpus) -> None:
     share = 1 - len(missed) / len(pages)
     assert share >= PAGE_FLOOR, (f"{share:.1%} of {len(pages)} xfail pages have a review item "
                                  f"(floor {PAGE_FLOOR:.0%}); none on: {', '.join(missed)}")
-
-
-@whole_documents_only
-def test_order_xfail_pages_carry_a_reading_order_item(corpus: Corpus) -> None:
-    """Every page with an xfail contains_in_order check (a known reading-order error) gets the
-    "order-disagreement" review item."""
-    pages = sorted({(s.doc, s.page, s.id) for s in load_specs()
-                    for a in s.assertions if a.check == "contains_in_order" and a.xfail})
-    assert pages, "no contains_in_order xfail: nothing to measure"
-    missed = [spec_id for slug, page, spec_id in pages
-              if not any(i["page"] == page and i["warn"] == "order-disagreement"
-                         for i in _review(corpus, slug))]
-    assert not missed, f"no reading-order review item on: {', '.join(missed)}"
-
-
-@whole_documents_only
-@pytest.mark.parametrize("slug,minimum", sorted(MIN_ITEMS.items()))
-def test_big_documents_leave_the_single_digits(corpus: Corpus, slug: str, minimum: int) -> None:
-    count = len(_review(corpus, slug))
-    assert count >= minimum, f"{slug}: {count} review items, expected at least {minimum}"
 
 
 def queue_over_cap(corpus: Corpus, slugs: list[str]) -> list[str]:

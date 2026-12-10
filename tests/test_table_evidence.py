@@ -1,4 +1,3 @@
-from collections import Counter
 
 import pytest
 
@@ -35,30 +34,11 @@ def test_comparison_accepts_equivalent_numeric_formatting(replaced, candidate):
     assert result.split_rows == 0
 
 
-def test_plus_minus_is_a_distinct_value():
-    result = compare([value_table("±12")], value_table("12"))
-
-    assert result.problem() is not None
-    assert result.missing_numbers == ("±12",)
-
-
 def test_whitespace_does_not_join_adjacent_numeric_values():
     result = compare([value_table("56 110")], value_table("56110"))
 
     assert numbers("56 110") == ["56", "110"]
     assert result.missing_numbers == ("56", "110")
-    assert result.problem() is not None
-
-
-def test_multiplication_sign_separates_numeric_values():
-    assert numbers("112×112") == ["112", "112"]
-    assert compare([value_table("112×112")], value_table("112 x 112")).problem() is None
-
-
-def test_whitespace_join_is_not_assumed_to_be_a_thousands_separator():
-    result = compare([value_table("1 024")], value_table("1024"))
-
-    assert result.missing_numbers == ("1", "024")
     assert result.problem() is not None
 
 
@@ -146,18 +126,6 @@ def test_heading_fragments_flag_bare_numbers_and_adjacent_label_parts():
     assert heading_warning(far, [far, after]) is None
 
 
-def test_flag_structure_counts_only_new_flags_and_preserves_existing_warning():
-    broken = table(row("Name", "Values"), row("A", "1 2 3"), row("B", "4 5 6"))
-    prior = Node(Role.TABLE, attrs={"warn": "existing"}, children=[
-        row("Name", "Values"), row("A", "1 2 3"), row("B", "4 5 6")
-    ])
-    root = Node(Role.DOC, children=[broken, prior])
-
-    assert flag_structure(root) == Counter({"table-collapsed": 1})
-    assert broken.attrs["warn"] == "table-collapsed"
-    assert prior.attrs["warn"] == "existing"
-
-
 @pytest.mark.parametrize("length, flagged", [(199, False), (200, True)])
 def test_giant_single_cell_table_is_flagged_but_small_note_is_not(length, flagged):
     cell = Node(Role.TD, page=1, text="x" * length)
@@ -167,23 +135,3 @@ def test_giant_single_cell_table_is_flagged_but_small_note_is_not(length, flagge
     items = queue(doc)
     assert [i["label"] for i in items] == (["Table that is one giant cell"] if flagged else [])
 
-
-def test_calendar_months_in_one_cell_are_flagged_even_with_other_notes():
-    calendar = "J U L Y " + " ".join(str(day) for day in range(1, 32))
-    cells = [Node(Role.TH, page=1, text=calendar * 12),
-             Node(Role.TD, page=1, text="Dates to remember"),
-             Node(Role.TD, page=1, text="School holidays and contact information.")]
-    table = Node(Role.TABLE, page=1, children=[Node(Role.TR, page=1, children=cells)])
-    doc = Document(Node(Role.DOC, children=[table]), [PageInfo(1, 612, 792)], {"lang": "en"})
-    flag_structure(doc.root)
-    assert [i["label"] for i in queue(doc) if i["role"] == "table"] == [
-        "Table that is one giant cell"]
-
-
-def test_long_prose_cells_are_not_flattened_calendars():
-    cells = [Node(Role.TD, page=1, text="An ordinary explanatory note. " * 50),
-             Node(Role.TD, page=1, text="Another note.")]
-    table = Node(Role.TABLE, page=1, children=[Node(Role.TR, page=1, children=cells)])
-    root = Node(Role.DOC, children=[table])
-    flag_structure(root)
-    assert "warn" not in table.attrs

@@ -14,7 +14,7 @@ export const notFound = (): Response => new Response(null, { status: 404, header
 
 /** Whether an `Origin` header names `host`, a `Host` header (compared without case). One reading
  *  of "the same site" for every route's check. */
-export function originIsHost(origin: string, host: string): boolean {
+function originIsHost(origin: string, host: string): boolean {
   try {
     return new URL(origin).host === host.toLowerCase();
   } catch {

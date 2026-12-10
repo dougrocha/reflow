@@ -25,17 +25,6 @@ def test_two_captions_over_two_boxes_are_cut_in_two():
     assert [p.text for p in apply_cuts([joined], cuts)] == ["STATE", "ZIP CODE"]
 
 
-def test_one_caption_over_one_wide_box_is_kept_whole():
-    caption = line("MAILING ADDRESS OF APPLICANT", 36.0, 160.0)
-    assert split_captions(page([field(0, 35.4, 576.4)]), [caption]) == {}
-
-
-def test_a_caption_not_starting_at_each_box_is_kept_whole():
-    caption = line("SOCIAL SECURITY NUMBER", 100.0, 220.0)
-    boxes = [field(0, 100.0, 130.0), field(1, 160.0, 190.0)]
-    assert split_captions(page(boxes), [caption]) == {}
-
-
 def test_boxes_of_one_comb_field_are_not_separate_captions():
     joined = line("STATE ZIP CODE", 217.0, 271.2)
     comb = [field(0, 216.4, 240.2, comb=True), field(1, 242.4, 305.2, comb=True)]

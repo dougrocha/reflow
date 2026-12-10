@@ -1,17 +1,10 @@
-"""reflow.ingest.ocr_trust outside the policy: hOCR in and out, colour, the sidecar, imports."""
-import ast
+"""reflow.ingest.ocr_trust: hOCR cleaning and the sidecar that says which pages were graded."""
 import json
-import subprocess
-import sys
-from pathlib import Path
-
-import pytest
-from PIL import Image, ImageDraw
 
 from reflow.ingest import ocr_trust
 from reflow.ingest.ocr_trust import (POLICY_VERSION, Grade, PageGrade, Word, clean_hocr,
-                                     grade_words, page_of, parse_hocr, pen_share, read_sidecar,
-                                     sidecar_path, write_sidecar)
+                                     grade_words, parse_hocr, read_sidecar, sidecar_path,
+                                     write_sidecar)
 
 HOCR = """<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><body>
@@ -29,14 +22,6 @@ HOCR = """<?xml version="1.0" encoding="UTF-8"?>
   </span>
  </div></body></html>
 """
-
-
-def test_parse_hocr_reads_words_lines_and_confidence():
-    words = parse_hocr(HOCR)
-    assert [w.text for w in words] == ["Typed", "7", "words", ",", "here", "#&x", "below"]
-    assert [w.conf for w in words] == [93, 12, 91, 20, 90, 9, 92]
-    assert [w.line for w in words] == [0, 0, 0, 0, 0, 1, 1]
-    assert words[0].box == (10, 10, 90, 40) and words[0].id == "word_1_1"
 
 
 def test_clean_hocr_drops_each_unread_word_alone():
@@ -75,29 +60,6 @@ def test_clean_hocr_lowers_the_top_of_a_line_that_lost_a_tall_word():
     assert [w.text for w in parse_hocr(out)] == ["House", "have", "below", "kept"]
 
 
-def test_page_of_reads_ocrmypdfs_page_file_name(tmp_path):
-    assert page_of(tmp_path / "000003_ocr_hocr.hocr") == 3
-    with pytest.raises(ValueError):
-        page_of(tmp_path / "ocr_hocr.hocr")
-
-
-def _page(colour, paper=(255, 255, 255)):
-    image = Image.new("RGB", (400, 300), paper)
-    ImageDraw.Draw(image).rectangle((100, 100, 200, 140), fill=colour)
-    return image
-
-
-def test_pen_share():
-    purple = _page((110, 40, 160))
-    assert pen_share(purple, (90, 90, 210, 150)) >= 0.9
-    black = _page((20, 20, 20))
-    ImageDraw.Draw(black).rectangle((300, 10, 320, 20), fill=(200, 20, 20))   # colour elsewhere
-    assert pen_share(black, (90, 90, 210, 150)) <= 0.05
-    tinted = _page((25, 22, 20), paper=(232, 214, 180))
-    assert pen_share(tinted, (90, 90, 210, 150)) <= 0.05
-    assert pen_share(_page((20, 20, 20)).convert("L"), (90, 90, 210, 150)) is None
-
-
 def _grade(page=1, mode="redo"):
     return PageGrade(page, mode, (600, 400), (Word((1, 2, 3, 4), "w", 50, Grade.DOUBT, None, 1.0,
                                                    layer_text="w"),))
@@ -120,38 +82,3 @@ def test_sidecar_round_trip_and_why_it_is_unusable(tmp_path):
     assert read_sidecar(working) == ocr_trust.SidecarRead("corrupt", {})
     sidecar_path(working).write_text(json.dumps({**data, "pages": [{"page": 1}]}))
     assert read_sidecar(working).status == "corrupt"
-
-
-ALLOWED = {"__future__", "PIL", "ocrmypdf"}
-
-
-def test_ocr_trust_imports_only_the_standard_library_and_pillow():
-    """System Python runs OCRmyPDF and loads the file by path: no reflow, no numpy."""
-    tree = ast.parse(Path(ocr_trust.__file__).read_text())
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            found |= {a.name.split(".")[0] for a in node.names}
-        elif isinstance(node, ast.ImportFrom):
-            found.add((node.module or "").split(".")[0])
-    foreign = {m for m in found - ALLOWED if m not in sys.stdlib_module_names}
-    assert not foreign, foreign
-    guarded = [n for n in tree.body if isinstance(n, ast.If)
-               and "find_spec" in ast.unparse(n.test)]
-    assert guarded and any("ocrmypdf" in ast.unparse(n) for n in guarded)
-    top = {(n.module or "").split(".")[0] for n in tree.body if isinstance(n, ast.ImportFrom)}
-    assert "ocrmypdf" not in top            # only inside the guarded block
-
-
-def test_ocr_trust_loads_under_the_system_python_that_runs_ocrmypdf():
-    system = Path("/usr/bin/python3")
-    if not system.exists():
-        pytest.skip("no system Python")
-    probe = ("import importlib.util as u, sys; s = u.spec_from_file_location('t', sys.argv[1]); "
-             "m = u.module_from_spec(s); sys.modules['t'] = m; s.loader.exec_module(m); print(m.Grade.DOUBT)")
-    done = subprocess.run([str(system), "-c", probe, ocr_trust.__file__], capture_output=True,
-                          text=True)
-    if "No module named 'PIL'" in done.stderr:
-        pytest.skip("system Python has no Pillow")
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == "doubt"

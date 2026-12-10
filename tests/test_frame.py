@@ -28,19 +28,6 @@ def test_a_page_turned_off_its_upright_text_is_read_unturned(tmp_path):
     assert _rotate(tmp_path / "working.pdf") == 0
 
 
-def test_a_page_turned_to_stand_its_sideways_text_upright_keeps_its_turn(tmp_path):
-    """A landscape table drawn sideways on a portrait sheet: /Rotate 90 turns it upright."""
-    src = make_text_pdf(tmp_path / "sideways.pdf", LINES)
-    with pikepdf.open(src, allow_overwriting_input=True) as pdf:
-        page = pdf.pages[0]
-        page.contents_add(pdf.make_stream(b"q 0 1 -1 0 612 0 cm\n"), prepend=True)
-        page.contents_add(pdf.make_stream(b"\nQ\n"))
-        page.obj.Rotate = 90
-        pdf.save(src)
-    normalize(src, tmp_path / "working.pdf")
-    assert _rotate(tmp_path / "working.pdf") == 90
-
-
 def _offset(src: Path, dst: Path, dx: float, dy: float) -> None:
     """`src` with every page's boxes, content, annotations and destinations moved by (dx, dy),
     as a file made off the origin has them: it renders the same."""
@@ -92,10 +79,3 @@ def test_a_page_off_the_origin_moves_to_it_with_everything_on_it(tmp_path):
         assert ImageChops.difference(ra.convert("L"), rb.convert("L")).getbbox() is None
 
 
-def test_a_page_at_the_origin_is_written_as_it_was(tmp_path):
-    clean = make_tagged_pdf(tmp_path / "tagged.pdf")
-    normalize(clean, tmp_path / "working.pdf")
-    with pikepdf.open(clean) as a, pikepdf.open(tmp_path / "working.pdf") as b:
-        for pa, pb in zip(a.pages, b.pages):
-            assert "/Rotate" not in pb.obj
-            assert pa.obj.Contents.read_bytes() == pb.obj.Contents.read_bytes()

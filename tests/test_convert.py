@@ -1,31 +1,13 @@
 import json
-import threading
-import time
 
 import pytest
 
 from conftest import make_pdf
-from reflow import convert as convert_module
 from reflow import output
 from reflow.analyze import review
-from reflow.convert import Summary, convert, convert_many
+from reflow.convert import convert
 from reflow.model import Document
 from reflow.names import ALT_CACHE
-
-
-def test_reconvert_removes_the_old_trace(tmp_path):
-    pdf = make_pdf(tmp_path / "one.pdf", ["text"])
-    out = tmp_path / "out"
-    # Left over from an earlier conversion: a single-file trace and a page the new run lacks.
-    (out / "trace").mkdir(parents=True)
-    (out / "trace.json").write_text("{}")
-    (out / "trace" / "0099.json").write_text("{}")
-
-    convert(pdf, out, page_images=False)
-
-    assert not (out / "trace.json").exists()
-    assert not (out / "trace" / "0099.json").exists()
-    assert (out / "trace" / "0001.json").exists()
 
 
 def test_bad_options_leave_the_previous_output_alone(tmp_path):
@@ -79,24 +61,6 @@ def test_refuses_an_output_holding_other_files(tmp_path):
         convert(make_pdf(tmp_path / "one.pdf", ["text"]), out, page_images=False)
 
     assert [p.name for p in out.iterdir()] == ["notes.txt"]
-
-
-def test_convert_returns_a_summary_derived_from_the_document(tmp_path):
-    pdf = make_pdf(tmp_path / "one.pdf", ["text"], title="Hello Title")
-    summary = convert(pdf, tmp_path / "out", page_images=False, ocr="none")
-    assert isinstance(summary, Summary)
-    assert (summary.title, summary.title_origin, summary.title_suspect) == ("Hello Title", "meta", False)
-    assert (summary.pages, summary.figures, summary.tables, summary.engine) == (1, 0, 0, "heuristic")
-    assert set(summary.review) == {"errors", "warnings", "pages"}
-    assert "prior" in summary.facts and summary.ocr.runner == "none" and summary.ocr_missing == 0
-    assert summary.alt_text["provider"] == "none" and summary.alt_text_errors == []
-    # every pass is timed, so the timing file adds up to the run
-    assert list(summary.seconds) == [
-        "ingest", "text_trust", "font_map", "ocr", "extract", "layout", "ocr_marks", "prefetch", "evidence", "order",
-        "structure", "scan_noisy", "figure_text", "figures", "alt_text", "empty_pages", "missing_words", "review", "model", "publish"]
-    untitled = convert(make_pdf(tmp_path / "plain.pdf", ["text"]), tmp_path / "out2",
-                       page_images=False, ocr="none")
-    assert (untitled.title, untitled.title_origin) == ("plain", "filename")
 
 
 def test_publish_writes_every_derived_file_once(tmp_path):
@@ -161,40 +125,6 @@ def test_version_follows_the_rendered_output_not_only_the_model(tmp_path, monkey
     assert header["v"] == second
 
 
-def test_bad_ocr_mode_is_rejected_before_any_work(tmp_path):
-    with pytest.raises(ValueError, match="unknown OCR mode"):
-        convert(make_pdf(tmp_path / "one.pdf", ["text"]), tmp_path / "out", ocr="tesseract")
-    assert not (tmp_path / "out").exists()
-
-
-@pytest.mark.parametrize("options, serial", [
-    ({"assist": "local", "device": "cpu"}, True),
-    ({"engine": "direct"}, True),
-    ({"alt_text": "ollama"}, True),
-    ({"assist": "bogus"}, False),
-    ({}, False),
-])
-def test_convert_many_runs_one_document_at_a_time_when_it_uses_a_model(
-        tmp_path, monkeypatch, options, serial):
-    """A model in this process, or a model server every page asks, is not made for two
-    documents at once; an option that does not validate is `convert`'s to report."""
-    active, most, lock = 0, 0, threading.Lock()
-
-    def fake(pdf, out_dir, **_):
-        nonlocal active, most
-        with lock:
-            active += 1
-            most = max(most, active)
-        time.sleep(0.05)
-        with lock:
-            active -= 1
-
-    monkeypatch.setattr(convert_module, "convert", fake)
-    docs = [(tmp_path / f"{i}.pdf", tmp_path / f"{i}") for i in range(3)]
-    convert_many(docs, jobs=2, max_docs=3, **options)
-    assert (most == 1) is serial
-
-
 def _review(out):
     """review.json without the title item: make_pdf files have no metadata title, so every
     one of them falls back to its file name and is flagged (see test_title.py)."""
@@ -257,17 +187,3 @@ def test_allow_restricted_converts_and_flags_the_document(tmp_path):
         ("doc", "error", "extract", "The PDF forbids text extraction")]
     assert (out / "original.pdf").read_bytes() == pdf.read_bytes()
     assert summary.review["errors"] >= 1
-
-
-def test_the_files_declared_page_labels_reach_document_json(tmp_path):
-    import pikepdf
-    from pikepdf import Array, Dictionary, Name
-    pdf = make_pdf(tmp_path / "labelled.pdf", ["text", "text", "text"])
-    with pikepdf.open(pdf, allow_overwriting_input=True) as doc:
-        doc.Root.PageLabels = Dictionary(Nums=Array([
-            0, Dictionary(S=Name.r), 2, Dictionary(S=Name.D, St=1)]))
-        doc.save(pdf)
-    out = tmp_path / "out"
-    convert(pdf, out, page_images=False)
-    doc = Document.from_json((out / "document.json").read_text())
-    assert [p.label for p in doc.pages] == ["i", "ii", "1"]

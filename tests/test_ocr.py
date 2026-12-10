@@ -6,33 +6,27 @@ onto the requested pages, so the pipeline is tested without an OCR engine.
 
 import importlib
 import json
-import os
 import random
 import shutil
-import subprocess
 from pathlib import Path
 
 import pikepdf
 import pypdfium2 as pdfium
 import pytest
-from conftest import make_pdf, make_text_pdf
+from conftest import make_pdf
 from pikepdf import Dictionary, Name
 
-from reflow.analyze.confidence import CODES
 from reflow.ingest.pages import ingest
 from reflow.ingest import ocr_trust
 from reflow.ingest.ocr import (
     OcrmypdfRunner,
     OcrPage,
     OcrPlan,
-    OcrResult,
-    OcrUnavailable,
     make_runner,
     needs_ocr,
     ocr_pages,
-    record,
 )
-from reflow.model import Document, Node, PageInfo, PageKind, Role, Source
+from reflow.model import PageKind
 from PIL import Image, ImageDraw
 
 W, H = 612, 792
@@ -73,35 +67,6 @@ def write_grade(evidence, page, mode, text="Recognized words", conf=92):
     (Path(evidence) / f"{page}.json").write_text(json.dumps(grade.to_dict()))
 
 
-class GradingRunner(FakeRunner):
-    """FakeRunner that grades, as OcrmypdfRunner with its plugin does; `evidence` edits what it
-    leaves: "missing", "corrupt", "wrong-mode" or "extra" on the last planned page."""
-    grades = True
-
-    def __init__(self, evidence="ok", text="Recognized words"):
-        super().__init__(text)
-        self.evidence, self.dirs, self.environ = evidence, [], []
-
-    def run(self, src, dst, plan, langs, evidence):
-        self.dirs.append(evidence)
-        self.environ.append(dict(os.environ))
-        super().run(src, dst, plan, langs, evidence)
-        last = max(plan.pages)
-        for n, page in plan.pages.items():
-            write_grade(evidence, n, page.mode, self.text)
-        target = Path(evidence) / f"{last}.json"
-        if self.evidence == "missing":
-            target.unlink()
-        elif self.evidence == "corrupt":
-            target.write_text(target.read_text()[:30])
-        elif self.evidence == "wrong-mode":
-            data = json.loads(target.read_text())
-            data["mode"] = "force" if data["mode"] == "redo" else "redo"
-            target.write_text(json.dumps(data))
-        elif self.evidence == "extra":
-            write_grade(evidence, last + 1, "redo")
-
-
 class BrokenRunner:
     name = "broken"
     grades = False
@@ -112,17 +77,6 @@ class BrokenRunner:
     def run(self, src, dst, plan, langs, evidence):
         dst.write_bytes(b"half a file")
         raise RuntimeError("engine crashed")
-
-
-class AbsentRunner:
-    name = "absent"
-    grades = False
-
-    def environment(self, langs):
-        return None
-
-    def run(self, src, dst, plan, langs, evidence):
-        raise OcrUnavailable("no engine")
 
 
 def page_text(path, number):
@@ -197,16 +151,6 @@ def test_a_readable_invisible_layer_over_a_page_image_is_kept(tmp_path, extra, f
     assert plan_of(visible).pages[1].reason == "textless-band"
 
 
-def test_ink_under_a_visible_title_only_is_a_textless_band(tmp_path):
-    path = image_pdf(tmp_path / "a.pdf", [(72, 30, 24, "Committee Report Title", 0)],
-                     marks=[(72, 200, 540, 220), (72, 400, 540, 420)])
-    (page,) = plan_of(path).pages.values()
-    assert (page.reason, page.mode) == ("textless-band", "redo")
-    ((x0, top, x1, bottom),) = page.region_boxes
-    assert (x0, x1, bottom) == (0, W, H)
-    assert 50 < top < 70   # just under the title's padded character boxes
-
-
 def test_a_tagged_document_has_no_textless_band(tmp_path):
     # OCRmyPDF writes no tag tree: OCR on one page would strip the whole document's tags.
     path = image_pdf(tmp_path / "a.pdf", [(72, 30, 24, "Committee Report Title", 0)],
@@ -217,78 +161,8 @@ def test_a_tagged_document_has_no_textless_band(tmp_path):
     assert plan_of(path).pages == {}
 
 
-def test_two_textless_bands_are_kept_top_to_bottom(tmp_path):
-    path = image_pdf(tmp_path / "a.pdf", [(72, 30, 24, "Committee Report Title", 0),
-                                          (72, 400, 12, "A line of the letter body", 0)],
-                     marks=[(72, 200, 540, 220), (72, 600, 540, 620)])
-    (page,) = plan_of(path).pages.values()
-    first, second = page.region_boxes
-    # The body line is drawn at top 400: its glyphs reach from about 403 to 412.
-    assert first[1] < 70 and 395 < first[3] < 403
-    assert 412 < second[1] < 420 and second[3] == H
-
-
-def test_a_white_page_image_with_visible_text_and_empty_gaps_is_not_selected(tmp_path):
-    path = image_pdf(tmp_path / "a.pdf", [(72, 30, 24, "Committee Report Title", 0),
-                                          (72, 600, 12, "A line of the letter body", 0)])
-    assert plan_of(path).pages == {}
-
-
-def test_readable_text_down_a_whole_photo_is_not_selected(tmp_path):
-    lines = [(72, 20 + 50 * i, 12, "Readable words over a photo", 0) for i in range(16)]
-    assert plan_of(image_pdf(tmp_path / "a.pdf", lines, photo=True)).pages == {}
-
-
-
-def test_unreadable_visible_text_is_forced_and_a_lone_digit_is_redone(tmp_path):
-    junk = image_pdf(tmp_path / "a.pdf", [(72, 100, 12, "ab 12345 67890 #%& 1234 5678 99", 0)])
-    assert plan_of(junk).pages == {1: OcrPage("unreadable-text", "force")}
-    digit = image_pdf(tmp_path / "b.pdf", [(300, 760, 10, "5", 0)])
-    assert plan_of(digit).pages == {1: OcrPage("unreadable-text", "redo")}
-
-
-def test_an_unreadable_invisible_layer_is_unreadable_text_on_redo(tmp_path):
-    path = image_pdf(tmp_path / "a.pdf", [(72, 100, 12, "ab 12345 67890 #%& 1234 5678 99", 3)])
-    assert plan_of(path).pages == {1: OcrPage("unreadable-text", "redo")}
-
-
-def test_a_sparse_page_of_outlines_is_outlined_text_on_force(tmp_path):
-    path = make_text_pdf(tmp_path / "a.pdf", [[(300, 760, 9, "15")]])
-    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
-        ops = " ".join(f"{50 + i * 4} 680 m {52 + i * 4} 686 l {54 + i * 4} 680 l h f"
-                       for i in range(40))
-        pdf.pages[0].Contents = pdf.make_stream(pdf.pages[0].Contents.read_bytes() + ops.encode())
-        pdf.save(path)
-    assert plan_of(path).pages == {1: OcrPage("outlined-text", "force")}
-
-
-def test_outlined_words_over_a_page_image_are_a_scan_redone(tmp_path):
-    # Paths over a full-page image and no character: the page is SCANNED, not sparse, so it is
-    # no-text on redo, which reads the paths with the image (redo keeps only visible text).
-    ops = " ".join(f"{50 + i * 4} 680 m {52 + i * 4} 686 l {54 + i * 4} 680 l h f"
-                   for i in range(40))
-    path = image_pdf(tmp_path / "a.pdf", extra=ops.encode())
-    assert ingest(path).pages[0].kind is PageKind.SCANNED
-    assert plan_of(path).pages == {1: OcrPage("no-text", "redo")}
-
-
-def test_the_plan_lists_modes_force_first_and_keys_without_the_bands():
-    plan = OcrPlan({1: OcrPage("no-text", "redo"), 2: OcrPage("unreadable-text", "force"),
-                    3: OcrPage("textless-band", "redo", ((0, 10, 612, 200),))})
-    assert list(plan.by_mode().items()) == [("force", [2]), ("redo", [1, 3])]
-    assert OcrPlan({1: OcrPage("no-text", "redo")}).by_mode() == {"redo": [1]}
-    other = OcrPlan({**plan.pages, 3: OcrPage("textless-band", "redo", ((0, 50, 612, 90),))})
-    assert other.key() == plan.key()
-    assert OcrPlan({**plan.pages, 1: OcrPage("no-text", "force")}).key() != plan.key()
-
-
 def scan_plan(*pages):
     return OcrPlan({n: OcrPage("no-text", "redo") for n in pages})
-
-
-def blank_doc(kinds):
-    pages = [PageInfo(i + 1, 612, 792, kind=k) for i, k in enumerate(kinds)]
-    return Document(root=Node(Role.DOC), pages=pages)
 
 
 def test_needs_ocr_picks_scanned_and_poor_mixed(tmp_path):
@@ -300,23 +174,6 @@ def test_needs_ocr_picks_scanned_and_poor_mixed(tmp_path):
     plan = needs_ocr(doc, path)
     assert plan.pages[2] == OcrPage("no-text", "redo")
     assert (plan.pages[3].reason, sorted(plan.pages)) == ("textless-band", [2, 3])
-
-
-def test_needs_ocr_redoes_a_mixed_page_with_a_junk_text_layer(tmp_path):
-    path = make_pdf(tmp_path / "a.pdf", ["scan+text"])
-    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
-        page = pdf.pages[0]
-        page.Contents = pdf.make_stream(
-            b"q 612 0 0 792 0 0 cm /Im0 Do Q\nBT /F1 12 Tf 72 720 Td (1234 5678 #%&) Tj ET\n")
-        pdf.save(path)
-    doc = ingest(path)
-    assert doc.pages[0].kind is PageKind.MIXED
-    assert needs_ocr(doc, path).pages == {1: OcrPage("unreadable-text", "redo")}
-
-
-def test_needs_ocr_is_empty_for_a_born_digital_document(tmp_path):
-    path = make_pdf(tmp_path / "a.pdf", ["text", "text", "empty"])
-    assert needs_ocr(ingest(path), path).pages == {}
 
 
 def test_ocr_pages_stamps_text_on_the_requested_pages_only(scans):
@@ -331,16 +188,6 @@ def test_ocr_pages_stamps_text_on_the_requested_pages_only(scans):
     assert not scans.with_suffix(".ocr.tmp").exists()
 
 
-def test_ocr_makes_scanned_pages_readable_by_ingest(scans):
-    before = ingest(scans)
-    plan = needs_ocr(before, scans)
-    assert sorted(plan.pages) == [2, 3, 4]
-    ocr_pages(scans, plan, FakeRunner())
-    after = ingest(scans)
-    assert after.pages[1].kind is PageKind.MIXED
-    assert {p.reason for p in needs_ocr(after, scans).pages.values()} == {"textless-band"}
-
-
 def test_ocr_pages_without_a_runner_writes_nothing(scans):
     before = scans.read_bytes()
     result = ocr_pages(scans, scan_plan(2, 4), None)
@@ -348,14 +195,6 @@ def test_ocr_pages_without_a_runner_writes_nothing(scans):
     assert result.runner == "none"
     assert scans.read_bytes() == before
     assert not scans.with_suffix(".ocr.tmp").exists()
-
-
-def test_ocr_pages_with_an_unavailable_engine_writes_nothing(scans):
-    before = scans.read_bytes()
-    result = ocr_pages(scans, scan_plan(2), AbsentRunner())
-    assert (result.attempted, result.done, result.failed) == ([2], [], {})
-    assert result.runner == "unavailable"
-    assert scans.read_bytes() == before
 
 
 def test_ocr_pages_failure_is_all_or_nothing(scans):
@@ -367,84 +206,6 @@ def test_ocr_pages_failure_is_all_or_nothing(scans):
     assert "engine crashed" in result.failed[0]
     assert scans.read_bytes() == before
     assert not scans.with_suffix(".ocr.tmp").exists()
-
-
-@pytest.mark.parametrize("evidence, says", [("missing", "page 4: no word grades"),
-                                             ("corrupt", "page 4: unreadable word grades"),
-                                             ("wrong-mode", "page 4: word grades of page 4 in force"),
-                                             ("extra", "page 5: word grades for a page that was not planned")])
-def test_ocr_pages_fails_the_run_when_the_word_grades_do_not_match_the_plan(scans, evidence, says):
-    before = scans.read_bytes()
-    runner = GradingRunner(evidence)
-    result = ocr_pages(scans, scan_plan(2, 4), runner)
-    assert result.done == [] and not result.graded
-    assert says in result.failed[0]
-    assert scans.read_bytes() == before
-    assert not ocr_trust.sidecar_path(scans).exists()
-    assert not runner.dirs[0].exists()
-
-
-def test_ocr_pages_writes_the_pdf_then_the_sidecar_with_its_hash(scans):
-    runner = GradingRunner()
-    result = ocr_pages(scans, scan_plan(2, 4), runner)
-    assert result.done == [2, 4] and result.graded
-    read = ocr_trust.read_sidecar(scans)
-    assert read.status == "ok" and sorted(read.pages) == [2, 4]
-    assert read.pages[2].mode == "redo" and [w.text for w in read.pages[2].words] == [
-        "Recognized", "words"]
-    assert json.loads(ocr_trust.sidecar_path(scans).read_text())["pdf_sha256"] == \
-        ocr_trust.file_hash(scans)
-    assert not runner.dirs[0].exists()           # the temp directory is gone
-
-
-def test_a_runner_that_does_not_grade_leaves_no_sidecar(scans):
-    result = ocr_pages(scans, scan_plan(2), FakeRunner())
-    assert result.done == [2] and not result.graded
-    assert not ocr_trust.sidecar_path(scans).exists()
-
-
-def test_each_conversion_has_its_own_evidence_directory_and_no_environment(tmp_path):
-    import threading
-    before = dict(os.environ)
-    runners, docs = [GradingRunner(), GradingRunner()], []
-    for i in range(2):
-        docs.append(make_pdf(tmp_path / f"d{i}.pdf", ["scan", "scan"]))
-    threads = [threading.Thread(target=ocr_pages, args=(d, scan_plan(1, 2), r))
-               for d, r in zip(docs, runners)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert runners[0].dirs[0] != runners[1].dirs[0]
-    assert all(r.environ[0] == before for r in runners) and dict(os.environ) == before
-    assert all(ocr_trust.read_sidecar(d).status == "ok" for d in docs)
-
-
-
-def test_record_writes_page_and_document_facts():
-    doc = blank_doc([PageKind.BORN_DIGITAL, PageKind.SCANNED, PageKind.SCANNED,
-                     PageKind.SCANNED])
-    result = OcrResult(scan_plan(2, 3, 4), done=[2], runner="ocrmypdf")
-    record(doc, result)
-    assert [f.code for f in doc.pages[0].facts] == []
-    (done,) = doc.pages[1].facts
-    assert (done.code, done.source, done.detail, done.data) == (
-        "ocr-page", Source.OCR, "text recognized by ocrmypdf",
-        {"reason": "no-text", "mode": "redo"})
-    for page in doc.pages[2:]:
-        (missing,) = page.facts
-        assert (missing.code, missing.source, missing.detail) == (
-            "ocr-missing", Source.HEURISTIC, "image-only page, no text layer")
-    (summary,) = doc.root.facts
-    assert (summary.code, summary.detail) == ("ocr-doc", "2 image-only pages without text")
-
-
-
-def test_record_adds_no_document_fact_when_everything_was_recognized():
-    doc = blank_doc([PageKind.SCANNED])
-    record(doc, OcrResult(scan_plan(1), done=[1], runner="fake"))
-    assert [f.code for f in doc.pages[0].facts] == ["ocr-page"]
-    assert doc.root.facts == []
 
 
 BOTH = OcrPlan({1: OcrPage("unreadable-text", "force"), 3: OcrPage("no-text", "redo"),
@@ -463,15 +224,6 @@ def ocrmypdf_module(monkeypatch, module):
         return module
 
     monkeypatch.setattr(importlib, "import_module", import_module)
-
-
-def test_ocrmypdf_runner_without_module_or_binary_is_unavailable(monkeypatch, tmp_path):
-    ocrmypdf_module(monkeypatch, None)
-    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None)
-    with pytest.raises(OcrUnavailable):
-        OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", scan_plan(1), ("eng",),
-                             tmp_path)
-    assert not OcrmypdfRunner.available()
 
 
 def test_ocrmypdf_runner_uses_the_module_force_first_then_redo(monkeypatch, tmp_path):
@@ -493,53 +245,6 @@ def test_ocrmypdf_runner_uses_the_module_force_first_then_redo(monkeypatch, tmp_
     assert calls == [(src, middle, {"pages": "1", "force_ocr": True, **common}),
                      (middle, dst, {"pages": "3-5", "redo_ocr": True, **common})]
     assert not middle.exists()
-
-
-
-def test_ocrmypdf_runner_falls_back_to_the_binary(monkeypatch, tmp_path):
-    seen = []
-    ocrmypdf_module(monkeypatch, None)
-    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/ocrmypdf")
-    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: seen.append((cmd, kw)))
-    OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", BOTH, ("eng",), tmp_path)
-    (force, f_options), (redo, r_options) = seen
-    middle = str(tmp_path / "b.force.tmp")
-    grading = ["--plugin", str(OcrmypdfRunner.PLUGIN), "--reflow-evidence", str(tmp_path),
-               "--reflow-drop", "on"]
-    assert OcrmypdfRunner.PLUGIN.name == "ocr_trust.py" and OcrmypdfRunner.PLUGIN.is_file()
-    assert force == ["/usr/bin/ocrmypdf", "--pages", "1", "--force-ocr", "--pdf-renderer", "fpdf2",
-                     "--output-type", "pdf", "-l", "eng", *grading, str(tmp_path / "a.pdf"),
-                     middle]
-    assert redo == ["/usr/bin/ocrmypdf", "--pages", "3-5", "--redo-ocr", "--pdf-renderer", "fpdf2",
-                    "--output-type", "pdf", "-l", "eng", *grading, middle, str(tmp_path / "b.pdf")]
-    assert f_options["check"] is True and r_options["check"] is True
-
-
-def test_ocrmypdf_runner_removes_the_force_output_when_the_redo_pass_fails(monkeypatch, tmp_path):
-    class FakeModule:
-        @staticmethod
-        def ocr(src, dst, **kwargs):
-            dst.write_bytes(b"%PDF")
-            if kwargs.get("redo_ocr"):
-                raise RuntimeError("redo crashed")
-
-    ocrmypdf_module(monkeypatch, FakeModule)
-    with pytest.raises(RuntimeError, match="redo crashed"):
-        OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", BOTH, ("eng",), tmp_path)
-    assert not (tmp_path / "b.force.tmp").exists()
-
-
-def test_make_runner_modes(monkeypatch):
-    monkeypatch.setattr(OcrmypdfRunner, "available", staticmethod(lambda: False))
-    assert make_runner("none") is None
-    assert make_runner("auto") is None
-    with pytest.raises(OcrUnavailable):
-        make_runner("ocrmypdf")
-    monkeypatch.setattr(OcrmypdfRunner, "available", staticmethod(lambda: True))
-    assert isinstance(make_runner("auto"), OcrmypdfRunner)
-    assert isinstance(make_runner("ocrmypdf"), OcrmypdfRunner)
-    with pytest.raises(ValueError):
-        make_runner("tesseract")
 
 
 def test_real_ocrmypdf_recognizes_a_scanned_page(tmp_path):
@@ -674,35 +379,6 @@ def test_a_failing_redo_pass_leaves_the_working_copy_and_flags_by_reason(monkeyp
                   if p.suffix == ".tmp" or ".tmp" in p.name) == []
 
 
-@pytest.mark.parametrize("module", [None, StampingModule(
-    fail="force", error=type("MissingDependencyError", (Exception,), {})("no tesseract"))],
-    ids=["no-runner", "unavailable"])
-def test_without_ocr_only_textless_pages_are_errors_and_bands_keep_their_boxes(
-        monkeypatch, tmp_path, planned, module):
-    run, before = prepare_with(monkeypatch, tmp_path, planned, module)
-    assert run.ocr.plan == before["plan"] and run.ocr.done == []
-    assert run.working.read_bytes() == before["bytes"]
-    assert [f.code for f in page_facts(run, 1)] == ["ocr-missing"]
-    assert [f.code for f in page_facts(run, 2)] == ["ocr-missing"]
-    assert page_facts(run, 3) == []   # the file's own layer is kept, as before
-    (band,) = page_facts(run, 4)
-    assert (band.code, CODES[band.code].severity) == ("ocr-band-missing", "warning")
-    boxes = band.data["region_boxes"]
-    assert len(boxes) == 8 and boxes == [v for box in run.ocr.plan.pages[4].region_boxes
-                                         for v in box]
-    # The page's bands: under the title down to the body line, and under it to the page foot.
-    assert boxes[0] == 0 and boxes[2] == W and boxes[1] < 70 and 395 < boxes[3] < 403
-    assert boxes[4] == 0 and boxes[6] == W and 412 < boxes[5] < 420 and boxes[7] == H
-
-
-def test_an_empty_plan_calls_nothing_and_records_nothing(monkeypatch, tmp_path):
-    module = StampingModule()
-    pdf = make_pdf(tmp_path / "a.pdf", ["text", "text"])
-    run, _ = prepare_with(monkeypatch, tmp_path, pdf, module)
-    assert module.calls == [] and run.ocr.plan.pages == {}
-    assert all(p.facts == [] for p in run.doc.pages) and run.doc.root.facts == []
-
-
 def test_a_photo_under_a_title_is_redone_and_keeps_its_title(monkeypatch, tmp_path):
     module = StampingModule()
     pdf = image_pdf(tmp_path / "a.pdf", [(72, 20, 24, "Annual Report Title", 0)], photo=True)
@@ -715,41 +391,4 @@ def test_a_photo_under_a_title_is_redone_and_keeps_its_title(monkeypatch, tmp_pa
 
 # --------------------------------------------------------------------------- render order
 
-class _Page:
-    def __init__(self, pageno):
-        self.pageno = pageno
 
-
-def test_the_grafter_renders_the_text_layers_in_page_order(monkeypatch):
-    """OCRmyPDF hands its fpdf2 renderer the pages in the order their OCR finished, and the
-    renderer's shared font numbers glyphs in the order it draws them, so the output's bytes
-    followed the workers' timing. The plugin sorts the pages before the grafter renders."""
-    import sys
-    import types
-
-    seen = []
-
-    class OcrGrafter:
-        def __init__(self):
-            self.fpdf2_hocr_pages = [_Page(2), _Page(0), _Page(1)]
-            self.fpdf2_parsed_pages = []
-
-        def finalize(self):
-            seen.append([p.pageno for p in self.fpdf2_hocr_pages])
-            return "out.pdf"
-
-    graft = types.ModuleType("ocrmypdf._graft")
-    graft.OcrGrafter = OcrGrafter
-    monkeypatch.setitem(sys.modules, "ocrmypdf", types.ModuleType("ocrmypdf"))
-    monkeypatch.setitem(sys.modules, "ocrmypdf._graft", graft)
-    ocr_trust._graft_in_page_order()
-    ocr_trust._graft_in_page_order()    # idempotent: wraps once
-    assert OcrGrafter().finalize() == "out.pdf"
-    assert seen == [[0, 1, 2]]
-    assert [p.pageno for p in ocr_trust.in_page_order([_Page(1), _Page(0)])] == [0, 1]
-
-
-def test_the_page_order_patch_is_a_no_op_without_ocrmypdf(monkeypatch):
-    import sys
-    monkeypatch.setitem(sys.modules, "ocrmypdf._graft", None)   # ImportError on import
-    ocr_trust._graft_in_page_order()

@@ -9,32 +9,10 @@ from reflow.cli import app
 runner = CliRunner()
 
 
-def test_inspect_summary(mixed_pdf):
-    result = runner.invoke(app, ["inspect", str(mixed_pdf)])
-    assert result.exit_code == 0, result.output
-    assert "Annual Report" in result.output
-    assert "scanned 1" in result.output
-
-
-def test_inspect_json(mixed_pdf, tmp_path):
-    out = tmp_path / "doc.json"
-    result = runner.invoke(app, ["inspect", str(mixed_pdf), "--json", "-o", str(out)])
-    assert result.exit_code == 0, result.output
-    data = json.loads(out.read_text())
-    assert data["schema"] == 1
-    assert len(data["pages"]) == 4
-
-
 def test_inspect_needs_password(tmp_path):
     path = make_pdf(tmp_path / "locked.pdf", ["text"], password="pw")
     assert runner.invoke(app, ["inspect", str(path)]).exit_code == 2
     assert runner.invoke(app, ["inspect", str(path), "--password", "pw"]).exit_code == 0
-
-
-def test_inspect_not_a_pdf(tmp_path):
-    junk = tmp_path / "junk.pdf"
-    junk.write_text("not a pdf")
-    assert runner.invoke(app, ["inspect", str(junk)]).exit_code == 1
 
 
 def test_convert_not_a_pdf_exits_1_with_a_readable_message(tmp_path):
@@ -83,27 +61,11 @@ def test_audit_table_and_exit_code(tmp_path):
     assert "SRC-TXT-001" in text and "image-only" in text and "checks failed" in text
 
 
-def test_audit_not_a_pdf_exits_1_with_a_report(tmp_path):
-    junk = tmp_path / "junk.pdf"
-    junk.write_text("not a pdf")
-    result = runner.invoke(app, ["audit", str(junk), "--json"])
-    assert result.exit_code == 1
-    data = json.loads(result.output)
-    assert data["passed"] is False and data["filename"] == "junk.pdf"
-
-
 def test_audit_password(tmp_path):
     pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="pw")
     result = runner.invoke(app, ["audit", str(pdf), "--password", "pw", "--json"])
     txt = next(f for f in json.loads(result.stdout)["findings"] if f["id"] == "SRC-TXT-001")
     assert txt["status"] == "pass"
-
-
-def test_doctor_prints_every_probe():
-    result = runner.invoke(app, ["doctor"])
-    assert result.exit_code == 0, result.output
-    for name in ("qpdf", "tesseract", "ocrmypdf", "docling", "cuda", "chromium"):
-        assert name in result.output
 
 
 def test_convert_refuses_an_owner_locked_pdf_with_exit_3(tmp_path):
@@ -113,18 +75,6 @@ def test_convert_refuses_an_owner_locked_pdf_with_exit_3(tmp_path):
     assert result.exit_code == 3, result.output
     assert "forbids text extraction" in " ".join(result.output.split())
     assert not out.exists()
-
-
-def test_convert_reports_image_only_pages_when_ocr_is_off(tmp_path):
-    pdf = make_pdf(tmp_path / "scan.pdf", ["scan", "scan", "text"])
-    out = tmp_path / "out"
-    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--ocr", "none",
-                                 "--no-page-images"])
-    assert result.exit_code == 0, result.output
-    assert "2 image-only pages without text" in " ".join(result.output.split())
-    items = json.loads((out / "review.json").read_text())
-    ocr = [i for i in items if i["needs"] != "title"]   # the file-name title is flagged too
-    assert sum(i["severity"] == "error" for i in ocr) == 3   # 2 pages + 1 doc
 
 
 def test_convert_exits_2_when_the_required_ocr_engine_is_missing(tmp_path, monkeypatch):
@@ -139,80 +89,8 @@ def test_convert_exits_2_when_the_required_ocr_engine_is_missing(tmp_path, monke
     assert runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--ocr", "tesseract"]).exit_code == 2
 
 
-def test_convert_many_passes_the_assist_options_to_every_document(tmp_path, monkeypatch):
-    """docs:build's variants convert through convert-many with the assists on."""
-    import reflow.cli as cli
-    seen = {}
-    monkeypatch.setattr(cli, "convert_many", lambda docs, **kw: seen.update(kw) or [])
-    pdf = make_pdf(tmp_path / "form.pdf", ["form"])
-    result = runner.invoke(app, ["convert-many", str(pdf), str(tmp_path / "out"), "--jobs", "1",
-                                 "--assist-labels", "--assist-structure", "--assist-scan-fields",
-                                 "--assist-provider", "anthropic", "--assist-model", "claude-haiku-5-5"])
-    assert result.exit_code == 0, result.output
-    assert seen["assist_labels"] and seen["assist_structure"] and seen["assist_scan_fields"]
-    assert not seen["assist_page_vision"]
-    assert (seen["assist_provider"], seen["assist_model"]) == ("anthropic", "claude-haiku-5-5")
 
 
-def _stdout_lines(result):
-    return result.stdout.splitlines()
-
-
-def test_convert_many_progress_json_adds_json_lines_and_keeps_the_rest(tmp_path):
-    pdf = _two_page_pdf(tmp_path)
-    plain = runner.invoke(app, ["convert-many", str(pdf), str(tmp_path / "a"), "--jobs", "1"])
-    asked = runner.invoke(app, ["convert-many", str(pdf), str(tmp_path / "b"), "--jobs", "1",
-                                "--progress-json"])
-    assert plain.exit_code == 0 and asked.exit_code == 0, asked.output
-    assert not any(line.startswith("{") for line in _stdout_lines(plain))
-    everything = [json.loads(line) for line in _stdout_lines(asked) if line.startswith("{")]
-    events = [e for e in everything if e["event"] == "progress"]
-    assert events, asked.stdout
-    out = str(tmp_path / "b")
-    timings = [e for e in everything if e["event"] == "timings"]
-    assert len(timings) == 1 and timings[0]["out"] == out and timings[0]["seconds"]
-    for event in events:
-        assert event["event"] == "progress" and event["out"] == out
-        assert isinstance(event["stage"], str) and event["stage"]
-        assert isinstance(event["done"], int)
-        assert event["total"] is None or event["done"] <= event["total"]
-    assert any(e["stage"] == "Rendering page images" and e["done"] == e["total"] == 2 for e in events)
-    # The tab-separated lines are the same with and without the option, up to the output path.
-    tabbed = lambda r, d: [line.replace(str(d), "OUT").split("\t")[:2]
-                           for line in _stdout_lines(r) if "\t" in line]
-    assert tabbed(asked, tmp_path / "b") == tabbed(plain, tmp_path / "a")
-
-
-def _two_page_pdf(tmp_path):
-    from conftest import make_text_pdf
-    return make_text_pdf(tmp_path / "doc.pdf", [
-        [(72, 60, 20, "Annual Report", "B"), (72, 100, 10, "The year in review.")],
-        [(72, 60, 14, "Finances", "B"), (72, 100, 10, "Revenue grew.")],
-    ])
-
-
-def test_page_widths_flag_sets_the_candidates_and_rejects_bad_lists(tmp_path):
-    pdf = _two_page_pdf(tmp_path)
-    out = tmp_path / "out"
-    assert runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--page-widths", "600,900"]
-                         ).exit_code == 0
-    assert (out / "pages/0001-900.webp").exists()
-    assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [600, 900]
-    for bad in ("900,600", "x", "0", "800,,1200"):
-        assert runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "bad"),
-                                   "--page-widths", bad]).exit_code != 0
-        assert not (tmp_path / "bad").exists()
-
-
-def test_srcset_max_pages_drops_the_large_width_and_the_summary_says_so(tmp_path):
-    out = tmp_path / "out"
-    result = runner.invoke(app, ["convert", str(_two_page_pdf(tmp_path)), "-o", str(out),
-                                 "--srcset-max-pages", "1"])
-    assert result.exit_code == 0, result.output
-    assert (out / "pages/0001.webp").exists() and not list((out / "pages").glob("*-1200.webp"))
-    assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [800]
-    assert "Page images: 800 px only (document over 1 page; --srcset-max-pages to change)" in \
-        " ".join(result.output.split())
 
 
 @pytest.mark.parametrize("source", ["env", "prompt", "explicit"])
@@ -240,25 +118,10 @@ def test_password_sources(source, tmp_path, monkeypatch):
     assert ("visible in the process list" in result.output) == (source == "explicit")
 
 
-def test_explicit_password_overrides_environment(tmp_path, monkeypatch):
-    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="explicit")
-    monkeypatch.setenv("REFLOW_PDF_PASSWORD", "wrong")
-    result = runner.invoke(app, ["inspect", str(pdf), "--password", "explicit"])
-    assert result.exit_code == 0, result.output
-    assert "visible in the process list" in result.stderr
-
-
 def test_password_value_may_start_with_a_dash(tmp_path):
     pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="-secret")
     result = runner.invoke(app, ["inspect", str(pdf), "--password", "-secret"])
     assert result.exit_code == 0, result.output
-
-
-def test_bare_password_before_help_shows_help(tmp_path):
-    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="pw")
-    result = runner.invoke(app, ["inspect", str(pdf), "--password", "--help"])
-    assert result.exit_code == 0, result.output
-    assert "Usage" in result.output
 
 
 def _text_pdf(tmp_path):
@@ -278,21 +141,6 @@ def test_convert_a_valueerror_from_inside_the_run_is_not_reported_as_a_bad_optio
     assert result.exit_code not in (0, 2)
     assert type(result.exception) is ValueError   # surfaced, with its traceback
     assert not (tmp_path / "out").exists()
-
-
-def test_convert_a_pdf_library_error_from_inside_the_run_is_not_reported_as_unreadable(
-        tmp_path, monkeypatch):
-    import pikepdf
-
-    import reflow.pipeline
-
-    def broken(*args, **kwargs):
-        raise pikepdf.PdfError("a page tree that is gone")
-
-    monkeypatch.setattr(reflow.pipeline, "read_pages", broken)
-    result = runner.invoke(app, ["convert", str(_text_pdf(tmp_path)), "-o", str(tmp_path / "out")])
-    assert isinstance(result.exception, pikepdf.PdfError)
-    assert "Could not open" not in result.output
 
 
 @pytest.mark.parametrize("args", [

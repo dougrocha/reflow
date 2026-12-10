@@ -141,11 +141,6 @@ def mixed_pdf(tmp_path):
                     title="Annual Report", lang="en-US")
 
 
-@pytest.fixture
-def bare_pdf(tmp_path):
-    return make_pdf(tmp_path / "bare.pdf", ["text"])
-
-
 def make_tagged_pdf(path: Path) -> Path:
     """Two Letter pages in Courier (every glyph is 0.6 em wide) with a structure tree.
 

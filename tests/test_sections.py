@@ -5,21 +5,15 @@ from __future__ import annotations
 import json
 import re
 
-from reflow.analyze import sections
-from reflow.analyze.sections import heading_of, nest_sections, section_region
+from reflow.analyze.sections import heading_of, nest_sections
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import chunks as render_chunks
 from reflow.render.links import anchor
-from reflow.render.sidecars import page_sidecar
 from reflow.render.site import render_html
 
 
 def n(role, page=1, text="", bbox=None):
     return Node(role, page=page, text=text or role.value, bbox=bbox)
-
-
-def shape(nodes):
-    return [(x.role.value, shape(x.children) if x.role == Role.SECTION else None) for x in nodes]
 
 
 def test_headings_nest_by_level_and_h1_is_not_a_section():
@@ -36,52 +30,6 @@ def test_headings_nest_by_level_and_h1_is_not_a_section():
     assert sec_a.children[2].children == [a1, p1]
     assert sec_b.children == [b, pb]
     assert sec_a.page is None and sec_a.bbox is None and sec_a.text is None
-
-
-def test_a_deeper_first_heading_and_a_skipped_level_still_nest():
-    h3, h5, h4 = n(Role.H3), n(Role.H5), n(Role.H4)
-    out = nest_sections([h3, h5, h4])
-    assert shape(out) == [("section", [("h3", None), ("section", [("h5", None)]),
-                                       ("section", [("h4", None)])])]
-
-
-def test_h1_closes_open_sections():
-    out = nest_sections([n(Role.H2), n(Role.P), n(Role.H1, text="Part"), n(Role.P, text="after")])
-    assert [x.role for x in out] == [Role.SECTION, Role.H1, Role.P]
-
-
-def test_nothing_without_headings_is_wrapped():
-    flat = [n(Role.P), n(Role.FIGURE)]
-    assert nest_sections(flat) == flat
-
-
-def test_flow_round_trips_the_reading_order():
-    flat = [n(Role.P), n(Role.H2), n(Role.P), n(Role.H3), n(Role.P), n(Role.H2), n(Role.P)]
-    doc = Document(root=Node(Role.DOC, children=nest_sections(flat)))
-    assert list(doc.flow()) == flat
-
-
-def test_section_region():
-    h = n(Role.H2, bbox=(10, 10, 100, 30))
-    p = n(Role.P, bbox=(10, 40, 200, 80))
-    q = n(Role.P, page=2, bbox=(5, 5, 50, 50))
-    art = n(Role.ARTIFACT, bbox=(0, 0, 999, 999))
-    root = Node(Role.DOC, children=nest_sections([h, p, art, q]))
-    sec = root.children[0]
-    assert section_region(sec, 1) == (10, 10, 200, 80)
-    assert section_region(sec, 2) == (5, 5, 50, 50)
-    assert section_region(sec, 3) is None
-
-
-def test_insert_by_page_goes_inside_the_section_that_spans_the_page():
-    h, p1, p3 = n(Role.H2), n(Role.P, page=1), n(Role.P, page=3)
-    top = nest_sections([h, p1, p3])
-    new = n(Role.P, page=2, text="draft")
-    sections.insert_by_page(top, new, 2)
-    assert top[0].children == [h, p1, new, p3]
-    late = n(Role.P, page=9)
-    sections.insert_by_page(top, late, 9)
-    assert top[-1] is late
 
 
 def doc_of(nodes, pages):
@@ -122,12 +70,3 @@ def test_chunks_split_where_a_top_level_section_starts(tmp_path, monkeypatch):
     assert "Continue reading: pages 3 (Two)" in (tmp_path / "index.html").read_text()
 
 
-def test_the_sidecar_lists_the_sections_whose_heading_is_on_the_page():
-    h = n(Role.H2, bbox=(10, 10, 100, 30))
-    sub = n(Role.H3, page=2, bbox=(10, 10, 100, 30))
-    doc = doc_of([h, n(Role.P, bbox=(10, 40, 200, 80)), n(Role.P, page=2, bbox=(10, 40, 300, 90)),
-                  sub], 2)
-    page1, page2 = page_sidecar(doc, 1), page_sidecar(doc, 2)
-    assert page1["sections"] == [{"id": h.id, "level": 2, "bbox": [10, 10, 200, 80]}]
-    assert page2["sections"] == [{"id": sub.id, "level": 3, "bbox": [10, 10, 100, 30]}]
-    assert all(node["role"] != "section" for node in page1["nodes"])

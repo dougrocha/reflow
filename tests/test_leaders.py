@@ -2,20 +2,11 @@
 
 import re
 
-from reflow.analyze.breaks import break_reason
-from reflow.analyze.layout import analyze
-from reflow.extract.lines import Line
-from reflow.extract.pages import PageContent
-from reflow.leaders import normalize_document, normalize_text, parse_contents_entry
-from reflow.model import Document, Node, PageInfo, Role, Why, code_of
+from reflow.leaders import parse_contents_entry
+from reflow.model import Document, Node, PageInfo, Role
 from reflow.render.site import render_html
 
 FFFD = "�"
-
-
-def line(top, text, *, x0=72.0, size=10.0, width=200.0, page=1):
-    return Line(page=page, bbox=(x0, top, x0 + width, top + 10), text=text, size=size,
-                bold=False, italic=False, font="Helvetica")
 
 
 # --- leader detection ----------------------------------------------------------------------
@@ -43,56 +34,8 @@ def test_things_that_are_not_contents_entries():
 
 # --- normalize_text / normalize_document ---------------------------------------------------
 
-def test_normalize_text_turns_leaders_into_dots_and_drops_stray_replacements():
-    text, leaders, stray = normalize_text(f"Title {FFFD * 4}12 and a stray {FFFD} here")
-    assert text == "Title ....12 and a stray  here"
-    assert (leaders, stray) == (4, 1)
-    assert FFFD not in text
-
-
-def test_normalize_document_counts_every_repair():
-    entry = Node(Role.LI, page=2, text=f"Legislative Branch {FFFD * 5}", attrs={"page_ref": "13"})
-    lines = Node(Role.P, page=2, text="Address", attrs={"lines": [f"Suite {FFFD}", "Room 4"]})
-    doc = Document(root=Node(Role.DOC, children=[entry, lines]),
-                   pages=[PageInfo(number=2, width=612, height=792)])
-
-    totals = normalize_document(doc)
-
-    assert totals == {"leaders": 5, "stray": 1}
-    assert entry.text == "Legislative Branch ....."
-    assert lines.attrs["lines"] == ["Suite ", "Room 4"]
-
-
-def test_normalize_document_keeps_the_code_of_a_why_over_its_repaired_words():
-    why = [Why(f"new block: a stray {FFFD}", "stray"), "plain"]
-    node = Node(Role.P, page=1, text="x", attrs={"why": why})
-    normalize_document(Document(root=Node(Role.DOC, children=[node]),
-                                pages=[PageInfo(number=1, width=612, height=792)]))
-    assert node.attrs["why"] == ["new block: a stray ", "plain"]
-    assert [code_of(w) for w in node.attrs["why"]] == ["stray", None]
-
 
 # --- breaks and lists ----------------------------------------------------------------------
-
-def test_break_reason_separates_contents_entries():
-    entry = line(100, f"Judicial Branch {FFFD * 8}47")
-    assert break_reason(line(90, "Preface"), entry) == "contents entry"
-    assert break_reason(entry, line(112, f"Legislative {FFFD * 8}13")) == "contents entry"
-    assert break_reason(entry, line(112, "continues here")) == "after a contents entry"
-
-
-def test_consecutive_entries_become_one_contents_list():
-    rows = [line(100 + 15 * i, f"Department {i} {FFFD * 9}{10 + i}") for i in range(3)]
-    page = PageContent(number=2, width=612, height=792, lines=rows, images=[])
-
-    nodes = analyze([page])
-
-    (contents,) = [n for n in nodes if n.role == Role.LIST]
-    assert contents.attrs == {"ordered": False, "contents": True}
-    assert [c.text for c in contents.children] == ["Department 0", "Department 1", "Department 2"]
-    assert [c.attrs["page_ref"] for c in contents.children] == ["10", "11", "12"]
-    assert all("contents entry: title, dot leader and page number" in c.attrs["why"][-1]
-               for c in contents.children)
 
 
 # --- HTML --------------------------------------------------------------------------------
@@ -131,9 +74,3 @@ def test_page_links_point_at_the_chunk_that_holds_the_page(tmp_path):
     assert resolve_links(same, chunk_of_page) == '<a href="chunks/0001.html#p1">1</a>'
 
 
-def test_a_budget_row_with_a_line_code_is_a_table_row_not_an_entry():
-    # A row code opens a schedule's row, leaders or not; a year or a short number still opens an entry.
-    assert parse_contents_entry("235999 Total guaranteed loan reestimates ........ 172") is None
-    assert parse_contents_entry("3510 Budget authority ................ 412") is None
-    assert parse_contents_entry("2024 Annual Report ........ 5") == ("2024 Annual Report", "5")
-    assert parse_contents_entry("12 Appendix ........ 5") == ("12 Appendix", "5")

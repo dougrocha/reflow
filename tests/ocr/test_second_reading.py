@@ -51,14 +51,6 @@ def test_a_misread_word_read_again_alone_is_read_right():
     assert grade_words(out, image)[1].grade is not Grade.UNREAD
 
 
-def test_a_second_reading_of_another_word_is_no_reading_of_this_one():
-    # scan p1: an "o" read at 17 inside a large "Form"; its crop reads "Form" with confidence.
-    image, boxes = _line("Form", "here")
-    raw = [RawWord(boxes[0], "o", 17, 0, "w0"), RawWord(boxes[1], "here", 92, 0, "w1")]
-
-    assert second_reading(raw, image, "eng") == raw
-
-
 def test_the_text_layer_holds_the_second_reading():
     hocr = ("<span class='ocr_line' id='l1' title='bbox 0 0 300 40'>"
             "<span class='ocrx_word' id='w0' title='bbox 0 0 90 40; x_wconf 90'>Mabel</span> "

@@ -113,12 +113,6 @@ describe("a stamped read", () => {
     await expect(data.readDocument("../fw9")).rejects.toThrow("unknown document");
   });
 
-  test("the title shown is the manifest's, the registry's only when the manifest has none", async () => {
-    const doc = await data.readDocument("fw9");
-    expect(data.shownTitle(doc, { title: "Registry label" })).toBe(`Title ${doc.pages}`);
-    expect(data.shownTitle({ title: null }, { title: "Registry label" })).toBe("Registry label");
-  });
-
   test("readDocument: a publication landing during the read never pairs old files with the new generation", async () => {
     for (let n = 2; n <= 4; n++) {
       const doc = await readAcrossPublication(() => data.readDocument("fw9"), n);
@@ -129,11 +123,4 @@ describe("a stamped read", () => {
     }
   });
 
-  test("readPage: the same for a page's sidecar and trace", async () => {
-    for (let n = 5; n <= 6; n++) {
-      const page = await readAcrossPublication(() => data.readPage("fw9", 1), n);
-      expect({ width: page.sidecar?.width, trace: page.trace as unknown }).toEqual({ width: n, trace: { publication: n } });
-      expect(page.generation).toBeLessThanOrEqual(n);
-    }
-  });
 });

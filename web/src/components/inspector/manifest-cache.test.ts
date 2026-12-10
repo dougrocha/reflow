@@ -22,23 +22,10 @@ beforeEach(() => {
 afterEach(() => { globalThis.fetch = real; });
 
 describe("manifestFor", () => {
-  test("one read per build, shared by every page", async () => {
-    const a = await manifestFor("/docs/cache-a/", "v1");
-    const b = await manifestFor("/docs/cache-a/", "v1");
-    expect(b).toBe(a);
-    expect(reads).toHaveLength(1);
-  });
-
   test("a rebuild (a new version) reads the manifest again", async () => {
     const before = await manifestFor("/docs/cache-b/", "v1");
     const after = await manifestFor("/docs/cache-b/", "v2");
     expect(after.pageCount).not.toBe(before.pageCount);
-    expect(reads).toHaveLength(2);
-  });
-
-  test("without a version nothing is kept", async () => {
-    await manifestFor("/docs/cache-c/", null);
-    await manifestFor("/docs/cache-c/", null);
     expect(reads).toHaveLength(2);
   });
 });

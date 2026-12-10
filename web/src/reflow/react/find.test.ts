@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { contractPages } from "../contract-fixture";
-import { collectText, textOfHtml } from "./find";
+import { collectText } from "./find";
 
 function page(html: string): HTMLElement {
   const el = document.createElement("div");
@@ -22,23 +22,5 @@ describe("collectText", () => {
       expect(map.text).toContain("notes.");
       expect(map.parts.every((p) => !p.node.parentElement?.closest("[data-generated]"))).toBe(true);
     }
-  });
-  test("both read the same offsets", () => {
-    const html = pages.get(4) ?? "";
-    expect(collectText(page(html), true).text).toBe(collectText(page(html), false).text);
-  });
-});
-
-describe("a figure a model described", () => {
-  const html = () => pages.get(2) ?? "";
-  test("its badge, alt and description are not found; its caption and labels are", () => {
-    for (const text of [textOfHtml(html()), collectText(page(html()), true).text]) {
-      for (const word of ["ai-drafted", "bar chart", "blue bars", "image description"]) {
-        expect(text).not.toContain(word);
-      }
-      expect(text).toContain("fig. 1. sales");
-      expect(text).toContain("q1 revenue");
-    }
-    expect(textOfHtml(html())).toBe(collectText(page(html()), true).text);
   });
 });

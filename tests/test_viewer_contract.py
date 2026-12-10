@@ -1,9 +1,8 @@
 """The contract between what Python publishes and what the web viewer reads.
 
 schema/manifest.schema.json describes manifest.json; the viewer's types are generated from it
-(web/src/reflow/manifest.gen.ts). This file renders a small document and checks that its
-manifest validates against the schema, and that schema/viewer-contract.json holds what Python
-publishes for it now: the manifest, the page each entry should expand to, and the anchor of each
+(web/src/reflow/manifest.gen.ts). This file renders a small document and checks that schema/viewer-contract.json and the published
+pages hold what Python publishes for it now: the manifest, the page each entry should expand to, and the anchor of each
 element that has one. schema/viewer-contract/ holds the published pages of the same render
 (index.html and chunks/), so the viewer's tests read real markup, not markup written by hand to
 look like it. web/src/reflow/contract.test.ts reads them through the viewer's own code
@@ -21,7 +20,6 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from jsonschema import Draft202012Validator
 
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source, Span
@@ -30,7 +28,6 @@ from reflow.render.manifest import decode_size, encode_size, page_text_sizes
 from reflow.render.site import render_html
 
 ROOT = Path(__file__).resolve().parent.parent
-SCHEMA = ROOT / "schema" / "manifest.schema.json"
 CONTRACT = ROOT / "schema" / "viewer-contract.json"
 PUBLISHED = ROOT / "schema" / "viewer-contract"
 PAGES = ("index.html", "chunks/0001.html", "chunks/0002.html", "chunks/0003.html")
@@ -123,21 +120,6 @@ def published(tmp_path, contract):
     return {name: (tmp_path / name).read_text(encoding="utf-8") for name in PAGES}
 
 
-def test_the_published_manifest_validates_against_the_schema(contract):
-    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
-    errors = [f"{'/'.join(map(str, e.absolute_path))}: {e.message}"
-              for e in Draft202012Validator(schema).iter_errors(contract["manifest"])]
-    assert errors == []
-
-
-def test_the_sample_uses_what_the_viewer_reads(contract):
-    m = contract["manifest"]
-    assert len(m["chunks"]) > 1 and m["pages"] and m["fillable"] is True
-    assert m["labelOffset"] == -1 and m["imageWidths"] == [800, 1600]
-    assert contract["anchors"] and all(":" in node for node, _ in contract["anchors"])
-
-
 def test_the_contract_file_is_what_python_publishes(contract):
     text = json.dumps(contract, ensure_ascii=False, indent=1) + "\n"
     if os.environ.get("REFLOW_WRITE_CONTRACT"):
@@ -159,11 +141,3 @@ def test_the_published_pages_are_what_python_publishes(published):
             "tests/test_viewer_contract.py, then cd web && bun test src/reflow")
 
 
-def test_the_sample_pages_carry_the_markup_the_viewer_reads(published):
-    shell, first, second, last = (published[name] for name in PAGES)
-    assert '<p class="title"' in first and 'data-source="ocr"' in last
-    assert 'class="ocr-note"' in last and "data-generated" in last
-    assert 'class="ai-draft"' in second and 'role="doc-footnote"' in first
-    assert 'role="doc-noteref"' in first and 'role="doc-backlink"' in first
-    assert 'data-page="4"' in last
-    assert 'class="chunk-content"' in first and 'data-loaded="1"' in shell

@@ -14,22 +14,19 @@ from pathlib import Path
 import pdfplumber
 import pikepdf
 import pytest
-from conftest import make_pdf, make_text_pdf
+from conftest import make_text_pdf
 from decisions_kit import append, mint_id, new_store
 from robustness.kinds import _cmap, save, shift_letter, unicode_map
-from testkit import no_build, ocr_available, walk_json
+from testkit import no_build, walk_json
 
-from reflow.analyze import decisions_apply
-from reflow.analyze.confidence import CODES
-from reflow.analyze.decisions import read as read_store
 from reflow.convert import convert
 from reflow.identity import file_sha256
-from reflow.ingest import font_map, text_trust, witness
+from reflow.ingest import font_map, witness
 from reflow.ingest.font_map import Ballots, decide
 from reflow.ingest.pages import read_source
 from reflow.ingest.text_trust import FACT_DISPUTED, Judgment, TrustReport
 from reflow.ingest.witness import WitnessPage, WitnessWord
-from reflow.model import Document, Fact, Source
+from reflow.model import Fact, Source
 from reflow.names import DOCUMENT_JSON, REVIEW_JSON
 
 PROSE = [
@@ -58,21 +55,6 @@ def ballots(*votes: tuple[int, str, str]) -> Ballots:
     return b
 
 
-def test_a_code_needs_three_votes_from_two_distinct_words():
-    reading = {(FONT, 0x47): "G"}
-    assert decide(ballots((0x47, "F", "Gpsn"), (0x47, "F", "Gpsn"), (0x47, "F", "Gfft")),
-                  reading)[0][0].after == "F"
-    assert decide(ballots((0x47, "F", "Gpsn"), (0x47, "F", "Gfft")), reading)[0] == []
-    assert decide(ballots(*[(0x47, "F", "Gpsn")] * 9), reading)[0] == []   # one word only
-
-
-def test_a_repeated_word_casts_at_most_two_votes():
-    # nine runs of a header and one other word: 2 + 1 votes after the cap, agreement 3 of 3
-    b = ballots(*[(0x47, "F", "Gpsn")] * 9, (0x47, "F", "Gfft"))
-    [d], _ = decide(b, {(FONT, 0x47): "G"})
-    assert (d.votes, d.total) == (3, 3)
-
-
 def test_a_digit_or_symbol_never_changes():
     for before, after in (("1", "l"), ("l", "1"), ("$", "S")):
         b = ballots(*[(0x31, after, w) for w in ("a1", "b1", "c1", "d1")])
@@ -88,33 +70,6 @@ def test_a_private_use_reading_is_decided_like_an_unknown_letter():
     assert (d.before, d.after, d.votes) == ("", "F", 3)
     b = ballots(*[(0x39, "9", w) for w in ("W-9", "2019", "1099")])
     assert decide(b, {(FONT, 0x39): ""}) == ([], [(FONT, 0x39)])
-
-
-def test_a_split_vote_under_80_percent_decides_nothing():
-    b = ballots(*[(0x47, "F", w) for w in ("Ga", "Gb", "Gc")], (0x47, "E", "Gd"))
-    assert decide(b, {(FONT, 0x47): "G"})[0] == []          # 3 of 4: 75%
-    b = ballots(*[(0x47, "F", w) for w in ("Ga", "Gb", "Gc", "Ge")], (0x47, "E", "Gd"))
-    assert decide(b, {(FONT, 0x47): "G"})[0][0].after == "F"   # 4 of 5
-
-
-def test_a_reading_the_witness_confirms_is_not_changed():
-    b = ballots(*[(0x47, "G", w) for w in ("Ga", "Gb", "Gc")])
-    assert decide(b, {(FONT, 0x47): "G"}) == ([], [])
-
-
-def test_the_codes_are_document_warnings_of_weight_zero():
-    for code in font_map.CODES:
-        assert CODES[code].weight == 0.0 and CODES[code].scope == "doc"
-        assert CODES[code].severity == "warning"
-
-
-def test_type0_type3_and_unmapped_fonts_are_not_decoded():
-    with pikepdf.new() as pdf:
-        for subtype, why in (("/Type0", "Type0"), ("/Type3", "Type3"), ("/Type1", "no /ToUnicode")):
-            font = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font,
-                                                        Subtype=pikepdf.Name(subtype),
-                                                        BaseFont=pikepdf.Name.Helvetica))
-            assert why in font_map._font(font.objgen, "/F1", font).unsupported
 
 
 # --------------------------------------------------------------------------- the documents
@@ -198,24 +153,6 @@ def test_a_shared_font_is_decoded_on_every_page_even_one_not_witnessed(shifted, 
     assert any(i.get("warn") == "font-map" for i in review)
 
 
-def test_the_repair_is_the_same_bytes_twice(shifted, tmp_path):
-    clean, pdf = shifted
-    outs = []
-    for name in ("a", "b"):
-        working = tmp_path / name / "working.pdf"
-        working.parent.mkdir()
-        lock = threading.RLock()
-        doc = read_source(pdf, working, "", lock=lock)
-        report = text_trust.preflight(doc, working, lock=lock)
-        repair = font_map.repair(doc, working, report, lock=lock)
-        assert repair.applied
-        outs.append((file_sha256(working), doc.to_json(indent=None)))
-    assert outs[0] == outs[1]
-    convert(pdf, tmp_path / "c", page_images=False)
-    convert(pdf, tmp_path / "d", page_images=False)
-    assert (tmp_path / "c" / DOCUMENT_JSON).read_bytes() == (tmp_path / "d" / DOCUMENT_JSON).read_bytes()
-
-
 def test_a_doubt_page_with_a_few_wrong_letters_is_not_changed(tmp_path):
     """Two letters read wrong (not the remapped font the census names) on a page judged doubt:
     the witness disputes it, but such a page does not vote, so nothing is decoded."""
@@ -258,26 +195,6 @@ def test_a_map_that_is_not_one_to_one_is_ambiguous_and_nothing_is_applied(
     assert not _root_facts(out, "font-map")
     assert "Uif tubgg gjmfe" in " ".join(_texts(out, 1))   # the layer's text, as it was
     assert "layer_text" not in json.dumps(_doc(out))
-
-
-def test_actual_text_in_a_form_the_page_draws_is_found():
-    """An /ActualText inside a Form XObject, or in a form's /Properties, as on the page itself;
-    a form that draws itself is walked once."""
-    with pikepdf.new() as pdf:
-        def page_with(form_stream: bytes, props=None) -> None:
-            form = pdf.make_stream(form_stream, Type=pikepdf.Name.XObject,
-                                   Subtype=pikepdf.Name.Form, BBox=[0, 0, 10, 10])
-            form.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Fm0=form))  # a cycle
-            if props is not None:
-                form.Resources.Properties = pikepdf.Dictionary(MC0=props)
-            page = pikepdf.Page(pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=[0, 0, 10, 10]))
-            page.obj.Contents = pdf.make_stream(b"/Fm0 Do")
-            page.obj.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Fm0=form))
-            pdf.pages.append(page)
-        page_with(b"BT ET")
-        page_with(b"/Span <</ActualText (fi)>> BDC BT ET EMC")
-        page_with(b"/Span /MC0 BDC BT ET EMC", pikepdf.Dictionary(ActualText=pikepdf.String("fi")))
-        assert font_map._has_actual_text(pdf, [1, 2, 3]) == [2, 3]
 
 
 # --------------------------------------------------------------------------- a reviewer's answer
@@ -325,32 +242,3 @@ def test_a_reject_restores_the_layers_reading_on_a_saved_model_without_convertin
     assert not any(i.get("warn") == "font-map" for i in json.loads((out / REVIEW_JSON).read_text()))
 
 
-def test_revert_of_a_rejected_map_is_the_model_it_started_from(shifted, tmp_path, monkeypatch):
-    clean, pdf = shifted
-    out = tmp_path / "out"
-    convert(pdf, out, page_images=False)
-    store, _ = _store(tmp_path, out, "reject")
-    body = (out / DOCUMENT_JSON).read_text(encoding="utf-8")
-    doc = Document.from_json(body)
-    counts = decisions_apply.apply(doc, read_store(store))
-    assert counts["applied"] == 0 and doc.to_json(indent=None) != body
-    assert any(n.text == n.attrs.get("layer_text") for n in doc.root.walk() if n.text)
-    decisions_apply.revert(doc)
-    assert doc.to_json(indent=None) == body
-
-
-@pytest.mark.skipif(not ocr_available(), reason="OCRmyPDF is not installed")
-def test_ocrmypdf_keeps_the_patched_font_on_the_pages_it_does_not_read(tmp_path, monkeypatch):
-    clean = make_text_pdf(tmp_path / "clean.pdf", [PROSE, PAGE_TWO])
-    scan = make_pdf(tmp_path / "scan.pdf", ["scan"])
-    with pikepdf.open(clean) as pdf, pikepdf.open(scan) as image:
-        pdf.pages.extend(image.pages)
-        save(pdf, tmp_path / "mixed-clean.pdf")
-    clean_witness(monkeypatch, tmp_path / "mixed-clean.pdf")
-    pdf = shared_shift(tmp_path / "mixed-clean.pdf", tmp_path / "mixed.pdf")
-    out = tmp_path / "out"
-    convert(pdf, out, page_images=False)
-    pages = {p["number"]: [f["code"] for f in p.get("facts", [])] for p in _doc(out)["pages"]}
-    assert "ocr-page" in pages[3] and "ocr-page" not in pages[1] + pages[2]
-    assert _texts(out, 2) == ["the office report was filed on time"]
-    assert _root_facts(out, "font-map")

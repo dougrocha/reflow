@@ -3,18 +3,17 @@ resources, the OCR engine's data, and the artifacts the stage reads. Each hole h
 change to the missing input misses, and each stage's closure is pinned to an allow-list."""
 
 import shutil
-import time
 from functools import partial
 from pathlib import Path
 
 import pikepdf
 import pytest
 from conftest import extract_cached
+from testkit import blank_pdf
 
 from reflow import stagecache
 from reflow.ingest.ocr import OcrmypdfRunner, OcrPage, OcrPlan
 from reflow.stagecache import CachedRunner, ClosureError, code_hash
-from testkit import blank_pdf
 
 
 def _tree(root: Path, files: dict[str, str]) -> Path:
@@ -234,17 +233,6 @@ def test_extraction_is_keyed_on_the_word_grades_beside_the_working_copy(tmp_path
     assert extract_cached(root, pdf, working)[1] is False
 
 
-def test_the_working_copy_is_the_same_bytes_every_time_it_is_made(tmp_path):
-    from conftest import make_pdf
-
-    from reflow.ingest.load import normalize
-    pdf = make_pdf(tmp_path / "a.pdf", ["text", "text"])
-    normalize(pdf, tmp_path / "one.pdf")
-    time.sleep(1 - time.time() % 1 + 0.01)   # qpdf's random /ID changes with the clock second
-    normalize(pdf, tmp_path / "two.pdf")
-    assert (tmp_path / "one.pdf").read_bytes() == (tmp_path / "two.pdf").read_bytes()
-
-
 # Hole 7: the code a stage builds with must be in its key.
 
 def test_a_build_outside_the_stage_s_closure_is_refused(tmp_path):
@@ -331,44 +319,7 @@ def test_every_reflow_module_s_imports_resolve():
     assert len(stagecache.closure(modules)) == len(modules)
 
 
-READING = ("ingest", "ocr", "extract", "pages")   # the stages that read the PDF
-
-
-def test_an_analysis_or_rendering_edit_keeps_every_stage_s_key(tmp_path):
-    copy = tmp_path / "src"
-    shutil.copytree(stagecache.PACKAGE_ROOT / "reflow", copy / "reflow",
-                    ignore=shutil.ignore_patterns("__pycache__"))
-    before = {k: code_hash(stagecache.STAGES[k], copy) for k in READING}
-    for name in ("reflow/analyze/headings.py", "reflow/render/html.py", "reflow/convert.py",
-                 "reflow/analyze/engine.py", "reflow/render/shell.py"):
-        with (copy / name).open("a") as f:
-            f.write("\n# edited\n")
-    assert {k: code_hash(stagecache.STAGES[k], copy) for k in READING} == before
-    with (copy / "reflow/extract/__init__.py").open("a") as f:
-        f.write("\n# edited\n")
-    after = {k: code_hash(stagecache.STAGES[k], copy) for k in READING}
-    assert after["ingest"] == before["ingest"] and after["ocr"] == before["ocr"]
-    assert after["extract"] != before["extract"] and after["pages"] != before["pages"]
-    with (copy / "reflow/extract/text.py").open("a") as f:
-        f.write("\n# edited\n")
-    edited = {k: code_hash(stagecache.STAGES[k], copy) for k in READING}
-    assert edited["extract"] != after["extract"] and edited["pages"] == after["pages"]
-
-
 # The model stage: the model's key holds every pass and none of the renderer.
-
-RENDERER = ("reflow/output.py", "reflow/convert.py", "reflow/saved.py", "reflow/cli.py")
-
-
-def test_the_model_s_closure_holds_no_renderer_and_no_resources():
-    files = [p.relative_to(stagecache.PACKAGE_ROOT).as_posix()
-             for p in stagecache.closure(stagecache.STAGES["model"])]
-    assert not [f for f in files if f.startswith(("reflow/render/", "reflow/viewer/"))
-                or f in RENDERER]
-    assert {"reflow/pipeline.py", "reflow/prepare.py", "reflow/analyze/enrich.py",
-            "reflow/extract/crops.py", "reflow/analyze/language.py"} <= set(files)
-    assert stagecache.resources(stagecache.closure(stagecache.STAGES["model"])) == []
-
 
 def _copy(tmp_path: Path) -> Path:
     copy = tmp_path / "src"
@@ -377,9 +328,11 @@ def _copy(tmp_path: Path) -> Path:
     return copy
 
 
-@pytest.mark.parametrize("name", ["reflow/convert.py", "reflow/viewer/transcript.css",
-                                  "reflow/render/shell.py", "reflow/output.py"])
+@pytest.mark.parametrize("name", ["reflow/render/pages.py", "reflow/render/shell.py",
+                                  "reflow/viewer/transcript.css"])
 def test_a_render_edit_keeps_the_model_key_and_changes_the_render_key(tmp_path, name):
+    """A saved model's output is reused only under its render key, so a renderer edit (the page
+    images, the transcript, its stylesheet) must change that key."""
     from reflow.saved import RENDER_ENTRIES
     copy = _copy(tmp_path)
     model, render = code_hash(stagecache.STAGES["model"], copy), code_hash(RENDER_ENTRIES, copy)

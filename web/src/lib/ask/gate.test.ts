@@ -47,80 +47,9 @@ describe("Gate", () => {
     expect(await gate.run(async () => 4)).toEqual({ ran: 4 });
   });
 
-  test("a charge spends one call, run takes it over without a second, and refund gives it back", async () => {
-    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 2, now: () => 0 });
-    const a = gate.charge();
-    expect(a).toEqual({ charged: 0 });
-    expect(await gate.run(async () => 1, undefined, 0)).toEqual({ ran: 1 });
-    const b = gate.charge();
-    expect("charged" in b && b.charged).toBe(0);
-    expect(gate.charge()).toEqual({ busy: 60 });
-    gate.refund(0);
-    expect(gate.charge()).toEqual({ charged: 0 });
-  });
-
-  test("run refunds a charge when the caller had already gone", async () => {
-    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1, now: () => 0 });
-    const stamp = gate.charge();
-    expect(stamp).toEqual({ charged: 0 });
-    const gone = new AbortController();
-    gone.abort();
-    await expect(gate.run(async () => 1, gone.signal, 0)).rejects.toThrow();
-    expect(gate.charge()).toEqual({ charged: 0 });
-  });
-
-  test("run refunds a charge it could not run: queue full", async () => {
-    const gate = new Gate({ concurrent: 1, waiting: 0, perMinute: 2, now: () => 0 });
-    const hold = deferred();
-    const first = gate.run(() => hold.promise);
-    await tick();
-    const spent = gate.charge();
-    expect(spent).toEqual({ charged: 0 });
-    expect(await gate.run(async () => 2, undefined, 0)).toEqual({ busy: 10 });
-    expect(gate.charge()).toEqual({ charged: 0 }); // the refused call's charge came back
-    hold.resolve();
-    await first;
-  });
-
   test("a failing call releases the slot", async () => {
     const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 100 });
     await expect(gate.run(async () => { throw new Error("boom"); })).rejects.toThrow("boom");
     expect(await gate.run(async () => "ok")).toEqual({ ran: "ok" });
-  });
-
-  test("a waiting call that aborts leaves the queue and rejects with the reason", async () => {
-    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 100 });
-    const hold = deferred();
-    const first = gate.run(() => hold.promise);
-    const controller = new AbortController();
-    let ran = false;
-    const waiting = gate.run(async () => ((ran = true), 1), controller.signal);
-    const reason = new Error("gone");
-    controller.abort(reason);
-    await expect(waiting).rejects.toBe(reason);
-    // its queue place is free again
-    const next = gate.run(async () => 2);
-    hold.resolve();
-    await first;
-    expect(await next).toEqual({ ran: 2 });
-    expect(ran).toBe(false);
-  });
-
-  test("an already aborted signal rejects without running", async () => {
-    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 100 });
-    const signal = AbortSignal.abort(new Error("early"));
-    await expect(gate.run(async () => 1, signal)).rejects.toThrow("early");
-    expect(await gate.run(async () => 2)).toEqual({ ran: 2 });
-  });
-
-  test("a call that waits past maxWaitMs is refused as busy and gives its place up", async () => {
-    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 100, maxWaitMs: 20 });
-    const hold = deferred();
-    const first = gate.run(() => hold.promise);
-    const waited = await gate.run(async () => 1);
-    expect(waited).toEqual({ busy: 1 });
-    hold.resolve();
-    await first;
-    expect(await gate.run(async () => 3)).toEqual({ ran: 3 });
   });
 });

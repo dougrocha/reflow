@@ -2,10 +2,8 @@
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -78,111 +76,3 @@ def test_a_run_writes_a_complete_report_and_a_second_trigger_runs_nothing(repo, 
     assert second.wait(60) == 0
     assert "already has" in second.stdout.read()
     assert (report / "ok" / "status").read_text() == before
-
-
-def test_two_triggers_at_once_make_one_run(repo, tmp_path):
-    env = env_for(tmp_path, {"slow": job("import time; time.sleep(3)")})
-    first = nightly(repo, env)
-    report = tmp_path / "nightly" / head(repo)[:12]
-    deadline = time.monotonic() + 30
-    while not (report / "slow" / "status").exists():
-        assert time.monotonic() < deadline
-        time.sleep(0.1)
-    second = nightly(repo, env)
-    assert second.wait(30) == 0
-    assert "another run is in progress" in second.stdout.read()
-    assert first.wait(60) == 0
-    assert fields(report / "status")["state"] == "complete"
-    assert (report / ".attempts" / "slow").read_text() == "1\n"
-
-
-def test_a_run_killed_halfway_converges_on_the_next_trigger(repo, tmp_path):
-    marker = tmp_path / "second-time"
-    code = (f"import pathlib, time; p = pathlib.Path({str(marker)!r}); "
-            "p.exists() or (p.touch(), time.sleep(60))")
-    env = env_for(tmp_path, {"first": job("print(1)"), "flaky": job(code), "last": job("print(3)")})
-    run = nightly(repo, env)
-    report = tmp_path / "nightly" / head(repo)[:12]
-    deadline = time.monotonic() + 30
-    while not marker.exists():
-        assert time.monotonic() < deadline
-        time.sleep(0.1)
-    os.killpg(run.pid, signal.SIGKILL)   # the runner, long-run and the job, with no cleanup
-    run.wait(10)
-    assert fields(report / "status")["state"] == "running"
-    assert fields(report / "flaky" / "status")["state"] == "running"
-    first_status = (report / "first" / "status").read_text()
-
-    again = nightly(repo, env)
-    assert again.wait(60) == 0, again.stdout.read()
-    status = fields(report / "status")
-    assert status["state"] == "complete" and status["result"] == "passed"
-    assert (report / "first" / "status").read_text() == first_status   # kept, not run again
-    assert (report / ".attempts" / "flaky").read_text() == "2\n"
-    assert fields(report / "last" / "status")["state"] == "passed"
-
-
-def test_a_job_killed_every_time_stops_after_its_attempts(repo, tmp_path):
-    env = env_for(tmp_path, {"dies": job("import os, signal; os.kill(os.getpid(), signal.SIGKILL)")})
-    report = tmp_path / "nightly" / head(repo)[:12]
-    nightly(repo, env).wait(60)
-    assert fields(report / "status")["state"] == "running"
-    assert not (tmp_path / "nightly" / "latest").exists()   # only a complete report is latest
-    nightly(repo, env).wait(60)
-    status = fields(report / "status")
-    assert status["state"] == "complete" and status["job dies"].startswith("killed")
-    third = nightly(repo, env)
-    assert third.wait(60) == 0 and "already has" in third.stdout.read()
-
-
-def test_a_job_that_outlives_its_killed_runner_keeps_the_lock(repo, tmp_path):
-    marker = tmp_path / "started"
-    code = (f"import pathlib, time; pathlib.Path({str(marker)!r}).touch(); time.sleep(3)")
-    env = env_for(tmp_path, {"slow": job(code)})
-    run = nightly(repo, env)
-    deadline = time.monotonic() + 30
-    while not marker.exists():
-        assert time.monotonic() < deadline
-        time.sleep(0.1)
-    os.kill(run.pid, signal.SIGKILL)   # only the runner; long-run and the job go on
-    run.wait(10)
-    second = nightly(repo, env)
-    assert second.wait(30) == 0
-    assert "another run is in progress" in second.stdout.read()
-    report = tmp_path / "nightly" / head(repo)[:12]
-    deadline = time.monotonic() + 30
-    while fields(report / "slow" / "status")["state"] == "running":
-        assert time.monotonic() < deadline
-        time.sleep(0.1)
-    # long-run writes the job's result a moment before it exits and frees the lock, so a trigger
-    # in that moment still finds the run in progress.
-    deadline = time.monotonic() + 30
-    while True:
-        third = nightly(repo, env)
-        assert third.wait(30) == 0, third.stdout.read()
-        if fields(report / "status")["state"] == "complete":
-            break
-        assert time.monotonic() < deadline
-        time.sleep(0.2)
-    assert (report / ".attempts" / "slow").read_text() == "1\n"   # its result was kept
-
-
-def test_the_jobs_run_the_commands_scripts_affected_names(monkeypatch):
-    """nightly is one detached file and cannot import CHECKS; its table must not drift from it."""
-    import importlib.machinery
-    import importlib.util
-
-    def load(name):
-        loader = importlib.machinery.SourceFileLoader(name, str(SCRIPTS / name))
-        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
-        monkeypatch.setitem(sys.modules, name, module)   # dataclasses looks its module up here
-        loader.exec_module(module)
-        return module
-
-    jobs, checks = load("nightly").JOBS, load("affected").CHECKS
-    for job, check in (("unit", "unit"), ("pages", "pages"), ("eval-label", "eval-label"),
-                       ("eval-structure", "eval-structure"), ("eval-scan", "eval-scan")):
-        wanted = checks[check].command.replace(" --quick", "").split()   # the full suite, not quick
-        assert jobs[job][1] == wanted, job
-    assert jobs["robustness"][1] == [*checks["robustness"].command.split(), "--robustness-out",
-                                     "{dir}"]

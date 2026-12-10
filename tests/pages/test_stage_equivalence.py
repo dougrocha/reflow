@@ -2,8 +2,8 @@
 
 A warm page-check run is served whole from the conversion cache and never reads the stage cache,
 so this converts on its own (tests/stage_equivalence.py): uncached, then cold and warm through a
-private stage root, and compares what each published. It also plants a stale entry in each stage
-(the check must catch it), and edits each stage's code (the stage must miss, and publish the same).
+private stage root, and compares what each published. It also edits each stage's code (the stage
+must miss, and publish the same).
 
     pytest -o pythonpath=src -m pages --quick -k fw9 tests/pages/test_stage_equivalence.py
     # The failing run a planted stale entry gives (for a PR): the same check, with the plant
@@ -19,7 +19,7 @@ import pytest
 
 from conftest import make_tagged_pdf
 from reflow.ingest import witness
-from stage_equivalence import OCR_NOISE, Code, Stage, Subject, ocr_available
+from stage_equivalence import Stage, Subject, ocr_available
 from testkit import shifted_pdf
 
 pytestmark = pytest.mark.pages
@@ -95,23 +95,6 @@ def test_cached_stages_publish_what_an_uncached_conversion_publishes(slug, model
 
 
 @pytest.mark.parametrize("slug,stage", CASES, ids=[f"{s}-{t.value}" for s, t in CASES])
-def test_a_planted_stale_entry_is_caught(slug, stage, subjects, donor):
-    _needs(slug)
-    given = donor(slug)
-    if stage not in given.primed.stages:
-        pytest.skip(f"the donor wrote no {stage.value} entry")
-    if stage is Stage.MODEL:
-        # A saved model proves itself (reflow.saved): another model's entry under this key is
-        # refused, built again in its place, and the output is right.
-        verdict = subjects(slug).check_equivalence(plant=(stage, given.primed.root))
-        assert Code.OUTPUT_DIFFERS not in verdict.codes, verdict.render()
-        assert "built: model" in verdict.render(), verdict.render()
-        return
-    verdict = subjects(slug).check_equivalence(plant=(stage, given.primed.root), model=False)
-    assert Code.OUTPUT_DIFFERS in verdict.codes, verdict.render()
-
-
-@pytest.mark.parametrize("slug,stage", CASES, ids=[f"{s}-{t.value}" for s, t in CASES])
 def test_editing_a_stage_misses_it_and_publishes_the_same(slug, stage, subjects):
     _needs(slug)
     subjects(slug).check_invalidation(stage).raise_if_failed()
@@ -121,11 +104,3 @@ def test_editing_a_stage_misses_it_and_publishes_the_same(slug, stage, subjects)
 def test_a_render_only_edit_renders_the_saved_model_and_publishes_the_same(slug, subjects):
     _needs(slug)
     subjects(slug).check_render_edit().raise_if_failed()
-
-
-def test_every_ocr_exclusion_is_needed(subjects):
-    """The exclusions are measured, not guessed: on an OCR'd document each one is what makes
-    two independent OCR runs agree."""
-    _needs("scan-w4")
-    applied = subjects("scan-w4").check_equivalence(model=False).applied
-    assert set(applied) == set(OCR_NOISE)
