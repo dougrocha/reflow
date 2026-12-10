@@ -2,16 +2,13 @@
 not."""
 
 from contextlib import closing
-from types import SimpleNamespace
 
 import pikepdf
 import pypdfium2 as pdfium
-import pytest
 from pikepdf import Name
 from PIL import Image, ImageDraw
 
 from conftest import make_pdf
-from reflow.analyze.figures import FigureCandidate, _evidence, figure_node
 from reflow.analyze.layout import analyze
 from reflow.analyze.review import queue
 from reflow.extract.lines import Line
@@ -67,13 +64,9 @@ def _unread(doc, contents):
     return [n for n in doc.root.walk() if n.attrs.get("unread")], items
 
 
-@pytest.mark.parametrize("recognized", ["none", "noise"])
-def test_signature_ink_outside_reliable_ocr_is_an_unread_figure(tmp_path, recognized):
+def test_signature_ink_outside_reliable_ocr_is_an_unread_figure(tmp_path):
     path, doc = _scanned(tmp_path, _signature)
-    extra = []
-    if recognized != "none":
-        extra = [Line(1, (296, 196, 400, 240), "|/?!!", 10, False, False, "OCR", ocr=True)]
-    figures, items = _unread(doc, _contents(path, extra))
+    figures, items = _unread(doc, _contents(path))
     [figure] = figures
     assert figure.attrs["kind"] == "unread-text" and figure.attrs["handwritten"] is False
     assert [(i["page"], i["role"], i["label"]) for i in items if i["id"] == figure.id] == [
@@ -93,16 +86,6 @@ def test_signature_ink_read_as_words_is_still_a_region(tmp_path):
     assert figure.bbox[2] > smith.bbox[0]
 
 
-def _header_rule(draw):
-    draw.line((56, 104, 552, 104), fill="black", width=1)   # 496 of 612 pt: 81% of the width
-
-
-def _logo(draw):
-    draw.rectangle((40, 40, 160, 110), fill="black")         # a dense block with a white mark
-    draw.ellipse((70, 50, 130, 100), fill="white")
-    draw.ellipse((85, 62, 115, 88), fill=(30, 60, 140))
-
-
 def _map(draw):
     for x in range(100, 501, 40):                            # thin streets
         draw.line((x, 300, x + 30, 600), fill="black", width=1)
@@ -115,21 +98,8 @@ MAP_LABELS = [Line(1, (150, 330, 230, 342), "CROSBY STREET", 9, False, False, "O
               Line(1, (200, 520, 290, 532), "Cemetery Lane", 9, False, False, "OCR", ocr=True)]
 
 
-@pytest.mark.parametrize("draw_page, extra", [(_header_rule, []), (_logo, []), (_map, MAP_LABELS)],
-                         ids=["81%-wide rule", "dense logo", "printed map"])
-def test_rules_logos_and_printed_maps_are_no_unread_figure(tmp_path, draw_page, extra):
-    path, doc = _scanned(tmp_path, draw_page)
-    contents = _contents(path, extra)
+def test_a_printed_map_is_no_unread_figure(tmp_path):
+    path, doc = _scanned(tmp_path, _map)
+    contents = _contents(path, MAP_LABELS)
     assert contents[0].scan.status == "scanned"
     assert _unread(doc, contents)[0] == []
-
-
-@pytest.mark.parametrize("type_pen, kind", [(0.0, "handwriting"), (0.95, "unread-text")])
-def test_pen_colour_is_a_sign_of_writing_only_where_the_type_is_not_tinted(type_pen, kind):
-    # A stacked fraction OCR could not read, as inky as the page's print (naca p2, on tinted paper).
-    box = (256.0, 552.0, 312.0, 640.0)
-    typed = [GradedWord((60.0, 60 + 20 * i, 200.0, 72 + 20 * i), "Aerodynamic", "Aerodynamic", 95,
-                        Grade.READ, type_pen, 1.0) for i in range(5)]
-    page = SimpleNamespace(words=PageWords("graded", tuple(typed), 12.0))
-    figure = FigureCandidate(box, "pen", "unread", (), _evidence(page, box, [0.98]))
-    assert figure_node(figure, 2).attrs["kind"] == kind

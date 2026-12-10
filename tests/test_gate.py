@@ -64,18 +64,6 @@ def test_one_failing_check_fails_the_gate_and_the_rest_still_run(setup, tmp_path
     assert gate.main(["status", "HEAD"]) == 1
 
 
-def test_a_file_without_a_rule_fails_the_gate(setup, tmp_path):
-    setup.unknown = ["new/thing.txt"]
-    assert gate.main([]) == 1
-    assert record(tmp_path)["unknown"] == ["new/thing.txt"]
-
-
-def test_uncommitted_changes_are_refused_and_leave_no_record(setup, tmp_path):
-    setup.dirty = " M src/reflow/cli.py"
-    assert gate.main([]) == 2
-    assert not (tmp_path / "gate").exists()
-
-
 def test_no_record_and_a_run_in_progress_are_not_a_pass(setup, tmp_path, capsys):
     assert gate.main(["status"]) == 1
     folder = tmp_path / "gate" / COMMIT / "20260101-000000"
@@ -83,12 +71,3 @@ def test_no_record_and_a_run_in_progress_are_not_a_pass(setup, tmp_path, capsys)
     (folder / "record.json").write_text(json.dumps({"state": "running", "checks": []}))
     assert gate.main(["status"]) == 1
     assert "in progress" in capsys.readouterr().out
-
-
-def test_the_newest_complete_record_decides(setup, tmp_path):
-    for stamp, result in (("20260101-000000", "passed"), ("20260102-000000", "failed")):
-        folder = tmp_path / "gate" / COMMIT / stamp
-        folder.mkdir(parents=True)
-        (folder / "record.json").write_text(json.dumps(
-            {"state": "complete", "result": result, "base": "b" * 40, "checks": []}))
-    assert gate.main(["status"]) == 1

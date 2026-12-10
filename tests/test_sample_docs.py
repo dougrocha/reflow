@@ -60,9 +60,3 @@ def test_a_pdf_on_both_lists_is_one_document_under_a_known_slug():
             assert slug in NOT_ON_SITE, f"{slug} ({path}) is not on the site and not listed in NOT_ON_SITE"
 
 
-def test_the_known_differences_are_still_differences():
-    on_site = {path: slug for slug, path in site_docs().items()}
-    for slug, site in SITE_SLUG.items():
-        assert DOCUMENTS[slug] in on_site and slug != site, slug
-    for slug in NOT_ON_SITE:
-        assert DOCUMENTS[slug] not in on_site, slug

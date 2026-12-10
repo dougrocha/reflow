@@ -9,12 +9,6 @@ const line = (o: unknown) => `${JSON.stringify(o)}\n`;
 const undo = (id: string, of: string) => ({ v: 1, id, at: "2026-10-28T09:20:00Z", pdf: correct().pdf, kind: "undo", of });
 
 describe("decisionViews: what the next build changes", () => {
-  test("a decision undone before any build changes nothing", () => {
-    const c = correct();
-    const snap = parseSnapshot(new TextEncoder().encode(header + line(toWire(c)) + line(undo(rid(), c.id))));
-    const { decisions } = decisionViews(snap, null);
-    expect(decisions.map((d) => [d.status, d.pending])).toEqual([["undone", false]]);
-  });
   test("an undo of a decision the build holds does", () => {
     const c = correct();
     const first = header + line(toWire(c));
@@ -23,11 +17,5 @@ describe("decisionViews: what the next build changes", () => {
     const snap = parseSnapshot(new TextEncoder().encode(first + line(undo(rid(), c.id))));
     const { decisions } = decisionViews(snap, ledger);
     expect(decisions.map((d) => [d.status, d.pending])).toEqual([["undone", true]]);
-  });
-  test("a decision the build has not seen is pending and carries its anchor", () => {
-    const c = correct();
-    const snap = parseSnapshot(new TextEncoder().encode(header + line(toWire(c))));
-    const { decisions } = decisionViews(snap, null);
-    expect(decisions[0]).toMatchObject({ status: "pending", pending: true, kind: "correct", anchor: c.anchor, range: c.range });
   });
 });

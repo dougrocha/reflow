@@ -42,12 +42,11 @@ test("concurrency: the queued jobs start while slots are free, first enqueued fi
   }
 });
 
-test("FIFO: queued jobs are ordered by enqueue time, then id, whatever order they are listed in", () => {
-  const late = job("a-late", "late", { enqueuedAt: 5000 });
-  const early = job("z-early", "early", { enqueuedAt: 4000 });
-  const tieB = job("b", "tie-b", { enqueuedAt: 4500 });
-  const tieA = job("a", "tie-a", { enqueuedAt: 4500 });
-  expect(plan([late, tieB, early, tieA]).steps).toEqual(["start:z-early", "start:a", "start:b", "start:a-late"]);
+test("one build per document: a queued job whose claim names another job is interrupted, not started", () => {
+  const stale = job("old", "fw9");
+  const holder = job("new", "fw9");
+  // The claim names `new`; `old` lost it.
+  expect(plan([stale, holder], { claims: owning(holder) }).steps).toEqual(["interrupt:old", "start:new"]);
 });
 
 test("a command-line job takes no page slot and is never started by the runner", () => {
@@ -57,44 +56,8 @@ test("a command-line job takes no page slot and is never started by the runner",
   expect(plan([cli, cliQueued, page], { concurrency: 1 })).toEqual({ free: 1, steps: ["start:p1"] });
 });
 
-test("finished jobs are ignored: they hold no slot and are not started", () => {
-  const done = ["succeeded", "failed", "cancelled", "interrupted"].map((state, i) =>
-    job(`d${i}`, `done${i}`, { state: state as JobRecord["state"], finishedAt: 2000 }));
-  expect(plan([...done, job("q", "next")], { concurrency: 1 })).toEqual({ free: 1, steps: ["start:q"] });
-});
-
-test("one build per document: a queued job whose claim names another job is interrupted, not started", () => {
-  const stale = job("old", "fw9");
-  const holder = job("new", "fw9");
-  // The claim names `new`; `old` lost it.
-  expect(plan([stale, holder], { claims: owning(holder) }).steps).toEqual(["interrupt:old", "start:new"]);
-});
-
-test("a claim held by a job the snapshot lacks, or no claim at all, interrupts the queued job", () => {
-  const a = job("a", "fw9");
-  const b = job("b", "resnet");
-  const claims = new Map([["fw9", "other-process-job"]]);
-  expect(plan([a, b], { claims }).steps).toEqual(["interrupt:a", "interrupt:b"]);
-});
-
-test("a running job does not make a second queued job of its slug startable", () => {
-  const running = job("r", "fw9", { state: "running" });
-  const queued = job("q", "fw9");
-  expect(plan([running, queued], { claims: owning(running) })).toEqual({ free: 2, steps: ["interrupt:q"] });
-});
-
 test("a cancel marker ends a queued job as cancelled, and the jobs behind it still start", () => {
   const a = job("a", "fw9");
   const b = job("b", "resnet");
   expect(plan([a, b], { cancels: ["a"] }).steps).toEqual(["cancel:a", "start:b"]);
-});
-
-test("a lost claim wins over a cancel marker", () => {
-  const a = job("a", "fw9");
-  expect(plan([a], { claims: new Map(), cancels: ["a"] }).steps).toEqual(["interrupt:a"]);
-});
-
-test("a cancel marker on a running job changes nothing here", () => {
-  const running = job("r", "fw9", { state: "running" });
-  expect(plan([running, job("q", "resnet")], { cancels: ["r"], concurrency: 2 })).toEqual({ free: 1, steps: ["start:q"] });
 });

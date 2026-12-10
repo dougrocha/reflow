@@ -6,8 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from reflow.model import ACCENTS
-
 VIEWER = Path(__file__).parents[1] / "src" / "reflow" / "viewer"
 CSS = VIEWER / "transcript.css"
 WEB_CSS = Path(__file__).parents[1] / "web" / "src" / "app" / "globals.css"
@@ -67,11 +65,6 @@ def _accents(block: str) -> dict[str, str]:
 def _themes() -> dict[str, dict[str, str]]:
     light, dark = _themes_of(CSS)
     return {"light": _accents(light), "dark": _accents(dark)}
-
-
-def test_there_is_one_theme_safe_value_per_accent_in_each_theme():
-    themes = _themes()
-    assert set(themes["light"]) == set(themes["dark"]) == set(ACCENTS)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])

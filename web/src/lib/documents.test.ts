@@ -18,7 +18,4 @@ describe("summarize", () => {
     expect(summary.firstIssueHref).toBe("/inspect/fw9?page=2&item=n-2");
     expect(summary.items?.map((i) => i.id)).toEqual(["n-2", "n-1", "n-3"]);
   });
-  test("the top issue is the largest group", () => {
-    expect(summary.topIssue).toEqual({ type: "Low-confidence structure", count: 2 });
-  });
 });

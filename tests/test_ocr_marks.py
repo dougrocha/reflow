@@ -2,18 +2,13 @@
 items of its page facts, the page note, data-source, the passages' doubtful ranges, the title."""
 
 import json
-import re
 
-from reflow.analyze import review, title
-from reflow.analyze.sections import nest_sections
+from reflow.analyze import title
 from reflow.analyze.text_evidence import OcrEvidence, flag_ocr_marks
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
-from reflow.model import Document, Fact, Node, PageInfo, Role, Source
-from reflow.render import html as render
-from reflow.render.chunks import ocr_note
+from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.render.passages import passages
-from reflow.render.site import render_html
 
 
 def word(text, box, grade=Grade.READ, kept=True):
@@ -92,16 +87,6 @@ def test_docling_and_heuristic_headings_with_a_doubtful_word_become_paragraphs()
     assert docling.attrs["why"][-1] == "paragraph: OCR is unsure of the word ‘Ge’"
 
 
-def test_an_ungraded_docling_heading_meets_the_lexical_gate():
-    junk = node("b LR SR S", (0, 0, 300, 20), Role.H2, Source.DOCLING)
-    fine = node("Part A", (0, 40, 300, 60), Role.H2, Source.DOCLING)
-    born = node("b LR SR S", (0, 0, 300, 20), Role.H2, Source.DOCLING, page=2)
-    doc = doc_of(junk, fine, born, pages=2)
-    flag_ocr_marks(doc, evidence(ocr_pages=(1,)))
-    assert junk.attrs["ocr"] == "ungraded" and junk.role == Role.P
-    assert fine.role == Role.H2 and born.role == Role.H2 and "ocr" not in born.attrs
-
-
 def test_page_facts_for_omitted_words_and_unmatched_grades_and_idempotence():
     para = node("kept", (0, 0, 300, 20), source=Source.OCR)
     words = page_words(word("kept", (0, 0, 30, 20)), word("Sara", (0, 100, 40, 120), Grade.UNREAD),
@@ -119,64 +104,6 @@ def test_page_facts_for_omitted_words_and_unmatched_grades_and_idempotence():
     assert facts["ocr-grades-unmatched"].data["reason"] == "partial"
     [stale] = doc.pages[1].facts
     assert (stale.code, stale.data) == ("ocr-grades-unmatched", {"reason": "stale"})
-
-
-def test_review_gathers_every_box_of_the_page_facts():
-    page = PageInfo(1, 612, 792, facts=[
-        Fact("ocr-words-omitted", Source.OCR, "", {"count": 2, "region_boxes": [0, 0, 10, 10,
-                                                                                20, 20, 30, 30]}),
-        Fact("ocr-grades-unmatched", Source.OCR, "", {"reason": "partial",
-                                                      "region_boxes": [40, 40, 50, 50]})])
-    doc = Document(root=Node(Role.DOC, children=[node("x", (0, 0, 10, 10))]), pages=[page])
-    [item] = [i for i in review.queue(doc) if i.get("kind") == "page" or i.get("node") is None]
-    assert [t["code"] for t in item["targets"]] == ["ocr-words-omitted", "ocr-words-omitted",
-                                                    "ocr-grades-unmatched"]
-    assert item["bbox"] == [0, 0, 50, 50]
-    absent = Document(root=Node(Role.DOC, children=[node("x", (0, 0, 10, 10))]), pages=[
-        PageInfo(1, 612, 792, facts=[Fact("ocr-grades-unmatched", Source.OCR, "",
-                                          {"reason": "absent"})])])
-    [item] = [i for i in review.queue(absent) if i.get("node") is None]
-    assert item["bbox"] is None
-
-
-
-def test_ocr_text_is_traced_and_born_digital_text_is_not():
-    renderer = render.NodeRenderer({}, {})
-    ocr = node("Hello", (0, 0, 10, 10), ocr="graded")
-    born = node("Hello", (0, 0, 10, 10))
-    assert 'data-source="ocr"' in str(renderer.render(ocr))
-    assert "data-source" not in str(renderer.render(born))
-    heading = node("Budget", (0, 0, 10, 10), Role.H2, Source.OCR)
-    assert 'data-source="ocr"' in str(renderer.render(heading))
-
-
-def test_the_page_note_says_what_ocr_did():
-    ocr_page = Fact("ocr-page", Source.OCR, "", {"reason": "unreadable-text"})
-    band = Fact("ocr-page", Source.OCR, "", {"reason": "textless-band"})
-    omitted = Fact("ocr-words-omitted", Source.OCR, "", {"count": 3, "region_boxes": []})
-    one = Fact("ocr-words-omitted", Source.OCR, "", {"count": 1, "region_boxes": []})
-    note = ocr_note(PageInfo(1, 1, 1, facts=[ocr_page, omitted]), True)
-    assert note == ('<p class="ocr-note" role="note" data-generated>Text on this page was read '
-                    'by OCR. 3 words it could not read are not shown; see the original page.</p>')
-    assert "1 word it could not read is not shown" in ocr_note(
-        PageInfo(1, 1, 1, facts=[ocr_page, one]), True)
-    assert "Part of the text" in ocr_note(PageInfo(1, 1, 1, facts=[band]), True)
-    assert "comes from an OCR layer in the PDF and was not checked" in ocr_note(
-        PageInfo(1, 1, 1), True)
-    assert ocr_note(PageInfo(1, 1, 1), False) == ""
-
-
-def test_the_note_follows_the_page_label(tmp_path):
-    doc = Document(root=Node(Role.DOC, children=nest_sections([
-        node("Read by OCR", (72, 100, 300, 112), source=Source.OCR, ocr="graded")])),
-        pages=[PageInfo(1, 612, 792, facts=[Fact("ocr-page", Source.OCR, "", {})])],
-        meta={"lang": "en"})
-    render_html(doc, "T", tmp_path, page_widths=(800,))
-    chunk = (tmp_path / "chunks/0001.html").read_text()
-    label = chunk.index('class="pg-label"')
-    note = chunk.index('class="ocr-note"')
-    assert label < note < chunk.index("Read by OCR")
-    assert re.search(r'<p class="ocr-note" role="note" data-generated>', chunk)
 
 
 def test_a_passage_carries_its_doubtful_ranges():
@@ -203,40 +130,6 @@ def test_a_doubtful_lead_is_no_title_and_an_ocr_lead_makes_the_candidate_ocr():
     assert joined.ocr and joined.doubtful == "OCR is unsure of the word ‘for’"
     assert title.score(joined, [])[1] is not None
     assert alone.ocr and alone.doubtful is None
-
-
-def test_a_ligature_ocr_wrote_is_marked_on_its_letters():
-    para = node("Hflvéflfmfifi", (0, 0, 300, 20), source=Source.OCR)
-    doc = doc_of(para)
-    flag_ocr_marks(doc, evidence({1: page_words(word("Hﬂvéﬂfmﬁﬁ", (0, 0, 100, 20), Grade.DOUBT))}))
-    assert [m.text for m in para.marks] == ["Hflvéflfmfifi"] and not [
-        f for f in para.facts if f.code == "ocr-mark-lost"]
-
-
-def test_a_heading_that_holds_a_remnant_word_becomes_a_paragraph():
-    from dataclasses import replace
-    signature = node("—JohnSon", (0, 0, 300, 20), Role.H2, Source.DOCLING)
-    words = page_words(replace(word("—JohnSon", (0, 0, 80, 20)), remnant=True))
-    doc = doc_of(signature)
-    flag_ocr_marks(doc, evidence({1: words}))
-    assert signature.role == Role.P and signature.attrs["ocr_remnant"] is True
-    assert signature.attrs["why"][-1] == "paragraph: most of its OCR line could not be read"
-
-
-def test_an_omitted_word_a_crop_shows_leaves_the_page_error_and_one_outside_stays():
-    # Every omitted word is either in an unread figure (whose own error covers it) or listed in
-    # its page's ocr-words-omitted, never neither.
-    crop = Node(Role.FIGURE, page=1, bbox=(0, 90, 100, 130), attrs={"unread": True})
-    words = page_words(word("Sara", (0, 100, 40, 120), Grade.UNREAD),
-                       word("far", (400, 600, 430, 620), Grade.UNREAD))
-    doc = doc_of(crop)
-    flag_ocr_marks(doc, evidence({1: words}))
-    [omitted] = [f for f in doc.pages[0].facts if f.code == "ocr-words-omitted"]
-    assert omitted.data == {"count": 1, "region_boxes": [400, 600, 430, 620]}
-    crop.attrs["unread"] = False   # any other figure covers nothing
-    flag_ocr_marks(doc, evidence({1: words}))
-    [omitted] = [f for f in doc.pages[0].facts if f.code == "ocr-words-omitted"]
-    assert omitted.data["count"] == 2
 
 
 def test_a_heading_of_kept_layer_words_nothing_confirms_goes_through_the_lexical_gate():

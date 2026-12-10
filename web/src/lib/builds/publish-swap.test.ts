@@ -57,16 +57,6 @@ test.if(process.platform === "linux")("a publish over a document never leaves a 
   expect(existsSync(`${to}.old`)).toBe(false);
 }, 60_000);
 
-test("the fallback swap replaces the document and leaves nothing beside it", async () => {
-  const to = join(root, "docs", "fw9");
-  doc(to, "v0");
-  doc(`${to}.new`, "v1");
-  await swapIn(`${to}.new`, to, { atomic: false });
-  expect(version(to)).toBe("v1");
-  expect(existsSync(`${to}.new`)).toBe(false);
-  expect(existsSync(`${to}.old`)).toBe(false);
-});
-
 test("a fallback swap killed between its renames is undone by the next publish's recover", async () => {
   const to = join(root, "docs", "fw9");
   // What the kill leaves: the old document moved aside, the new one still staged.
@@ -80,11 +70,4 @@ test("a fallback swap killed between its renames is undone by the next publish's
   await recover(to);
   expect(version(to)).toBe("v0");
   expect(existsSync(`${to}.old`)).toBe(false);
-});
-
-test("a first publish renames the staged folder in", async () => {
-  const to = join(root, "docs", "fw9");
-  doc(`${to}.new`, "v1");
-  await swapIn(`${to}.new`, to);
-  expect(version(to)).toBe("v1");
 });

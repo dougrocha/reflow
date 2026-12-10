@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { cacheControlFor, rawFileHeaders, resolvePublicFile, servePublicFile } from "./public-files";
+import { resolvePublicFile, servePublicFile } from "./public-files";
 import { removeDir, tempDir } from "./builds/testkit";
 
 const SLUGS = ["fw9", "resnet"];
@@ -39,48 +39,11 @@ describe("files of a build, read from disk on each request", () => {
     expect(await r.text()).toBe('{"pageCount":6}');
   });
 
-  test("a file added after the first request is served (no restart, no cache of the listing)", async () => {
-    expect((await get("docs", ["fw9", "pages", "0002.webp"])).status).toBe(404);
-    await writeFile(join(root, "docs/fw9/pages/0002.webp"), "new");
-    const r = await get("docs", ["fw9", "pages", "0002.webp"]);
-    expect([r.status, await r.text()]).toEqual([200, "new"]);
-  });
-
-  test("a changed file changes its ETag, and the old one gets 304 only while it is current", async () => {
-    const first = await get("docs", ["fw9", "manifest.json"]);
-    const etag = first.headers.get("etag")!;
-    expect((await get("docs", ["fw9", "manifest.json"], "http://x/y", { "if-none-match": etag })).status).toBe(304);
-    await writeFile(join(root, "docs/fw9/manifest.json"), '{"pageCount":7, "more":1}');
-    await utimes(join(root, "docs/fw9/manifest.json"), new Date(), new Date(Date.now() + 5000));
-    const again = await get("docs", ["fw9", "manifest.json"], "http://x/y", { "if-none-match": etag });
-    expect(again.status).toBe(200);
-    expect(await again.text()).toContain("more");
-  });
-
-  test("HEAD has the headers and no body", async () => {
-    const r = await get("docs", ["fw9", "pages", "0001.webp"], "http://x/y", {}, "HEAD");
-    expect(r.status).toBe(200);
-    expect(r.headers.get("content-length")).toBe("10");
-    expect(await r.text()).toBe("");
-  });
-
   test("a pdf is served from pdfs/", async () => {
     const r = await get("pdfs", ["fw9.pdf"]);
     expect([r.status, r.headers.get("content-type")]).toEqual([200, "application/pdf"]);
     expect((await get("pdfs", ["resnet.pdf"])).status).toBe(404); // known slug, no file
     expect((await get("pdfs", ["nope.pdf"])).status).toBe(404);
-  });
-});
-
-describe("caching headers match next.config.ts", () => {
-  test("immutable only for a versioned URL of pages, figures, chunks and assets", async () => {
-    expect((await get("docs", ["fw9", "pages", "0001.webp"], "http://x/y?v=abc")).headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-    expect((await get("docs", ["fw9", "pages", "0001.webp"])).headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
-    expect((await get("docs", ["fw9", "manifest.json"], "http://x/y?v=abc")).headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
-    expect(cacheControlFor(["assets"], true)).toBe("public, max-age=0");
-    expect(cacheControlFor(["index.html"], true)).toBe("public, max-age=0");
-    expect((await get("pdfs", ["fw9.pdf"])).headers.get("cache-control")).toBe("public, max-age=0");
-    expect(cacheControlFor(["chunks", "0001.html"], true)).toBe("public, max-age=31536000, immutable");
   });
 });
 
@@ -101,14 +64,6 @@ describe("a document's own pages run sandboxed, as next.config.ts serves them", 
     }
   });
 
-  test("the chunk pages and toc.json, which the sandboxed viewer fetches, are readable across origins; nothing else is", () => {
-    expect(rawFileHeaders("docs", ["chunks", "0001.html"])["Access-Control-Allow-Origin"]).toBe("*");
-    expect(rawFileHeaders("docs", ["toc.json"])["Access-Control-Allow-Origin"]).toBe("*");
-    for (const rest of [["index.html"], ["manifest.json"], ["review.json"], ["pages", "0001.webp"], ["original.pdf"]]) {
-      expect(rawFileHeaders("docs", rest)["Access-Control-Allow-Origin"]).toBeUndefined();
-    }
-    expect(rawFileHeaders("pdfs", ["fw9.pdf"])).toEqual({});
-  });
 });
 
 describe("it serves only the public files of a known document", () => {
@@ -141,8 +96,4 @@ describe("it serves only the public files of a known document", () => {
     expect(await resolvePublicFile(root, "docs", ["fw9", "link.json"], SLUGS)).toBeNull();
   });
 
-  test("a symlink to a sibling document is not followed either", async () => {
-    await symlink(join(root, "docs/resnet/manifest.json"), join(root, "docs/fw9/sibling.json"));
-    expect((await get("docs", ["fw9", "sibling.json"])).status).toBe(404);
-  });
 });

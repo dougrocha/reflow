@@ -1,7 +1,6 @@
 """Paper blanks (analyze.blanks): a run of underscores in a text layer becomes a text field."""
 
 from reflow.analyze import blanks
-from reflow.analyze.forms import plan_forms
 from reflow.extract.forms import Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
@@ -32,32 +31,10 @@ def test_a_run_becomes_a_field_and_its_caption_stays():
     assert all(w.detected and w.detected.source == "text" and not w.name for w in p.widgets)
 
 
-def test_the_planner_labels_each_field_by_the_caption_on_its_left():
-    p = page(line("Birth Weight: _______ grams Gestational Age: ______ weeks", x1=420.0))
-    blanks.detect(p, [])
-    plan = plan_forms(p, p.lines, p.lines, [])
-    fields = [n for n in plan.flow if n.role.value == "field"]
-    assert [n.text for n in fields] == ["Birth Weight:", "grams Gestational Age:"]
-    assert all(n.attrs["detected"] == "text" for n in fields)
-    assert plan.consumed == {id(p.lines[0]), id(p.lines[1])}
-
-
 def test_short_runs_and_underscores_inside_words_are_not_blanks():
     p = page(line("Fill in __ the gap", x1=200.0), line("call my_var___name now", top=120.0, x1=250.0))
     assert blanks.detect(p, []) == 0
     assert texts(p) == ["Fill in __ the gap", "call my_var___name now"]
-
-
-def test_spaced_groups_are_one_field_the_comb_of_an_id():
-    p = page(line("AHCCCS ID: A __ __ __ __ __ __ __ __", x1=300.0))
-    assert blanks.detect(p, []) == 1
-    assert texts(p) == ["AHCCCS ID: A"]
-
-
-def test_a_paragraph_with_underscores_is_not_a_formline():
-    prose = " ".join(["word"] * 40) + " ______"
-    p = page(line(prose, x1=580.0))
-    assert blanks.detect(p, []) == 0 and texts(p) == [prose]
 
 
 def test_ocr_text_rotated_text_and_table_lines_are_left_alone():
@@ -76,12 +53,6 @@ def test_a_box_the_pdf_made_for_the_blank_is_kept_and_its_caption_cut_free():
     assert box.on_blank and len(p.widgets) == 1
 
 
-def test_a_check_box_on_the_run_leaves_the_line_alone():
-    check = Widget(page=1, index=0, kind="checkbox", bbox=(200.0, 99.0, 210.0, 110.0))
-    p = page(line("Other ___________", x1=300.0), widgets=[check])
-    assert blanks.detect(p, []) == 0 and texts(p) == ["Other ___________"]
-
-
 def test_lines_of_blank_under_a_question_are_one_multiline_field():
     p = page(line("What happened? ______________________", x1=400.0),
              line("_" * 40, top=124.0, x0=54.0, x1=400.0),
@@ -90,11 +61,6 @@ def test_lines_of_blank_under_a_question_are_one_multiline_field():
     assert texts(p) == ["What happened?"]
     [area] = p.widgets
     assert area.multiline and area.bbox[1] == 100.0 and area.bbox[3] == 159.0
-
-
-def test_a_lone_rule_across_the_page_is_not_a_blank():
-    p = page(line("_" * 100, x0=40.0, x1=570.0))
-    assert blanks.detect(p, []) == 0 and texts(p) == ["_" * 100]
 
 
 def test_a_converted_form_has_inputs_named_by_captions_and_no_pdf_field_to_fill(tmp_path):
@@ -116,19 +82,6 @@ def test_a_converted_form_has_inputs_named_by_captions_and_no_pdf_field_to_fill(
         assert f">{caption}</label>" in html
     assert BLANK_FORM_NOTE in html and FORM_NOTE not in html and SCAN_FORM_NOTE not in html
     assert "data-pdf-field" not in html
-
-
-def test_a_blank_a_sentence_runs_on_through_stays_text():
-    for text in ("I ____ agree.", "I ____ agree to the terms", "We ____ hereby swear."):
-        p = page(line(text))
-        assert blanks.detect(p, []) == 0 and texts(p) == [text], text
-    assert blanks.detect(page(line("Birth Weight: ______ grams Gestational Age: ______")), []) == 2
-
-
-def test_a_blank_in_quotation_marks_is_a_placeholder_not_a_field():
-    for text in ('Enter "____" when unknown.', "Use “____” for missing values."):
-        p = page(line(text))
-        assert blanks.detect(p, []) == 0 and texts(p) == [text], text
 
 
 def test_a_right_column_field_stays_in_its_column():

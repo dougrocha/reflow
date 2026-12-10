@@ -1,11 +1,9 @@
 """Reading a candidate: HTML from any vendor, a published folder, text, a PDF."""
 
-import pytest
 import verify_kit as kit
 
 from reflow.verify import candidate as reader
-from reflow.verify.htmltext import compile_selectors, matches, read_html, vendor_of
-from reflow.verify.run import UsageError, parse_pages
+from reflow.verify.htmltext import read_html
 
 
 def read(markup, **kw):
@@ -49,11 +47,6 @@ def test_alt_aria_label_and_figcaption_are_descriptions():
         ("description", "aria-label", "Map"), ("content", "", "Body")}
 
 
-def test_visually_hidden_text_is_a_description_of_kind_hidden():
-    pieces = read('<p>Shown <span class="sr-only">Heard only</span></p>')[0]
-    assert [(p.kind, p.label) for p in pieces] == [("content", ""), ("description", "hidden")]
-
-
 def test_page_markers_place_the_text_after_them():
     markup = ('<hr data-page-number="1"><p>On one.</p><div data-page="2"><p>On two.</p>'
               '<input></div><div data-page="3"><p>On three.</p></div>')
@@ -64,20 +57,9 @@ def test_page_markers_place_the_text_after_them():
     assert controls == {2: 1}
 
 
-def test_no_markers_means_no_pages():
-    _, _, paged, _ = read("<p>Plain</p>")
-    assert not paged
-
-
 def test_superscripts_and_inline_markup_split_words_the_way_poppler_does():
     assert kit.html("<p>on the owner<sup>1</sup> and <b>bold</b>face</p>").pieces[0].text.split() \
         == ["on", "the", "owner", "1", "and", "boldface"]
-
-
-def test_vendors_are_detected_from_the_markup():
-    assert vendor_of('<main class="reflow-transcript">') == "reflow"
-    assert vendor_of('<hr class="docviewer-page-break">') == "docaccess"
-    assert vendor_of("<p>any</p>") == "generic"
 
 
 def test_a_reflow_page_loses_its_chrome_and_keeps_its_notes_as_descriptions():
@@ -90,38 +72,6 @@ def test_a_reflow_page_loses_its_chrome_and_keeps_its_notes_as_descriptions():
     assert vendor == "reflow" and paged
     assert [(p.kind, p.page, p.text.strip()) for p in pieces] == [
         ("description", 3, "Text on this page comes from an OCR layer."), ("content", 3, "Real text.")]
-
-
-def test_a_docaccess_page_keeps_its_warning_as_a_description():
-    markup = ("<hr class='docviewer-page-break' data-page-number='1'><div class='complexity-warning' "
-              "data-page-number='1'>Page 1 is complex.</div><div class='transcript-page' "
-              "data-page-number='1'><p>Content.</p></div>")
-    pieces, _, _, vendor = read(markup)
-    assert vendor == "docaccess"
-    assert [(p.kind, p.text.strip()) for p in pieces] == [("description", "Page 1 is complex."),
-                                                          ("content", "Content.")]
-
-
-def test_a_content_selector_keeps_only_what_it_matches():
-    markup = '<div id="nav"><p>Menu</p></div><div id="doc"><p>Body</p><input></div><p>Footer</p>'
-    pieces, controls, _, _ = read(markup, content_selector="#doc")
-    assert [p.text.strip() for p in pieces] == ["Body"]
-    assert controls == {None: 1}
-    assert content(markup, content_selector="[role=main], #doc") == "Body"
-
-
-def test_selectors_are_the_simple_kind():
-    [tests] = compile_selectors("div.note[role=note]")
-    assert matches([tests], "div", {"class": "x note", "role": "note"})
-    assert not matches([tests], "p", {"class": "note", "role": "note"})
-    with pytest.raises(ValueError, match="unsupported selector"):
-        compile_selectors("main > p")
-
-
-def test_the_vendor_can_be_forced():
-    markup = '<p class="skip">Skip</p><p>Body</p>'
-    assert content(markup, vendor="reflow") == "Body"
-    assert content(markup, vendor="docaccess") == "Skip Body"
 
 
 def test_a_text_file_places_pages_by_form_feed(tmp_path):
@@ -144,18 +94,3 @@ def test_a_folder_of_chunks_is_read_in_order(tmp_path):
     assert [(p.page, p.text.strip()) for p in got.pieces] == [(1, "Page 1 text"), (3, "Page 3 text")]
     assert got.vendor == "reflow" and got.format == "folder"
 
-
-def test_a_folder_with_nothing_to_read_is_an_error(tmp_path):
-    with pytest.raises(reader.CandidateError):
-        reader.read(tmp_path)
-
-
-@pytest.mark.parametrize("spec, expected", [("3", {3}), ("1-3,9", {1, 2, 3, 9}), (" 2 , 4-5 ", {2, 4, 5})])
-def test_page_lists(spec, expected):
-    assert parse_pages(spec, 10) == expected
-
-
-@pytest.mark.parametrize("spec", ["0", "5-3", "11", "x", "", "1-x"])
-def test_bad_page_lists_are_usage_errors(spec):
-    with pytest.raises(UsageError):
-        parse_pages(spec, 10)

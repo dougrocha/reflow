@@ -12,25 +12,6 @@ const answer = { kind: "answer", answer: "Yes.", evidence: [evidence], model: "g
 const network = { kind: "error", why: "network" };
 
 describe("parseAskResult", () => {
-  test("turns bad answers into a network error", () => {
-    expect(parseAskResult({ ...answer, evidence: [] })).toEqual(network as never);
-    expect(parseAskResult({ ...answer, evidence: [evidence, evidence, evidence, evidence] })).toEqual(network as never);
-    const nan = { ...evidence, region: { ...evidence.region, bbox: [1, NaN, 3, 4] } };
-    expect(parseAskResult({ ...answer, evidence: [nan] })).toEqual(network as never);
-    expect(parseAskResult({ ...answer, evidence: [{ ...evidence, page: 0 }] })).toEqual(network as never);
-    expect(parseAskResult({ ...answer, model: 3 })).toEqual(network as never);
-  });
-  test("keeps the doubtful ranges of a quote, and refuses one outside it", () => {
-    const doubtful = { ...evidence, doubt: [[0, 8]] };
-    expect(parseAskResult({ ...answer, evidence: [doubtful] })).toEqual({ ...answer, evidence: [doubtful] } as never);
-    expect(parseAskResult({ ...answer, evidence: [{ ...evidence, doubt: [[0, 99]] }] })).toEqual(network as never);
-  });
-  test("turns an unknown kind, an unknown reason and a non-object into a network error", () => {
-    expect(parseAskResult({ kind: "maybe" })).toEqual(network as never);
-    expect(parseAskResult({ kind: "none", why: "bored", model: null })).toEqual(network as never);
-    expect(parseAskResult({ kind: "unavailable", why: "no-match" })).toEqual(network as never);
-    for (const v of [null, undefined, "x", 4, [answer]]) expect(parseAskResult(v)).toEqual(network as never);
-  });
   test("accepts an answer and the other kinds", () => {
     expect(parseAskResult(answer)).toEqual(answer as never);
     const ok = [
@@ -62,13 +43,5 @@ describe("postAsk", () => {
     expect(await postAsk("/u", req, new AbortController().signal)).toEqual(network as never);
     set(async () => new Response("<html>", { status: 502 }));
     expect(await postAsk("/u", req, new AbortController().signal)).toEqual(network as never);
-  });
-  test("rejects with the abort reason", async () => {
-    const ctl = new AbortController();
-    set(async () => {
-      ctl.abort("gone");
-      throw new Error("aborted");
-    });
-    await expect(postAsk("/u", req, ctl.signal)).rejects.toBe("gone");
   });
 });

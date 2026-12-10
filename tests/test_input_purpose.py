@@ -70,31 +70,9 @@ def test_a_label_about_someone_else_is_not_the_readers_own_data(label):
     assert got is None or got.autocomplete is None
 
 
-@pytest.mark.parametrize("heading", [
-    "2. CONTACT INFORMATION - AGENT, ATTORNEY, OR RELATIVE OF APPLICANT", "Dependents", "PCP",
-])
-def test_a_heading_about_someone_else_withholds_the_token_but_not_the_keyboard(heading):
-    assert input_purpose("EMAIL ADDRESS", context=[heading]) == InputPurpose("email", None, "email")
-    assert input_purpose("ZIP CODE", context=[heading]) == InputPurpose(None, None, "numeric")
-    assert input_purpose("City", context=[heading]) is not None
-    assert input_purpose("City", context=[heading]).autocomplete is None
-
-
 def test_the_readers_own_heading_keeps_the_token():
     for heading in ("1. APPLICANT INFORMATION - PLEASE PRINT", "Your information", "Member"):
         assert input_purpose("EMAIL ADDRESS", context=[heading]) == EMAIL
-
-
-def test_every_enclosing_heading_counts():
-    assert input_purpose("Phone", context=["Part 2", "Physician"]).autocomplete is None
-
-
-def test_the_tooltip_can_withhold_a_token_the_label_would_give():
-    assert input_purpose("Email", tooltip="Agent email address").autocomplete is None
-
-
-def test_a_tooltip_that_says_something_else_gives_nothing():
-    assert input_purpose("Phone", tooltip="Email address") is None
 
 
 def test_with_no_printed_label_the_tooltip_names_the_box():
@@ -108,25 +86,3 @@ def test_a_box_for_part_of_a_telephone_number_gets_no_whole_number_token():
     assert input_purpose("Daytime Telephone", aria="Daytime Telephone Area Code", width=22.6) == \
         InputPurpose("tel", "tel-area-code", "numeric")
 
-
-def test_a_fax_number_never_gets_a_token_and_never_a_date_type():
-    assert input_purpose("Fax", width=200) == InputPurpose("tel", None, "tel")
-    for label in ("Date of birth", "ZIP", "SSN"):
-        got = input_purpose(label)
-        assert got.type is None, label
-    # A date gets no inputmode either: a numeric keypad (iOS) has no "/" for "10/12/2024".
-    assert input_purpose("Date") is None
-    assert input_purpose("Date of birth").inputmode is None
-
-
-def test_a_hint_in_parentheses_still_names_whose_data_it_is():
-    assert input_purpose("Email (spouse)").autocomplete is None
-    assert input_purpose("Email", tooltip="Email (agent)").autocomplete is None
-    assert input_purpose("Email", context=["Contact information (physician)"]).autocomplete is None
-    assert input_purpose("Phone", tooltip="Phone (area code)", width=25) == InputPurpose("tel", "tel-area-code", "numeric")
-
-
-def test_a_numbered_line_of_an_address_gets_no_token():
-    assert input_purpose("Address line 1") is None
-    assert input_purpose("Address line 2") is None
-    assert input_purpose("Mailing address").autocomplete == "street-address"

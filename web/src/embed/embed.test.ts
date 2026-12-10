@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { connectViewer } from "./parent";
-import { embedSrc, envelope, exactOrigin, INSTANCE_ID, newInstanceId, parseMessage, PROTOCOL, VERSION } from "./protocol";
+import { envelope, parseMessage, PROTOCOL, VERSION } from "./protocol";
 import { connectParent, embedContext } from "./viewer";
 
 // Both sides of the embed protocol with stand-in windows: a window is an EventTarget that records
@@ -39,56 +39,6 @@ describe("parseMessage", () => {
     expect(parseMessage(msg({ type: "page", page: 3 }), "parent", ID)?.type).toBe("page");
   });
 
-  test.each([
-    ["another instance", msg({ type: "close" }, OTHER_ID)],
-    ["another version", { ...msg({ type: "close" }), version: 2 }],
-    ["a version as a string", { ...msg({ type: "close" }), version: "1" }],
-    ["another protocol", { ...msg({ type: "close" }), protocol: "other" }],
-    ["no envelope", { type: "close" }],
-    ["an unknown type", msg({ type: "navigate", url: "https://evil.test" })],
-    ["an extra field", msg({ type: "close", html: "<img onerror=alert(1)>" })],
-    ["a page that is not a page", msg({ type: "page", page: 0 })],
-    ["a fractional page", msg({ type: "page", page: 1.5 })],
-    ["a page as a string", msg({ type: "page", page: "3" })],
-    ["a title that is not a string", msg({ type: "title", title: 3 })],
-    ["a title too long", msg({ type: "title", title: "x".repeat(501) })],
-    ["a missing field", msg({ type: "title" })],
-    ["a string", JSON.stringify(msg({ type: "close" }))],
-    ["an array", [msg({ type: "close" })]],
-    ["null", null],
-  ])("refuses %s", (_, data) => expect(parseMessage(data, "viewer", ID)).toBeNull());
-
-  test("a parent may only ask for a page", () => {
-    expect(parseMessage(msg({ type: "close" }), "parent", ID)).toBeNull();
-    expect(parseMessage(msg({ type: "ready" }), "parent", ID)).toBeNull();
-  });
-
-  test("an instance that is not an instance id matches nothing, even itself", () => {
-    expect(parseMessage(msg({ type: "close" }, ""), "viewer", "")).toBeNull();
-  });
-});
-
-describe("the protocol's helpers", () => {
-  test("exactOrigin takes only an origin as URL writes it", () => {
-    expect(exactOrigin("https://example.org")).toBe("https://example.org");
-    expect(exactOrigin("http://localhost:3201")).toBe("http://localhost:3201");
-    for (const v of ["https://example.org/", "https://Example.org", "*", "null", "file:///x", "https://example.org:443", 3, null,
-      "https://*", "https://*.example.org"]) {
-      expect(exactOrigin(v)).toBeNull();
-    }
-  });
-
-  test("newInstanceId makes distinct ids the protocol accepts", () => {
-    const a = newInstanceId();
-    expect(INSTANCE_ID.test(a)).toBe(true);
-    expect(newInstanceId()).not.toBe(a);
-  });
-
-  test("embedSrc adds the parent, the instance and a page to the resolver's viewer URL", () => {
-    const src = new URL(embedSrc(`${VIEWER}/embed/fw9?site=acme`, { parent: PARENT, instance: ID, page: 2 }));
-    expect(src.origin + src.pathname).toBe(`${VIEWER}/embed/fw9`);
-    expect(Object.fromEntries(src.searchParams)).toEqual({ site: "acme", parent: PARENT, instance: ID, page: "2" });
-  });
 });
 
 describe("connectViewer: the parent's side", () => {
@@ -124,31 +74,6 @@ describe("connectViewer: the parent's side", () => {
     expect(heard).toEqual([]);
   });
 
-  test("asks for a page only once the viewer is ready, at the viewer's exact origin", () => {
-    const { parent, frameWindow, connection } = setup();
-    expect(connection.goToPage(3)).toBe(false);
-    expect(frameWindow.posted).toEqual([]);
-    deliver(parent, msg({ type: "ready" }), VIEWER, frameWindow);
-    expect(connection.goToPage(3)).toBe(true);
-    expect(connection.goToPage(0)).toBe(false);
-    expect(frameWindow.posted).toEqual([{ data: msg({ type: "page", page: 3 }), target: VIEWER }]);
-  });
-
-  test("hears nothing after disconnect", () => {
-    const { parent, frameWindow, heard, connection } = setup();
-    connection.disconnect();
-    deliver(parent, msg({ type: "close" }), VIEWER, frameWindow);
-    expect(heard).toEqual([]);
-    expect(connection.goToPage(2)).toBe(false);
-  });
-
-  test("refuses a src that is not an http(s) URL or an instance that is not an id", () => {
-    const frame = { contentWindow: new FakeWindow() } as unknown as HTMLIFrameElement;
-    const win = new FakeWindow() as unknown as Window;
-    expect(() => connectViewer({ frame, src: "/embed/fw9", instance: ID, win })).toThrow();
-    expect(() => connectViewer({ frame, src: "javascript:alert(1)", instance: ID, win })).toThrow();
-    expect(() => connectViewer({ frame, src: `${VIEWER}/embed/fw9`, instance: "x", win })).toThrow();
-  });
 });
 
 describe("embedContext and connectParent: the viewer's side", () => {

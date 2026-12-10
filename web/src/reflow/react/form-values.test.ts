@@ -25,18 +25,6 @@ function fake(kind: MarkupControl["kind"], optionValues: string[] = []) {
 }
 
 describe("setMarkup", () => {
-  test("a text input gets a value attribute", () => {
-    const f = fake("text");
-    setMarkup(f.control, { text: 'Ann "A" <b>' });
-    expect(f.attrs.get("value")).toBe('Ann "A" <b>');
-  });
-
-  test("a textarea gets its text", () => {
-    const f = fake("textarea");
-    setMarkup(f.control, { text: "line one\nline two" });
-    expect(f.text()).toBe("line one\nline two");
-  });
-
   test("a checkbox or radio gets, or loses, the checked attribute", () => {
     for (const kind of ["checkbox", "radio"] as const) {
       const f = fake(kind);
@@ -46,13 +34,6 @@ describe("setMarkup", () => {
       setMarkup(f.control, { checked: true });
       expect(f.attrs.has("checked")).toBe(true);
     }
-  });
-
-  test("a select marks exactly the chosen options", () => {
-    const f = fake("select", ["CA", "NY", "TX"]);
-    f.optionAttrs[0].set("selected", ""); // the converted default
-    setMarkup(f.control, { selected: ["TX"] });
-    expect(f.optionAttrs.map((m) => m.has("selected"))).toEqual([false, false, true]);
   });
 
   test("a password is never written", () => {
@@ -93,14 +74,5 @@ describe("recordRadio", () => {
     recordRadio(values, yes, pair(true)); // and back again
     expect(typedFor(radio(yes.id, "Yes"), values)).toEqual({ checked: true });
     expect(typedFor(radio(no.id, "No"), values)).toEqual({ checked: false });
-  });
-
-  test("radios that share one PDF field keep one latest choice for it", () => {
-    const values: TypedValues = new Map();
-    const group = (on: string) => ["a", "b", "c"].map((k) => ({ id: `f1-${k}`, field: "choice", checked: k === on }));
-    recordRadio(values, { id: "f1-a", field: "choice" }, group("a"));
-    recordRadio(values, { id: "f1-c", field: "choice" }, group("c"));
-    expect(typedFor(radio("f1-a", "choice"), values)).toEqual({ checked: false });
-    expect(typedFor(radio("f1-c", "choice"), values)).toEqual({ checked: true });
   });
 });

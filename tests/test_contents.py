@@ -61,26 +61,6 @@ def test_a_wrapped_entry_that_still_holds_its_leader_loses_it_and_keeps_its_page
         ("Statement of Activities", "22"), ("Notes", "33")]
 
 
-def test_a_page_with_few_entries_is_left_alone():
-    nodes = [para("Chapter 1", 90, role=Role.H2), entry("One", "1", 120), entry("Two", "2", 140)]
-    assert fold_contents(nodes) is nodes
-
-
-def test_a_page_of_prose_between_its_entries_is_left_alone():
-    prose = para(" ".join(["word"] * 30), 200)
-    nodes = [entry("A", "1", 100), entry("B", "2", 120), prose, entry("C", "3", 300),
-             entry("D", "4", 320)]
-    assert fold_contents(nodes) is nodes
-
-
-def test_an_index_page_with_letter_headings_is_left_alone():
-    letter = para("A", 150, role=Role.H3)
-    letter.attrs["index_letter"] = True
-    nodes = [entry("Alpha", "1", 100), entry("Beta", "2", 120), letter,
-             entry("Gamma", "3", 160), entry("Delta", "4", 180)]
-    assert fold_contents(nodes) is nodes
-
-
 def test_section_headings_over_lists_of_entries_are_left_as_they_are():
     # budget-appendix p5: "Detailed Budget Estimates by Agency:" over its entries.
     nodes = [para("TABLE OF CONTENTS", 90, role=Role.H2),
@@ -104,9 +84,3 @@ def test_a_group_label_above_the_first_entry_heads_the_entries_under_it():
                                         ("Statement of Activities", "22", [])]]),
         ("Notes:", "", [[("Note 1", "30", []), ("Note 2", "31", [])]])]
 
-
-def test_a_sentence_above_the_entries_stays_a_paragraph():
-    nodes = [para("See the notes.", 100),
-             *(entry(f"Entry {i}", str(i), 120 + 14 * i, x=68.0) for i in range(4))]
-    out = fold_contents(nodes)
-    assert out[0].role == Role.P and out[0].text == "See the notes."

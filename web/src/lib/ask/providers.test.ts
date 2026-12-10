@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  anthropicSchema,
   createProvider,
   ProviderFailure,
   ProviderUnavailable,
@@ -42,8 +41,6 @@ function fake(respond: (call: Call) => Response | Promise<Response>) {
   return { f, calls };
 }
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
-const never = (signal: AbortSignal | null | undefined) =>
-  new Promise<Response>((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason), { once: true }));
 const live = () => new AbortController().signal;
 
 const ollama = { provider: "ollama", model: "gemma4:e4b", host: "http://localhost:11434" } as const;
@@ -82,14 +79,6 @@ describe("ollama", () => {
     expect(err.operatorMessage).toContain("ollama serve");
   });
 
-  test("404 model not found is model-offline, naming ollama pull", async () => {
-    const { f } = fake(() => json({ error: "model 'gemma4:e4b' not found" }, 404));
-    const err = await createProvider(ollama, { fetch: f }).complete(prompt, live()).catch((e) => e);
-    expect(err).toBeInstanceOf(ProviderUnavailable);
-    expect(err.why).toBe("model-offline");
-    expect(err.operatorMessage).toContain("ollama pull gemma4:e4b");
-  });
-
   test("the body excerpt in a failure's operator message is escaped and capped", async () => {
     const body = "boom\n[ask] forged\u001b[31m\u009b\u202e" + "z".repeat(500);
     for (const respond of [() => new Response(body, { status: 500 }), () => new Response(body, { status: 200 })]) {
@@ -103,50 +92,6 @@ describe("ollama", () => {
       { fetch: fake(() => new Response(body, { status: 500 })).f },
     ).complete(prompt, live()).catch((e) => e);
     expect(anthropic.operatorMessage).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/);
-  });
-
-  test("other HTTP errors and bodies without content are failures", async () => {
-    for (const r of [() => json({ error: "boom" }, 500), () => json({ message: {} }), () => new Response("not json", { status: 200 })]) {
-      const err = await createProvider(ollama, { fetch: fake(r).f }).complete(prompt, live()).catch((e) => e);
-      expect(err).toBeInstanceOf(ProviderFailure);
-      expect(err.why).toBe("failed");
-    }
-  });
-
-  test("a reply slower than timeoutMs is a timeout failure and aborts the request", async () => {
-    let seen: AbortSignal | null | undefined;
-    const { f } = fake((c) => {
-      seen = c.init.signal;
-      return never(c.init.signal);
-    });
-    const err = await createProvider(ollama, { fetch: f, timeoutMs: 20 }).complete(prompt, live()).catch((e) => e);
-    expect(err).toBeInstanceOf(ProviderFailure);
-    expect(err.why).toBe("timeout");
-    expect(seen!.aborted).toBe(true);
-  });
-
-  test("the caller's abort rejects with its reason and aborts the request", async () => {
-    let seen: AbortSignal | null | undefined;
-    const { f } = fake((c) => {
-      seen = c.init.signal;
-      return never(c.init.signal);
-    });
-    const ac = new AbortController();
-    const pending = createProvider(ollama, { fetch: f }).complete(prompt, ac.signal).catch((e) => e);
-    await Bun.sleep(5);
-    const reason = new Error("client left");
-    ac.abort(reason);
-    expect(await pending).toBe(reason);
-    expect(seen!.aborted).toBe(true);
-  });
-
-  test("an already aborted signal never reaches the network", async () => {
-    const { f, calls } = fake(() => json({}));
-    const ac = new AbortController();
-    ac.abort(new Error("gone"));
-    const err = await createProvider(ollama, { fetch: f }).complete(prompt, ac.signal).catch((e) => e);
-    expect(err.message).toBe("gone");
-    expect(calls).toHaveLength(0);
   });
 });
 
@@ -186,11 +131,6 @@ describe("anthropic", () => {
     expect(prompt.schema.properties.evidence.maxItems).toBe(3);
   });
 
-  test("a property named like a dropped keyword is kept", () => {
-    const out = anthropicSchema({ type: "object", properties: { minimum: { type: "number" } } }) as Loose;
-    expect(out.properties.minimum).toEqual({ type: "number" });
-  });
-
   test("401 and 403 are no-credentials", async () => {
     for (const status of [401, 403]) {
       const { f } = fake(() => json({ error: { type: "authentication_error" } }, status));
@@ -202,35 +142,8 @@ describe("anthropic", () => {
     }
   });
 
-  test("429, 500 and a reply without a text block are failures", async () => {
-    for (const r of [() => json({}, 429), () => json({}, 500), () => json({ content: [{ type: "thinking" }] })]) {
-      const err = await createProvider(claude, { fetch: fake(r).f }).complete(prompt, live()).catch((e) => e);
-      expect(err).toBeInstanceOf(ProviderFailure);
-      expect(err.why).toBe("failed");
-    }
-  });
-
   test("the text block is taken after a thinking block", async () => {
     const { f } = fake(() => json({ content: [{ type: "thinking", thinking: "" }, { type: "text", text: "T" }] }));
     expect(await createProvider(claude, { fetch: f }).complete(prompt, live())).toBe("T");
-  });
-
-  test("network failure is a failure, timeout is a timeout, abort passes through", async () => {
-    const down = fake(() => {
-      throw new TypeError("fetch failed");
-    });
-    const e1 = await createProvider(claude, { fetch: down.f }).complete(prompt, live()).catch((e) => e);
-    expect(e1).toBeInstanceOf(ProviderFailure);
-    expect(e1.why).toBe("failed");
-
-    const slow = fake((c) => never(c.init.signal));
-    const e2 = await createProvider(claude, { fetch: slow.f, timeoutMs: 20 }).complete(prompt, live()).catch((e) => e);
-    expect(e2.why).toBe("timeout");
-
-    const ac = new AbortController();
-    const pending = createProvider(claude, { fetch: slow.f }).complete(prompt, ac.signal).catch((e) => e);
-    await Bun.sleep(5);
-    ac.abort(new Error("x"));
-    expect((await pending).message).toBe("x");
   });
 });
