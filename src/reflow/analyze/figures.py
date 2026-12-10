@@ -316,7 +316,7 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
 # LETTER_LEADING heights) are one wordmark, and an emblem drawn the same way beside it joins it.
 # Only a wordmark under LETTERING_AREA of the page with no live text centred on it is lettering: outlined
 # prose stays "words-missing". The figure
-# is a hypothesis until OCR reads its crop (analyze.lettering.read_lettering).
+# is a hypothesis until OCR reads its crop (analyze.figure_text).
 LETTER_HEIGHT = 16.0
 LETTER_MIN = 2.5
 LETTER_WIDTH = 8.0
@@ -790,7 +790,7 @@ def figure_node(fig: FigureCandidate, page: int) -> Node:
     if fig.unread is None:
         node.attrs = {"needs": "alt", "why": why}
         if fig.source == "lettering":
-            node.attrs["lettering"] = True   # analyze.lettering.read_lettering reads its alt
+            node.attrs["lettering"] = True   # analyze.figure_text reads its alt
         return node
     pen = fig.unread.pen_share is not None and fig.unread.pen_share >= PEN_UNREAD
     kind, alt, code = UNREAD_KINDS[pen]

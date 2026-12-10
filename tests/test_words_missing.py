@@ -350,16 +350,77 @@ def test_a_tall_token_read_a_little_under_the_word_bar_is_still_missing(tmp_path
 
 @needs_tesseract
 def test_lettering_ocr_cannot_read_is_removed_and_none_is_read_with_ocr_off(tmp_path):
-    from reflow.analyze.lettering import read_lettering
+    from reflow.analyze.figure_text import read_figures
     pdf = make_text_pdf(tmp_path / "page.pdf", [PARAGRAPH])
 
     def figure(box):
         return Node(Role.FIGURE, page=1, bbox=box, attrs={"needs": "alt", "lettering": True})
     blank, words = figure((300.0, 400.0, 400.0, 440.0)), figure(PARAGRAPH_BOX)
     doc = document(paragraph(), blank, words)
-    assert read_lettering(doc, pdf, lock=LOCK, enabled=True) == {"read": 1, "removed": 1}
+    assert read_figures(doc, pdf, lock=LOCK, enabled=True) == {"named": 1, "removed": 1, "transcribed": 0}
     assert [n for n in doc.root.children if n.role == Role.FIGURE] == [words]
     assert "official" in words.attrs["alt"] and "needs" not in words.attrs
     off = document(paragraph(), figure(PARAGRAPH_BOX))
-    assert read_lettering(off, pdf, lock=LOCK, enabled=False) == {"read": 0, "removed": 1}
+    assert read_figures(off, pdf, lock=LOCK, enabled=False) == {"named": 0, "removed": 1, "transcribed": 0}
     assert [n.role for n in off.root.children] == [Role.P]
+
+
+NOTICE = ["Language assistance services are available to you free of charge.",
+          "Call the number on the back of your member card to ask for help.",
+          "We provide qualified interpreters and written information in other",
+          "formats such as large print, audio and accessible electronic files.",
+          "If you believe we failed to provide these services you can file a",
+          "grievance with the civil rights coordinator by mail or by phone."]
+
+
+def with_text_image(tmp_path: Path, lines: list[str], box=(72, 300, 540, 460)) -> Path:
+    """The PARAGRAPH page with a picture of `lines` (set at 2 px per point) placed in `box`
+    (top-left points): a notice printed as an image, with no text layer of its own."""
+    import zlib
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    x0, top, x1, bottom = box
+    w, h = 2 * (x1 - x0), 2 * (bottom - top)
+    image = Image.new("L", (w, h), 255)
+    draw, font = ImageDraw.Draw(image), ImageFont.load_default(size=22)
+    for i, line in enumerate(lines):
+        draw.text((16, 16 + 48 * i), line, fill=0, font=font)
+    pdf = make_text_pdf(tmp_path / "page.pdf", [PARAGRAPH])
+    with pikepdf.open(pdf, allow_overwriting_input=True) as doc:
+        stream = pikepdf.Stream(doc, zlib.compress(image.tobytes()), Type=pikepdf.Name.XObject,
+                                Subtype=pikepdf.Name.Image, Width=w, Height=h,
+                                ColorSpace=pikepdf.Name.DeviceGray, BitsPerComponent=8,
+                                Filter=pikepdf.Name.FlateDecode)
+        page = doc.pages[0]
+        page.Resources.XObject = pikepdf.Dictionary(Im0=stream)
+        page.contents_add(doc.make_stream(
+            f"q {x1 - x0} 0 0 {bottom - top} {x0} {792 - bottom} cm /Im0 Do Q".encode()))
+        doc.save(pdf)
+    return pdf
+
+
+@needs_tesseract
+def test_an_image_of_text_on_a_born_digital_page_lists_its_lines_under_the_figure(tmp_path):
+    out = tmp_path / "out"
+    convert(with_text_image(tmp_path, NOTICE), out, page_images=False)
+    doc = json.loads((out / DOCUMENT_JSON).read_text())
+    [figure] = [n for n in _walk(doc["root"]) if n["role"] == "figure"]
+    lines = [c["text"] for c in figure["children"] if c["attrs"].get("figure_label")]
+    assert len(lines) == len(NOTICE) and "grievance" in lines[-1] and "interpreters" in lines[2]
+    assert all(c.get("source") == "ocr" for c in figure["children"])
+    # its words are in the transcript now; what the picture is still needs saying
+    assert not [f for f in doc["pages"][0].get("facts", []) if f["code"] == FACT_MISSING]
+    assert "ocr-in-picture" in {f["code"] for f in figure["facts"]}
+    review = json.loads((out / REVIEW_JSON).read_text())
+    assert any(f["code"] == "alt-missing" for item in review for f in item.get("findings", []))
+
+
+@needs_tesseract
+def test_a_picture_with_a_few_words_in_it_is_not_transcribed(tmp_path):
+    out = tmp_path / "out"
+    convert(with_text_image(tmp_path, ["Harbour Trust annual picnic, 2024"]), out,
+            page_images=False)
+    doc = json.loads((out / DOCUMENT_JSON).read_text())
+    [figure] = [n for n in _walk(doc["root"]) if n["role"] == "figure"]
+    assert not figure.get("children")
