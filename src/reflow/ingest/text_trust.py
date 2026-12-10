@@ -543,6 +543,10 @@ def failed(report: TrustReport | MissingReport) -> list[int]:
 
 FACT_MISSING = "words-missing"
 MISSING_CONF = 80.0       # Tesseract confidence a word needs before it is missing
+# ...or a token set tall (`_tall`). Tesseract scores a heavy display face low and unsteadily
+# (the annotation's "W-9" at 79 under 5.5.5, 80 under 5.5.4), and ink that large outside the
+# layer is no speck: its bar leaves room for that spread.
+TALL_CONF = 70.0
 TALL_WORD = 14.0          # points of height from which a token of two letters or digits is a
                           # word (`_tall`): a title's "W-9", type of 20 pt or so
 MASK_PAD = 0.25           # a layer run's box grows by this share of its height in the mask
@@ -778,7 +782,8 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
         pool = said[n] - drawn   # what the transcript holds beyond the layer's own words
         missing[n] = []
         for w in sorted(read, key=lambda w: (w.box[1], w.box[0])):
-            if w.conf < MISSING_CONF or not (_word(w.text) or _tall(w)):
+            if not ((w.conf >= MISSING_CONF and _word(w.text))
+                    or (w.conf >= TALL_CONF and _tall(w))):
                 continue
             if any(geometry.centre_in(w.box, f) for f in covered.get(n, ())):
                 continue
