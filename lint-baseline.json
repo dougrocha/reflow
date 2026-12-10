@@ -342,6 +342,7 @@
   "src/reflow/analyze/evidence.py operator": 1,
   "src/reflow/analyze/evidence.py return-value": 1,
   "src/reflow/analyze/evidence.py union-attr": 5,
+  "src/reflow/analyze/figure_text.py import-untyped": 1,
   "src/reflow/analyze/form_grid.py arg-type": 4,
   "src/reflow/analyze/form_grid.py assignment": 1,
   "src/reflow/analyze/form_grid.py index": 4,
