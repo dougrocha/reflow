@@ -135,7 +135,8 @@ def find_tables(path: Path, pages: Iterable[int],
                                                           grid[above:len(grid) - below])
                         if len(rows) < 2 or max(len(r) for r in rows) < 2:
                             continue  # lines of prose on boxes of shading: no table
-                        x0, top, x1, bottom = geometry.union([b for row in grid for b in row if b])
+                        x0, top, x1, bottom = geometry.union(
+                            [b for row in grid for b in row if b]) or table.bbox
                         cols = max(len(r) for r in rows)
                     lead = _header_block(rows, grid)
                     rows_, grid_ = _join_block_rows(rows[lead:], grid[lead:])
@@ -422,7 +423,7 @@ def _records(row: list[str | None], boxes: list[BBox | None],
                 continue
         b_top, b_bottom = held[0][0][0], held[-1][0][1]
         joined = [None if box is None else
-                  " ".join(h[1][j] for h in held if h[1][j]) for j, box in enumerate(boxes)]
+                  " ".join(t for h in held if (t := h[1][j])) for j, box in enumerate(boxes)]
         out_rows.append(joined)
         out_grid.append([None if box is None else
                          (box[0], round(b_top, 2), box[2], round(b_bottom, 2)) for box in boxes])
