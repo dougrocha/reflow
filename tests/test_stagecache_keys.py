@@ -319,19 +319,27 @@ def test_every_reflow_module_s_imports_resolve():
     assert len(stagecache.closure(modules)) == len(modules)
 
 
-READING = ("ingest", "ocr", "extract", "pages")   # the stages that read the PDF
-
-
 # The model stage: the model's key holds every pass and none of the renderer.
-
-RENDERER = ("reflow/output.py", "reflow/convert.py", "reflow/saved.py", "reflow/cli.py")
-
 
 def _copy(tmp_path: Path) -> Path:
     copy = tmp_path / "src"
     shutil.copytree(stagecache.PACKAGE_ROOT / "reflow", copy / "reflow",
                     ignore=shutil.ignore_patterns("__pycache__"))
     return copy
+
+
+@pytest.mark.parametrize("name", ["reflow/render/pages.py", "reflow/render/shell.py",
+                                  "reflow/viewer/transcript.css"])
+def test_a_render_edit_keeps_the_model_key_and_changes_the_render_key(tmp_path, name):
+    """A saved model's output is reused only under its render key, so a renderer edit (the page
+    images, the transcript, its stylesheet) must change that key."""
+    from reflow.saved import RENDER_ENTRIES
+    copy = _copy(tmp_path)
+    model, render = code_hash(stagecache.STAGES["model"], copy), code_hash(RENDER_ENTRIES, copy)
+    with (copy / name).open("a") as f:
+        f.write("\n# edited\n" if name.endswith(".py") else "\n/* edited */\n")
+    assert code_hash(stagecache.STAGES["model"], copy) == model
+    assert code_hash(RENDER_ENTRIES, copy) != render
 
 
 @pytest.mark.parametrize("name", ["reflow/pipeline.py", "reflow/prepare.py",
