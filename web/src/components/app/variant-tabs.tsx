@@ -12,8 +12,9 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import type { Generations } from "@/lib/builds/view";
 import { compareColsFrom } from "@/lib/compare";
-import { shownState, variantState, type VariantState, type VariantTab, type VariantView, type VariantsAnswer } from "@/lib/variants/view";
+import { shownState, standingChecks, variantState, type VariantState, type VariantTab, type VariantView, type VariantsAnswer } from "@/lib/variants/view";
 import { DEFAULT_PIPELINE, variantOf } from "@/pipelines";
 import { compareUrl, inspectUrl, viewerUrl } from "@/lib/urls";
 
@@ -58,6 +59,8 @@ export function VariantMenu({ slug, active, built, view, page }: {
   const router = useRouter();
   const builds = useBuilds();
   const [menu, setMenu] = useState<VariantsAnswer | null>(null);
+  // What each variant had published when `menu` was asked for (see standingChecks).
+  const [checkedAt, setCheckedAt] = useState<Generations>({});
   const [loading, setLoading] = useState(false);
   const [confirm, setConfirm] = useState<VariantView | null>(null);
 
@@ -79,7 +82,7 @@ export function VariantMenu({ slug, active, built, view, page }: {
   if (shown && !tabs.has(active)) tabs.set(active, { name: shown.pipeline.name, label: shown.pipeline.label, key: active });
   // One variant, on a server that cannot build: nothing to choose.
   if (!builds && tabs.size <= 1) return null;
-  const checked = new Map(menu?.variants.map((v) => [v.key, v.state]));
+  const checked = standingChecks(menu?.variants ?? [], checkedAt, published);
   const stateOf = (key: string): VariantState | null =>
     shownState(variantState(jobs.find((j) => j.slug === key), built.some((t) => t.key === key) || Boolean(published[key])), checked.get(key));
 
@@ -93,9 +96,14 @@ export function VariantMenu({ slug, active, built, view, page }: {
 
   async function load() {
     setLoading(true);
+    // Read before the request: a build that publishes while it is out makes the check lapse.
+    const at = published;
     try {
       const r = await fetch(`/api/variants/${slug}?fresh=1`, { cache: "no-store" });
-      if (r.ok) setMenu((await r.json()) as VariantsAnswer);
+      if (r.ok) {
+        setMenu((await r.json()) as VariantsAnswer);
+        setCheckedAt(at);
+      }
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { JobRecord } from "@/lib/builds/view";
-import { shownState, variantViews } from "./view";
+import { shownState, standingChecks, variantViews } from "./view";
 
 const job = (slug: string, state: JobRecord["state"], enqueuedAt: number, error: string | null = null) =>
   ({ id: `j${enqueuedAt}`, slug, state, enqueuedAt, stage: state === "running" ? "Reading pages" : null, done: null, total: null, error }) as JobRecord;
@@ -35,5 +35,23 @@ describe("shownState", () => {
   test("a variant being built or failed shows its own state, whatever the check said earlier", () => {
     expect(shownState("running", "stale")).toBe("running");
     expect(shownState("failed", undefined)).toBe("failed");
+  });
+});
+
+describe("standingChecks", () => {
+  const checkedStale = [{ key: "fw9", state: "stale" as const }, { key: "fw9~haiku", state: "built" as const }];
+
+  test("a check stands while the variant has not published again", () => {
+    expect([...standingChecks(checkedStale, { fw9: 3 }, { fw9: 3 })]).toEqual([["fw9", "stale"], ["fw9~haiku", "built"]]);
+  });
+
+  test("a variant rebuilt since the check, from any tab, is no longer called stale", () => {
+    const checks = standingChecks(checkedStale, { fw9: 3 }, { fw9: 4 });
+    expect(checks.get("fw9")).toBeUndefined();
+    expect(shownState("built", checks.get("fw9"))).toBeNull();
+  });
+
+  test("a first publication counts as publishing again", () => {
+    expect(standingChecks(checkedStale, {}, { "fw9~haiku": 1 }).has("fw9~haiku")).toBe(false);
   });
 });

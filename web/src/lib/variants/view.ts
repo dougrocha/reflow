@@ -1,4 +1,4 @@
-import type { JobRecord } from "@/lib/builds/view";
+import type { Generations, JobRecord } from "@/lib/builds/view";
 import { DEFAULT_PIPELINE, HAIKU, PIPELINES, ollamaPipeline, variantKey, variantOf, type Pipeline } from "@/pipelines";
 
 // A document's variants (src/pipelines.ts) as the build dropdown shows them: which pipelines are
@@ -48,6 +48,13 @@ export function variantState(job: Pick<JobRecord, "state"> | undefined, built: b
 export function shownState(state: VariantState, checked: VariantState | undefined): VariantState | null {
   if (state !== "built") return state;
   return checked === "stale" ? "stale" : null;
+}
+
+/** The states a fresh check found, for the variants that have not published since: `at` is each
+ *  one's generation when the check was asked for, `now` what the builds poll reports. A variant
+ *  rebuilt after the check is not the one that was checked, so its "stale" no longer stands. */
+export function standingChecks(variants: Pick<VariantView, "key" | "state">[], at: Generations, now: Generations): Map<string, VariantState> {
+  return new Map(variants.filter((v) => (at[v.key] ?? 0) === (now[v.key] ?? 0)).map((v) => [v.key, v.state]));
 }
 
 /** The view of every variant of `slug`: the built ones, the ones in the builds queue, and (with
