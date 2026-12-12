@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useBuilds } from "@/components/builds/context";
+import { LinkPending } from "./link-pending";
 
 // "/" is "Documents" everywhere: here, in the breadcrumbs and in its own title.
 const ITEMS = [
@@ -15,7 +16,7 @@ const ITEMS = [
 const BUILDS = { href: "/builds", label: "Builds", match: (p: string) => p.startsWith("/builds") };
 
 const ITEM_CLASS =
-  "inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-muted-foreground no-underline hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground sm:px-3";
+  "relative inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-muted-foreground no-underline hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground sm:px-3";
 
 function NavList({ pathname }: { pathname: string | null }) {
   // Builds is a developer's page: listed only while builds are on (a dev server, or REFLOW_BUILDS=1).
@@ -30,6 +31,7 @@ function NavList({ pathname }: { pathname: string | null }) {
           <li key={item.href}>
             <Link href={item.href} aria-current={pathname && item.match(pathname) ? "page" : undefined} className={ITEM_CLASS}>
               {item.label}
+              <LinkPending variant="bar" className="inset-x-3" />
               {item === BUILDS && active > 0 ? (
                 <>
                   <span aria-hidden="true" className="rounded-full bg-foreground px-1.5 text-xs leading-5 text-background tabular-nums">{active}</span>
