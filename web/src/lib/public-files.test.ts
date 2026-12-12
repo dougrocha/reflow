@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import * as fsPromises from "node:fs/promises";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resolvePublicFile, servePublicFile } from "./public-files";
@@ -96,4 +97,25 @@ describe("it serves only the public files of a known document", () => {
     expect(await resolvePublicFile(root, "docs", ["fw9", "link.json"], SLUGS)).toBeNull();
   });
 
+});
+
+describe("a file that disappears while it is served", () => {
+  test("a document republished between the lookup and the read is a 404, like a missing file", async () => {
+    const real = { ...fsPromises };
+    const seen = new Set<string>();
+    // The file is there when the lookup first stats it and gone on every later stat.
+    mock.module("node:fs/promises", () => ({
+      ...real,
+      stat: async (path: string, ...rest: unknown[]) => {
+        if (String(path).endsWith("manifest.json") && seen.has(String(path))) throw Object.assign(new Error("gone"), { code: "ENOENT" });
+        seen.add(String(path));
+        return (real.stat as (...a: unknown[]) => unknown)(path, ...rest);
+      },
+    }));
+    try {
+      expect((await get("docs", ["fw9", "manifest.json"])).status).toBe(404);
+    } finally {
+      mock.module("node:fs/promises", () => real);
+    }
+  });
 });

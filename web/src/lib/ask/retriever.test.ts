@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCorpus } from "./corpus";
@@ -84,5 +84,20 @@ describe("embeddingRetriever", () => {
     const retrieve = embeddingRetriever(cfg("embed", "fake:3"), { embed: broken, log: (l) => log.push(l) });
     expect(await retrieve(corpus, "residual shortcut", 8)).toEqual(corpus.retrieve("residual shortcut", 8));
     expect(log.join()).toContain("ollama pull fake:3");
+  });
+});
+
+describe("a cache that cannot be written", () => {
+  test("the vectors are still used, and kept for the next question", async () => {
+    const blocker = join(dir, "not-a-folder");
+    writeFileSync(blocker, "");
+    const calls = { inputs: 0 };
+    const log: string[] = [];
+    const retrieve = embeddingRetriever({ ...cfg("embed", "fake:4"), cacheDir: join(blocker, "cache") }, { embed: fakeEmbedder(calls), log: (l) => log.push(l) });
+    const hits = await retrieve(corpus, "bypass", 3);
+    expect(hits[0].passage.text).toMatch(TOPICS[0]); // a BM25 fallback finds nothing for this word
+    await retrieve(corpus, "bypass", 3);
+    expect(calls.inputs).toBe(corpus.passageCount + 2); // the passages were embedded once, the question twice
+    expect(log.join("\n")).toContain("could not write");
   });
 });
