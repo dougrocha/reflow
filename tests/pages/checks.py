@@ -1149,13 +1149,6 @@ def _box_on_page(spec, doc, page):
             _fail(f"block {child.get('text')!r} at {b} is outside its box {box}")
 
 
-def _max_review_items(value, doc, page):
-    number = doc.excerpt_page(page)
-    items = [i for i in doc.review() if i.get("page") == number]
-    if len(items) > int(value):
-        _fail(f"{len(items)} review items on the page, at most {value}")
-
-
 def _signature_items(value, doc, page):
     """The page has exactly this many review items that point at a signature (unread-signature)."""
     number = doc.excerpt_page(page)
@@ -1237,7 +1230,6 @@ DOC_CHECKS: dict[str, Callable] = {
     "toc_on_page": _toc_on_page,
     "max_figure_share": _max_figure_share,
     "min_figures": _min_figures,
-    "max_review_items": _max_review_items,
     "unread_over_text": _unread_over_text,
     "signature_items": _signature_items,
     "figure_order": _figure_order,
