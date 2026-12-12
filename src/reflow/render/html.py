@@ -36,7 +36,7 @@ from reflow.render.links import (
     page_link,
     ref_id,
 )
-from reflow.render.tables import header_rows
+from reflow.render.tables import figure_columns, grid, header_rows
 from reflow.text_quality import squash
 
 
@@ -463,6 +463,11 @@ class NodeRenderer:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
         rows = [c for c in node.children if c.role == Role.TR]
         header = header_rows(rows)
+        # The cells of a column of figures, and its own header, align to the end of their
+        # cells in tabular figures (transcript.css .num), so the amounts line up.
+        figures = figure_columns(rows, len(header))
+        columns = {id(c): (col, span) for cells in grid(rows) for c, col, span in cells}
+        heads = {id(tr) for tr in header}
 
         def row_html(tr: Node) -> str:
             out = []
@@ -483,7 +488,10 @@ class NodeRenderer:
                 fields = bar + self.cell_fields([f for f in c.children
                                                   if f.role in (Role.FIELD, Role.GROUP)])
                 trace = f' {node_attrs(c)}' if c.bbox else ""
-                out.append(f"<{tag}{scope}{span}{cell_id}{headers}{trace}>{inline(c)}{status(c)}"
+                col, width = columns.get(id(c), (-1, 0))
+                figure = (' class="num"' if width == 1 and col in figures
+                          and (tag == "td" or id(tr) in heads) else "")
+                out.append(f"<{tag}{scope}{span}{figure}{cell_id}{headers}{trace}>{inline(c)}{status(c)}"
                            f"{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 

@@ -202,6 +202,9 @@
   border: 1px solid var(--rt-rule); padding: var(--rt-cell-pad); text-align: start; vertical-align: top;
 }
 .reflow-transcript th { font-weight: 600; }
+/* A column of figures (render.tables.figure_columns), and its header: set to the end of the cell
+   (the left in a right-to-left document) in figures of one width, so the amounts line up. */
+.reflow-transcript :is(th, td).num { text-align: end; font-variant-numeric: tabular-nums; }
 /* Header cells sit on a band, with a heavier rule under the header row; a row's own header stays
    bold on the page's background. */
 .reflow-transcript :is(thead th, th[scope="col"], th[scope="colgroup"]) { background: var(--rt-head-bg); }
