@@ -296,9 +296,14 @@ def _same_entry(pairs, pg, pdf_text):
 
 
 def _separate_blocks(pairs, pg, pdf_text):
+    """Each pair is on the page, and no block holds both."""
     blocks = [n for n in pg.walk() if n.tag in BLOCK or n.tag == "tr"]
+    text = page_text(pg)
     for a, b in pairs:
         a, b = norm(a), norm(b)
+        for s in (a, b):
+            if s not in text:
+                _fail(f"text not on page: {s!r} (to be in a block apart)")
         if any(_block_contains(n, a, b) for n in blocks):
             _fail(f"{a!r} and {b!r} share one block, but they are separate entries")
 
@@ -731,11 +736,14 @@ def _field_group(spec, pg, pdf_text):
 
 
 def _fieldsets_named(value, pg, pdf_text):
-    """Every fieldset has a legend with words in it: an empty legend is announced as an unnamed
+    """The page has a fieldset, and every one has a legend with words in it: an empty legend is announced as an unnamed
     group. A legend hidden from sight (sr-only) names a group that the page names in view as
     well, so its words must be printed again outside it (the heading right above the group)."""
     text = page_text(pg)
-    for fs in pg.find_all("fieldset"):
+    fieldsets = pg.find_all("fieldset")
+    if not fieldsets:
+        _fail("no fieldset on the page")
+    for fs in fieldsets:
         legend = next((n for n in fs.find_all("legend")), None)
         name = text_of(legend) if legend is not None else ""
         if not name:
@@ -1096,21 +1104,33 @@ def _figure_nodes(doc, page: int) -> list[dict]:
     return [n for n in _page_nodes(doc, page) if n.get("role") == "figure"]
 
 
+def _boxed_texts(doc, page: int) -> Iterator[tuple[str, list[float]]]:
+    """(text, box) of each node of the page. A node with no box of its own (a table's cell) is
+    held against the box around it (the table's)."""
+    number = doc.excerpt_page(page)
+    stack = [(doc.document()["root"], None)]
+    while stack:
+        node, around = stack.pop()
+        box = node.get("bbox") or around
+        if box and node.get("page") == number:
+            yield norm(node.get("text") or ""), box
+        stack.extend((child, box) for child in node.get("children", []))
+
+
 def _unread_over_text(values, doc, page):
-    """No unread figure of the page overlaps a block whose text holds one of the printed
-    strings: a crop never lies over typed text."""
-    nodes = _page_nodes(doc, page)
-    crops = [n["bbox"] for n in nodes if n.get("role") == "figure"
-             and (n.get("attrs") or {}).get("unread") and n.get("bbox")]
-    for n in nodes:
-        text = norm(n.get("text") or "")
-        hit = next((s for s in values if norm(s) in text), None)
-        if hit is None or not n.get("bbox"):
-            continue
-        x0, top, x1, bottom = n["bbox"]
-        for c in crops:
-            if min(x1, c[2]) > max(x0, c[0]) and min(bottom, c[3]) > max(top, c[1]):
-                _fail(f"an unread figure {c} lies over the block holding {hit!r}")
+    """Each printed string is in a block of the page, and no unread figure of the page overlaps
+    a block that holds one: a crop never lies over typed text."""
+    crops = [n["bbox"] for n in _figure_nodes(doc, page)
+             if (n.get("attrs") or {}).get("unread") and n.get("bbox")]
+    blocks = list(_boxed_texts(doc, page))
+    for s in values:
+        boxes = [box for text, box in blocks if norm(s) in text]
+        if not boxes:
+            _fail(f"no block of the page holds {s!r}: nothing to hold a crop against")
+        for x0, top, x1, bottom in boxes:
+            for c in crops:
+                if min(x1, c[2]) > max(x0, c[0]) and min(bottom, c[3]) > max(top, c[1]):
+                    _fail(f"an unread figure {c} lies over the block holding {s!r}")
 
 
 def _max_figure_share(value, doc, page):

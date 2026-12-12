@@ -400,6 +400,42 @@ def test_col_headers_wants_th_col_cells_in_the_first_row_of_the_thead():
         _table({**spec, "col_headers": ["Directory for:", "Absent"]}, f"<table>{_HEADED}</table>")
 
 
+# --- checks with nothing to check ---------------------------------------------------------
+
+
+def test_separate_blocks_needs_both_texts_on_the_page():
+    pairs = [["Ambulance", "Dialysis"]]
+    _run("separate_blocks", pairs, "<ul><li>Ambulance 4</li><li>Dialysis 9</li></ul>")
+    with pytest.raises(CheckFailed, match="share one block"):
+        _run("separate_blocks", pairs, "<p>Ambulance 4 Dialysis 9</p>")
+    for lost in ("", "<p>Ambulance 4</p>", "<p>Dialysis 9</p>"):
+        with pytest.raises(CheckFailed, match="text not on page"):
+            _run("separate_blocks", pairs, lost)
+
+
+def test_fieldsets_named_fails_a_page_that_lost_its_fieldsets():
+    with pytest.raises(CheckFailed, match="no fieldset"):
+        _run("fieldsets_named", True, "<h3>PROPERTY TYPE</h3><p>Pick one</p>")
+
+
+def test_unread_over_text_fails_when_the_printed_text_is_in_no_block(tmp_path):
+    title = {"role": "h1", "page": 1, "bbox": [50, 150, 400, 170], "text": "NATIONAL ADVISORY"}
+    doc = _converted(tmp_path, nodes=[title])
+    _doc_check("unread_over_text", ["NATIONAL ADVISORY"], doc)   # and no crop at all is fine
+    with pytest.raises(CheckFailed, match="no block of the page holds 'SCOTT'"):
+        _doc_check("unread_over_text", ["NATIONAL ADVISORY", "SCOTT"], doc)
+
+
+def test_unread_over_text_holds_a_cell_with_no_box_against_its_table(tmp_path):
+    cell = {"role": "th", "page": 1, "text": "Metric"}
+    table = {"role": "table", "page": 1, "bbox": [50, 100, 400, 300],
+             "children": [{"role": "tr", "page": 1, "children": [cell]}]}
+    crop = {"role": "figure", "page": 1, "bbox": [60, 120, 90, 140], "attrs": {"unread": True}}
+    _doc_check("unread_over_text", ["Metric"], _converted(tmp_path / "clear", nodes=[table]))
+    with pytest.raises(CheckFailed, match="lies over the block holding 'Metric'"):
+        _doc_check("unread_over_text", ["Metric"], _converted(tmp_path / "over", nodes=[table, crop]))
+
+
 # --- loading specs ------------------------------------------------------------------------
 
 
