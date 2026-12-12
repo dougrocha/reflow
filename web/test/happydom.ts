@@ -5,5 +5,13 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 const kept = { fetch, Request, Response, Headers, FormData, Blob, File, URL, URLSearchParams,
   AbortController, AbortSignal, ReadableStream, TextEncoder, TextDecoder };
-GlobalRegistrator.register();
+// No test loads a subresource. A stylesheet link reports success instead of logging an error, and a
+// frame only takes its URL: it loads no page.
+GlobalRegistrator.register({
+  settings: {
+    handleDisabledFileLoadingAsSuccess: true,
+    enableIframePageLoading: true,
+    navigation: { disableChildFrameNavigation: true },
+  },
+});
 Object.assign(globalThis, kept);

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { start } from "./loader";
 
 // The loader itself (loader.ts) in happy-dom: which clicks it takes, and that every way the overlay
@@ -6,23 +6,27 @@ import { start } from "./loader";
 // applies are tested alone in loader.test.ts; the real browser run is in the PR's proof.
 
 const REFLOW = "https://reflow.test";
-const happy = (window as unknown as { happyDOM: { setURL: (url: string) => void; settings: Record<string, unknown> } }).happyDOM;
+const happy = (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM;
+// bun runs every test file in one process, with one window: what this file changes, it puts back.
+const startURL = window.location.href;
 
 let navigated: string[];
 let fetched: string[];
 let answer: unknown;
 let stop: (() => void) | null;
+/** Settles when the popstate of the last history.back() has been dispatched. */
+let popping = Promise.resolve();
 const realFetch = globalThis.fetch;
 const realBack = history.back.bind(history);
 
 beforeEach(() => {
   happy.setURL("https://customer.test/page");
-  happy.settings.disableIframePageLoading = true;
   // happy-dom pops the entry but, once the page has a URL, fires no popstate. A browser does; the
   // Chromium run in the PR proves the real Back.
   history.back = () => {
     realBack();
-    setTimeout(() => dispatchEvent(new PopStateEvent("popstate", { state: history.state })), 10);
+    // Later, as a browser's popstate is: never inside the call to back().
+    popping = Promise.resolve().then(() => void dispatchEvent(new PopStateEvent("popstate", { state: history.state })));
   };
   document.head.innerHTML = "";
   document.body.innerHTML = "";
@@ -44,19 +48,18 @@ afterEach(async () => {
   // Close what a test left open, so its history entry and listener do not reach the next test.
   for (const dialog of document.querySelectorAll("dialog[data-reflow-embed]")) {
     dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
-    await popped();
+    await popping;
   }
   stop?.();
   globalThis.fetch = realFetch;
   history.back = realBack;
   document.querySelectorAll("dialog").forEach((d) => d.remove());
+  happy.setURL(startURL);
 });
 
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
-/** Wait for the popstate that history.back() fires later, as a browser's does. */
-const popped = () => new Promise((r) => setTimeout(r, 30));
 const click = (el: Element) => {
   const event = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, button: 0 });
   el.dispatchEvent(event);
@@ -87,7 +90,8 @@ describe("how the overlay ends", () => {
     expect(ours).toMatch(/^[0-9a-f]{32}$/);
     overlay()!.dispatchEvent(new Event("cancel", { cancelable: true }));
     expect(navigated).toEqual([]);
-    await popped();
+    expect(overlay()).not.toBeNull(); // it closes on the popstate, not on the call to back()
+    await popping;
     expect(entry()).not.toBe(ours);
     expect(overlay()).toBeNull();
     expect(document.activeElement).toBe(link);
