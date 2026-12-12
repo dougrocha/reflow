@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Section } from "@/components/app/section";
-import { BuildStatus } from "@/components/builds/build-status";
+import { BuildNote } from "@/components/builds/build-status";
 import { ApplyDecisionsButton } from "@/components/builds/apply-decisions-button";
-import { RebuildButton } from "@/components/builds/rebuild-button";
 import { ChangeControls, type Handle } from "@/components/decisions/controls";
 import { useDecisions } from "@/components/decisions/use-decisions";
 import { actionsOf, changesNextBuild, decidedWords, describeDecision, pendingFor, pendingLine, statusWords } from "@/lib/decisions/client";
@@ -27,6 +26,8 @@ const handleOf = (d: DecisionView): Handle | null =>
 export function DecisionsSection({ slug, title }: { slug: string; title: string }) {
   const d = useDecisions(slug);
   if (!d.enabled) return null;
+  // No decisions yet: nothing to see or undo here, so no section (the inspector is where one is made).
+  if (d.state.status === "ready" && d.decisions.length === 0) return null;
   const line = pendingLine(changesNextBuild(d.decisions));
   return (
     <div>
@@ -38,8 +39,7 @@ export function DecisionsSection({ slug, title }: { slug: string; title: string 
           <div className="flex flex-wrap items-center gap-3">
             {line ? <p data-pending-line className="type-small font-medium">{line}</p> : null}
             <ApplyDecisionsButton slug={slug} title={title} pending={changesNextBuild(d.decisions)} />
-            <RebuildButton slug={slug} title={title} />
-            <BuildStatus slug={slug} />
+            <BuildNote slug={slug} title={title} />
           </div>
         }
       >

@@ -28,6 +28,7 @@ function Severity({ severity }: { severity: ReviewItem["severity"] }) {
     <span className={cn("inline-flex items-center gap-1 type-caption font-medium", s.className)}>
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
       {s.word}
+      <span className="sr-only">: </span>
     </span>
   );
 }
@@ -37,8 +38,13 @@ function Severity({ severity }: { severity: ReviewItem["severity"] }) {
  * inspector, and says what is wrong and where in plain words; "Preview page" is the small control
  * beside it.
  */
+/** How many issues of a kind show before "Show all". */
+const FIRST = 5;
+
 export function IssueList({ slug, title, items, images }: { slug: string; title: string; items: ReviewItem[]; images: PageImages }) {
   const [viewing, setViewing] = useState<number | null>(null);
+  // The kinds whose whole list is shown; the others show their first few.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const baseId = useId();
   return (
     <div className="flex flex-col gap-8">
@@ -52,8 +58,8 @@ export function IssueList({ slug, title, items, images }: { slug: string; title:
               <span className="sr-only"> {group.length === 1 ? "issue" : "issues"}</span>
             </span>
           </h3>
-          <ul role="list" className="divide-y border-y">
-            {group.map((item) => {
+          <ul role="list" id={`${baseId}-${g}-list`} className="divide-y border-y">
+            {(expanded.has(type) ? group : group.slice(0, FIRST)).map((item) => {
               const excerpt = excerptOf(item);
               return (
                 <li key={item.id} className="flex items-center gap-2">
@@ -91,6 +97,22 @@ export function IssueList({ slug, title, items, images }: { slug: string; title:
               );
             })}
           </ul>
+          {group.length > FIRST && !expanded.has(type) ? (
+            <Button
+              variant="ghost"
+              className="-ml-2.5 self-start text-muted-foreground hover:text-foreground"
+              aria-controls={`${baseId}-${g}-list`}
+              aria-expanded={false}
+              onClick={(event) => {
+                // Focus moves to the first issue that was hidden, so the list goes on from there.
+                const list = event.currentTarget.previousElementSibling;
+                setExpanded((e) => new Set(e).add(type));
+                requestAnimationFrame(() => list?.querySelectorAll<HTMLElement>(":scope > li > a")[FIRST]?.focus());
+              }}
+            >
+              Show all {group.length}<span className="sr-only"> issues: {type}</span>
+            </Button>
+          ) : null}
         </section>
       ))}
 
