@@ -23,7 +23,7 @@ from reflow.analyze.language import (
     page_languages,
     second_block_language,
 )
-from reflow.model import Document
+from reflow.model import Document, Role
 from reflow.names import ASSETS_DIR, CHUNKS_DIR, INDEX_HTML, MANIFEST_JSON, TOC_JSON
 from reflow.render.alt import figure_headings
 from reflow.render.casing import Casing
@@ -39,6 +39,16 @@ TOC_DEPTH = 3
 
 
 TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
+
+
+def table_numbers(doc: Document) -> dict[int, tuple[int, int]]:
+    """Each table without a caption, by the node's identity (id()): (k, n), the k-th of the n
+    such tables on its page, in reading order."""
+    on_page: dict[int, list[int]] = {}
+    for n in doc.root.walk():
+        if n.role == Role.TABLE and not any(c.role == Role.CAPTION and c.text for c in n.children):
+            on_page.setdefault(n.page or 0, []).append(id(n))
+    return {tid: (k, len(ids)) for ids in on_page.values() for k, tid in enumerate(ids, start=1)}
 
 
 def render_html(doc: Document, title: str, out_dir: Path, *,
@@ -60,7 +70,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                      second_lang=second_lang, doc_lang=lang, version=version,
                      page_langs=({} if rtl else page_languages(doc, lang)),
                      headings=figure_headings(doc),
-                     casing=Casing(n.text or "" for n in doc.root.walk()))
+                     casing=Casing(n.text or "" for n in doc.root.walk()),
+                     table_numbers=table_numbers(doc))
     chunks = make_chunks(doc, r, bool(page_widths))
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     inlined = inline_count(chunks)

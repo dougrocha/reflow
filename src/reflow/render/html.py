@@ -260,14 +260,27 @@ def _has_words(name: str, label: str) -> bool:
     return not words(label) or f" {words(label)} " in f" {words(name)} "
 
 
+TABLE_NAME_HEADS = 3  # header cells that name a table without a caption
+TABLE_NAME_WORDS = 6  # words of each, so a paragraph set in a header cell is not read out whole
+
+
+def _first_words(text: str, n: int = TABLE_NAME_WORDS) -> str:
+    """The first `n` words of `text`, with an ellipsis when there are more."""
+    words = text.split()
+    return " ".join(words[:n]) + ("…" if len(words) > n else "")
+
+
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
                  page_of_label: dict[str, int] | None = None, rtl_document: bool = False,
                  ltr_lang: str | None = None, second_lang: str | None = None,
                  doc_lang: str = "en", version: str = "",
                  page_langs: dict[int, str] | None = None,
-                 headings: dict[str, str] | None = None, casing: Casing | None = None):
+                 headings: dict[str, str] | None = None, casing: Casing | None = None,
+                 table_numbers: dict[int, tuple[int, int]] | None = None):
         self.figures = figures  # node id → (filename, width, height)
+        # id() of a table node → (k, n): the k-th of the n tables without a caption on its page
+        self.table_numbers = table_numbers or {}
         self.headings = headings or {}  # figure id → the heading before it (render.alt)
         self.labels = labels
         self.page_of_label = page_of_label or {}  # printed page label → page number
@@ -495,8 +508,7 @@ class NodeRenderer:
                            f"{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
-        label = (caption.text if caption and caption.text
-                 else f"Table on page {self.labels.get(node.page or 0, node.page)}")
+        label = caption.text if caption and caption.text else self._table_name(node, header)
         cap = f"<caption>{inline(caption)}</caption>" if caption else ""
         head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
@@ -504,6 +516,17 @@ class NodeRenderer:
         return (f'<div class="table-wrap" role="region" {attribute("aria-label", label[:120])}>'
                 f'<table {attribute("id", anchor(node))} '
                 f'{node_attrs(node)}>{cap}{head}{body}</table></div>')
+
+    def _table_name(self, node: Node, header: list[Node]) -> str:
+        """The name of a table the page gives no caption, which tells it from the page's other
+        tables: its number among them when there are several, and the words of its first header
+        cells ("Table 2 of 3 on page 5: Plan, Copay, Deductible")."""
+        k, n = self.table_numbers.get(id(node), (1, 1))
+        where = f"on page {self.labels.get(node.page or 0, node.page)}"
+        name = f"Table {k} of {n} {where}" if n > 1 else f"Table {where}"
+        heads = [_first_words(c.text) for c in (header[0].children if header else [])
+                 if c.text and c.text.strip()][:TABLE_NAME_HEADS]
+        return f"{name}: {', '.join(heads)}" if heads else name
 
     def _field_name(self, node: Node) -> str:
         """The accessible name of a control with no tooltip, printed label or cell header: its
