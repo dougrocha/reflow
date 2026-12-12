@@ -378,14 +378,6 @@ class TagWitness:
         self._tags = tags
         self._claims: dict[int, PageClaims | None] = {}   # the heading, body-line and fuse passes ask for the same pages
 
-    @classmethod
-    def open(cls, pdf: Path, *, jobs: int | None = None,
-             executor: Executor | None = None) -> TagWitness | None:
-        """None for an untagged PDF, so callers can skip it. `jobs` and `executor` go to
-        read_tags: a conversion passes its own pool so no process is added beyond it."""
-        tags = read_tags(pdf, jobs=jobs, executor=executor)
-        return cls(tags) if tags else None
-
     def pages(self) -> set[int]:
         return set(self._tags)
 
