@@ -5,14 +5,20 @@ export type DocumentRow = {
   slug: string;
   title: string;
   description: string;
+  /** The collection (docs.ts) the row belongs to. */
+  collection: string;
   /** Where the title goes: the document's transcript page, /view/<slug>. */
   href: string;
   /** Page count of the converted document, null when it has not been converted. */
   pages: number | null;
+  /** Built by an older reflow and unreadable until it is built again. */
+  stale: boolean;
   errors: number;
   warnings: number;
   /** Inspector link: the first issue, or page 1. */
   inspectHref: string;
+  /** The original PDF. */
+  pdfHref: string;
 };
 
 /** A sortable column of the table. */
