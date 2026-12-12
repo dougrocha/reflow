@@ -46,6 +46,11 @@
       figures, and are joined to the label under them ("Summary Measures Gini index of income
       inequality"). A wrapped label ("Mean logarithmic deviation" over "of income") must stay
       joined (extract/tables/ruled.py, `_records`).
+- [ ] Report a page whose OCR timed out. OCRmyPDF gives tesseract 180 s for a page; past that it
+      logs "took too long to OCR - skipping", writes the page with no text and exits 0, so the
+      page publishes empty with no OCR failure recorded (seen under a load of 26; inferred from
+      OCRmyPDF's code, not reproduced). Read its log for the line and record the page in
+      `OcrResult.failed`, without dropping the OCR of the other pages (ingest/ocr.py).
 - [ ] Keep the bracket pieces of resnet Table 1's bottleneck cells. Extraction reads
       "⎡ ⎣ 1×1, 64 3×3, 64 1×1, 256 ⎤ ⎦×3"; the published cell is "1×1, 64 3×3, 64 ⎦×3 1×1, 256"
       (the cell text is put back in the text lines' order, analyze/tables/repair.py).

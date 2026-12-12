@@ -10,17 +10,15 @@ Skipped when Docling or its models are not available. Run with `-m pages`.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pikepdf
 import pytest
+import testkit
 
 from reflow.analyze import order_evidence as oe
 from reflow.model import Source
 
 pytestmark = pytest.mark.pages
 
-SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 MATCHED_SHARE = 0.8   # share of heuristic blocks that land in a Docling block
 
 
@@ -39,7 +37,7 @@ def _page_blocks(converter, sample: str, page: int):
     from reflow.analyze.layout import analyze
     from reflow.extract.parallel import extract_document
 
-    pdf = SAMPLES / sample
+    pdf = testkit.sample(sample)   # this checkout's, else the main one's
     if not pdf.exists():
         pytest.skip(f"{sample} missing")
     with pikepdf.open(pdf) as src:
