@@ -13,6 +13,8 @@
     {"unread_over_text": ["AERONAUTIC SYMBOLS", "1. FUNDAMENTAL AND DERIVED UNITS", "Metric", "English", "Symbol", "Length", "2. GENERAL SYMBOLS", "Weight=mg", "3. AERODYNAMIC SYMBOLS"], "why": "No crop lies over typed text: the table's scanned grid is no writing (#84)."},
     {"min_figures": 1},
     {"alt_not": ["^Handwriting"], "why": "#258: ink is called handwriting only on a sign of writing."},
-    {"alt_has": ["^Writing that OCR could not read"], "review_has": ["unread-text"], "review_lacks": ["unread-handwriting"], "why": "#258: the crop of the stacked fractions and its review item stay, labelled as writing OCR could not read."}
+    {"alt_has": ["^Writing that OCR could not read"], "why": "#258: the crop of the stacked fractions and its review item stay, labelled as writing OCR could not read."},
+    {"review_has": ["unread-text"], "why": "#258: the crop of the stacked fractions and its review item stay, labelled as writing OCR could not read."},
+    {"review_lacks": ["unread-handwriting"], "why": "#258: the crop of the stacked fractions and its review item stay, labelled as writing OCR could not read."}
   ]
 }

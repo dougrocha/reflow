@@ -398,3 +398,43 @@ def test_col_headers_wants_th_col_cells_in_the_first_row_of_the_thead():
         _table({**spec, "col_headers": ["Prime"]}, f"<table>{_HEADED}</table>")
     with pytest.raises(CheckFailed, match="as th.scope=col."):
         _table({**spec, "col_headers": ["Directory for:", "Absent"]}, f"<table>{_HEADED}</table>")
+
+
+# --- loading specs ------------------------------------------------------------------------
+
+
+def _load_one(tmp_path, monkeypatch, *assertions):
+    import specs
+
+    monkeypatch.setattr(specs, "SPEC_DIR", tmp_path)
+    (tmp_path / "bad-1.json").write_text(json.dumps(
+        {"doc": "fw9", "page": 1, "assertions": list(assertions)}))
+    (spec,) = specs.load_specs()
+    return spec
+
+
+def test_load_specs_reads_one_check_and_its_notes(tmp_path, monkeypatch):
+    spec = _load_one(tmp_path, monkeypatch, {"why": "w", "contains": ["a"], "xfail": "x"},
+                     {"review_has": ["unread-text"]}, {"doc_lang": "en"}, {"toc_on_page": []})
+    assert [a.check for a in spec.assertions] == ["contains", "review_has", "doc_lang",
+                                                  "toc_on_page"]
+    assert (spec.assertions[0].why, spec.assertions[0].xfail) == ("w", "x")
+
+
+@pytest.mark.parametrize("entry, why", [
+    ({"alt_has": ["a"], "review_has": ["unread-text"]}, "one check and notes"),  # the 2nd never ran
+    ({"figures": 1, "note": "the logo"}, "one check and notes"),
+    ({"why": "nothing is checked"}, "one check and notes"),
+    ({"contain": ["a"]}, "unknown check 'contain'"),
+    ({"contains": []}, "none of them empty"),
+    ({"contains": "a"}, "takes a list of texts"),
+    ({"contains_in_order": ["a", " "]}, "none of them empty"),
+    ({"in_figure": [""]}, "none of them empty"),
+])
+def test_load_specs_refuses_an_entry_that_would_not_check_what_it_says(tmp_path, monkeypatch,
+                                                                       entry, why):
+    with pytest.raises(ValueError) as refused:
+        _load_one(tmp_path, monkeypatch, {"tables": 0}, entry)
+    message = str(refused.value)
+    assert message.startswith("bad-1.json: ") and why in message
+    assert message.endswith(json.dumps(entry))

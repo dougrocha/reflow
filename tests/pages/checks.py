@@ -177,7 +177,8 @@ ASSERTION_NOTES = ("xfail", "xfail_without_ocr", "why")
 
 
 def assertion_kind(entry: dict) -> str:
-    """The check an assertion entry of a spec file names."""
+    """The check an assertion entry of a spec file names. It takes any entry: scripts/affected
+    reads the specs of other commits with it. specs.load_specs holds today's specs to one check."""
     return next(k for k in entry if k not in ASSERTION_NOTES)
 
 
