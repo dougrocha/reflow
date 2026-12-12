@@ -17,6 +17,7 @@ export function IssueSummary({ errors, warnings, className }: { errors: number; 
           {count(errors, "error")}
         </span>
       ) : null}
+      {errors > 0 && warnings > 0 ? <span className="sr-only">, </span> : null}
       {warnings > 0 ? (
         <span className="inline-flex items-center gap-1 whitespace-nowrap text-muted-foreground">
           <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-severity-warning" />
