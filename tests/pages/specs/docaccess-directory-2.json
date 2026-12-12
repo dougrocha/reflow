@@ -3,6 +3,7 @@
   "page": 2,
   "description": "Provider directory page 2: the running title and revision date are page furniture, not headings or text.",
   "assertions": [
+    {"contains": ["Community Medical Center", "UCHealth Longs Peak Hospital"]},
     {"not_heading": ["CICP Provider Directory"]},
     {"no_text": ["Revised:"]}
   ]
