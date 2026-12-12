@@ -124,6 +124,11 @@ def test_an_ssn_comb_is_three_runs_with_their_box_counts():
     assert all(c.certain for c in combs)
 
 
+def test_the_ink_of_a_box_over_the_page_edge_counts_only_the_part_on_the_page():
+    page = sr._Page(Page().image, [])
+    assert page.ink((100, -10, 200, 20)) == 0.0   # white page, half of the box above it
+
+
 def test_a_ruled_cell_offers_the_blank_strip_under_its_caption():
     page = Page()
     page.hline(57, 576, 96)

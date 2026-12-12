@@ -220,7 +220,8 @@ class Reuse:
             return "built, not kept: " + "; ".join(self.identity.unprovable)
         if self.origin != "built":
             return self.origin
-        return "built, kept" if self._entry() is not None else "built"   # kept in the stage root
+        entry = self._entry()   # kept in the stage root, unless that could not be written
+        return "built, kept" if entry is not None and entry.exists() else "built"
 
     def _entry(self) -> Path | None:
         if self.identity is None or self.identity.model is None or self.opts.stage_cache is None:

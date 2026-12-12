@@ -12,6 +12,20 @@ def test_slots_never_exceed_the_budget_across_leases(tmp_path):
         assert a.take(4) == 0 and a.held == 2   # nothing free: nothing more taken
 
 
+def test_a_lease_that_cannot_register_leaves_no_file_and_no_open_descriptor(tmp_path, monkeypatch):
+    import os
+
+    def refuse(src, dst):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(budget.os, "rename", refuse)
+    open_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(PermissionError):
+        budget.Lease(tmp_path, 3)
+    assert list((tmp_path / "members").iterdir()) == []
+    assert len(os.listdir("/proc/self/fd")) == open_before
+
+
 # Metered pools: a task holds a slot only while it runs, so a late arrival gets its share.
 
 class Tasks:
