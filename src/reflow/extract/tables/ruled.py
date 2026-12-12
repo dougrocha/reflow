@@ -26,7 +26,7 @@ from reflow.extract import pagecontent
 from reflow.extract import symbols
 from reflow.extract.chars import control, font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
-from reflow.extract.lines import SOFT_HYPHEN, join_lines
+from reflow.extract.lines import SOFT_HYPHEN, join_lines, minus_signs
 from reflow.extract.grid import JOIN_GAP, find_ruled_tables, shown_edges, wider_rule_groups
 from reflow.extract.redraws import Redraws
 from reflow.leaders import LEADER
@@ -767,4 +767,5 @@ def cell_text(cell: str | None) -> str | None:
     the hyphen and the line end; pdfplumber keeps the hyphen and the line end."""
     if cell is None:
         return None
-    return squash(join_lines(cell.replace(SOFT_BREAK, SOFT_HYPHEN + "\n").splitlines()))
+    lines = minus_signs(cell).replace(SOFT_BREAK, SOFT_HYPHEN + "\n").splitlines()
+    return squash(join_lines(lines))

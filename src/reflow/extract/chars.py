@@ -16,7 +16,7 @@ import pypdfium2.raw as pdfium_c
 from reflow import geometry
 from reflow.extract import symbols
 from reflow.extract.fonts import LIGATURE_CODEPOINTS, FontCache, GlyphNames, font_family
-from reflow.extract.lines import SOFT_HYPHEN
+from reflow.extract.lines import FIGURE_OPENERS, MINUS, SOFT_HYPHEN
 from reflow.extract.redraws import Redraws
 from reflow.model import BBox
 from reflow.pdfobjects import displayed, displayed_angle, fill_colour, iter_objects
@@ -263,6 +263,9 @@ def read_chars(page: pdfium.PdfPage, glyphs: GlyphNames | None = None,
                 # pdfium reports a line-end hyphen as \x02. Keep it as a soft hyphen so
                 # the layout step can rejoin the word ("learn-" + "ing").
                 ch = SOFT_HYPHEN
+            elif (ch == SOFT_HYPHEN and (space or prev_ch in FIGURE_OPENERS) and i + 1 < count
+                  and chr(get_unicode(textpage, i + 1)).isdigit()):
+                ch = MINUS  # a soft hyphen that opens a figure is its minus sign (lines.SOFT_MINUS)
             box = box_of(i)
             # pdfium draws an "fi" pair as two characters in one box (the ligature glyph's
             # advance); the second letter continues the first's glyph.
