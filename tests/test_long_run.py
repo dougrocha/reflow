@@ -1,4 +1,5 @@
-"""scripts/long-run on real child processes: a failing pytest run, a failing other command, kills."""
+"""scripts/long-run on real child processes: a second run of a name gets a folder of its own, and
+its failing command is recorded as failed."""
 import subprocess
 import sys
 from pathlib import Path
@@ -33,9 +34,3 @@ def test_reruns_get_their_own_folder(repo):
     runs = sorted(p for p in (repo / ".worktree/runs").iterdir() if not p.is_symlink())
     assert len(runs) == 2
     assert latest(repo, "twice")[1]["state"] == "failed"
-
-
-# A worker in the background: bash exits on the signal, and the sleep must not outlive the run.
-WORKER = ["bash", "-c", "sleep 60 & echo $! > worker.pid; wait"]
-
-
