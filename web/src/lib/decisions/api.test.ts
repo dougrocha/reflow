@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { GET, POST } from "@/app/api/decisions/[slug]/route";
@@ -13,6 +13,9 @@ import { storePath } from "../paths";
 import {
   correct, ocrItem, PDF, publications, removeRoot, REV, SUGGESTION_ID, tempRoot, textAnchor, writePublished,
 } from "./testkit";
+
+// Each write to a store starts a Python lock helper, which can take seconds on a busy machine.
+setDefaultTimeout(30_000);
 
 let dir: string;
 let docs: string;
@@ -162,8 +165,15 @@ describe("GET", () => {
     const { symlink, rm } = await import("node:fs/promises");
     await rm(storePath(root(), "fw9"));
     await symlink(join(dir, "x"), storePath(root(), "fw9"));
-    const r = await get();
-    expect(r.status).toBe(500);
-    expect(JSON.stringify(await r.json())).not.toContain(dir);
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await get();
+      expect(r.status).toBe(500);
+      expect(JSON.stringify(await r.json())).not.toContain(dir);
+      // The server's own log is where the reason goes.
+      expect(logged.mock.calls).toEqual([["The decision store of fw9 could not be read.", expect.objectContaining({ code: "ELOOP" })]]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
