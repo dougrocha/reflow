@@ -37,7 +37,8 @@ afterEach(async () => {
   await removeDir(dir);
 });
 
-const fresh = () => GET(new Request("http://localhost:3447/api/variants/fw9?fresh=1", { headers: { host: "localhost:3447" } }), { params: Promise.resolve({ slug: "fw9" }) } as never);
+const freshAt = (host: string) => GET(new Request(`http://${host}/api/variants/fw9?fresh=1`, { headers: { host } }), { params: Promise.resolve({ slug: "fw9" }) } as never);
+const fresh = () => freshAt("localhost:3447");
 const spawned = () => (existsSync(runs) ? readFileSync(runs, "utf8").trim().split("\n").length : 0);
 
 describe("?fresh=1", () => {
@@ -46,6 +47,25 @@ describe("?fresh=1", () => {
     const r = await fresh();
     expect(r.status).toBe(200);
     expect((await r.json()).builds).toBe(false);
+    expect(spawned()).toBe(0);
+  });
+});
+
+describe("?fresh=1 with builds on", () => {
+  test("a request to a loopback host runs the provenance check", async () => {
+    process.env.REFLOW_BUILDS = "1";
+    const r = await fresh();
+    expect((await r.json()).builds).toBe(true);
+    expect(spawned()).toBe(1);
+  });
+
+  test("a request to another host is answered as with builds off, and runs nothing", async () => {
+    process.env.REFLOW_BUILDS = "1";
+    const r = await freshAt("reflow.example.com");
+    expect(r.status).toBe(200);
+    const answer = await r.json();
+    expect(answer.builds).toBe(false);
+    expect(answer.variants.every((v: { state: string }) => v.state === "built")).toBe(true);
     expect(spawned()).toBe(0);
   });
 });

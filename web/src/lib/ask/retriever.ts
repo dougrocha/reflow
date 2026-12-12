@@ -228,7 +228,9 @@ export function embeddingRetriever(config: RetrieverConfig, opts: EmbeddingRetri
         if (cached) return cached;
         const t0 = Date.now();
         const made = await embedCorpus(corpus, embed);
-        await writeVectors(corpus, config.model, made, dir);
+        // The cache is a convenience: a disk that is full or read-only costs the next process an
+        // embedding run, not this one its vectors.
+        await writeVectors(corpus, config.model, made, dir).catch((err: Error) => log(`${corpus.slug}: could not write the vector cache (${err.message})`));
         log(`${corpus.slug}: embedded ${made.count} passages with ${config.model} in ${Date.now() - t0} ms`);
         return made;
       })();

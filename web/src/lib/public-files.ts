@@ -102,7 +102,9 @@ export async function servePublicFile(
 ): Promise<Response> {
   const found = await resolvePublicFile(root, kind, segments, slugs);
   if (!found) return NOT_FOUND();
-  const info = await stat(found.file);
+  // A document being republished can remove the file after it was found.
+  const info = await stat(found.file).catch(() => null);
+  if (!info) return NOT_FOUND();
   const etag = `W/"${info.size.toString(16)}-${Math.round(info.mtimeMs).toString(16)}"`;
   const headers = new Headers({
     "Content-Type": TYPES[extname(found.file).toLowerCase()],
