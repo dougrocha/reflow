@@ -72,3 +72,10 @@ def test_verify_reads_a_control_character_as_the_page_publishes_it():
     # pdftotext keeps the BEL the handbook's font maps its space to; the page has a space.
     assert tokens("\x07Interpreter\x07Services") == tokens(published("\x07Interpreter\x07Services"))
     assert tokens("\x07Interpreter\x07Services") == ["Interpreter", "Services"]
+
+
+def test_verify_reads_a_bracket_piece_as_no_word():
+    # resnet Table 1 publishes "⎦×3" where the source's text layer has a private-use piece or a
+    # control before "×3": both sides read "×3".
+    published_piece, source_piece = "64 \u23a6\u00d73 1\u00d71", "64 \uf8fb\u00d73 1\u00d71"
+    assert tokens(published_piece) == tokens(source_piece) == ["64", "\u00d73", "1\u00d71"]
