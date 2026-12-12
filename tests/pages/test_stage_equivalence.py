@@ -13,12 +13,14 @@ must miss, and publish the same).
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
 
 from conftest import make_tagged_pdf
 from reflow.ingest import witness
+from runonce import once, run_root
 from stage_equivalence import Stage, Subject, ocr_available
 from testkit import shifted_pdf
 
@@ -45,20 +47,36 @@ def _needs(slug: str) -> None:
         pytest.skip("no Tesseract with English data: the text witness cannot read")
 
 
-def _source(slug: str, work: Path) -> Path:
+def _source(slug: str, folder: Path) -> None:
     if slug == "fw9-shifted":
-        return shifted_pdf(SAMPLES / "fw9.pdf", work / "fw9-shifted.pdf")
-    return SAMPLES / f"{slug}.pdf"
+        shifted_pdf(SAMPLES / "fw9.pdf", folder / "fw9-shifted.pdf")
+    else:
+        shutil.copyfile(SAMPLES / f"{slug}.pdf", folder / f"{slug}.pdf")
 
+
+def _donor_source(slug: str, folder: Path) -> None:
+    if slug == "fw9":     # a tagged PDF with a link: every stage fw9 caches
+        make_tagged_pdf(folder / "donor.pdf")
+    elif slug == "fw9-shifted":   # a tagged PDF with a link and a suspect page
+        shifted_pdf(make_tagged_pdf(folder / "tagged.pdf"), folder / "donor.pdf")
+    else:                 # another three-page scanned form
+        shutil.copyfile(SAMPLES / "scan-i9.pdf", folder / "donor.pdf")
+
+
+# Each subject's PDF and its two priming conversions are made once for the run, in a folder every
+# pytest-xdist worker sees (runonce), so the cases of one document can run on any worker.
 
 @pytest.fixture(scope="module")
 def subjects(tmp_path_factory):
     made: dict[str, Subject] = {}
+    shared = run_root(tmp_path_factory) / "stage-equivalence"
 
     def get(slug: str) -> Subject:
         if slug not in made:
-            work = tmp_path_factory.mktemp(slug)
-            made[slug] = Subject(_source(slug, work), work, expects=DOCS[slug])
+            source = once(shared / slug / "source", lambda folder: _source(slug, folder))
+            pdf = source / ("fw9-shifted.pdf" if slug == "fw9-shifted" else f"{slug}.pdf")
+            made[slug] = Subject(pdf, tmp_path_factory.mktemp(slug), expects=DOCS[slug],
+                                 shared=shared / slug)
         return made[slug]
     return get
 
@@ -68,17 +86,14 @@ def donor(tmp_path_factory, subjects):
     """A stale entry for each stage: the entry another document's conversion wrote for it, so
     it is well formed and served under the key the current code computes."""
     made: dict[str, Subject] = {}
+    shared = run_root(tmp_path_factory) / "stage-equivalence"
 
     def get(slug: str) -> Subject:
         if slug not in made:
-            work = tmp_path_factory.mktemp(f"donor-{slug}")
-            if slug == "fw9":     # a tagged PDF with a link: every stage fw9 caches
-                pdf = make_tagged_pdf(work / "donor.pdf")
-            elif slug == "fw9-shifted":   # a tagged PDF with a link and a suspect page
-                pdf = shifted_pdf(make_tagged_pdf(work / "tagged.pdf"), work / "donor.pdf")
-            else:                 # another three-page scanned form
-                pdf = SAMPLES / "scan-i9.pdf"
-            made[slug] = Subject(pdf, work)
+            source = once(shared / f"donor-{slug}" / "source",
+                          lambda folder: _donor_source(slug, folder))
+            made[slug] = Subject(source / "donor.pdf", tmp_path_factory.mktemp(f"donor-{slug}"),
+                                 shared=shared / f"donor-{slug}")
         return made[slug]
     return get
 
