@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""The one command for the edit-and-check loop: run the suites a change needs and print one short
+line per suite.
+
+    scripts/check                  what scripts/affected says the working tree needs (against
+                                   main, uncommitted and untracked files included)
+    scripts/check engine pages ... named suites: engine (the Python unit suite), pages (the quick
+                                   page checks), web (typecheck, lint, bun test src and the
+                                   crossing tests), lint (scripts/lint, ruff and mypy), all
+    scripts/check --serial ...     one suite at a time
+    scripts/check --dry-run ...    print the suites and their commands, run nothing
+
+The suites run in three lanes at once: the Python and other checks one after another (each pytest
+suite takes the machine's worker budget for itself, so two at once would only split it), the web
+checks, and lint. The output is one line per suite (name, passed or failed, seconds) and a total.
+A failed suite also gets its failing tests and the last lines of its output. Every suite's whole
+output is in .worktree/check/<time>/<n>-<suite>.log (REFLOW_CHECK_DIR moves the folder). The exit
+code is 1 when a suite failed or the change has a file scripts/affected has no rule for, and 2 on
+a usage error.
+
+It needs no commit and works from any worktree: the commands use the main checkout's venv. It
+does not replace scripts/gate, the merge gate, which runs the same checks one after another on a
+commit and keeps a record of them.
+"""
+from __future__ import annotations
+
+import datetime
+import importlib.machinery
+import importlib.util
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+TAIL = 15            # lines of a failed suite's output to print
+MAX_FAILURES = 20    # failing tests to print per suite
+# A failing test as pytest's short summary and bun test name it.
+FAILURE = re.compile(r"^(?:FAILED|ERROR) \S|^\(fail\) ")
+
+
+def load_affected():
+    loader = importlib.machinery.SourceFileLoader("affected", str(REPO / "scripts/affected"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("affected", loader))
+    sys.modules["affected"] = module
+    loader.exec_module(module)
+    return module
+
+
+@dataclass(frozen=True)
+class Suite:
+    name: str
+    command: str   # a shell command, run from the repository root
+
+    @property
+    def lane(self) -> str:
+        """Suites in one lane run one after another; the lanes run at once."""
+        if self.command.startswith("cd web"):
+            return "web"
+        return "lint" if "scripts/lint" in self.command else "main"
+
+
+# The named suites, as keys of scripts/affected's CHECKS.
+NAMED = {"engine": ("unit",), "pages": ("pages",), "web": ("web", "web-test", "crossing-test"),
+         "lint": ("lint",)}
+
+
+def named(names: list[str], affected, py: str) -> list[Suite]:
+    if "all" in names:
+        names = list(NAMED)
+    suites = []
+    for name in dict.fromkeys(names):
+        commands = [affected.CHECKS[key].command.format(py=py) for key in NAMED[name]]
+        suites.append(Suite(name, " && ".join(commands)))
+    return suites
+
+
+def needed(affected, py: str) -> tuple[list[Suite], list[str]]:
+    """The checks scripts/affected prints for the working tree, and the files it has no rule
+    for."""
+    change = affected.Change.of([])
+    plan = affected.plan(change)
+    return [Suite(name, command) for _, name, command, _ in affected.rows(change, plan, py)], \
+        plan.unknown
+
+
+@dataclass
+class Result:
+    suite: Suite
+    log: Path
+    code: int
+    seconds: float
+
+    @property
+    def ok(self) -> bool:
+        return self.code == 0
+
+    def report(self) -> list[str]:
+        state = "passed" if self.ok else f"failed (exit {self.code})"
+        lines = [f"check: {self.suite.name:<24} {state:<16} {self.seconds:6.1f} s"]
+        if self.ok:
+            return lines
+        text = self.log.read_text(encoding="utf-8", errors="replace").splitlines()
+        failures = list(dict.fromkeys(line for line in text if FAILURE.match(line)))
+        if failures:
+            lines += [f"  {line[:300]}" for line in failures[:MAX_FAILURES]]
+            if len(failures) > MAX_FAILURES:
+                lines.append(f"  ... and {len(failures) - MAX_FAILURES} more")
+        lines.append(f"  last lines of {self.log}:")
+        lines += [f"  | {line[:300]}" for line in text[-TAIL:]]
+        return lines
+
+
+class Runner:
+    """Runs suites with their output in log files, and stops what it started on an interrupt."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.lock = threading.Lock()
+        self.running: set[subprocess.Popen] = set()
+        self.results: list[Result] = []
+        self.stopped = False
+
+    def run(self, n: int, suite: Suite) -> Result:
+        slug = re.sub(r"[^\w.-]+", "-", suite.name).strip("-")
+        log = self.folder / f"{n}-{slug}.log"
+        start = time.monotonic()
+        with open(log, "w", encoding="utf-8") as out:
+            out.write(f"$ {suite.command}\n")
+            out.flush()
+            with self.lock:
+                if self.stopped:
+                    return Result(suite, log, 130, 0.0)
+                # A session of its own, so an interrupt stops its whole process group.
+                proc = subprocess.Popen(["bash", "-c", suite.command], cwd=REPO, stdout=out,
+                                        stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                        start_new_session=True)
+                self.running.add(proc)
+            code = proc.wait()
+            with self.lock:
+                self.running.discard(proc)
+        result = Result(suite, log, code, time.monotonic() - start)
+        with self.lock:
+            self.results.append(result)
+            print("\n".join(result.report()), flush=True)
+        return result
+
+    def lane(self, suites: list[tuple[int, Suite]]) -> None:
+        for n, suite in suites:
+            self.run(n, suite)
+
+    def stop(self) -> None:
+        with self.lock:
+            self.stopped = True
+            for proc in self.running:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+
+
+def run(suites: list[Suite], *, serial: bool, folder: Path) -> list[Result]:
+    folder.mkdir(parents=True, exist_ok=True)
+    runner = Runner(folder)
+    lanes: dict[str, list[tuple[int, Suite]]] = {}
+    for n, suite in enumerate(suites, 1):
+        lanes.setdefault("main" if serial else suite.lane, []).append((n, suite))
+    threads = [threading.Thread(target=runner.lane, args=(lane,), daemon=True)
+               for lane in lanes.values()]
+    for t in threads:
+        t.start()
+    try:
+        for t in threads:
+            while t.is_alive():
+                t.join(0.2)
+    except KeyboardInterrupt:
+        runner.stop()
+        for t in threads:
+            t.join()
+        raise
+    return runner.results
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0
+    serial, dry = "--serial" in argv, "--dry-run" in argv
+    names = [a for a in argv if a not in ("--serial", "--dry-run")]
+    if bad := [n for n in names if n not in (*NAMED, "all")]:
+        print(f"check: no suite {', '.join(bad)}; choose from {', '.join([*NAMED, 'all'])}",
+              file=sys.stderr)
+        return 2
+    affected = load_affected()
+    py = str(affected.main_checkout(REPO) / ".venv/bin/python")
+    unknown: list[str] = []
+    if names:
+        suites = named(names, affected, py)
+    else:
+        suites, unknown = needed(affected, py)
+    if unknown:
+        print(f"check: scripts/affected has no rule for {', '.join(unknown)}; add one "
+              "(the gate fails until it has)")
+    if not suites:
+        print("check: no check needed")
+        return 1 if unknown else 0
+    if dry:
+        for suite in suites:
+            print(f"check: {suite.name}: {suite.command}")
+        return 1 if unknown else 0
+    root = Path(os.environ.get("REFLOW_CHECK_DIR") or REPO / ".worktree/check")
+    folder = root / datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    start = time.monotonic()
+    try:
+        results = run(suites, serial=serial, folder=folder)
+    except KeyboardInterrupt:
+        print("check: interrupted; stopped the suites it started", file=sys.stderr)
+        return 130
+    failed = [r for r in results if not r.ok]
+    print(f"check: total {time.monotonic() - start:.1f} s wall, "
+          + (f"{len(failed)} of {len(results)} failed" if failed else f"{len(results)} passed")
+          + f"; logs in {folder}")
+    return 1 if failed or unknown else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

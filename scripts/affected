@@ -201,6 +201,7 @@ AREAS = [
                                                         "tests/test_nightly.py",
                                                         "tests/test_gate.py")),
     Area("Local gate", ("scripts/gate",), files=("tests/test_gate.py",)),
+    Area("The check runner", ("scripts/check",), files=("tests/test_check.py",)),
     Area("Nightly runner", ("scripts/nightly",), files=("tests/test_nightly.py",)),
     Area("Systemd units", ("ops/**",)),
     Area("Web build helper", ("web/scripts/build-process.py",),
