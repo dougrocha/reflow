@@ -280,7 +280,7 @@ export const PageCard = memo(function PageCard({ page, base, version, imageWidth
                    sizes={PAGE_IMAGE_SIZES}
                    style={{ aspectRatio: ratio }}
                    width={page.width} height={page.height} loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} decoding="async"
-                   alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
+                   alt={`Original page ${label}. Switch to the accessible transcript view to read its text.`} />
               {shown?.items.map((it, i) => it.page === page.number && it.region ? (
                 // Decoration: the section's text is in the transcript, so nothing here is read out.
                 // A dark line with a white halo reads on any page, and the tint adds a second cue.
