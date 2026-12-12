@@ -198,8 +198,12 @@
 .reflow-transcript .table-wrap { overflow-x: auto; margin-block: var(--rt-gap); margin-inline: 0; }
 .reflow-transcript table { border-collapse: collapse; font-size: var(--rt-small); }
 .reflow-transcript caption { text-align: start; color: var(--rt-muted); padding-bottom: var(--rt-caption-pad); }
+/* A cell breaks between words, never inside one ("T / ot / al", "1,080,01 / 5"): the page's
+   `overflow-wrap: anywhere` would let a column shrink below its longest word, and the table
+   scrolls in its wrap instead. */
 .reflow-transcript :is(th, td) {
   border: 1px solid var(--rt-rule); padding: var(--rt-cell-pad); text-align: start; vertical-align: top;
+  overflow-wrap: break-word;
 }
 .reflow-transcript th { font-weight: 600; }
 /* A column of figures (render.tables.figure_columns), and its header: set to the end of the cell
