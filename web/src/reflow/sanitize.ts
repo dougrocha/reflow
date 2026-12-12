@@ -73,9 +73,9 @@ const CLASSES = new Set([
   "ai-badge", "ai-draft", "caps", "caption", "continued", "day-note", "day-status", "field",
   "field-check", "field-row", "field-section", "fields", "figure-alt", "figure-alt-label",
   "figure-chip-label", "filled-box", "font-note", "footnote", "form-note", "i", "ink-green",
-  "ink-red", "lead", "legal", "marker", "note", "ocr-doubt", "ocr-note", "pg", "review-note",
-  "reviewed-fix", "ruled-box", "sc", "sr-only", "status", "table-wrap", "title", "unread",
-  "unread-note", "unread-word",
+  "ink-red", "lead", "legal", "marker", "note", "num", "ocr-doubt", "ocr-note", "pg",
+  "review-note", "reviewed-fix", "ruled-box", "sc", "sr-only", "status", "table-wrap", "title",
+  "unread", "unread-note", "unread-word",
 ]);
 
 // `type` of an <input>: the others (image, file, submit, ...) are not page content. A type that
