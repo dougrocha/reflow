@@ -57,6 +57,7 @@ def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypat
     import corpus as corpus_module
 
     monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
+    monkeypatch.delenv(corpus_module.RUN_ID, raising=False)   # each Corpus is a run of its own
     calls = []
     _counting_convert_many(monkeypatch, calls, failed={1: "TimeoutExpired: timed out after 300 s"})
     c = corpus_module.Corpus(quick=False)

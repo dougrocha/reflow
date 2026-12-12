@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from checks import CheckFailed
-from corpus import Corpus
+from corpus import Corpus, pages_of
 from specs import load_specs, run_assertion
 
 pytestmark = pytest.mark.pages
@@ -30,18 +30,23 @@ def _params():
                                id=f"{spec.id}-{a.index}-{a.check}")
 
 
-@pytest.fixture(scope="session")
-def corpus(request: pytest.FixtureRequest) -> Corpus:
-    c = Corpus()
-    # Convert everything the selected tests need up front, two documents at a time on one
-    # shared pool, instead of one by one on first use (`-k fw9` converts only fw9).
-    # In quick mode only the tested pages (and their neighbours) of long documents are converted.
-    needed: dict[str, set[int]] = {}
-    for item in request.session.items:
+def conversions(items: list[pytest.Item]) -> dict[str, set[int] | None]:
+    """The documents the selected page tests read, each with its tested pages (`-k fw9` reads
+    only fw9). In quick mode only those pages (and their neighbours) of long documents are
+    converted. tests/conftest.py converts what every module needs before the first test."""
+    needed: dict[str, set[int] | None] = {}
+    for item in items:
         if getattr(item, "originalname", None) == "test_page" and hasattr(item, "callspec"):
             spec = SPECS[item.callspec.params["spec_id"]]
             needed.setdefault(spec.doc, set()).add(spec.page)
-    c.prepare(needed, pages=needed)
+    return needed
+
+
+@pytest.fixture(scope="session")
+def corpus(request: pytest.FixtureRequest) -> Corpus:
+    c = Corpus()
+    need = conversions(request.session.items)
+    c.prepare(need, pages=pages_of(need))
     return c
 
 
