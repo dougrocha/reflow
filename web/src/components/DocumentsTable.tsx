@@ -21,7 +21,7 @@ export type CollectionOption = { id: string; name: string };
 const ALL = "all";
 
 const HEAD = "h-10 px-3 first:pl-0 last:pr-0 type-label text-muted-foreground";
-const CELL = "px-3 py-2 first:pl-0 last:pr-0";
+const CELL = "px-3 py-1.5 first:pl-0 last:pr-0";
 const TITLE_LINK =
   "relative type-body font-medium leading-6 text-link underline decoration-link/40 underline-offset-4 hover:decoration-link";
 
