@@ -20,6 +20,7 @@ import atexit
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from collections.abc import Iterable
@@ -217,6 +218,30 @@ REUSED = ("previous output", "stage cache")   # Summary.model of a run that rend
 def ocr_failed(summary) -> bool:
     """An OCR runner was available but failed on some pages: the output is incomplete."""
     return summary.ocr.runner != "none" and bool(summary.ocr.failed)
+
+
+# What an OCR failure says when the machine stopped the run, not the document: a timeout, a
+# process killed by a signal (subprocess gives -N, a shell or ocrmypdf 128+N), or memory or disk
+# running out. reflow.ingest.ocr records a failure as "<exception type>: <message>".
+TRANSIENT_OCR = re.compile(
+    r"timeout|timed out|MemoryError|out of memory|cannot allocate memory|no space left"
+    r"|BrokenProcessPool|terminated abruptly|\bkilled\b|signal|exited (-\d+|129|1[3-5]\d)\b",
+    re.IGNORECASE)
+
+
+def ocr_failure_is_transient(summary) -> bool:
+    """Whether a conversion whose OCR failed (`ocr_failed`) may convert cleanly next time, and so
+    must not be cached.
+
+    The rule: a failure is transient when any page's failure text matches TRANSIENT_OCR (a
+    timeout, a killed process, memory or disk running out). Every other failure is the
+    document's: the same PDF fed to the same code and OCR engine fails the same way on every run,
+    as ocrmypdf does on a stream it cannot decode ("ocrmypdf exited 4: ... The generated PDF is
+    INVALID"). Such a conversion is cached like a clean one, under the same key (code, packages,
+    PDF, OCR availability), so a change to any of those converts it again. Not caching it would
+    cost a whole conversion on every run, in every worker, and prove nothing new. A failure this
+    rule misjudges as the document's stays cached only until the next change to src/reflow."""
+    return any(TRANSIENT_OCR.search(str(text)) for text in summary.ocr.failed.values())
 
 
 def publish(tmp: Path, out: Path, *, replace: bool = False) -> None:
@@ -521,12 +546,17 @@ class Corpus:
             out = slug_dir / key
             if result.summary.model not in REUSED:   # a reused model's seconds are a render's
                 _write_timing(tmps[slug], result.summary)
+            transient = False
             if ocr_failed(result.summary):
-                # Tests read this run's output, but a conversion that lost pages to an OCR
-                # failure (a timeout under load) must not satisfy later runs.
                 failed = result.summary.ocr.failed
-                print(f"warning: {slug}: OCR failed on pages {sorted(failed)}; the conversion "
-                      f"is not cached ({'; '.join(map(str, failed.values()))})", file=sys.stderr)
+                transient = ocr_failure_is_transient(result.summary)
+                print(f"warning: {slug}: OCR failed on pages {sorted(failed)}; "
+                      + ("the conversion is not cached" if transient else
+                         "the failure is the document's, so the conversion is cached")
+                      + f" ({'; '.join(map(str, failed.values()))})", file=sys.stderr)
+            if transient:
+                # Tests read this run's output, but a conversion that lost pages to a timeout
+                # under load must not satisfy later runs.
                 private = cachedir.temp_path(out, "unpublished")
                 tmps[slug].rename(private)
                 atexit.register(shutil.rmtree, private, ignore_errors=True)
