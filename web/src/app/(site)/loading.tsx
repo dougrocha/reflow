@@ -1,5 +1,5 @@
-import { ContentSkeleton } from "@/components/app/content-skeleton";
+import { HomeSkeleton } from "@/components/app/skeletons";
 
 export default function Loading() {
-  return <ContentSkeleton rows={6} />;
+  return <HomeSkeleton />;
 }
