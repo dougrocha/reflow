@@ -60,7 +60,7 @@ describe("enqueue and the per-slug lock", () => {
 
   test("a slug that is not a plain name is refused before any file is made", async () => {
     for (const bad of ["../x", "a/b", "", "A", ".hidden", "x".repeat(200)]) {
-      await expect(store.enqueue(bad, "ui")).rejects.toThrow();
+      await expect(store.enqueue(bad, "ui")).rejects.toThrow("not a document slug");
     }
     expect(await readdir(dir)).toEqual([]);
   });
