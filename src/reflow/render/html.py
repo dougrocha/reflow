@@ -484,16 +484,21 @@ class NodeRenderer:
 
         def row_html(tr: Node) -> str:
             out = []
+            band = all(c.role == Role.TH for c in tr.children if c.role in (Role.TD, Role.TH))
             for c in tr.children:
                 span = "".join(f" {attribute(k, int(c.attrs[k]))}" for k in ("colspan", "rowspan")
                                if c.attrs.get(k))
                 tag = "th" if c.role == Role.TH else "td"
-                # A tagged /Scope /Both is a header of its row and its column, which the HTML
-                # attribute cannot say (row, col, rowgroup, colgroup): with none, a browser
-                # infers the role from the cell's place, so neither axis is lost.
-                scope_value = c.attrs.get("scope", "col")
+                # A header cell that names no scope heads its column when its whole row is
+                # header cells. Beside data cells ("Facility name:" before its blank, part way
+                # along a form's row) it is a label for its neighbour, and "col" would have it
+                # read out for every cell below. A tagged /Scope /Both is a header of its row
+                # and its column, which the HTML attribute cannot say (row, col, rowgroup,
+                # colgroup). In both cases no attribute is written: a browser then infers the
+                # role from the cell's place.
+                scope_value = c.attrs.get("scope") or ("col" if band else "")
                 scope = (f" {attribute('scope', scope_value)}"
-                         if tag == "th" and scope_value != "both" else "")
+                         if tag == "th" and scope_value not in ("", "both") else "")
                 cell_id = f" {attribute('id', c.attrs['id'])}" if c.attrs.get("id") else ""
                 headers = (f" {attribute('headers', ' '.join(c.attrs['headers']))}"
                            if c.attrs.get("headers") else "")
