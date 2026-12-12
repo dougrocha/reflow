@@ -48,8 +48,11 @@ Make the committed scorecard from a full run on an idle machine.
 }
 ```
 
-Specs use 1-based PDF page numbers. Each assertion is one test. The assertions check structure and
-words, not markup, so an improvement to the markup does not break them.
+Specs use 1-based PDF page numbers. Each assertion is one test: one check, with the notes `xfail`,
+`xfail_without_ocr` and `why` beside it. A second check in the same assertion, a key that is neither
+a check nor a note, or an empty list of texts stops the load, because nothing would read it. The
+assertions check structure and words, not markup, so an improvement to the markup does not break
+them.
 
 The table lists every check kind.
 
@@ -69,7 +72,7 @@ The table lists every check kind.
 | `no_text` | None of the strings is on the page. Use it for `�`, letter-spaced junk and dropped words. |
 | `no_blank_runs` | No run of three or more underscores is on the page: every printed blank became a field. |
 | `same_block` | Each pair is in one paragraph, list item, table cell or table row. |
-| `separate_blocks` | Each pair is not in one block, for example two index entries that were merged. |
+| `separate_blocks` | Both texts of each pair are on the page, and no block holds both, for example two index entries that were merged. |
 | `same_entry` | A heading that holds the name is followed, before the next heading, by the text. This is a directory entry, with a name and then its address. |
 | `field_labels` | Each text (a key) is the text of exactly that many labels (the value), and each label is bound with `for=` to a control. Neighbouring captions are separate labels. |
 | `heading` | A heading with that text (exact, or with `"contains": true`) is at a level in `levels` (default 1-6). |
@@ -88,7 +91,7 @@ The table lists every check kind.
 | `nested_list` | The list item that starts with `parent` has a nested list that holds `items` in order. |
 | `fields` | The page has exactly these controls: `{"text": n, "select": n, "checkbox": n, "radio": n}`. Kinds left out must be absent. |
 | `field_group` | A fieldset whose legend is `legend` holds checkboxes, radios or text boxes labelled `options`, in order. Each label is bound to a control inside the fieldset. With `type` (`radio`, `checkbox` or `text`) every control in it is of that type; radios also share one `name` and each has a `data-pdf-field`. |
-| `fieldsets_named` | `true`: every fieldset has a legend with words in it. A legend hidden from sight (`sr-only`) must have its words printed elsewhere on the page too (the heading right above the group). |
+| `fieldsets_named` | `true`: the page has a fieldset, and every fieldset has a legend with words in it. A legend hidden from sight (`sr-only`) must have its words printed elsewhere on the page too (the heading right above the group). |
 | `ruled_box` | `{"name": "MAIL TO: ...", "texts": [...]}`: a framed group (`section.ruled-box`, role `group`) whose accessible name is `name` (`null` for none) starts with the first text and holds them all in order. With `"filled": true` it is the tinted callout (`.filled-box`) instead, an `aside` when `"tag": "aside"`. |
 | `labelled_once` | Each text is the label of exactly one control and is on the page exactly once. |
 | `control_names` | Each text is the accessible name of at least one control (`aria-label`, else its bound label). |
@@ -110,8 +113,7 @@ excerpt's page that holds the spec's source page.
 | `max_figure_share` | No figure of the page covers more than this share of the page. |
 | `min_figures` | The page has at least this many figures (`figures` asserts an exact count). |
 | `box_on_page` | `{"name": "...", "bbox": [x0, top, x1, bottom]}`: exactly one ruled box of the page has that name, its box is `bbox` (within `tol` points, default 2) and every block it holds lies inside it. |
-| `max_review_items` | The page has at most this many `review.json` items. |
-| `unread_over_text` | No unread figure (writing OCR could not read, shown as a crop) overlaps a block whose text holds one of the printed strings. |
+| `unread_over_text` | Each printed string is in a block of the page, and no unread figure (writing OCR could not read, shown as a crop) overlaps a block that holds one. A table's cell is held against the table's box. |
 | `signature_items` | The page has exactly this many `review.json` items that target a signature (`unread-signature`). |
 | `figure_order` | The entries come in this order among the page's nodes in `document.json`, skipping a figure's children. A text entry is a node whose text holds it. `"<figure kind=signature>"` is a signature figure, and it must come directly before the node of the text entry that follows it. |
 
