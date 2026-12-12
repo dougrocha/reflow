@@ -242,7 +242,6 @@
   "tests/test_table_evidence.py I001": 1,
   "tests/test_tables.py B905": 16,
   "tests/test_tables.py E741": 2,
-  "tests/test_tables.py I001": 2,
   "tests/test_tags.py B905": 1,
   "tests/test_title.py E402": 2,
   "tests/test_title.py E741": 2,
