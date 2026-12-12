@@ -135,6 +135,23 @@ def make_scan_pdf(path: Path, pages: list[list[tuple]], visible: bool = False) -
     return path
 
 
+@pytest.fixture(scope="session")
+def resnet_plain(tmp_path_factory) -> Path:
+    """samples/resnet.pdf (12 pages, 7 figures) converted as `convert` does by default, without
+    page images: no stage cache, no decisions. Made once for the whole run, xdist workers
+    included (runonce), for the tests that read a real conversion of a born-digital paper. Read
+    it; copy it before changing it."""
+    from reflow.convert import convert
+    from runonce import once, run_root
+    from testkit import NOT_COMMITTED, sample
+
+    pdf = sample("resnet.pdf")
+    if not pdf.exists():
+        pytest.skip(f"samples/resnet.pdf {NOT_COMMITTED}")
+    return once(run_root(tmp_path_factory) / "resnet-plain",
+                lambda folder: convert(pdf, folder / "out", page_images=False)) / "out"
+
+
 @pytest.fixture
 def mixed_pdf(tmp_path):
     return make_pdf(tmp_path / "mixed.pdf", ["text", "scan", "scan+text", "empty"],

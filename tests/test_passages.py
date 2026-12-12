@@ -1,17 +1,12 @@
 import json
 import re
-from pathlib import Path
 
-import pytest
-
-from reflow.convert import convert
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.names import PASSAGES_JSONL
 from reflow.render.passages import (
     TABLE_GROUP_CHARS, passages, table_groups,
 )
 
-SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 BOX = (10.0, 20.0, 200.0, 40.0)
 
 
@@ -120,19 +115,8 @@ def test_a_row_longer_than_the_limit_is_its_own_group_and_never_cut():
     assert [t for _, t in table_groups(table)] == ["H\na", f"H\n{huge}", "H\nb"]
 
 
-@pytest.fixture(scope="module")
-def resnet(tmp_path_factory):
-    pdf = SAMPLES / "resnet.pdf"
-    if not pdf.exists():
-        pytest.skip("samples/resnet.pdf is not here")
-    base = tmp_path_factory.mktemp("passages")
-    for jobs in (1, 2):
-        convert(pdf, base / f"jobs{jobs}", jobs=jobs, page_images=False)
-    return base
-
-
-def test_every_passage_is_in_its_pages_chunk_and_inside_its_page(resnet):
-    out = resnet / "jobs1"
+def test_every_passage_is_in_its_pages_chunk_and_inside_its_page(resnet_plain):
+    out = resnet_plain
     header, *rest = [json.loads(line) for line in
                      (out / PASSAGES_JSONL).read_text(encoding="utf-8").splitlines()]
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
