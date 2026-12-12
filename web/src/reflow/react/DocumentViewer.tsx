@@ -24,7 +24,7 @@ import { trackReadingPage } from "./page-at-line";
 import { record, type TypedValues } from "./form-values";
 import { Sidebar, sidebarLabel } from "./ViewerSidebar";
 import { PageJump } from "./PageJump";
-import { PageCard, type ShownSources, type SourceItem } from "./PageCard";
+import { cardSizeVars, PageCard, type ShownSources, type SourceItem } from "./PageCard";
 
 // React.lazy, not next/dynamic: Next's loadable wrapper would be part of the first load.
 const ErrorState = lazy(() => import("@/components/app/error-state").then((m) => ({ default: m.ErrorState })));
@@ -203,8 +203,6 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const pageInputRef = useRef<HTMLInputElement>(null);
   const pickedFromSheet = useRef(false);
   const initialDone = useRef(false);
-  // The width of the scroller's content: page cards estimate their height from it.
-  const [contentWidth, setContentWidth] = useState(0);
   // The page at the reading line, readable in a layout effect before the observers catch up.
   const currentRef = useRef(current);
   // A page the view was just moved to: it stays the current page until the reader scrolls, so
@@ -228,7 +226,11 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   useEffect(() => {
     const root = scroller.current;
     if (!root) return;
-    const sizer = new ResizeObserver(([entry]) => setContentWidth(Math.round(entry.contentRect.width)));
+    // The width of the scroller's content, which page cards estimate their height from: written as
+    // CSS variables (cardSizeVars), so a resize renders no card again.
+    const sizer = new ResizeObserver(([entry]) => {
+      for (const [name, value] of Object.entries(cardSizeVars(Math.round(entry.contentRect.width)))) root.style.setProperty(name, value);
+    });
     sizer.observe(root);
     return () => sizer.disconnect();
   }, []);
@@ -852,7 +854,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     return (
       <PageCard key={p.number} page={p} base={base} version={manifest.version} imageWidths={manifest.imageWidths} mode={mode}
                 lang={manifest.lang} dir={manifest.dir}
-                html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
+                html={pages[p.number]} count={manifest.pageCount}
                 chunkState={chunk ? chunkStates[chunk.href] : undefined}
                 chunkHref={chunk?.href}
                 chunkFirst={chunk?.first === p.number}
@@ -864,7 +866,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
                 typed={typed} onBack={backToTranscript}
                 onBackToAnswer={returnToAnswer} onStep={stepEvidence} />
     );
-  }), [manifest, base, mode, pages, contentWidth, chunkStates, retryChunkAt, canShowSource, showSource, goTo, shown, typed,
+  }), [manifest, base, mode, pages, chunkStates, retryChunkAt, canShowSource, showSource, goTo, shown, typed,
        backToTranscript, returnToAnswer, stepEvidence]);
 
   if (error) {
