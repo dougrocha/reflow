@@ -186,10 +186,6 @@ export function parseCols(param: string | string[] | undefined, built: string[])
   return [...(built.includes(DEFAULT_PIPELINE) ? [DEFAULT_PIPELINE] : []), ...rest].slice(0, 2);
 }
 
-/** The drag payload of a compare column's header (reordering) and of a variant tab (dragged to the
- *  side to compare): the pipeline's name. */
-export const COLUMN_DRAG = "application/x-reflow-variant";
-
 /** The columns the Compare button opens from a variant's tab: the default and the variant shown,
  *  or, on the default, the default and the next built variant. */
 export function compareColsFrom(active: string, built: string[]): string[] {
