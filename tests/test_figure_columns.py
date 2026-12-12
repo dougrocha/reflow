@@ -79,3 +79,9 @@ def test_figures_printed_without_a_leading_zero_are_a_column_of_figures():
     cells = _cells(render.NodeRenderer({}, {}).render(table))
     assert {text for text, num in cells if num} == {"r", "Change", ".83", ".76", ".91",
                                                     "−.5", "(.25)", "−.25"}
+
+
+def test_a_point_figure_takes_the_signs_any_figure_takes():
+    from reflow.render.tables import is_figure
+    assert all(is_figure(t) for t in ("$.83", "$ .76", "$ (.25)", "−$.50", ".5%", ".83*"))
+    assert not any(is_figure(t) for t in (".", "$.", ".x", "v.2", "...", ".5.5"))
