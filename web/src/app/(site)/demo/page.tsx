@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { Kbd } from "@/components/ui/kbd";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { DEMO_BASE, DEMO_SITE_KEY, demoOrigin } from "@/lib/resolver/demo";
-import { ReflowLinks } from "@/reflow/react";
+import { DemoLinks } from "./demo-links";
 
 export const metadata = { title: "Demo" };
 
@@ -51,7 +51,7 @@ export default function DemoPage() {
     <>
       <PageHeader
         title="Try the embed"
-        lead="A site adds one script. Its links to PDFs keep working as links, and a click opens reflow's accessible version of the document in a dialog on the site's own page."
+        lead="A site adds one script, and a click on one of its PDF links opens the document's transcript in a dialog on the same page."
       />
       <div className="flex max-w-3xl flex-col gap-12">
         <section aria-labelledby="snippet" className="flex flex-col gap-4">
@@ -95,14 +95,14 @@ export default function DemoPage() {
           <h2 id="embed-demo">The React way</h2>
           <p>
             Inside this app, <code className="type-mono">ReflowLinks</code> does the same for the links it wraps, with no
-            script and no frame: the document opens in a dialog of this page. These PDF links open accessible transcripts that way.
+            script and no frame: the document opens in a dialog of this page. These PDF links open their transcripts that way.
           </p>
-          <ReflowLinks documents={{ "/pdfs/fw9.pdf": "/docs/fw9/", "/pdfs/resnet.pdf": "/docs/resnet/" }}>
+          <DemoLinks documents={{ "/pdfs/fw9.pdf": "/docs/fw9/", "/pdfs/resnet.pdf": "/docs/resnet/" }}>
             <ul className="list-disc space-y-2 pl-6">
               <li><a href="/pdfs/fw9.pdf" className="underline underline-offset-4">Form W-9 (PDF)</a></li>
               <li><a href="/pdfs/resnet.pdf" className="underline underline-offset-4">Deep Residual Learning for Image Recognition (PDF)</a></li>
             </ul>
-          </ReflowLinks>
+          </DemoLinks>
         </section>
       </div>
     </>
