@@ -14,6 +14,17 @@ if TYPE_CHECKING:
     from reflow.extract.ocrwords import GradedWord
 
 SOFT_HYPHEN = "­"
+MINUS = "\u2212"
+# A soft hyphen that opens a figure ("\u00ad60.7%", "(\u00ad5.0)") breaks nothing: it is the minus
+# sign a font maps to U+00AD (pdfplumber reads WinAnsi 0xAD so, and some fonts' ToUnicode maps
+# their minus glyph there), and a browser would not show it.
+SOFT_MINUS = re.compile(r"(?<![^\s(\[$])\u00ad(?=\.?\d)")
+FIGURE_OPENERS = ("", "(", "[", "$")  # what may stand right before a figure's minus sign
+
+
+def minus_signs(text: str) -> str:
+    """`text` with each soft hyphen that opens a figure read as the minus sign it prints."""
+    return SOFT_MINUS.sub(MINUS, text) if SOFT_HYPHEN in text else text
 
 
 class StyleRun(NamedTuple):
