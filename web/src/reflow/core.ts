@@ -101,6 +101,19 @@ export function pageImageSet(base: string, image: string, widths: number[] | und
   return { src, srcSet };
 }
 
+/**
+ * What the viewer fetches first, as URLs a server can preload before the page hydrates: the
+ * manifest (fetched exactly as loadManifest does) and, when `withFirstChunk`, the chunk that holds
+ * page 1. The converter names chunks in page order from chunks/0001.html (src/reflow/render/chunks.py),
+ * so page 1 is always in the first, fetched with the manifest's digest `version` (see resolve). A
+ * reader who opens on another page, or on the original pages, does not need it: leave it out then.
+ */
+export function firstLoadUrls(base: string, version: string | undefined, withFirstChunk: boolean): string[] {
+  const urls = [resolve(base, "manifest.json")];
+  if (withFirstChunk) urls.push(resolve(base, "chunks/0001.html", version));
+  return urls;
+}
+
 /** Load and normalize manifest.json from a reflow output directory. */
 export async function loadManifest(base: string, signal?: AbortSignal): Promise<Manifest> {
   const res = await fetch(resolve(base, "manifest.json"), { signal });
