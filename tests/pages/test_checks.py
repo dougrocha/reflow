@@ -92,6 +92,23 @@ def test_prepare_caches_a_conversion_whose_ocr_fails_the_same_way_on_every_run(
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("failure, transient", [
+    ("RuntimeError: ocrmypdf exited 4: The generated PDF is INVALID", False),
+    ("RuntimeError: ocrmypdf exited 8: the PDF is encrypted", False),
+    # The machine's, or unknown: never cached.
+    ("OSError: [Errno 24] Too many open files", True),
+    ("RuntimeError: ocrmypdf exited 15: an unexpected error", True),
+    ("RuntimeError: ocrmypdf exited 4: timed out | The generated PDF is INVALID", True),
+    ("RuntimeError: ocrmypdf exited 137: ", True),
+    ("ValueError: something no rule names", True),
+])
+def test_only_a_failure_ocrmypdf_pins_on_the_document_is_cached(failure, transient):
+    import corpus as corpus_module
+
+    summary = SimpleNamespace(ocr=SimpleNamespace(failed={0: failure}))
+    assert corpus_module.ocr_failure_is_transient(summary) is transient
+
+
 LINKS_HTML = ('<p>See <a href="chunks/0001.html#p8">chapter 1,</a> and <a '
               'href="https://www.irs.gov/payments">IRS.gov/Payments</a>.</p>')
 

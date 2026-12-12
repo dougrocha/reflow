@@ -41,6 +41,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 TAIL = 15            # lines of a failed suite's output to print
+START_FAILED = 126   # the exit code recorded for a suite whose process could not be started
 MAX_FAILURES = 20    # failing tests to print per suite
 # A failing test as pytest's short summary and bun test name it.
 FAILURE = re.compile(r"^(?:FAILED|ERROR) \S|^\(fail\) ")
@@ -148,12 +149,17 @@ class Runner:
             with self.lock:
                 if self.stopped:
                     return Result(suite, log, 130, 0.0)
-                # A session of its own, so an interrupt stops its whole process group.
-                proc = subprocess.Popen(["bash", "-c", suite.script], cwd=REPO, stdout=out,
-                                        stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                        start_new_session=True)
-                self.running.add(proc)
-            code = proc.wait()
+                try:
+                    # A session of its own, so an interrupt stops its whole process group.
+                    proc = subprocess.Popen(["bash", "-c", suite.script], cwd=REPO, stdout=out,
+                                            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                            start_new_session=True)
+                except OSError as error:   # no process to be had: the suite did not run
+                    out.write(f"check: could not start the suite: {error}\n")
+                    proc = None
+                else:
+                    self.running.add(proc)
+            code = START_FAILED if proc is None else proc.wait()
             with self.lock:
                 self.running.discard(proc)
         result = Result(suite, log, code, time.monotonic() - start)
@@ -234,10 +240,14 @@ def main(argv: list[str]) -> int:
         print("check: interrupted; stopped the suites it started", file=sys.stderr)
         return 130
     failed = [r for r in results if not r.ok]
+    lost = len(suites) - len(results)   # a suite with no result did not pass
+    if lost:
+        print(f"check: {lost} of {len(suites)} suites gave no result", file=sys.stderr)
     print(f"check: total {time.monotonic() - start:.1f} s wall, "
-          + (f"{len(failed)} of {len(results)} failed" if failed else f"{len(results)} passed")
+          + (f"{len(failed) + lost} of {len(suites)} failed" if failed or lost
+             else f"{len(results)} passed")
           + f"; logs in {folder}")
-    return 1 if failed or unknown else 0
+    return 1 if failed or lost or unknown else 0
 
 
 if __name__ == "__main__":
