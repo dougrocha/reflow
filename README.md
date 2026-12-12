@@ -186,10 +186,17 @@ with the transcript beside the page images. The app has these pages:
 - `/` lists the documents. A title opens its transcript; each row's "More actions" menu has the
   overview, the inspector, the PDF and, with builds on, Rebuild. `/docs/<slug>` is the overview
   of one document: its issues, each of which opens in the inspector, and the source PDF audit.
-- `/view/<slug>` is the viewer. Its sidebar is an accordion of the table of contents and "Ask a
-  question".
-- `/inspect/<slug>` is the inspector: the page image with the boxes, the roles, and the traces
-  behind each decision.
+- `/view/<slug>` is the viewer. On a wide screen its chrome is one bar: back to the overview, the
+  title, the Accessible transcript | Original pages switch, the page box, find, and at the end the
+  variant menu (only when there is more than one variant, or the builds are on), "How this
+  transcript was made" and the link to the inspector. Its sidebar has the "Download and print" menu,
+  then an accordion of the table of contents and "Ask a question".
+- `/inspect/<slug>` is the inspector: the page image with the boxes, the transcript of the page,
+  and the details of the selected box. Its toolbar leads with the review issues (previous, "Issue
+  3 of 9", next), then the pages, the zoom and a View menu (panels, boxes, text size, Reset
+  layout, keyboard shortcuts). Details says what the issue is and why it was flagged; how the
+  converter got there is under "Technical details".
+- `/docs/<slug>/compare` puts the variants of one page side by side, against the original page.
 - `/review` lists the documents with issues, the most errors first; a row opens the inspector at
   the document's first issue.
 - `/about` is the accessibility statement and the keyboard shortcuts, and `/about/cost` the

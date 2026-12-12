@@ -301,7 +301,7 @@ All of them render only when the builds are on (`useBuilds()` is not null) and t
 build it shows (the manifest `v`, sent as `rev`). They are real buttons and labelled fields, and
 every result goes to a polite live region.
 
-- **Inspector, under "Review issue".** An OCR suggestion offers *Accept ‘…’*, *Keep ‘…’* and
+- **Inspector, in Details, under the issue and why it was flagged.** An OCR suggestion offers *Accept ‘…’*, *Keep ‘…’* and
   *Another reading…* (one labelled field, with its length limit in its description). A figure
   offers an *Alt text* textarea, a *Decorative* checkbox and *Save alt text*. Each warning finding
   gets a *Dismiss: <label>* button; an error gets none, and the panel says "Errors are fixed, not
