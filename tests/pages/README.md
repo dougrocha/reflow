@@ -201,6 +201,34 @@ marked `*`.
 
 `--write [PATH]` writes the same table as markdown. The default path is `docs/corpus-scorecard.md`.
 
+## A run converts first, then spreads its tests over workers
+
+`-m pages` without `-n` (with or without `--quick`, `-k` or file paths) runs on pytest-xdist
+workers, as many as the machine's worker budget gives it. Its first line says how many. A run
+whose budget share is under 2 slots, a `--robustness` run, or one with `-n 0` stays in one
+process. Starting the workers costs about 3 s, so a run of one small file takes 2 to 8 s.
+
+- Before the first test, the run asks for every conversion its selected tests read, in one
+  `prepare` on one pool (`prime` in `corpus.py`, from `tests/conftest.py`). Each module that
+  reads conversions says which with `conversions(items)`, and its fixture asks for the same, so
+  the fixture then finds them cached. On workers, every worker asks: the first to take a
+  document's lock converts it, on the slots the run holds (the run lends them to its
+  conversions), and the others wait and read the cache.
+- What a run must not cache (a conversion that failed, or whose OCR timed out) is kept beside
+  its cache entry under the run's id, so the other workers read it instead of converting it
+  again. The run removes it at its end.
+- The stage-equivalence cases convert on their own. Each document's uncached and primed
+  conversions are made once for the run (`tests/runonce.py`), so its cases run on any worker.
+- The run prunes the caches once, at its end, in the process that started it, also with an
+  explicit `-n`. A `--collect-only` run never prunes, and neither does a `--robustness` run.
+- On workers, the long tests start first, one per worker: those marked `slow`, and in a
+  page-check run the page checks outside `tests/pages`. Otherwise xdist hands each worker a run
+  of consecutive tests, and long tests that sit together queue on one worker.
+- Test runs set `OMP_THREAD_LIMIT=1` unless it is already set (`tests/conftest.py`). Many OCR
+  conversions run at once, and ocrmypdf otherwise gives each page's tesseract up to 3 OpenMP
+  threads, which spin when the CPUs are busy. Eight scan-w4 conversions at once took 168 s with
+  them and 11 s without, and published the same files.
+
 ## Conversions are cached and shared by every worktree
 
 The suite converts each document once, into `.pytest_cache/reflow-page-checks/<doc>/<hash>/` in the
@@ -221,8 +249,12 @@ pages are selected.
 
 The harness publishes a conversion to the cache with a rename, so a concurrent run never reads a
 partial entry. If another worktree published an entry first, the harness keeps that entry. If an
-OCR runner was available but failed on some pages, the run uses the conversion but does not cache
-it, and prints a warning. Without that rule, a timeout under load would satisfy later runs.
+OCR runner was available but failed on some pages, the run uses the conversion and prints a
+warning. It caches the conversion only when the failure is the document's: a timeout, a killed
+process, or memory or disk running out may not happen next time, so such a conversion is not
+cached (`ocr_failure_is_transient` in `corpus.py`). Any other failure fails the same way on every
+run, as ocrmypdf does on a stream of `az-aca-guide-es` it cannot decode, so the conversion is
+cached until the code or the PDF changes.
 
 Conversions run without page images (`--no-page-images`). This changes nothing in the transcript.
 

@@ -254,6 +254,13 @@ environment variables, and the measured numbers.
 
 ## Tests
 
+### Check a change
+
+Run `scripts/check` after each change. It runs the suites your working tree needs (the ones
+`scripts/affected` lists, from `git diff` against main) and prints one line per suite with its
+result and time. `scripts/check engine`, `pages`, `web`, `lint` or `all` runs named suites.
+[CONTRIBUTING.md](CONTRIBUTING.md) says which checks a change needs and how long each takes.
+
 ### Run the unit tests
 
 The default run holds the fast unit tests and leaves out the page-check suite:
@@ -269,7 +276,8 @@ them with `uv sync --extra docling`.
 
 The page checks convert the sample PDFs and check chosen pages against the expected results.
 Quick mode converts only the tested pages of long documents, which is enough while you work on
-a branch. The full suite takes about ten minutes.
+a branch. It runs on pytest-xdist workers and takes about a minute when the documents are
+already converted. The full suite takes about ten minutes.
 
 ```sh
 uv run pytest -m pages -q --quick          # quick mode; add -k <doc> to narrow
