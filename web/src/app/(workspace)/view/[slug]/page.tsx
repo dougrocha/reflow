@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { preload } from "react-dom";
 import { ViewerWithInspect } from "@/components/ViewerWithInspect";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedWorkspace } from "@/components/app/not-converted";
@@ -11,6 +12,7 @@ import { readDocument, shownTitle } from "@/lib/docs-data";
 import { builtVariants } from "@/lib/variants/built";
 import { parsePage } from "@/lib/pages";
 import { docBase } from "@/lib/urls";
+import { firstLoadUrls } from "@/reflow/core";
 
 export const generateStaticParams = slugParams;
 
@@ -40,6 +42,9 @@ async function Viewer({ params, searchParams }: {
 
   const [data, variants] = await Promise.all([readDocument(slug), builtVariants(doc.slug)]);
   if (!data.pages) return <NotConvertedWorkspace data={data} slug={slug} doc={doc} current="view" page={parsePage(page)} variants={variants} />;
+  // Start the viewer's first fetches with the HTML, not after hydration (see firstLoadUrls).
+  const first = parsePage(page);
+  for (const url of firstLoadUrls(docBase(slug), data.images.version, !first || first === 1)) preload(url, { as: "fetch", crossOrigin: "anonymous" });
 
   return (
     <>

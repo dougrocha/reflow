@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { loadChunkPages, resolve } from "./core";
+import { firstLoadUrls, loadChunkPages, resolve } from "./core";
 import { BASE, published, serveContract } from "./contract-fixture";
 
 const realFetch = globalThis.fetch;
@@ -82,5 +82,13 @@ describe("loadChunkPages, with a base on another origin", () => {
     expect(html).toContain('href="#p2"');
     expect(html).toContain('href="#top"');
     expect(html).toContain('href="https://ext.example/"');
+  });
+});
+
+describe("firstLoadUrls", () => {
+  test("the manifest as loadManifest fetches it, and page 1's chunk with the digest", () => {
+    expect(firstLoadUrls("/docs/resnet/", "abc", true)).toEqual(["/docs/resnet/manifest.json", "/docs/resnet/chunks/0001.html?v=abc"]);
+    expect(firstLoadUrls("/docs/resnet/", undefined, true)).toEqual(["/docs/resnet/manifest.json", "/docs/resnet/chunks/0001.html"]);
+    expect(firstLoadUrls("/docs/resnet/", "abc", false)).toEqual(["/docs/resnet/manifest.json"]);
   });
 });
