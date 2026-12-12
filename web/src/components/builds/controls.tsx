@@ -22,4 +22,3 @@ export const DecisionsSection = whenOn(dynamic(() => import("@/components/docume
 export const DecidedBadge = whenOn(dynamic(() => import("@/components/document/decisions-list").then((m) => m.DecidedBadge), { ssr: false }));
 export const BuildStatus = whenOn(dynamic(() => import("./build-status").then((m) => m.BuildStatus), { ssr: false }));
 export const BuildNote = whenOn(dynamic(() => import("./build-status").then((m) => m.BuildNote), { ssr: false }));
-export const BuildsLink = whenOn(dynamic(() => import("./builds-link").then((m) => m.BuildsLink), { ssr: false }));

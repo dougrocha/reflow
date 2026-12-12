@@ -18,6 +18,9 @@ export type DocumentSummary = {
   base: string;
   /** Page count, or null when the document has not been converted. */
   pages: number | null;
+  /** Built by an older reflow, in a format this app no longer reads: shown as not converted until
+   *  it is built again (DocumentData.outdated). */
+  stale: boolean;
   /** Review items in walk order (least trustworthy page first), or null when not converted. */
   items: ReviewItem[] | null;
   errors: number;
@@ -44,6 +47,7 @@ export function summarize(data: DocumentData): DocumentSummary {
     pdfHref: pdfHref(doc.slug),
     base: docBase(doc.slug),
     pages: data.pages,
+    stale: data.outdated !== null,
     items,
     errors,
     warnings: list.length - errors,
