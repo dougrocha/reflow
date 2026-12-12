@@ -32,8 +32,9 @@ import { escapeHtml } from "../src/lib/format";
 import { dataRoot, docsRoot, pdfsRoot } from "../src/lib/paths";
 import { checkFreshness, formatVerdicts, type Verdict } from "./freshness";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
+import { isCaptureLabel } from "./lib/capture-label";
 import { mainCheckout } from "./lib/checkout";
-import { waitFor } from "./lib/net";
+import { answers, waitFor } from "./lib/net";
 
 type Doc = {
   slug: string;
@@ -61,9 +62,13 @@ const TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
 // Next's dev indicator would sit on top of the transcript in every screenshot.
 const HIDE_DEV_OVERLAY = "nextjs-portal { display: none !important; }";
 
+/** A refusal: `fail` throws it, so a `finally` still cleans up; the end of the file prints it and exits. */
+class Refusal extends Error {
+  constructor(message: string, readonly code: number) { super(message); }
+}
+
 function fail(msg: string, code = 1): never {
-  console.error(`capture: ${msg}`);
-  process.exit(code);
+  throw new Refusal(msg, code);
 }
 
 function git(args: string[], cwd = process.cwd()): string {
@@ -103,6 +108,7 @@ async function checkServer(base: string) {
 /** Every view of every document in `docs`, from the server at `base`, into ROOT/<label>/.
  *  `freshness`, when the documents were checked, goes into capture.json. */
 async function capture(base: string, label: string, docs: Doc[], freshness?: Verdict[]): Promise<string> {
+  if (!isCaptureLabel(label)) fail(`bad label ${JSON.stringify(label)}: use one plain name (letters, digits, . _ -)`, 64);
   await checkServer(base);
   const out = join(ROOT, label);
   rmSync(out, { recursive: true, force: true });
@@ -182,11 +188,27 @@ function checkoutLabel(): string {
  */
 async function captureCommit(sha: string, port: number): Promise<string> {
   const base = `http://localhost:${port}`;
-  if (await fetch(`${base}/`).then(() => true, () => false)) fail(`port ${port} is taken; pass --port to capture ${sha}`, 2);
+  if (await answers(`${base}/`)) fail(`port ${port} is taken; pass --port to capture ${sha}`, 2);
   const tree = join(tmpdir(), `reflow-capture-${sha}`);
   if (existsSync(tree)) { rmSync(tree, { recursive: true, force: true }); git(["worktree", "prune"], MAIN); }
   git(["worktree", "add", "--detach", tree, sha], MAIN);
   let server: ChildProcess | undefined;
+  // Stops the dev server and removes the worktree, once, whether the capture ends, fails or is
+  // interrupted (a signal does not run a `finally`).
+  let cleaning: Promise<void> | undefined;
+  const cleanup = () => (cleaning ??= (async () => {
+    if (server?.pid) await stopGroup(server.pid);
+    // The server may still have been writing .next when it stopped; delete what is left, then
+    // let git forget the worktree.
+    rmSync(tree, { recursive: true, force: true });
+    git(["worktree", "prune"], MAIN);
+  })());
+  const signals = [["SIGINT", 130], ["SIGTERM", 143]] as const;
+  const handlers = signals.map(([signal, code]) => {
+    const handler = () => void cleanup().catch(() => {}).finally(() => process.exit(code));
+    process.on(signal, handler);
+    return handler;
+  });
   try {
     const web = join(tree, "web");
     mkdirSync(join(web, "public"), { recursive: true });
@@ -199,11 +221,8 @@ async function captureCommit(sha: string, port: number): Promise<string> {
     await waitFor(`${base}/`, { timeoutMs: TIMEOUT_MS, intervalMs: 1000, ok: (r) => r.ok, failed: () => (server?.exitCode != null ? `the dev server exited with ${server.exitCode}` : undefined) });
     return await capture(base, sha, DOCS);
   } finally {
-    if (server?.pid) await stopGroup(server.pid);
-    // The server may still have been writing .next when it stopped; delete what is left, then
-    // let git forget the worktree.
-    rmSync(tree, { recursive: true, force: true });
-    git(["worktree", "prune"], MAIN);
+    await cleanup();
+    signals.forEach(([signal], i) => process.off(signal, handlers[i]));
   }
 }
 
@@ -217,15 +236,19 @@ async function stopGroup(pgid: number) {
 
 /** The capture folder for a label or a git ref, capturing the commit when it has none yet. */
 async function resolveCapture(name: string, port: number): Promise<{ label: string; dir: string }> {
-  if (existsSync(join(ROOT, name, "capture.json"))) return { label: name, dir: join(ROOT, name) };
-  let sha: string;
+  const label = captureLabel(name);
+  const dir = join(ROOT, label);
+  return { label, dir: existsSync(join(dir, "capture.json")) ? dir : await captureCommit(label, port) };
+}
+
+/** What a label or a git ref names: the label of a capture of that name, else the short commit of the ref. */
+function captureLabel(name: string): string {
+  if (isCaptureLabel(name) && existsSync(join(ROOT, name, "capture.json"))) return name;
   try {
-    sha = git(["rev-parse", "--short", "--verify", `${name}^{commit}`], WEB);
+    return git(["rev-parse", "--short", "--verify", `${name}^{commit}`], WEB);
   } catch {
-    fail(`"${name}" is neither a capture in ${ROOT} nor a git ref`, 64);
+    return fail(`"${name}" is neither a capture in ${ROOT} nor a git ref`, 64);
   }
-  if (existsSync(join(ROOT, sha, "capture.json"))) return { label: sha, dir: join(ROOT, sha) };
-  return { label: sha, dir: await captureCommit(sha, port) };
 }
 
 function dataUrl(path: string): string {
@@ -306,6 +329,7 @@ function parse(argv: string[]) {
     } else if (a === "--base" || a === "--label" || a === "--port") {
       if (!argv[i + 1]) fail(`${a} needs a value`, 64);
       flags[a.slice(2)] = argv[++i];
+      if (a === "--label" && !isCaptureLabel(flags.label)) fail(`bad --label ${JSON.stringify(flags.label)}: use one plain name (letters, digits, . _ -)`, 64);
     } else if (a.startsWith("--")) {
       fail(`unknown option ${a}`, 64);
     } else {
@@ -321,6 +345,8 @@ async function main() {
   if (!Number.isInteger(port) || port <= 0) fail(`bad --port ${flags.port}`, 64);
   if (rest[0] === "compare") {
     if (rest.length !== 3) fail("usage: bun run capture compare BEFORE AFTER [--port N]", 64);
+    // Refuse before a commit is captured for it.
+    if (captureLabel(rest[1]) === captureLabel(rest[2])) fail(`${rest[1]} and ${rest[2]} are the same capture; there is nothing to compare`, 64);
     const before = await resolveCapture(rest[1], port);
     const after = await resolveCapture(rest[2], port);
     await compare(before, after);
@@ -336,5 +362,11 @@ async function main() {
   }
 }
 
-await main();
+try {
+  await main();
+} catch (e) {
+  if (!(e instanceof Refusal)) throw e;
+  console.error(`capture: ${e.message}`);
+  process.exit(e.code);
+}
 
