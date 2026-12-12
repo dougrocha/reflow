@@ -10,7 +10,7 @@ import { usePersisted } from "@/lib/storage";
 import type { BuildInfo } from "@/lib/build-info";
 import type { VariantTab } from "@/lib/variants/view";
 
-import { styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@/lib/inspect";
+import { shownIssue, styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@/lib/inspect";
 import { PagePanel } from "./PagePanel";
 import { nextScale, TEXT_SCALES, TranscriptPanel } from "./TranscriptPanel";
 import { DetailsPanel } from "./DetailsPanel";
@@ -135,10 +135,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const activeTab = shown.includes(tab) ? tab : shown[0];
 
   const selectedNode = nodes.find((n) => n.id === selected) ?? null;
-  // An item with no node (an orphaned decision) is selected by the URL alone, and only while no node is.
-  const pageIssue = (selected !== null
-    ? review.pageIssues.find((i) => i.nodeIds.includes(selected))
-    : review.pageIssues.find((i) => i.selected && i.nodeIds.length === 0)) ?? null;
+  const pageIssue = shownIssue(review.pageIssues, selected);
   const decide = useMemo(() => ({
     slug, rev, supersedes,
     // An orphaned decision is replaced by deciding on one of the page's other issues.
