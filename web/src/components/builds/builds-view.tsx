@@ -3,9 +3,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { Ban, RotateCcw } from "lucide-react";
-import { EmptyState } from "@/components/app/empty-state";
 import { Section } from "@/components/app/section";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BuildProgress } from "./build-status";
 import { useBuilds } from "./context";
@@ -14,7 +12,7 @@ import { formatDuration } from "@/lib/format";
 import { variantTitle } from "@/pipelines";
 import { overviewUrl } from "@/lib/urls";
 
-const WHO = { ui: "Started on this page", cli: "Started from the command line" } as const;
+const WHO = { ui: "started here", cli: "started from the command line" } as const;
 const END: Record<string, string> = { done: "Built", failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted" };
 
 function JobRow({ job, title, position }: { job: JobRecord; title: string; position: number | null }) {
@@ -41,19 +39,17 @@ function JobRow({ job, title, position }: { job: JobRecord; title: string; posit
       tabIndex={-1}
       data-job={job.id}
       data-state={job.state}
-      className="flex flex-col gap-2 rounded-xl p-4 ring-1 ring-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:flex-row sm:items-start sm:justify-between"
+      className="flex flex-col gap-2 py-3 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring sm:flex-row sm:items-center sm:justify-between"
     >
       <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href={overviewUrl(job.slug)} className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
-            {title}
-          </Link>
-          <Badge variant="outline" className="type-caption">{WHO[job.who]}</Badge>
-        </div>
+        <Link href={overviewUrl(job.slug)} className="self-start type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
+          {title}
+        </Link>
         <p className="type-small text-muted-foreground">
           {job.state === "queued" ? (position && position > 1 ? `Queued, number ${position}` : "Queued, next")
             : job.state === "running" ? `${doing(job)}${job.stage ? `: ${job.stage}` : ""}`
             : `${END[job.state]} ${formatAgo(when, builds.now)}${took ? `, took ${took}` : ""}`}
+          {" · "}{WHO[job.who]}
         </p>
         {active && job.who === "cli" ? <p className="type-small text-muted-foreground">Cancel stops all documents in this command.</p> : null}
         {progress ? <BuildProgress label={`${title}: build progress`} {...progress} /> : null}
@@ -107,9 +103,9 @@ export function BuildsView() {
         headingLevel={2}
       >
         {data.active.length === 0 ? (
-          <EmptyState title="Nothing is building" description="Press Rebuild on a document in the list to start a build, or run bun run docs:build in a terminal: it shows up here." headingLevel={3} />
+          <p className="type-small text-muted-foreground">Nothing is building. Choose Rebuild in a document&rsquo;s More actions, or run <code className="type-mono">bun run docs:build</code> in a terminal: it shows up here.</p>
         ) : (
-          <ul role="list" aria-label="Queued and running builds" className="grid gap-3">
+          <ul role="list" aria-label="Queued and running builds" className="divide-y border-y">
             {data.active.map((job) => (
               <JobRow key={job.id} job={job} title={title(job.slug)} position={queuePosition(data, job)} />
             ))}
@@ -120,7 +116,7 @@ export function BuildsView() {
         {data.recent.length === 0 ? (
           <p className="type-small text-muted-foreground">No finished builds yet.</p>
         ) : (
-          <ul role="list" aria-label="Recent builds" className="grid gap-3">
+          <ul role="list" aria-label="Recent builds" className="divide-y border-y">
             {data.recent.map((job) => (
               <JobRow key={job.id} job={job} title={title(job.slug)} position={null} />
             ))}
