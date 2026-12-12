@@ -212,6 +212,9 @@
 /* A column of figures (render.tables.figure_columns), and its header: set to the end of the cell
    (the left in a right-to-left document) in figures of one width, so the amounts line up. */
 .reflow-transcript :is(th, td).num { text-align: end; font-variant-numeric: tabular-nums; }
+/* A figure stays on one line ("$ 1,080,015" does not break after its sign): the table scrolls in
+   its wrap instead. Its header may still wrap ("June 30, / 2023"). */
+.reflow-transcript td.num { white-space: nowrap; }
 /* Header cells sit on a band, with a heavier rule under the header row; a row's own header stays
    bold on the page's background. */
 .reflow-transcript :is(thead th, th[scope="col"], th[scope="colgroup"]) { background: var(--rt-head-bg); }
