@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Hammer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { BuildStatus } from "./build-status";
 import { useBuilds } from "./context";
 import { latestJob } from "@/lib/builds/view";
@@ -79,5 +80,27 @@ export function ConvertNow({ slug, title }: { slug: string; title: string }) {
       )}
       <BuildStatus slug={slug} />
     </div>
+  );
+}
+
+/**
+ * Rebuild (or Build) as an item of a row's or a page's "More actions" menu. While the document's
+ * build is queued, running or being asked for, the item is disabled and says so. The build's
+ * progress shows on the page (BuildNote) and the "Build status" live region announces it.
+ */
+export function RebuildMenuItem({ slug, title, built = true }: { slug: string; title: string; built?: boolean }) {
+  const builds = useBuilds();
+  if (!builds) return null;
+  const job = builds.data ? latestJob(builds.data, slug) : null;
+  const queued = job?.state === "queued";
+  const running = job?.state === "running";
+  const busy = queued || running || builds.pending.has(slug);
+  const label = running ? (job.kind === "rerender" ? "Applying…" : "Building…") : queued ? "Queued" : builds.pending.has(slug) ? "Starting…" : built ? "Rebuild" : "Build";
+  return (
+    <DropdownMenuItem disabled={busy} onClick={() => void builds.rebuild(slug)}>
+      <Hammer aria-hidden="true" />
+      {label}
+      <span className="sr-only">, {title}</span>
+    </DropdownMenuItem>
   );
 }
