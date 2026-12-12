@@ -268,7 +268,7 @@ def ask_choices(questions: list, key_of: Callable[[Question], str],
         if got.status is Status.SKIPPED:
             stats["skipped"] += 1
             continue
-        if got.status is Status.FAILED:
+        if got.entry is None:   # FAILED, or the provider is UNAVAILABLE
             continue
         stats["asked"] += 1
         answer = got.entry["answer"]
