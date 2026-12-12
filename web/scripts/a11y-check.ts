@@ -156,7 +156,8 @@ async function preflight(base: string): Promise<string | null> {
     return `nothing answered at ${base}/ (${(err as Error).message})`;
   }
   const titled = /<title>[^<]*· reflow<\/title>/.test(html);
-  const linksDocs = html.includes('href="/docs/');
+  // A row's title opens the transcript of a converted document, and the overview of one that is not.
+  const linksDocs = html.includes('href="/view/') || html.includes('href="/docs/');
   if (!titled || !linksDocs) {
     return `${base}/ is not the reflow app (title or documents link missing)`;
   }
