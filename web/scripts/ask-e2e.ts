@@ -25,7 +25,7 @@ import { dataRoot } from "../src/lib/paths";
 import { passagesPath, readSidecar } from "../src/lib/published";
 import { boxPercent } from "../src/lib/source-region";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
-import { waitFor } from "./lib/net";
+import { answers, waitFor } from "./lib/net";
 import { kb, norm } from "./lib/text";
 import type { AskResult } from "../src/lib/ask-contract";
 
@@ -250,6 +250,7 @@ const near = (a: string, b: string): boolean => Math.abs(parseFloat(a) - parseFl
 const unexpected: string[] = [];
 let expectedErrors = 0;
 
+/** Watches every page of `ctx`: wrap each context where it is created, before its first page opens. */
 function watch(ctx: BrowserContext): BrowserContext {
   ctx.on("page", (p) => {
     p.on("console", (m) => {
@@ -261,13 +262,19 @@ function watch(ctx: BrowserContext): BrowserContext {
   });
   return ctx;
 }
-const tracked = watch;
 
 // ---- the run --------------------------------------------------------------------------------
 
 const QUESTION = "Why are deeper neural networks more difficult to train?";
 
 async function main(): Promise<void> {
+  // A server already on either port would answer for ours, and the scenarios would run against it.
+  for (const [what, port] of [["the fake model", fakePort], ...(ownServer ? [["the app", appPort]] : [])] as const) {
+    if (await answers(`http://127.0.0.1:${port}/`)) {
+      console.error(`ask-e2e: something already answers on port ${port}, where this run starts ${what}; pick another port, or stop it`);
+      process.exit(2);
+    }
+  }
   let fake = startFake();
   if (ownServer) {
     const next = Bun.spawn([join(web, "node_modules/.bin/next"), "start", "-p", String(appPort), "-H", "127.0.0.1"], {
@@ -282,7 +289,7 @@ async function main(): Promise<void> {
   await waitFor(`${base}/view/resnet`);
 
   const browser: Browser = await launchChromium();
-  const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context: BrowserContext = watch(await browser.newContext({ viewport: { width: 1280, height: 900 } }));
   const page = await context.newPage();
 
   let answer: Extract<AskResult, { kind: "answer" }> | undefined;
@@ -500,7 +507,7 @@ async function main(): Promise<void> {
     await severe("transcript with the highlighted quote");
 
     // Forced colors: the outline must stay visible and take a system color.
-    const forced = await browser.newContext({ viewport: { width: 1280, height: 900 }, forcedColors: "active" });
+    const forced = watch(await browser.newContext({ viewport: { width: 1280, height: 900 }, forcedColors: "active" }));
     const fp = await forced.newPage();
     await openViewer(fp);
     await openAsk(fp);
@@ -534,7 +541,7 @@ async function main(): Promise<void> {
     await forced.close();
 
     // Reduced motion: the whole flow with no console errors.
-    const reduced = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    const reduced = watch(await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" }));
     const rp = await reduced.newPage();
     const rErrors: string[] = [];
     rp.on("console", (m) => { if (m.type() === "error") rErrors.push(m.text()); });
@@ -556,7 +563,7 @@ async function main(): Promise<void> {
     await reduced.close();
 
     // A narrow screen: the Ask section is in the Contents sheet; nothing scrolls sideways.
-    const narrow = await browser.newContext({ viewport: { width: 320, height: 700 } });
+    const narrow = watch(await browser.newContext({ viewport: { width: 320, height: 700 } }));
     const np = await narrow.newPage();
     await openViewer(np);
     await openAsk(np);
@@ -902,7 +909,7 @@ async function main(): Promise<void> {
 
   // 20 ----------------------------------------------------------------------------------------
   await scenario(20, "320 px: the sheet shows both items; Ask works in it and its buttons leave it", async () => {
-    const narrow = await browser.newContext({ viewport: { width: 320, height: 700 } });
+    const narrow = watch(await browser.newContext({ viewport: { width: 320, height: 700 } }));
     const np = await narrow.newPage();
     try {
       await openViewer(np);
@@ -987,7 +994,7 @@ async function main(): Promise<void> {
 
   // 22 ----------------------------------------------------------------------------------------
   await scenario(22, "Resizing from narrow to wide with the sheet open: it closes, focus moves to the same control in the column", async () => {
-    const ctx = tracked(await browser.newContext({ viewport: { width: 800, height: 700 } }));
+    const ctx = watch(await browser.newContext({ viewport: { width: 800, height: 700 } }));
     const rp = await ctx.newPage();
     // Where the Ask form is: in the sheet, in the column, and whether a modal hides it.
     const where = () => rp.evaluate(() => ({
@@ -1055,7 +1062,7 @@ async function main(): Promise<void> {
 
   // 23 ----------------------------------------------------------------------------------------
   await scenario(23, "Resizing from wide to narrow with focus in the column: focus goes to the sheet's button, the draft is kept", async () => {
-    const ctx = tracked(await browser.newContext({ viewport: { width: 1280, height: 800 } }));
+    const ctx = watch(await browser.newContext({ viewport: { width: 1280, height: 800 } }));
     const rp = await ctx.newPage();
     const trigger = "button[aria-label='Table of contents and ask a question']";
     try {
@@ -1100,7 +1107,7 @@ async function main(): Promise<void> {
 
   // 24 ----------------------------------------------------------------------------------------
   await scenario(24, "Alt+Shift+O inside the sheet opens a collapsed table of contents and focuses its outline", async () => {
-    const ctx = tracked(await browser.newContext({ viewport: { width: 800, height: 700 } }));
+    const ctx = watch(await browser.newContext({ viewport: { width: 800, height: 700 } }));
     const rp = await ctx.newPage();
     const inSheetEntry = () => rp.evaluate(() => { const a = document.activeElement; return !!a && !!a.closest("[role=dialog]") && a.matches("nav a"); });
     try {
@@ -1145,7 +1152,7 @@ async function main(): Promise<void> {
   });
 
   await scenario(25, "A focused question stays visible when the narrow viewport shrinks; the shortcut reveals it again", async () => {
-    const ctx = tracked(await browser.newContext({ viewport: { width: 800, height: 700 } }));
+    const ctx = watch(await browser.newContext({ viewport: { width: 800, height: 700 } }));
     const rp = await ctx.newPage();
     const inputIsVisible = () => rp.evaluate(() => {
       const input = document.querySelector<HTMLInputElement>("[role=dialog] form[aria-label^='Ask a question'] input");
