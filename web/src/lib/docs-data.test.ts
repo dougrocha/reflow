@@ -123,4 +123,15 @@ describe("a stamped read", () => {
     }
   });
 
+  test("reads that start together share one read of the generation, and each still reads its files after it", async () => {
+    // The FIFO answers one reader: a second read of publications.json of its own would get nothing
+    // (generation 0) or wait for a writer that never comes.
+    const [doc, page] = await readAcrossPublication(() => Promise.all([data.readDocument("fw9"), data.readPage("fw9", 1)]), 5);
+    expect(doc).toMatchObject({ generation: 5, pages: 5, title: "Title 5" });
+    expect(page).toMatchObject({ generation: 5, sidecar: { width: 5 }, trace: { publication: 5 } });
+    // Nothing is kept once the shared read settles: the next read sees a later generation.
+    await setGeneration(6);
+    expect((await data.readDocument("fw9")).generation).toBe(6);
+  });
+
 });
