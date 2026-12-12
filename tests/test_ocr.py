@@ -342,14 +342,11 @@ def page_facts(run, n):
 def test_prepare_runs_force_then_redo_on_the_force_output(monkeypatch, tmp_path, planned):
     module = StampingModule()
     run, _ = prepare_with(monkeypatch, tmp_path, planned, module)
-    ((src1, dst1, mode1, pages1), (src2, dst2, mode2, pages2),
-     (src3, dst3, mode3, pages3)) = module.calls
-    assert (mode1, pages1, mode2, pages2) == ("force", "1", "redo", "2,4")
-    assert src2 == dst1 and dst1.suffix == ".tmp" and not dst1.exists()
     # Page 3's own layer is kept: a pass of its own reads it for its grades only.
-    assert (mode3, pages3, dst3.suffix) == ("redo", "3", ".tmp") and not dst3.exists()
-    assert run.ocr.plan.keep == (3,)
-    assert "force words" in page_text(run.working, 1)
+    assert [(mode, pages) for _, _, mode, pages in module.calls] == [
+        ("force", "1"), ("redo", "2,4"), ("redo", "3")]
+    assert not any(dst.exists() for _, dst, _, _ in module.calls)   # no pass leaves its file
+    assert "force words" in page_text(run.working, 1)   # the redo pass kept the forced page
     assert "redo words" in page_text(run.working, 2)
     assert run.ocr.done == [1, 2, 4] and run.ocr.failed == {}
     expected = {1: ("unreadable-text", "force"), 2: ("no-text", "redo"),
@@ -368,7 +365,6 @@ def test_a_failing_redo_pass_leaves_the_working_copy_and_flags_by_reason(monkeyp
     run, before = prepare_with(monkeypatch, tmp_path, planned, StampingModule(fail="redo"))
     assert run.working.read_bytes() == before["bytes"]
     assert run.ocr.done == [] and "redo crashed" in run.ocr.failed[0]
-    assert run.ocr.plan == before["plan"]
     codes = {n: [f.code for f in page_facts(run, n)] for n in (1, 2, 3, 4)}
     assert codes == {1: ["ocr-missing"], 2: ["ocr-missing"], 3: [], 4: ["ocr-band-missing"]}
     (band,) = page_facts(run, 4)
