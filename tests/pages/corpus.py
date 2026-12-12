@@ -220,12 +220,17 @@ def ocr_failed(summary) -> bool:
     return summary.ocr.runner != "none" and bool(summary.ocr.failed)
 
 
-# What an OCR failure says when the machine stopped the run, not the document: a timeout, a
-# process killed by a signal (subprocess gives -N, a shell or ocrmypdf 128+N), or memory or disk
-# running out. reflow.ingest.ocr records a failure as "<exception type>: <message>".
+# What an OCR failure says when it is the document's own: OCRmyPDF's exit code for an output it
+# could not make valid (4), for a file that already has text (6), for an encrypted file (8) and
+# for a PDF/A it could not write (10). reflow.ingest.ocr records a failure as "<exception type>:
+# <message>", here "RuntimeError: ocrmypdf exited 4: ...".
+DOCUMENT_OCR = re.compile(r"\bocrmypdf exited (?:4|6|8|10)\b")
+# What it says when the machine stopped the run instead: a timeout, a process killed by a signal
+# (subprocess gives -N, a shell or ocrmypdf 128+N), or memory, disk or file handles running out.
 TRANSIENT_OCR = re.compile(
     r"timeout|timed out|MemoryError|out of memory|cannot allocate memory|no space left"
-    r"|BrokenProcessPool|terminated abruptly|\bkilled\b|signal|exited (-\d+|129|1[3-5]\d)\b",
+    r"|too many open files|BrokenProcessPool|terminated abruptly|\bkilled\b|signal"
+    r"|exited (-\d+|129|1[3-5]\d)\b",
     re.IGNORECASE)
 
 
@@ -233,15 +238,19 @@ def ocr_failure_is_transient(summary) -> bool:
     """Whether a conversion whose OCR failed (`ocr_failed`) may convert cleanly next time, and so
     must not be cached.
 
-    The rule: a failure is transient when any page's failure text matches TRANSIENT_OCR (a
-    timeout, a killed process, memory or disk running out). Every other failure is the
-    document's: the same PDF fed to the same code and OCR engine fails the same way on every run,
-    as ocrmypdf does on a stream it cannot decode ("ocrmypdf exited 4: ... The generated PDF is
-    INVALID"). Such a conversion is cached like a clean one, under the same key (code, packages,
-    PDF, OCR availability), so a change to any of those converts it again. Not caching it would
-    cost a whole conversion on every run, in every worker, and prove nothing new. A failure this
-    rule misjudges as the document's stays cached only until the next change to src/reflow."""
-    return any(TRANSIENT_OCR.search(str(text)) for text in summary.ocr.failed.values())
+    The rule: a failure is the document's only when every page's failure text names one of
+    OCRmyPDF's exit codes for the file itself (DOCUMENT_OCR) and none says the machine stopped the
+    run (TRANSIENT_OCR). The same PDF fed to the same code and OCR engine then fails the same way
+    on every run, as ocrmypdf does on a stream it cannot decode ("ocrmypdf exited 4: ... The
+    generated PDF is INVALID"). Such a conversion is cached like a clean one, under the same key
+    (code, packages, PDF, OCR availability), so a change to any of those converts it again. Not
+    caching it would cost a whole conversion on every run, in every worker, and prove nothing new.
+
+    Every other failure is taken for the machine's, whatever it says ("OSError: [Errno 24] Too
+    many open files"): an unknown failure cached as the document's would satisfy later runs with
+    a conversion that lost its OCR."""
+    failures = [str(text) for text in summary.ocr.failed.values()]
+    return not all(DOCUMENT_OCR.search(t) and not TRANSIENT_OCR.search(t) for t in failures)
 
 
 def publish(tmp: Path, out: Path, *, replace: bool = False) -> None:

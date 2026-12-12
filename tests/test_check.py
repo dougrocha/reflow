@@ -85,6 +85,23 @@ def test_a_failing_suite_fails_the_run_and_shows_only_its_failures(tmp_path, mon
     assert "line 0" in log.read_text() and str(log.parent) in out[-1]
 
 
+def test_a_suite_that_cannot_start_fails_the_run(tmp_path, monkeypatch, capsys):
+    # With no process to be had, the lane's thread died and the run printed "0 passed", exit 0.
+    monkeypatch.setenv("REFLOW_CHECK_DIR", str(tmp_path))
+    monkeypatch.setattr(check, "named", lambda names, affected, py: [check.Suite("lint", "true")])
+
+    def no_process(*args, **kwargs):
+        raise BlockingIOError(11, "Resource temporarily unavailable")
+
+    monkeypatch.setattr(check.subprocess, "Popen", no_process)
+    assert check.main(["lint"]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("check: lint") and "failed" in line for line in out)
+    assert "1 of 1 failed" in out[-1]
+    [log] = tmp_path.glob("*/1-lint.log")
+    assert "could not start the suite" in log.read_text()
+
+
 def test_a_change_with_no_rule_fails(change, capsys):
     change["somewhere/new.file"] = "A"
     assert check.main(["--dry-run"]) == 1
