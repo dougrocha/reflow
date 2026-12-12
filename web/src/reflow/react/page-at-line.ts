@@ -6,14 +6,28 @@ const READING_LINE = 0.3;
  * top of the scroller, and when every card starts below the line, it is the first page.
  */
 export function pageAtLine(cards: readonly { page: number; top: number }[], line: number, atTop: boolean): number {
-  if (cards.length === 0) return 1;
-  let page = cards[0].page;
-  if (atTop) return page;
-  for (const card of cards) {
-    if (card.top > line) break;
-    page = card.page;
+  return pageAtLineOf(cards.length, (i) => cards[i].top, (i) => cards[i].page, line, atTop);
+}
+
+/**
+ * pageAtLine over `count` cards read through `topAt` and `pageAt`. The cards are in document order
+ * in one column, so their tops only grow, and the last card whose top is at or above the line is
+ * found by a binary search: about log2(count) positions are read, not every card's (12 for the
+ * 2,616 pages of the largest document, on every frame of a scroll).
+ */
+export function pageAtLineOf(count: number, topAt: (i: number) => number, pageAt: (i: number) => number,
+                             line: number, atTop: boolean): number {
+  if (count === 0) return 1;
+  if (atTop) return pageAt(0);
+  let lo = 0; // the last card known to start at or above the line, once one does
+  let hi = count - 1;
+  if (topAt(0) > line) return pageAt(0);
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (topAt(mid) > line) hi = mid - 1;
+    else lo = mid;
   }
-  return page;
+  return pageAt(lo);
 }
 
 interface ReadingPageDeps {
@@ -48,8 +62,9 @@ export function trackReadingPage(deps: ReadingPageDeps): () => void {
     frame = null;
     if (stopped || isPinned()) return;
     const box = root.getBoundingClientRect();
-    const tops = cards().map((c) => ({ page: Number(c.dataset.page), top: c.getBoundingClientRect().top }));
-    setPage(pageAtLine(tops, box.top + READING_LINE * box.height, root.scrollTop <= 0));
+    const list = cards();
+    setPage(pageAtLineOf(list.length, (i) => list[i].getBoundingClientRect().top, (i) => Number(list[i].dataset.page),
+                         box.top + READING_LINE * box.height, root.scrollTop <= 0));
   };
   const schedule = () => {
     if (frame === null) frame = raf(update);
