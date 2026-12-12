@@ -298,6 +298,11 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    # Tests run many OCR conversions at once (xdist workers, stage-equivalence children), and
+    # ocrmypdf gives each page's tesseract up to 3 OpenMP threads unless this is set. Contended,
+    # those threads spin: 8 scan-w4 conversions at once took 168 s and 31 CPU minutes with them,
+    # 11 s and 2 CPU minutes without, and published the same files. A value already set wins.
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     if config.getoption("--quick"):
         os.environ["REFLOW_PAGE_CHECKS_QUICK"] = "1"
 
