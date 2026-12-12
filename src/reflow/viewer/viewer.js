@@ -113,7 +113,12 @@
 
   // Deep links: #p37 (page) or a heading anchor.
   async function openHash() {
-    const hash = decodeURIComponent(location.hash.slice(1));
+    let hash;
+    try {
+      hash = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return; // a malformed escape (#%E0) names nothing
+    }
     if (!hash || document.getElementById(hash)) return;
     const page = /^p(\d+)$/.exec(hash) ?? /^n(\d+)-/.exec(hash);
     let slot;

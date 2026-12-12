@@ -176,7 +176,8 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
             made[(i, j)] = td
         table.children.append(tr)
     # A control whose cell is not a cell of the rows (a merged one) goes in its row's first cell.
+    rows = [c for c in table.children if c.role == Role.TR]  # a caption comes before them
     for (i, _), left in (fields or {}).items():
-        if i < len(table.children) and table.children[i].children:
-            table.children[i].children[0].children.extend(left)
+        if i < len(rows) and rows[i].children:
+            rows[i].children[0].children.extend(left)
     return table
