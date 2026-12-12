@@ -28,7 +28,8 @@
 //
 // Exit codes: 0 no serious or critical violations and the HTML transfer within budget (a first
 // load over its soft target only warns); 1 otherwise
-// (or when a page could not be scanned); 2 the base is not a reflow server; 64 bad arguments.
+// (or when a page could not be scanned, answered a status other than 2xx, or no document was
+// checked because none is converted); 2 the base is not a reflow server; 64 bad arguments.
 //
 // Requires the dev or production server to be running at --base (default http://localhost:, else :3000)
 // and a Chromium binary: $CHROME_PATH, else /usr/bin/chromium, else Playwright's own.
@@ -225,7 +226,8 @@ async function scanPage(
   let dcl: number | null = null;
   let transfer: Transfer | null = null;
   try {
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });
+    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });
+    if (response && !response.ok()) throw new Error(`${url} answered HTTP ${response.status()}`);
     if (waitFor) await page.waitForSelector(waitFor, { timeout: READY_TIMEOUT_MS });
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
     transfer = await snapshotTransfer();
@@ -243,6 +245,11 @@ async function scanPage(
     await context.close();
   }
   return { result, dcl, transfer };
+}
+
+/** A run that checked no document proves nothing: every one was skipped as not converted. */
+export function checkedNothing(results: DocResult[]): boolean {
+  return !results.some((r) => r.status === "checked");
 }
 
 // Bytes of the response body as sent on the wire (gzip if the server compresses), so the
@@ -445,12 +452,16 @@ async function main() {
     console.log(`\nJSON written to ${args.json}`);
   }
 
-  const failed = severe.length > 0 || scanErrors.length > 0 || overBudget.length > 0;
+  const nothingChecked = checkedNothing(results);
+  if (nothingChecked) console.log("\nNo document was checked: none of them is converted here. Convert them with `bun run docs:build`.");
+  const failed = severe.length > 0 || scanErrors.length > 0 || overBudget.length > 0 || nothingChecked;
   console.log(failed ? "\nFAIL" : "\nPASS");
   process.exit(failed ? 1 : 0);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
