@@ -162,7 +162,7 @@ class _Reader(HTMLParser):
         if tag in ("sup", "sub"):
             self.buf.append(" ")   # Poppler reads a superscript as a word of its own
         page = attrs.get("data-page-number") or attrs.get("data-page")
-        if page and page.strip().isdigit():
+        if page and re.fullmatch(r"[0-9]+", page.strip()):
             self.flush()
             self.page = int(page)
             self.paged = True
