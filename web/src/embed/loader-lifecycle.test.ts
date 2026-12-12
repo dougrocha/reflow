@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { start } from "./loader";
 
 // The loader itself (loader.ts) in happy-dom: which clicks it takes, and that every way the overlay
