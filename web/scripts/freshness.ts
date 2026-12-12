@@ -112,6 +112,11 @@ export function samplePdf(source: string): string {
   return samplePath(repo, join("samples", source));
 }
 
+/** The documents among `docs` whose source PDF is absent (most samples are, in a public clone). */
+export function absentSources<T extends { source: string }>(docs: T[], exists: (path: string) => boolean = existsSync): T[] {
+  return docs.filter((d) => !exists(samplePdf(d.source)));
+}
+
 type Status = "current" | "stale" | "missing" | "unverifiable";
 export type Verdict = { slug: string; status: Status; reasons: string[] };
 /** Where the documents are: DATA_ROOT, and the public copies when they are to be checked too. */
