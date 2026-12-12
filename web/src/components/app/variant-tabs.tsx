@@ -1,22 +1,20 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AlertTriangle, Check, ChevronDown, CircleDashed, Cloud, Columns3, LoaderCircle, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, CircleDashed, Cloud, Columns3, Layers, LoaderCircle, RefreshCw } from "lucide-react";
 import { useBuilds } from "@/components/builds/context";
 import { Button } from "@/components/ui/button";
-import { buttonVariants } from "@/components/ui/button-variants";
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { COLUMN_DRAG, compareColsFrom } from "@/lib/compare";
+import { compareColsFrom } from "@/lib/compare";
 import { variantState, type VariantState, type VariantTab, type VariantView, type VariantsAnswer } from "@/lib/variants/view";
-import { cn } from "@/lib/utils";
-import { DEFAULT_PIPELINE, variantKey, variantOf } from "@/pipelines";
+import { DEFAULT_PIPELINE, variantOf } from "@/pipelines";
 import { compareUrl, inspectUrl, viewerUrl } from "@/lib/urls";
 
 /** The questions an API run may ask at most: the cap of each assist step it turns on. */
@@ -29,12 +27,12 @@ const STATE_TEXT: Record<VariantState, string> = {
 };
 
 function StateIcon({ state, className }: { state: VariantState; className?: string }) {
-  const cls = cn("size-3.5 shrink-0", className);
-  if (state === "built") return <Check aria-hidden="true" className={cn(cls, "text-success")} />;
-  if (state === "stale") return <RefreshCw aria-hidden="true" className={cn(cls, "text-amber-600 dark:text-amber-400")} />;
-  if (state === "queued" || state === "running") return <LoaderCircle aria-hidden="true" className={cn(cls, "motion-safe:animate-spin")} />;
-  if (state === "failed") return <AlertTriangle aria-hidden="true" className={cn(cls, "text-destructive")} />;
-  return <CircleDashed aria-hidden="true" className={cn(cls, "text-muted-foreground")} />;
+  const cls = `size-3.5 shrink-0 ${className ?? ""}`;
+  if (state === "built") return <Check aria-hidden="true" className={`${cls} text-success`} />;
+  if (state === "stale") return <RefreshCw aria-hidden="true" className={`${cls} text-amber-600 dark:text-amber-400`} />;
+  if (state === "queued" || state === "running") return <LoaderCircle aria-hidden="true" className={`${cls} motion-safe:animate-spin`} />;
+  if (state === "failed") return <AlertTriangle aria-hidden="true" className={`${cls} text-destructive`} />;
+  return <CircleDashed aria-hidden="true" className={`${cls} text-muted-foreground`} />;
 }
 
 /** The href of `key` in the same view, on the same page. */
@@ -42,13 +40,14 @@ const hrefOf = (key: string, view: "view" | "inspect", page: number | null): str
   (view === "view" ? viewerUrl : inspectUrl)({ slug: key, page });
 
 /**
- * The variants of a document as tabs, and the build dropdown beside them. A tab is a built
- * variant, the variant shown, or one with a build in the queue (its tab is loading: the page shows
- * the build's progress and refreshes when it is published). The dropdown lists every pipeline with
- * its state; picking one opens its tab, and one that is not built is queued first (an API run after
- * a confirmation). Building is local only: with builds off the dropdown lists the built variants.
+ * The variants of a document, as one compact menu in the workspace header: its button names the
+ * variant shown. It lists the built variants (and one being built: its page shows the build's
+ * progress and refreshes when it is published), opens the compare screen, and, on a server that
+ * builds, every pipeline with its state: picking one that is not built queues it first (an API
+ * run after a confirmation). It shows only when there is a choice to make: more than one variant,
+ * or a server that builds.
  */
-export function VariantTabs({ slug, active, built, view, page }: {
+export function VariantMenu({ slug, active, built, view, page }: {
   slug: string;
   /** The key of the variant shown. */
   active: string;
@@ -61,10 +60,8 @@ export function VariantTabs({ slug, active, built, view, page }: {
   const [menu, setMenu] = useState<VariantsAnswer | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirm, setConfirm] = useState<VariantView | null>(null);
-  // A tab being dragged: dropping it on the side opens the compare screen with it.
-  const [dragging, setDragging] = useState<string | null>(null);
 
-  // Tabs: the built ones, then those being built (from the builds poll), then the one shown.
+  // The variants: the built ones, then those being built (from the builds poll), then the one shown.
   const tabs = new Map(built.map((t) => [t.key, t]));
   const jobs = builds?.data ? [...builds.data.active] : [];
   for (const job of jobs) {
@@ -80,7 +77,7 @@ export function VariantTabs({ slug, active, built, view, page }: {
   }
   const shown = variantOf(active);
   if (shown && !tabs.has(active)) tabs.set(active, { name: shown.pipeline.name, label: shown.pipeline.label, key: active });
-  // One document with no other variant, on a server that cannot build: no strip.
+  // One variant, on a server that cannot build: nothing to choose.
   if (!builds && tabs.size <= 1) return null;
   const stateOf = (key: string): VariantState | null => {
     const state = variantState(jobs.find((j) => j.slug === key), built.some((t) => t.key === key) || Boolean(published[key]));
@@ -88,9 +85,12 @@ export function VariantTabs({ slug, active, built, view, page }: {
   };
 
   const builtNames = built.map((t) => t.name);
-  const variantKeyOf = (name: string) => variantKey(slug, name);
   const activeName = variantOf(active)?.pipeline.name ?? DEFAULT_PIPELINE;
+  const activeLabel = tabs.get(active)?.label ?? activeName;
+  const activeState = stateOf(active);
   const compareHref = compareUrl(slug, compareColsFrom(activeName, builtNames), page);
+  // The pipelines not among the variants above: what a build would add.
+  const offered = menu?.variants.filter((v) => !tabs.has(v.key)) ?? [];
 
   async function load() {
     setLoading(true);
@@ -115,87 +115,57 @@ export function VariantTabs({ slug, active, built, view, page }: {
   }
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b bg-muted/30 px-2 sm:px-3">
-      <nav aria-label="Variants of this document" className="flex min-w-0 items-center gap-1">
-        <ul role="list" className="flex items-center gap-1">
-          {[...tabs.values()].map((t) => {
-            const current = t.key === active;
-            const state = stateOf(t.key);
-            return (
-              <li key={t.key}>
-                <Link
-                  prefetch={false}
-                  href={hrefOf(t.key, view, page)}
-                  draggable={builtNames.includes(t.name)}
-                  onDragStart={(e) => { e.dataTransfer.setData(COLUMN_DRAG, t.name); setDragging(t.name); }}
-                  onDragEnd={() => setDragging(null)}
-                  aria-current={current ? "page" : undefined}
-                  data-variant-tab={t.name}
-                  className={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 type-small whitespace-nowrap",
-                    current ? "bg-background font-medium text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
-                  )}
-                >
-                  {state ? <StateIcon state={state} /> : null}
-                  {t.label}
-                  {state ? <span className="sr-only">({STATE_TEXT[state].toLowerCase()})</span> : null}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
-      {builtNames.length > 1 ? (
-        <Link prefetch={false} href={compareHref} data-compare-link className={buttonVariants({ variant: "ghost", size: "sm" })}>
-          <Columns3 aria-hidden="true" />
-          <span className="max-sm:hidden">Compare</span>
-        </Link>
-      ) : null}
-      {dragging ? (
-        <div
-          data-compare-drop
-          onDragOver={(e) => { if (e.dataTransfer.types.includes(COLUMN_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
-          onDrop={(e) => {
-            const name = e.dataTransfer.getData(COLUMN_DRAG);
-            setDragging(null);
-            if (!name) return;
-            e.preventDefault();
-            router.push(compareUrl(slug, [...new Set([activeName, name])].filter((n) => builtNames.includes(n)), page));
-          }}
-          className="fixed inset-y-0 right-0 z-50 flex w-1/3 items-center justify-center border-l-4 border-dashed border-primary bg-primary/10 p-6 text-center type-small font-medium backdrop-blur-sm"
-        >
-          Drop here to compare {tabs.get(variantKeyOf(dragging))?.label ?? dragging} side by side
-        </div>
-      ) : null}
-      <DropdownMenu onOpenChange={(open) => { if (open) void load(); }}>
-        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" aria-label="Build or open a variant" />}>
-          <Plus aria-hidden="true" />
-          <span className="max-sm:hidden">Variants</span>
+    <>
+      <DropdownMenu onOpenChange={(open) => { if (open && builds) void load(); }}>
+        <DropdownMenuTrigger render={<Button variant="ghost" aria-label={`Variant: ${activeLabel}`} data-variant-menu />}>
+          {activeState ? <StateIcon state={activeState} /> : <Layers aria-hidden="true" />}
+          <span className="max-w-[9rem] truncate max-sm:hidden">{activeLabel}</span>
           <ChevronDown aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-80">
+        <DropdownMenuContent align="end" className="w-80">
           <DropdownMenuGroup>
-            <DropdownMenuLabel>{menu?.builds === false ? "Built variants" : "Pipelines"}</DropdownMenuLabel>
-            {loading && !menu ? <DropdownMenuItem disabled>Checking what is built…</DropdownMenuItem> : null}
-            {menu?.variants.map((v) => (
-              <DropdownMenuItem key={v.key} onClick={() => pick(v)} data-pipeline={v.name} className="items-start">
-                <StateIcon state={v.state} className="mt-0.5" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="flex items-center gap-1.5">
-                    <span className="font-medium">{v.label}</span>
-                    {v.where === "api" ? <Cloud aria-label="Anthropic API" className="size-3.5 text-muted-foreground" /> : null}
-                    <span className="ml-auto type-caption text-muted-foreground">{STATE_TEXT[v.state]}</span>
-                  </span>
-                  <span className="type-caption text-muted-foreground">{v.steps.join(" · ")}</span>
-                  {v.state === "failed" && v.job?.error ? <span className="type-caption text-destructive line-clamp-2">{v.job.error}</span> : null}
-                </span>
-              </DropdownMenuItem>
-            ))}
+            <DropdownMenuLabel>Variants</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={active} onValueChange={(key) => { if (key !== active) router.push(hrefOf(String(key), view, page)); }}>
+              {[...tabs.values()].map((t) => {
+                const state = stateOf(t.key);
+                return (
+                  <DropdownMenuRadioItem closeOnClick key={t.key} value={t.key} data-variant-tab={t.name}>
+                    <span className="flex-1 truncate">{t.label}</span>
+                    {state ? <span className="flex items-center gap-1 type-caption text-muted-foreground"><StateIcon state={state} />{STATE_TEXT[state]}</span> : null}
+                  </DropdownMenuRadioItem>
+                );
+              })}
+            </DropdownMenuRadioGroup>
           </DropdownMenuGroup>
-          {menu?.builds === false ? (
+          {builtNames.length > 1 ? (
+            <DropdownMenuItem onClick={() => router.push(compareHref)} data-compare-link>
+              <Columns3 aria-hidden="true" />
+              Compare variants
+            </DropdownMenuItem>
+          ) : null}
+          {builds ? (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem disabled>Building is available on a local server only.</DropdownMenuItem>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Build a variant</DropdownMenuLabel>
+                {loading && !menu ? <DropdownMenuItem disabled>Checking what is built…</DropdownMenuItem> : null}
+                {menu?.builds === false ? <DropdownMenuItem disabled>Building is available on a local server only.</DropdownMenuItem> : null}
+                {menu && menu.builds && offered.length === 0 ? <DropdownMenuItem disabled>Every pipeline is built.</DropdownMenuItem> : null}
+                {offered.map((v) => (
+                  <DropdownMenuItem key={v.key} onClick={() => pick(v)} data-pipeline={v.name} className="items-start">
+                    <StateIcon state={v.state} className="mt-0.5" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex items-center gap-1.5">
+                        <span className="font-medium">{v.label}</span>
+                        {v.where === "api" ? <Cloud aria-label="Anthropic API" className="size-3.5 text-muted-foreground" /> : null}
+                        <span className="ml-auto type-caption text-muted-foreground">{STATE_TEXT[v.state]}</span>
+                      </span>
+                      <span className="type-caption text-muted-foreground">{v.steps.join(" · ")}</span>
+                      {v.state === "failed" && v.job?.error ? <span className="type-caption text-destructive line-clamp-2">{v.job.error}</span> : null}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
             </>
           ) : null}
         </DropdownMenuContent>
@@ -247,6 +217,6 @@ export function VariantTabs({ slug, active, built, view, page }: {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

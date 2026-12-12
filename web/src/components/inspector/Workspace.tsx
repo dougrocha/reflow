@@ -14,7 +14,7 @@ import { styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@
 import { PagePanel, type Zoom } from "./PagePanel";
 import { TEXT_SCALES, TranscriptPanel } from "./TranscriptPanel";
 import { DetailsPanel } from "./DetailsPanel";
-import { Help, InspectorToolbar, MoreMenu } from "./TopBar";
+import { InspectorToolbar } from "./TopBar";
 import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
 import { DEFAULT_LAYOUT, LAYOUT_KEY, migrateLayout, validLayout } from "./layout-state";
 import { DockLayout } from "./DockLayout";
@@ -227,19 +227,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
 
   return (
     <TooltipProvider>
-      <WorkspaceHeader slug={slug} title={title} current="inspect" viewHref={viewerHref} inspectHref={inspectUrl({ slug, page })} build={build} variants={variants} page={page}>
-        <Help />
-        <MoreMenu
-          className="md:hidden"
-          slug={slug}
-          page={page}
-          pageCount={pageCount}
-          pagesWithIssues={pagesWithIssues}
-          visible={visible}
-          onTogglePanel={togglePanel}
-          onResetLayout={resetLayout}
-        />
-      </WorkspaceHeader>
+      <WorkspaceHeader slug={slug} title={title} current="inspect" viewHref={viewerHref} inspectHref={inspectUrl({ slug, page })} build={build} variants={variants} page={page} />
       <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
         <InspectorToolbar
           slug={slug}

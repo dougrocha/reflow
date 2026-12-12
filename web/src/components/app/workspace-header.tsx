@@ -1,68 +1,84 @@
-import type { ReactNode } from "react";
-import Link from "next/link";
-import { ArrowLeft, FileText } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button-variants";
-
 import { variantOf } from "@/pipelines";
 import type { BuildInfo } from "@/lib/build-info";
 import { BuildInfoButton } from "./build-info";
 import type { VariantTab } from "@/lib/variants/view";
-import { VariantTabs } from "./variant-tabs";
-import { ViewSwitch, type WorkspaceView } from "./view-switch";
+import { VariantMenu } from "./variant-tabs";
+import { BackLink, ScreenLink, type WorkspaceView } from "./view-switch";
 import { overviewUrl } from "@/lib/urls";
 
-export function WorkspaceHeader({
-  slug, title, current, viewHref, inspectHref, build, variants, page = null, children,
-}: {
+// The workspace header: one slim row. At its start, the one way back (to the document's overview)
+// and the title, said once. At its end, the variant menu (only when there is a choice), how the
+// transcript was made (one icon), and the link to the other screen. The viewer puts its own toolbar
+// between the two on wide screens (DocumentViewer's barStart and barEnd), so that its whole chrome
+// is one row; the inspector and the compare screen put theirs on a row below.
+
+/** Where every workspace bar's controls sit: 32 px controls in a 48 px row, an 8 px rhythm. */
+export const BAR_ROW = "flex h-12 shrink-0 items-center gap-2 px-2 sm:px-3";
+
+/** The back link and the title. The title is the page's h1; its suffix names the screen for a
+ *  screen reader (the browser tab's title says it too). */
+export function WorkspaceLead({ slug, title, current, prefix }: {
   slug: string;
   title: string;
+  current: WorkspaceView | "compare";
+  /** Shown before the title, muted ("Compare:"). */
+  prefix?: string;
+}) {
+  // A variant's overview is its document's (/docs takes no variant keys).
+  const doc = variantOf(slug)?.doc.slug ?? slug;
+  const suffix = current === "view" ? ": accessible transcript" : current === "inspect" ? ": inspector" : "";
+  return (
+    <>
+      <BackLink href={overviewUrl(doc)} title={title} />
+      <h1 className="min-w-0 truncate type-label font-semibold" title={title}>
+        {prefix ? <span className="font-normal text-muted-foreground">{prefix} </span> : null}
+        {title}
+        {suffix ? <span className="sr-only">{suffix}</span> : null}
+      </h1>
+    </>
+  );
+}
+
+/** The header's end: the variant menu, how it was made, and the other screen. */
+export function WorkspaceTrail({ slug, current, viewHref, inspectHref, build, variants, page = null }: {
+  slug: string;
   current: WorkspaceView;
   viewHref: string;
   inspectHref: string;
   /** How the transcript was made (null: a build from before it was recorded); undefined for a
    *  document with no transcript, which gets no button. */
   build?: BuildInfo | null;
-  /** The document's built variants: with them, the tab strip and the build dropdown show
-   *  under the header. `page` is kept when switching tabs. */
+  /** The document's built variants, for the variant menu. `page` is kept when switching. */
   variants?: VariantTab[];
   page?: number | null;
-  /** Right-hand controls (Help, More…). */
-  children?: ReactNode;
 }) {
-  // A variant's overview is its document's (/docs takes no variant keys).
   const doc = variantOf(slug)?.doc.slug ?? slug;
-  const suffix = current === "view" ? ": accessible transcript" : ": inspector";
   return (
     <>
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
-      {/* Phones: back to the overview. */}
-      <Link prefetch={false} href={overviewUrl(doc)} aria-label={`Back to ${title} overview`}
-            className={buttonVariants({ variant: "ghost", size: "icon-lg", className: "md:hidden" })}>
-        <ArrowLeft aria-hidden="true" />
-      </Link>
-      {/* md+: home, then Documents / title. */}
-      <Link prefetch={false} href="/" aria-label="reflow home" className={buttonVariants({ variant: "ghost", size: "icon-lg", className: "max-md:hidden" })}>
-        <FileText aria-hidden="true" />
-      </Link>
-      <div role="separator" aria-orientation="vertical" className="hidden h-5 w-px shrink-0 bg-border md:block" />
-      <nav aria-label="Breadcrumb" className="hidden shrink-0 md:block">
-        <ol role="list" className="flex items-center gap-1.5 type-small text-muted-foreground">
-          <li><Link prefetch={false} href="/" className="text-muted-foreground hover:text-foreground">Documents</Link></li>
-          <li aria-hidden="true">/</li>
-        </ol>
-      </nav>
-      <h1 className="relative min-w-0 flex-1 truncate type-label font-semibold" title={title}>
-        <Link prefetch={false} href={overviewUrl(doc)} className="hidden text-foreground hover:underline md:inline">{title}</Link>
-        <span className="md:hidden">{title}</span>
-        <span className="sr-only">{suffix}</span>
-      </h1>
+      {variants ? <VariantMenu slug={doc} active={slug} built={variants} view={current} page={page} /> : null}
+      {build !== undefined ? <BuildInfoButton build={build} slug={slug} /> : null}
+      <ScreenLink current={current} viewHref={viewHref} inspectHref={inspectHref} />
+    </>
+  );
+}
+
+/** The header as a row of its own (the inspector, a document that is not converted). */
+export function WorkspaceHeader({ slug, title, current, viewHref, inspectHref, build, variants, page = null }: {
+  slug: string;
+  title: string;
+  current: WorkspaceView;
+  viewHref: string;
+  inspectHref: string;
+  build?: BuildInfo | null;
+  variants?: VariantTab[];
+  page?: number | null;
+}) {
+  return (
+    <header className={`${BAR_ROW} border-b bg-background`}>
+      <WorkspaceLead slug={slug} title={title} current={current} />
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        {build !== undefined ? <BuildInfoButton build={build} slug={slug} /> : null}
-        <ViewSwitch current={current} viewHref={viewHref} inspectHref={inspectHref} />
-        {children}
+        <WorkspaceTrail slug={slug} current={current} viewHref={viewHref} inspectHref={inspectHref} build={build} variants={variants} page={page} />
       </div>
     </header>
-    {variants ? <VariantTabs slug={doc} active={slug} built={variants} view={current} page={page} /> : null}
-    </>
   );
 }
