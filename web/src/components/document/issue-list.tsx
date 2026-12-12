@@ -2,61 +2,91 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { CircleAlert, Image as ImageIcon, TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { SeverityBadge } from "@/components/app/severity-badge";
 import { groupByType, suggestionText, type ReviewItem } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 import type { PageImages } from "@/lib/docs-data";
 import { DecidedBadge } from "@/components/builds/controls";
+import { LinkPending } from "@/components/app/link-pending";
 import { PagePreviewDialog } from "./page-preview-dialog";
+import { excerptOf, whereOf } from "./issue-words";
 import { itemUrl } from "@/lib/urls";
 
+const SEVERITY = {
+  error: { icon: CircleAlert, word: "Error", className: "text-severity-error" },
+  warning: { icon: TriangleAlert, word: "Warning", className: "text-severity-warning" },
+} as const;
+
+/** "Error" or "Warning": an icon and a word in the severity's colour, never colour alone. */
+function Severity({ severity }: { severity: ReviewItem["severity"] }) {
+  const s = SEVERITY[severity];
+  const Icon = s.icon;
+  return (
+    <span className={cn("inline-flex items-center gap-1 type-caption font-medium", s.className)}>
+      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      {s.word}
+    </span>
+  );
+}
+
+/**
+ * A document's issues, grouped by kind. Each row is one link that opens the issue in the
+ * inspector, and says what is wrong and where in plain words; "Preview page" is the small control
+ * beside it.
+ */
 export function IssueList({ slug, title, items, images }: { slug: string; title: string; items: ReviewItem[]; images: PageImages }) {
   const [viewing, setViewing] = useState<number | null>(null);
   const baseId = useId();
   return (
     <div className="flex flex-col gap-8">
       {groupByType(items).map(([type, group], g) => (
-        <section key={type} aria-labelledby={`${baseId}-${g}`} className="flex flex-col gap-3">
-          <h3 id={`${baseId}-${g}`} className="flex items-center gap-2 type-h3">
+        <section key={type} aria-labelledby={`${baseId}-${g}`} className="flex flex-col gap-2">
+          <h3 id={`${baseId}-${g}`} className="flex items-baseline gap-2 type-h4">
             {type}
             <span className="sr-only">, </span>
-            <Badge variant="secondary" className="h-6 px-2 type-caption tabular-nums">
+            <span className="type-small font-normal text-muted-foreground tabular-nums">
               {group.length}
               <span className="sr-only"> {group.length === 1 ? "issue" : "issues"}</span>
-            </Badge>
+            </span>
           </h3>
-          <ul role="list" className="divide-y overflow-hidden rounded-xl ring-1 ring-foreground/10">
+          <ul role="list" className="divide-y border-y">
             {group.map((item) => {
-              const where = item.page ? `page ${pageText(item.page, item.pageLabel)}` : "unknown page";
-              const excerpt = item.description || item.alt || item.text;
+              const excerpt = excerptOf(item);
               return (
-                <li key={item.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <SeverityBadge severity={item.severity} />
-                      <span className="font-medium">Page {item.page ? pageText(item.page, item.pageLabel) : "?"}</span>
-                      <span className="type-small text-muted-foreground">
-                        · {item.role} · {Math.round(item.confidence * 100)}% confidence
+                <li key={item.id} className="flex items-center gap-2">
+                  <Link
+                    href={itemUrl(slug, item)}
+                    className="group/issue relative -mx-2 flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-2 py-2.5 text-foreground no-underline hover:bg-muted/60"
+                  >
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <Severity severity={item.severity} />
+                      <span className="type-small font-medium text-link underline decoration-link/40 underline-offset-4 group-hover/issue:decoration-link">
+                        {whereOf(item)}
                       </span>
                       <DecidedBadge slug={slug} item={item} />
-                    </p>
-                    {excerpt ? <p className="line-clamp-2 type-small text-muted-foreground">{excerpt}</p> : null}
+                    </span>
+                    {excerpt ? <span className="truncate type-caption text-muted-foreground">{excerpt}</span> : null}
                     {item.suggestions?.map((s, i) => (
-                      <p key={`${i}-${s.was}`} className="type-small">{suggestionText(s)}</p>
+                      <span key={`${i}-${s.was}`} className="type-caption">{suggestionText(s)}</span>
                     ))}
-                  </div>
-                  <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex">
-                    <Button variant="outline" disabled={!item.page} onClick={() => setViewing(items.indexOf(item))}>
-                      Preview page<span className="sr-only">, {where}</span>
+                    <LinkPending className="right-2" />
+                  </Link>
+                  {item.page ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => setViewing(items.indexOf(item))}
+                    >
+                      <ImageIcon aria-hidden="true" />
+                      <span className="sr-only">Preview page {pageText(item.page, item.pageLabel)}</span>
                     </Button>
-                    <Link href={itemUrl(slug, item)} className={cn(buttonVariants({ variant: "outline" }))}>
-                      Inspect<span className="sr-only">, {where}</span>
-                    </Link>
-                  </div>
+                  ) : (
+                    <span aria-hidden="true" className="size-8 shrink-0" />
+                  )}
                 </li>
               );
             })}
