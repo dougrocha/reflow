@@ -36,6 +36,9 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
   const doc = summarize(data);
   const converted = doc.pages !== null;
   const items = doc.items ?? [];
+  // The page count, unless the catalogue's description already says it ("2,616-page directory").
+  const fact = !converted ? (doc.stale ? "Stale" : "Not converted")
+    : /\d[\d,]*[- ]pages?\b/i.test(doc.description) ? null : pageCountText(doc.pages!);
 
   return (
     <>
@@ -46,8 +49,12 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
         meta={
           <>
             <span>{doc.description}</span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{converted ? pageCountText(doc.pages!) : doc.stale ? "Stale" : "Not converted"}</span>
+            {fact ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{fact}</span>
+              </>
+            ) : null}
           </>
         }
         actions={
