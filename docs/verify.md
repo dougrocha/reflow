@@ -73,8 +73,8 @@ The price: a swap of words within about 600 words of each other is not seen. Two
 words) that are unlike are a drop and an invention, not one alteration.
 
 **Furniture** is decided from the source's text layer alone (`furniture.py`): a page number in the
-top or bottom 12% of the page, or a line that repeats at the same height on at least 3 pages (every
-page of a 2 or 3 page document) in that band, or on at least 4 pages and 40% of them elsewhere.
+top or bottom 12% of the page, or a line that repeats at the same height on at least 3 pages (2
+pages of a 2 or 3 page document) in that band, or on at least 4 pages and 40% of them elsewhere.
 
 **Fields** are the source's AcroForm widgets: text fields, check boxes, radio buttons and choices,
 not push buttons or signatures, not hidden ones. The candidate's controls are `input` (not
