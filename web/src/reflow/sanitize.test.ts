@@ -169,3 +169,21 @@ describe("what counts as a safe URL", () => {
     }
   });
 });
+
+describe("the classes the sanitizer keeps", () => {
+  // The converter's stylesheet names every class it writes into a transcript. One the sanitizer
+  // drops is styled in the downloaded page and unstyled here (a column of figures lost its
+  // alignment so).
+  test("include every class the transcript stylesheet styles", async () => {
+    const css = (await Bun.file(`${import.meta.dir}/../../../src/reflow/viewer/transcript.css`).text())
+      .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{[^}]*\}/g, "{}");
+    const styled = [...new Set([...css.matchAll(/\.([A-Za-z][\w-]*)/g)].map((m) => m[1]))]
+      .filter((c) => c !== "reflow-transcript"); // the transcript's own root, not in a chunk
+    expect(styled.length).toBeGreaterThan(20);
+    const root = document.createElement("div");
+    root.innerHTML = styled.map((c) => `<span class="${c}"></span>`).join("");
+    sanitizeChunk(root);
+    const kept = new Set([...root.querySelectorAll("span")].map((el) => el.className));
+    expect(styled.filter((c) => !kept.has(c))).toEqual([]);
+  });
+});
