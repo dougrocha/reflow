@@ -183,15 +183,20 @@ stop the others, and the command exits 1 if any document failed.
 The Next.js app in `web/` lists the converted documents. It opens each document in a viewer,
 with the transcript beside the page images. The app has these pages:
 
-- `/` lists the documents, and `/docs/<slug>` gives an overview of one document.
+- `/` lists the documents. A title opens its transcript; each row's "More actions" menu has the
+  overview, the inspector, the PDF and, with builds on, Rebuild. `/docs/<slug>` is the overview
+  of one document: its issues, each of which opens in the inspector, and the source PDF audit.
 - `/view/<slug>` is the viewer. Its sidebar is an accordion of the table of contents and "Ask a
   question".
-- `/inspect/<slug>` shows the page image with the boxes, the roles, and the traces behind each
-  decision.
-- `/review` lists the review items of every document.
-- `/builds` lists the conversion jobs. On this page, you can rebuild a document, see the queue
-  and the progress, cancel a job, and retry it. The page is on under `bun run dev`. In a
-  production build, it is on only with `REFLOW_BUILDS=1`. See
+- `/inspect/<slug>` is the inspector: the page image with the boxes, the roles, and the traces
+  behind each decision.
+- `/review` lists the documents with issues, the most errors first; a row opens the inspector at
+  the document's first issue.
+- `/about` is the accessibility statement and the keyboard shortcuts, and `/about/cost` the
+  estimate of running reflow in production.
+- `/builds` lists the conversion jobs. On this page, you can see the queue and the progress,
+  cancel a job, and retry it. It is in the navigation only while builds are on: under
+  `bun run dev`, or in a production build with `REFLOW_BUILDS=1`. See
   [docs/builds.md](docs/builds.md).
 
 ### Run the web app
