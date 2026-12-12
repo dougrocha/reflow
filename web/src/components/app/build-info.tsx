@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Cpu } from "lucide-react";
+import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -159,13 +159,13 @@ export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slu
   );
 }
 
-/** The header button that opens "How this transcript was made", in the viewer and the inspector. */
+/** The header's small button that opens "How this transcript was made", in the viewer and the
+ *  inspector: what made the transcript is detail most readers do not need, so it is one icon. */
 export function BuildInfoButton({ build, slug }: { build: BuildInfo | null; slug: string }) {
   return (
     <Popover>
-      <PopoverTrigger render={<Button variant="outline" size="lg" aria-label="How this transcript was made" />}>
-        <Cpu aria-hidden="true" />
-        <span className="max-lg:hidden">How it was made</span>
+      <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label="How this transcript was made" data-build-info />}>
+        <Info aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(26rem,calc(100vw-1rem))] space-y-3">
         <PopoverTitle>How this transcript was made</PopoverTitle>

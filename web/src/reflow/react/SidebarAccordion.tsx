@@ -8,7 +8,7 @@ import { ChevronDown } from "lucide-react";
  * h2, the level the sidebar's old "Contents" title had. The chevron turns only when motion is allowed; the
  * panel itself opens and closes at once, so there is no animation to turn off.
  */
-export function AccordionSection({ id, title, open, onToggle, buttonRef, keyShortcuts, panelClassName = "", children }: {
+export function AccordionSection({ id, title, open, onToggle, buttonRef, keyShortcuts, className = "", panelClassName = "", children }: {
   /** Unique on the page: the button is `<id>-trigger`, the panel `<id>-panel`. */
   id: string;
   title: string;
@@ -17,11 +17,12 @@ export function AccordionSection({ id, title, open, onToggle, buttonRef, keyShor
   buttonRef?: React.Ref<HTMLButtonElement>;
   /** The section's keyboard shortcut, for aria-keyshortcuts on its button. */
   keyShortcuts?: string;
+  className?: string;
   panelClassName?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="border-b last:border-b-0">
+    <div className={`border-b last:border-b-0 ${className}`}>
       <h2 className="m-0 type-h4">
         <button ref={buttonRef} type="button" id={`${id}-trigger`} aria-expanded={open} aria-controls={`${id}-panel`} aria-keyshortcuts={keyShortcuts}
                 onClick={onToggle}

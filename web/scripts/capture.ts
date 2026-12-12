@@ -5,7 +5,7 @@
 //
 // capture: opens /view/<slug> of every document in DOCS on a running server (default
 // http://localhost:$REFLOW_PORT, else :3417; --port picks another) and saves the transcript view at 1440x900 and at 390x844 (DPR 2), then
-// clicks "Download transcript (HTML)", keeps the file and saves it rendered at the same two sizes.
+// picks "Download transcript (HTML)" from the Download and print menu, keeps the file and saves it rendered at the same two sizes.
 // The folder is .captures/<label>/ in the web/ folder of the main checkout, shared by every
 // worktree. The label defaults to the short commit, with "-dirty" when the checkout has changes.
 //
@@ -131,11 +131,12 @@ async function capture(base: string, label: string, docs: Doc[], freshness?: Ver
           await page.screenshot({ path: join(out, shotName(doc.slug, "view", size.width)) });
           console.log(`  ${doc.slug} view ${size.width}`);
           // The download is the same file at any width; take it once, from the wide layout,
-          // where the button is in the Contents sidebar rather than behind a menu.
+          // where the Download and print menu is in the sidebar rather than in the sheet.
           if (size.width === 1440) {
             const html = join(out, `${doc.slug}-transcript.html`);
             const download = page.waitForEvent("download");
-            await page.getByRole("button", { name: "Download transcript (HTML)" }).click();
+            await page.locator("aside [data-download-menu]").click();
+            await page.getByRole("menuitem", { name: "Download transcript (HTML)" }).click();
             await (await download).saveAs(html);
           }
         } catch (e) {

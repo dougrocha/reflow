@@ -763,11 +763,11 @@ async function main(): Promise<void> {
     check((await page.locator("[role=toolbar] button[aria-keyshortcuts='Alt+Shift+A']").count()) === 0, "the toolbar has no Ask button");
     const ys = [await tocHeader(page).boundingBox(), await askHeader(page).boundingBox()];
     check(!!ys[0] && !!ys[1] && ys[0].y < ys[1].y, "the table of contents is above Ask");
-    const download = page.locator("aside button", { hasText: "Download transcript (HTML)" });
-    check(await download.isVisible(), "the download button shows in the sidebar");
+    const download = page.locator("aside [data-download-menu]");
+    check(await download.isVisible(), "the Download and print menu shows in the sidebar");
     check(await download.evaluate((el) => !el.closest("[id$='-toc-panel'], [id$='-ask-panel']")), "and is outside both accordion items");
     await tocHeader(page).click();
-    check(await download.isVisible(), "the download button stays when the table of contents is collapsed");
+    check(await download.isVisible(), "the Download and print menu stays when the table of contents is collapsed");
     await tocHeader(page).click();
     await shot(page, "default");
   });
@@ -894,16 +894,16 @@ async function main(): Promise<void> {
         vh: innerHeight,
         header: rect(document.querySelector("aside button[aria-controls$='-ask-panel']")),
         article: rect(aside.querySelector("article")),
-        download: rect([...aside.querySelectorAll("button")].find((b) => b.textContent?.includes("Download transcript")) ?? null),
-        tocMax: getComputedStyle(toc).maxHeight,
+        download: rect(aside.querySelector("[data-download-menu]")),
+        toc: rect(toc),
         tocClient: toc.clientHeight, tocScroll: toc.scrollHeight,
       };
     });
     note(`layout: ${JSON.stringify(m)}`);
     check(!!m.header && m.header.bottom <= m.vh, "the Ask header is in the window");
     check(!!m.article && m.article.top >= 0 && m.article.bottom <= m.vh, "the answer is in the window");
-    check(!!m.download && m.download.bottom <= m.vh, "the download button is in the window");
-    check(Math.abs(parseFloat(m.tocMax) - 0.45 * m.vh) < 2, `the outline is capped at 45vh while Ask is open (${m.tocMax})`);
+    check(!!m.download && m.download.bottom <= m.vh, "the Download and print menu is in the window");
+    check(!!m.toc && !!m.header && m.toc.bottom <= m.header.top + 1, "the outline scrolls in the height above the Ask header");
     await shot(page, "layout");
   });
 
@@ -922,7 +922,7 @@ async function main(): Promise<void> {
       const sheetHeaders = dialog.locator("h2 > button");
       const names = (await sheetHeaders.allInnerTexts()).map((t) => t.trim());
       check(JSON.stringify(names) === JSON.stringify(["Table of contents", "Ask a question"]), `both items are in the sheet (${JSON.stringify(names)})`);
-      check(await dialog.getByRole("button", { name: /Download transcript/ }).isVisible(), "the download button is under them");
+      check(await dialog.locator("[data-download-menu]").isVisible(), "the Download and print menu is in the sheet");
       await shot(np, "sheet-default");
       await np.locator("[role=dialog] button[aria-controls$='-ask-panel']").click();
       await askForm(np).waitFor({ state: "visible", timeout: 30_000 });
