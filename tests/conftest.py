@@ -341,6 +341,15 @@ def pytest_configure(config: pytest.Config) -> None:
         config.add_cleanup(lambda: os.environ.pop(RUN_ID, None))
 
 
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """In a page-check run, the page checks outside tests/pages run first: each converts a
+    scanned page on its own, and they are among the run's longest tests, which xdist would
+    otherwise start last, after every other test was handed out."""
+    if page_check_run(config):
+        pages = Path(__file__).parent / "pages"
+        items.sort(key=lambda item: item.path.is_relative_to(pages))
+
+
 def pytest_collection_finish(session: pytest.Session) -> None:
     """Before its first test, a page-check session converts every document its selected tests
     read, in one `prepare` on one pool (corpus.prime), instead of one module's fixture at a time.
