@@ -42,6 +42,7 @@ export function EmbedViewer({ slug, title, base, initialPage }: { slug: string; 
     connection.current?.send({ type: "page", page });
   }, []);
   const close = useCallback(() => connection.current?.send({ type: "close" }), []);
+  const pageSourceUrl = useCallback((page: number) => `/api/source/${slug}/${page}`, [slug]);
 
   // Escape closes the frame, unless something inside the viewer has it: a field, an open dialog
   // or sheet, or a handler that already used it.
@@ -60,7 +61,7 @@ export function EmbedViewer({ slug, title, base, initialPage }: { slug: string; 
       {framed ? null : <h1 className="sr-only">{title}</h1>}
       <DocumentViewer base={base} documentTitle={title} initialPage={initialPage} onPageChange={onPageChange}
                       onClose={framed ? close : undefined} titleId={framed ? titleId : undefined}
-                      pageSourceUrl={(page) => `/api/source/${slug}/${page}`} pageRequest={request} />
+                      pageSourceUrl={pageSourceUrl} pageRequest={request} />
     </main>
   );
 }
