@@ -1,0 +1,74 @@
+"""No control character and no unmapped private-use character reaches a published page:
+extraction reads the ones a standard gives a meaning (reflow.extract.symbols, and an inkless
+control glyph is a space), and the renderer's last rule (reflow.render.published) removes the
+rest. reflow verify reads both sides alike."""
+
+import pypdfium2 as pdfium
+import pytest
+from testkit import needs, sample
+
+from reflow.extract.symbols import meaning
+from reflow.extract.text import page_lines
+from reflow.render.published import published
+from reflow.verify.text import tokens
+
+HANDBOOK = sample("azblue/site/hca-member-handbook-2026.pdf")
+EPA = sample("corpus/epa-ghg-inventory-2024.pdf")
+RESNET = sample("resnet.pdf")
+
+
+def _page_text(path, number: int) -> str:
+    with pdfium.PdfDocument(path) as doc:
+        return "\n".join(line.text for line in page_lines(doc[number - 1], number))
+
+
+def test_a_symbol_fonts_private_use_codes_read_as_the_symbol_encoding():
+    assert meaning("ABCDEF+SymbolMT", "", False) == "±"
+    assert meaning("Symbol", "", False) == "α"
+    assert meaning("Wingdings-Regular", "", False) is None   # a picture, not a Symbol code
+
+
+def test_adobes_bracket_pieces_and_texs_big_delimiters_read_as_brackets():
+    assert meaning("CMEX10", "", False) == "⎦"
+    assert meaning("JWRQMS+CMEX10", "\x14", True) == "["
+    assert meaning("JWRQMS+CMEX10", "\x15", True) == "]"
+    assert meaning("JWRQMS+CMEX10", "\x14", False) is None   # pdfium mapped it: not a raw code
+    assert meaning("Helvetica", "\x14", True) is None
+
+
+@needs(HANDBOOK)
+def test_a_space_glyph_mapped_to_a_control_character_is_a_word_space():
+    # The HCA handbook's Roboto maps its space glyph to BEL: "\x07Interpreter\x07Services".
+    text = _page_text(HANDBOOK, 14)
+    assert "Interpreter Services (Spoken Services):" in text
+    assert "\x07" not in text
+
+
+@needs(EPA)
+def test_the_symbol_fonts_plus_minus_is_read_on_the_page():
+    assert "fluctuated by about ±10 ppmv" in " ".join(_page_text(EPA, 69).split())
+
+
+@needs(RESNET)
+def test_texs_matrix_brackets_in_a_ruled_table_read_as_brackets():
+    from reflow.extract.tables.ruled import find_tables
+    cells = [c for t in find_tables(RESNET, [5])[5] for row in t.rows for c in row if c]
+    assert "[ 3×3, 64 3×3, 64 ] ×2" in " ".join(" ".join(cells).split())
+    assert not any(ord(ch) < 0x20 for c in cells for ch in c)
+
+
+@pytest.mark.parametrize("raw, shown", [
+    ("thou\x02sands", "thousands"),          # pdfium's soft break: the word is one again
+    ("a\x07b", "a b"),                        # any other control: a space
+    ("\x85next line", " next line"),          # C1 too
+    ("bullet  item", "bullet  item"),  # a private-use glyph: no text to speak
+    ("tab\tnewline\nreturn\r", "tab\tnewline\nreturn\r"),
+])
+def test_a_published_page_holds_no_control_or_private_use_character(raw, shown):
+    assert published(raw) == shown
+
+
+def test_verify_reads_a_control_character_as_the_page_publishes_it():
+    # pdftotext keeps the BEL the handbook's font maps its space to; the page has a space.
+    assert tokens("\x07Interpreter\x07Services") == tokens(published("\x07Interpreter\x07Services"))
+    assert tokens("\x07Interpreter\x07Services") == ["Interpreter", "Services"]

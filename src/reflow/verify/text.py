@@ -21,6 +21,9 @@ _TABLE = str.maketrans({**_QUOTES, **_DASHES})
 # Zero-width and bidi controls, the soft hyphen, and private-use glyphs (pdftotext writes a
 # symbol font's bullets and arrows there): none is text to compare.
 _INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060\ufeff\ue000-\uf8ff]")
+# A control character is no text: the converter publishes one as a space (reflow.render.published),
+# and the source's reading of a font that maps its space glyph to one (BEL) is read alike.
+_CONTROL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 # A word broken at a line end: a hyphen after a letter, a newline, a lowercase letter.
 _HYPHEN_BREAK = re.compile(r"(?<=[^\W\d_])-[ \t]*\n[ \t]*(?=[^\W\d_A-Z\u00c0-\u00de])")
 # Leaders and fill lines ("........", "_____", ". . . .") are layout, not words.
@@ -29,11 +32,11 @@ _MARKER = re.compile(r"^(?:\(?[A-Za-z0-9]{1,2}[.)]|\(?[ivxIVX]{1,4}[.)]|o)$")
 
 
 def normalize(text: str) -> str:
-    """NFKC, one quote and one dash, no ligatures, no invisible characters, hyphenated line
-    breaks joined, whitespace collapsed to single spaces. Newlines count only for the hyphen
-    join."""
+    """NFKC, one quote and one dash, no ligatures, no invisible characters, a control character
+    read as a space, hyphenated line breaks joined, whitespace collapsed to single spaces.
+    Newlines count only for the hyphen join."""
     text = unicodedata.normalize("NFKC", _MARKS.sub("", text)).translate(_TABLE)
-    text = _INVISIBLE.sub("", text)
+    text = _INVISIBLE.sub("", _CONTROL.sub(" ", text))
     text = _HYPHEN_BREAK.sub("", text)
     text = _LEADERS.sub(" ", text)
     return " ".join(text.split())
