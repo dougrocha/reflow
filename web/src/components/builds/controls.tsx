@@ -20,5 +20,4 @@ export const RebuildMenuItem = whenOn(dynamic(() => import("./rebuild-button").t
 export const ConvertNow = whenOn(dynamic(() => import("./rebuild-button").then((m) => m.ConvertNow), { ssr: false }));
 export const DecisionsSection = whenOn(dynamic(() => import("@/components/document/decisions-list").then((m) => m.DecisionsSection), { ssr: false }));
 export const DecidedBadge = whenOn(dynamic(() => import("@/components/document/decisions-list").then((m) => m.DecidedBadge), { ssr: false }));
-export const BuildStatus = whenOn(dynamic(() => import("./build-status").then((m) => m.BuildStatus), { ssr: false }));
 export const BuildNote = whenOn(dynamic(() => import("./build-status").then((m) => m.BuildNote), { ssr: false }));

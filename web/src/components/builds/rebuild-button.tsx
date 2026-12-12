@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Hammer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { BuildStatus } from "./build-status";
+import { BuildNote } from "./build-status";
 import { useBuilds } from "./context";
 import { latestJob } from "@/lib/builds/view";
 import { variantOf } from "@/pipelines";
@@ -58,7 +58,7 @@ export function ConvertNow({ slug, title }: { slug: string; title: string }) {
           Build…
           <span className="sr-only">, {title}</span>
         </Button>
-        <BuildStatus slug={slug} />
+        <BuildNote slug={slug} title={title} />
       </div>
     );
   }
@@ -78,7 +78,7 @@ export function ConvertNow({ slug, title }: { slug: string; title: string }) {
       ) : (
         <RebuildButton slug={slug} title={title} built={false} />
       )}
-      <BuildStatus slug={slug} />
+      <BuildNote slug={slug} title={title} />
     </div>
   );
 }
