@@ -342,12 +342,32 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """In a page-check run, the page checks outside tests/pages run first: each converts a
-    scanned page on its own, and they are among the run's longest tests, which xdist would
-    otherwise start last, after every other test was handed out."""
-    if page_check_run(config):
-        pages = Path(__file__).parent / "pages"
-        items.sort(key=lambda item: item.path.is_relative_to(pages))
+    """On xdist workers, the long tests start first, one per worker. xdist's load scheduling
+    hands each worker a run of consecutive tests (items/workers/4) and refills in runs, so long
+    tests that sit together in collection order queue on one worker, and one late in the order
+    starts last. A long test is one marked `slow`, or in a page-check run one outside
+    tests/pages (each converts a scanned page on its own). Each goes to the head of its own
+    run. Every worker computes the same order, as xdist requires."""
+    workers = int(getattr(config, "workerinput", {}).get("workercount", 0))
+    if workers < 2:
+        return
+    pages = Path(__file__).parent / "pages"
+    page_run = page_check_run(config)
+
+    def long(item: pytest.Item) -> bool:
+        return (item.get_closest_marker("slow") is not None
+                or (page_run and not item.path.is_relative_to(pages)))
+
+    slow = [item for item in items if long(item)]
+    rest = [item for item in items if not long(item)]
+    run = max(2, len(items) // workers // 4)
+    order = []
+    while slow or rest:
+        if slow and (len(order) % run == 0 or not rest):
+            order.append(slow.pop(0))
+        else:
+            order.append(rest.pop(0))
+    items[:] = order
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
