@@ -102,6 +102,26 @@ def test_a_suite_that_cannot_start_fails_the_run(tmp_path, monkeypatch, capsys):
     assert "could not start the suite" in log.read_text()
 
 
+def test_a_suite_that_hangs_is_stopped_and_fails_the_run(tmp_path, monkeypatch, capsys):
+    # A test that never returns held the run, and whoever waited on it, for good.
+    monkeypatch.setenv("REFLOW_CHECK_DIR", str(tmp_path))
+    mark = tmp_path / "pid"
+    hung = check.Suite("engine", f"sleep 300 & echo $! > {mark}; wait")
+    monkeypatch.setattr(check, "named", lambda names, affected, py: [hung])
+    monkeypatch.setattr(check, "LIMIT", 0.5)
+    assert check.main(["engine"]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("check: engine") and "failed (exit 124)" in line for line in out)
+    [log] = tmp_path.glob("*/1-engine.log")
+    assert "still running after 0.5 s" in log.read_text()
+    # ... and what the suite started is gone with it (dead, if not yet reaped)
+    try:
+        state = Path(f"/proc/{mark.read_text().strip()}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        state = "gone"
+    assert state in ("gone", "Z")
+
+
 def test_a_change_with_no_rule_fails(change, capsys):
     change["somewhere/new.file"] = "A"
     assert check.main(["--dry-run"]) == 1

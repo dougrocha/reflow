@@ -16,7 +16,9 @@ checks, and lint. The output is one line per suite (name, passed or failed, seco
 A failed suite also gets its failing tests and the last lines of its output. Every suite's whole
 output is in .worktree/check/<time>/<n>-<suite>.log (REFLOW_CHECK_DIR moves the folder). The exit
 code is 1 when a suite failed or the change has a file scripts/affected has no rule for, and 2 on
-a usage error.
+a usage error. A suite still running after 20 minutes is stopped and has failed: the slowest one,
+the page checks after a converter change, takes four to eight, and a test that hangs would
+otherwise hold the run for good.
 
 It needs no commit and works from any worktree: the commands use the main checkout's venv, and
 a web suite first installs web/'s packages when the worktree has none (as scripts/worktree-setup
@@ -42,6 +44,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 TAIL = 15            # lines of a failed suite's output to print
 START_FAILED = 126   # the exit code recorded for a suite whose process could not be started
+TIMED_OUT = 124      # ... and for one stopped at LIMIT
+LIMIT = 20 * 60      # seconds a suite may run
+GRACE = 5            # seconds a stopped suite has to end before it is killed
 MAX_FAILURES = 20    # failing tests to print per suite
 # A failing test as pytest's short summary and bun test name it.
 FAILURE = re.compile(r"^(?:FAILED|ERROR) \S|^\(fail\) ")
@@ -129,6 +134,21 @@ class Result:
         return lines
 
 
+def end(proc: subprocess.Popen) -> None:
+    """Stop a suite and every process it started: ask its process group, then kill what is left
+    of it (a worker of a worker can outlive the shell that led the group)."""
+    for sig, wait in ((signal.SIGTERM, GRACE), (signal.SIGKILL, None)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            break
+        try:
+            proc.wait(timeout=wait)
+        except subprocess.TimeoutExpired:
+            pass
+    proc.wait()
+
+
 class Runner:
     """Runs suites with their output in log files, and stops what it started on an interrupt."""
 
@@ -159,7 +179,12 @@ class Runner:
                     proc = None
                 else:
                     self.running.add(proc)
-            code = START_FAILED if proc is None else proc.wait()
+            try:
+                code = START_FAILED if proc is None else proc.wait(timeout=LIMIT)
+            except subprocess.TimeoutExpired:
+                out.write(f"check: stopped the suite: still running after {LIMIT} s\n")
+                end(proc)
+                code = TIMED_OUT
             with self.lock:
                 self.running.discard(proc)
         result = Result(suite, log, code, time.monotonic() - start)

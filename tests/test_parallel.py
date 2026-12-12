@@ -69,19 +69,14 @@ def test_convert_many_cli_prints_the_traceback_of_a_failed_document(tmp_path):
 
 
 def test_a_worker_that_dies_fails_only_the_document_it_was_on(tmp_path, monkeypatch):
-    import multiprocessing
-    import os
+    import dying_worker
 
     import reflow.convert as convert_module
 
-    def convert_or_die(pdf, out_dir, **options):
-        if pdf.name == "dies.pdf":
-            os._exit(1)
-
-    # fork, so that the workers run the stand-in above (spawn would import the real convert)
-    fork = multiprocessing.get_context("fork")
-    monkeypatch.setattr(convert_module.multiprocessing, "get_context", lambda method: fork)
-    monkeypatch.setattr(convert_module, "convert", convert_or_die)
+    # The workers are spawned as in a real run, and import the stand-in by its module. A forked
+    # worker would run a stand-in defined here, but a fork of this process, which has pytest's
+    # worker threads, can hang in the child for good.
+    monkeypatch.setattr(convert_module, "_convert_in_process", dying_worker.convert_or_die)
     docs = [(tmp_path / name, tmp_path / name[:-4])
             for name in ("first.pdf", "dies.pdf", "later.pdf", "last.pdf")]
     results = convert_many(docs, jobs=1, max_docs=1, isolate=True)
