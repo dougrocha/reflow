@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 // The viewer itself, not the package index: that also exports ReflowLinks (the dialog viewer
 // for the about page), which would bring its dialog code into this page's first load.
 import { DocumentViewer } from "@/reflow/react/DocumentViewer";
@@ -21,6 +21,7 @@ export function ViewerWithInspect({ slug, title, base, initialPage, askReady, bu
   askReady?: boolean;
 }) {
   const [current, setCurrent] = useState(initialPage ?? 1);
+  const pageSourceUrl = useCallback((page: number) => `/api/source/${slug}/${page}`, [slug]);
   useEffect(() => {
     const next = viewerUrl({ slug, page: current });
     if (window.location.pathname + window.location.search + window.location.hash !== next) {
@@ -42,7 +43,7 @@ export function ViewerWithInspect({ slug, title, base, initialPage, askReady, bu
       />
       <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
         <DocumentViewer base={base} documentTitle={title} initialPage={initialPage} onPageChange={setCurrent}
-                        pageSourceUrl={(page) => `/api/source/${slug}/${page}`}
+                        pageSourceUrl={pageSourceUrl}
                         askUrl={askReady ? `/api/ask/${slug}` : undefined} />
       </main>
     </>

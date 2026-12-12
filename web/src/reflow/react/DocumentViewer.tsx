@@ -368,7 +368,13 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
 
   // "Show on page": switch to the original pages at the heading's page, with the section's
   // region outlined on the page image. Layout comes from pageSourceUrl, one page at a time.
+  // Read through a ref, so showSource stays the same function whatever the embedder passes (an
+  // inline arrow is a new function on every render): the page cards it reaches stay memoized.
+  const sourceUrl = useRef(pageSourceUrl);
+  useLayoutEffect(() => { sourceUrl.current = pageSourceUrl; });
+  const canShowSource = !!pageSourceUrl;
   const showSource = useCallback(async (page: number, nodeId: string, text: string) => {
+    const pageSourceUrl = sourceUrl.current;
     if (!pageSourceUrl) return;
     say(`Finding ${text} on page ${page}…`);
     let region: SourceRegion | null = null;
@@ -392,7 +398,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
         : `Showing page ${page}. The outline for ${text} is not available.`,
     };
     setMode("original");
-  }, [pageSourceUrl, say, setMode]);
+  }, [say, setMode]);
 
   const backToTranscript = useCallback(() => {
     intent.current = { focusHeading: true };
@@ -839,6 +845,28 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     return () => window.removeEventListener("keydown", onKey);
   }, [manifest, helpOpen, contentsOpen, mode, current, outline, goTo, say, setMode, openContents, openHelp, askEnabled, returnToAnswer, revealAsk, sections.toc, setSection]);
 
+  // The page cards, built only when something they show changes: the page at the reading line
+  // (`current`) is not among them, so crossing a page re-renders the toolbar, not 2,616 cards.
+  const cards = useMemo(() => manifest?.pages.map((p) => {
+    const chunk = chunkFor(manifest, p.number);
+    return (
+      <PageCard key={p.number} page={p} base={base} version={manifest.version} imageWidths={manifest.imageWidths} mode={mode}
+                lang={manifest.lang} dir={manifest.dir}
+                html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
+                chunkState={chunk ? chunkStates[chunk.href] : undefined}
+                chunkHref={chunk?.href}
+                chunkFirst={chunk?.first === p.number}
+                onRetry={retryChunkAt}
+                canShowSource={canShowSource}
+                onShowSource={showSource}
+                onGoToPage={goTo}
+                shown={shown?.items.some((it) => it.page === p.number) ? shown : null}
+                typed={typed} onBack={backToTranscript}
+                onBackToAnswer={returnToAnswer} onStep={stepEvidence} />
+    );
+  }), [manifest, base, mode, pages, contentWidth, chunkStates, retryChunkAt, canShowSource, showSource, goTo, shown, typed,
+       backToTranscript, returnToAnswer, stepEvidence]);
+
   if (error) {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
@@ -970,24 +998,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
               {documentTitle || manifest.title}
             </p>
           ) : null}
-          {manifest?.pages.map((p) => {
-            const chunk = chunkFor(manifest, p.number);
-            return (
-              <PageCard key={p.number} page={p} base={base} version={manifest.version} imageWidths={manifest.imageWidths} mode={mode}
-                        lang={manifest.lang} dir={manifest.dir}
-                        html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
-                        chunkState={chunk ? chunkStates[chunk.href] : undefined}
-                        chunkHref={chunk?.href}
-                        chunkFirst={chunk?.first === p.number}
-                        onRetry={retryChunkAt}
-                        canShowSource={!!pageSourceUrl}
-                        onShowSource={showSource}
-                        onGoToPage={goTo}
-                        shown={shown?.items.some((it) => it.page === p.number) ? shown : null}
-                        typed={typed} onBack={backToTranscript}
-                        onBackToAnswer={returnToAnswer} onStep={stepEvidence} />
-            );
-          })}
+          {cards}
         </div>
       </div>
 
