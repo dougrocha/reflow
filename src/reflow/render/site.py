@@ -30,6 +30,7 @@ from reflow.render.casing import Casing
 from reflow.render.chunks import inline_count, make_chunks, resolve_links
 from reflow.render.html import NodeRenderer
 from reflow.render.manifest import make_manifest
+from reflow.render.published import published, published_json
 from reflow.render.shell import VIEWER_CSS, VIEWER_JS, chunk_page, index_page
 from reflow.render.toc import drop_repeats, nest_toc, toc_entries
 
@@ -78,16 +79,16 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
             **common, chunk=chunk, content=resolve_links(chunk.html, chunk_of_page),
             prev=chunks[i - 1] if i else None,
             next=chunks[i + 1] if i + 1 < len(chunks) else None)
-        (out_dir / chunk.href).write_text(page, encoding="utf-8")
+        (out_dir / chunk.href).write_text(published(page), encoding="utf-8")
 
     index = index_page(
         **common, chunks=chunks,
         inlined=[resolve_links(c.html, chunk_of_page) for c in chunks[:inlined]],
         toc=nest_toc(inline),
         toc_complete=shown)
-    (out_dir / INDEX_HTML).write_text(index, encoding="utf-8")
+    (out_dir / INDEX_HTML).write_text(published(index), encoding="utf-8")
     (out_dir / TOC_JSON).write_text(
-        json.dumps([{k: v for k, v in e.items() if k != "parent"} for e in toc],
+        json.dumps(published_json([{k: v for k, v in e.items() if k != "parent"} for e in toc]),
                    ensure_ascii=False), encoding="utf-8")
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
@@ -96,7 +97,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                              labels=labels,
                              page_widths=page_widths, version=version)
     (out_dir / MANIFEST_JSON).write_text(
-        json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        json.dumps(published_json(manifest), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (out_dir / ASSETS_DIR).mkdir(exist_ok=True)
     viewer = resources.files("reflow.viewer")
     # One stylesheet: the transcript's rules, shared with the web viewer, then the page's own.

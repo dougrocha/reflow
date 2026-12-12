@@ -23,7 +23,8 @@ import pypdfium2.raw as pdfium_c
 
 from reflow import geometry
 from reflow.extract import pagecontent
-from reflow.extract.chars import font_size
+from reflow.extract import symbols
+from reflow.extract.chars import control, font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.lines import SOFT_HYPHEN, join_lines
 from reflow.extract.grid import JOIN_GAP, find_ruled_tables, shown_edges, wider_rule_groups
@@ -32,7 +33,7 @@ from reflow.leaders import LEADER
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.extract.text import hidden_indices
 from reflow.model import BBox
-from reflow.pdfobjects import SOFT_BREAK
+from reflow.pdfobjects import SOFT_BREAK, private_use
 from reflow.text_quality import squash
 
 def ruled_header_rows(rows: list[list[str | None]]) -> int:
@@ -296,7 +297,9 @@ class _Hidden:
 
 def _inside(page, box: BBox, hidden: _Hidden | None = None) -> list[tuple[float, float, dict]]:
     """The chars centred in `box` as (centre x, centre y, char): not `hidden`, and a glyph drawn
-    again in place once (reflow.extract.redraws)."""
+    again in place once (reflow.extract.redraws). A private-use or control reading with a known
+    meaning reads as it (reflow.extract.symbols: TeX's big brackets come out of pdfminer as
+    their raw codes, control characters)."""
     x0, top, x1, bottom = box
     inside = []
     redraws = Redraws()
@@ -305,8 +308,18 @@ def _inside(page, box: BBox, hidden: _Hidden | None = None) -> list[tuple[float,
         if (x0 <= h < x1 and top <= v < bottom and not (hidden is not None and c in hidden)
                 and not redraws.seen(c["text"], (c["x0"], c["top"], c["x1"], c["bottom"]),
                                      c["size"] or 0.0)):
+            raw = c["text"]
+            cid = CID.fullmatch(raw)   # pdfminer's reading of a code no map gives
+            if cid and int(cid[1]) < 0x110000:
+                raw = chr(int(cid[1]))
+            if len(raw) == 1 and (known := symbols.meaning(c.get("fontname") or "", raw,
+                                                           bool(cid) or control(raw))):
+                c = {**c, "text": known}
             inside.append((h, v, c))
     return inside
+
+
+CID = re.compile(r"\(cid:(\d+)\)")
 
 
 RECORD_LINES = 2      # a ruled row holding this many lines of figures or more may be records
@@ -499,7 +512,7 @@ def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
     without the redraws: a gap between them (whitespace, or a glyph outside) is one space."""
     left, bottom, right, top = rect
     if not any(left <= x < right and bottom <= y < top for x, y in redrawn.values()):
-        return text.get_text_bounded(left, bottom, right, top)
+        return _known(text, rect, text.get_text_bounded(left, bottom, right, top))
     out: list[str] = []
     gap = False
     for i in range(text.count_chars()):
@@ -515,7 +528,30 @@ def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
                 gap = False
                 continue
         gap = True
-    return "".join(out)
+    return _known(text, rect, "".join(out))
+
+
+def _known(text: pdfium.PdfTextPage, rect: BBox, found: str) -> str:
+    """`found`, pdfium's text in `rect`, with each private-use or control reading of a glyph
+    whose centre lies in `rect` read as its known meaning (reflow.extract.symbols)."""
+    odd = {ch for ch in found if private_use(ch) or control(ch)}
+    if not odd:
+        return found
+    left, bottom, right, top = rect
+    buf, flags = ctypes.create_string_buffer(256), ctypes.c_int()
+    table: dict[str, str | int | None] = {}
+    for i in range(text.count_chars()):
+        ch = chr(pdfium_c.FPDFText_GetUnicode(text.raw, i))
+        if ch not in odd or ch in table:
+            continue
+        x0, y0, x1, y1 = text.get_charbox(i)
+        if not (left <= (x0 + x1) / 2 < right and bottom <= (y0 + y1) / 2 < top):
+            continue
+        n = pdfium_c.FPDFText_GetFontInfo(text.raw, i, buf, len(buf), ctypes.byref(flags))
+        name = buf.value.decode("latin-1") if n else ""
+        if known := symbols.meaning(name, ch, bool(pdfium_c.FPDFText_HasUnicodeMapError(text.raw, i))):
+            table[ch] = known
+    return found.translate(str.maketrans(table)) if table else found
 
 
 def _complete_open_sides(page, table, edges=None):
