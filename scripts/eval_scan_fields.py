@@ -45,16 +45,16 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO / "tests"))
 
+import checkout  # noqa: E402
 from eval_label_assist import norm  # noqa: E402
 from prosepage import PROSE_EDGES, list_page, prose_page  # noqa: E402
 
+from reflow import providers  # noqa: E402
 from reflow.analyze import ask, label_assist, scan_rules  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
-from reflow.model import BBox, Document, Role  # noqa: E402
-import checkout  # noqa: E402
-from reflow import providers  # noqa: E402
 from reflow.geometry import iou  # noqa: E402
+from reflow.model import BBox, Document, Role  # noqa: E402
 from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
 
 LABELS = REPO / "tests/scan_fields/fields.json"

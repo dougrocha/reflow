@@ -37,10 +37,10 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import benchlib  # noqa: E402
+import checkout  # noqa: E402
 import eval_label_assist as ela  # noqa: E402
 import eval_structure_assist as esa  # noqa: E402
 
-import checkout  # noqa: E402
 from reflow import providers  # noqa: E402
 from reflow.analyze import ask  # noqa: E402
 from reflow.analyze import label_assist as la  # noqa: E402

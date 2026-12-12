@@ -34,7 +34,7 @@ def test_contributing_md_holds_the_generated_table():
 def test_the_rules_point_at_real_files_checks_and_check_kinds():
     # A rule that names a file, a check or an assertion kind that is gone selects nothing, and
     # says nothing: the review-queue rule went on naming a kind the page checks had dropped.
-    import checks   # tests/pages/checks.py, on the path once scripts/affected is loaded
+    import checks  # tests/pages/checks.py, on the path once scripts/affected is loaded
 
     kinds = {*checks.CHECKS, *checks.DOC_CHECKS, *checks.SHELL_CHECKS}
     stale = [(f.label, k) for f in affected.FEATURES for k in f.kinds if k not in kinds]

@@ -41,9 +41,10 @@ sys.path.insert(0, str(REPO / "scripts"))   # checkout.py
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "tests/pages"))
 
-from reflow import stagecache   # noqa: E402  (standard library, reflow.cachedir and reflow.names only)
-from checkout import main_checkout   # noqa: E402
-from checks import assertion_kind   # noqa: E402  (tests/pages/checks.py: the standard library only)
+from checkout import main_checkout  # noqa: E402
+from checks import assertion_kind  # noqa: E402  (tests/pages/checks.py: the standard library only)
+
+from reflow import stagecache  # noqa: E402  (standard library, reflow.cachedir and reflow.names only)
 
 COVERAGE_README = "verify/parallel-conversion/README.md"
 CHECKS_PY = "tests/pages/checks.py"
@@ -444,7 +445,7 @@ def check_kinds(ch: Change) -> set[str] | None:
         value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
         if not isinstance(value, ast.Dict):
             continue
-        for k, v in zip(value.keys, value.values):
+        for k, v in zip(value.keys, value.values, strict=True):
             fn = v.func if isinstance(v, ast.Call) else v   # "tables": _count("table", ...)
             if isinstance(k, ast.Constant) and isinstance(fn, ast.Name) and fn.id in funcs:
                 registry[k.value] = fn.id
@@ -526,13 +527,16 @@ class Plan:
     unknown: list[str] = field(default_factory=list)
 
 
-# Files that ruff and mypy read (scripts/lint), whatever their row: the Python under src/ and
-# tests/, and what decides the tools' settings and the packages they type-check against.
+# Files that ruff and mypy read (scripts/lint), whatever their row: the Python under src/,
+# tests/ and scripts/ (there, also the scripts with no .py in their name), and what decides the
+# tools' settings and the packages they type-check against.
 LINTED = ("pyproject.toml", "uv.lock")
 
 
 def is_linted(path: str) -> bool:
-    return path in LINTED or (path.endswith(".py") and path.startswith(("src/", "tests/")))
+    if path in LINTED or (path.endswith(".py") and path.startswith(("src/", "tests/", "scripts/"))):
+        return True
+    return path.startswith("scripts/") and "." not in path.rsplit("/", 1)[-1]
 
 
 def plan(ch: Change) -> Plan:

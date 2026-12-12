@@ -17,8 +17,8 @@ import pypdfium2 as pdfium
 import pytest
 from conftest import make_pdf
 from pikepdf import Dictionary, Name
+from PIL import Image, ImageDraw
 
-from reflow.ingest.pages import ingest
 from reflow.ingest import ocr_trust
 from reflow.ingest.ocr import (
     OcrmypdfRunner,
@@ -28,8 +28,8 @@ from reflow.ingest.ocr import (
     needs_ocr,
     ocr_pages,
 )
+from reflow.ingest.pages import ingest
 from reflow.model import PageKind
-from PIL import Image, ImageDraw
 
 W, H = 612, 792
 

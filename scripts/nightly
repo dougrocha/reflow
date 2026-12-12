@@ -261,7 +261,7 @@ def status() -> int:
 def main(argv: list[str]) -> int:
     if argv[:1] == ["status"]:
         return status()
-    args = dict(zip(argv[::2], argv[1::2]))
+    args = dict(zip(argv[::2], argv[1::2], strict=False))
     if len(argv) % 2 or set(args) - {"--ref", "--jobs", "--run"}:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2

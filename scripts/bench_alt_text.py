@@ -36,6 +36,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
 
+import checkout  # noqa: E402
 from benchlib import (  # noqa: E402
     GpuSampler,
     fresh_route,
@@ -49,7 +50,6 @@ from benchlib import (  # noqa: E402
     track_usage,
 )
 
-import checkout  # noqa: E402
 from reflow.names import DOCUMENT_JSON, FIGURES_DIR  # noqa: E402
 
 SAMPLES = checkout.main_checkout(REPO) / "samples"   # the gitignored samples live there

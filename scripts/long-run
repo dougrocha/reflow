@@ -133,7 +133,7 @@ def sweep(runs: Path) -> None:
 def is_pytest(cmd: list[str]) -> bool:
     names = [os.path.basename(a) for a in cmd]
     return any(n in ("pytest", "py.test") for n in names) or any(
-        a == "-m" and b == "pytest" for a, b in zip(cmd, cmd[1:]))
+        a == "-m" and b == "pytest" for a, b in zip(cmd, cmd[1:], strict=False))
 
 
 def pytest_summary(junit: Path, code: int) -> str | None:
