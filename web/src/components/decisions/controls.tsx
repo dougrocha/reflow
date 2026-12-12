@@ -71,6 +71,7 @@ export function ReadingForm({ was, busy, onSave, onCancel }: {
   return (
     <form onSubmit={submit} className="flex flex-col gap-1.5">
       <label htmlFor={id} className="type-small font-medium">Another reading for ‘{was}’</label>
+      {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the reviewer asked for this field by pressing its button, so typing starts in it */}
       <Input id={id} value={now} onChange={(e) => setNow(e.target.value)} maxLength={limit} autoFocus autoComplete="off" spellCheck={false}
         aria-describedby={`${id}-hint`} />
       <p id={`${id}-hint`} className="type-caption text-muted-foreground">One line, at most {limit} characters.</p>
