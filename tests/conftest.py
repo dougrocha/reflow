@@ -277,17 +277,19 @@ def page_check_run(config: pytest.Config) -> bool:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_cmdline_main(config: pytest.Config) -> None:
-    """The whole fast suite (no paths, no -m, no -n) and the page checks (`-m pages`, no paths,
-    no -n, with or without -k) run on pytest-xdist workers, as many as the machine's worker
-    budget (reflow.budget) gives this run now, held until the session ends. A run of named files
-    or tests, the robustness suite, or a budget share under 2 stays in one process.
+    """The whole fast suite (no paths, no -m, no -n) and the page checks (`-m pages`, no -n,
+    with or without -k or paths) run on pytest-xdist workers, as many as the machine's worker
+    budget (reflow.budget) gives this run now, held until the session ends. A unit run of named
+    files or tests, the robustness suite, or a budget share under 2 stays in one process. A
+    page-check file can take minutes alone (test_stage_equivalence.py: 154 s serial), so it
+    pays the workers' start, about 3 s, where a unit file would not.
 
     A page-check session lends the slots it holds to its own conversions (LENT_SLOTS): every
     worker converts what the session needs before its first test (`pytest_collection_finish`),
     one of them does the converting while the others wait, so the slots would idle otherwise."""
     pages = page_check_run(config) and not config.getoption("--robustness")
     if (not config.pluginmanager.hasplugin("xdist") or config.option.numprocesses is not None
-            or config.args_source == pytest.Config.ArgsSource.ARGS
+            or (config.args_source == pytest.Config.ArgsSource.ARGS and not pages)
             or not (config.option.markexpr == "not pages" or pages) or config.option.collectonly
             or config.option.usepdb or os.environ.get("PYTEST_XDIST_WORKER")):
         return
