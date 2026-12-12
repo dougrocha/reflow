@@ -3,6 +3,7 @@
 import { useId, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { SeverityBadge } from "@/components/app/severity-badge";
+import { kindOf } from "@/components/document/issue-words";
 import { styleFor, type InspectFact, type InspectNode } from "@/lib/inspect";
 import { issueType, type ReviewItem } from "@/lib/review";
 import { isRecord } from "@/lib/guards";
@@ -128,7 +129,15 @@ function Issue({ item, node, decide, severity, suggestions }: {
         <h3 id="issue-heading" className="type-label font-semibold">
           {issueType(item)}{blocks > 1 ? <span className="font-normal text-muted-foreground"> · {blocks} blocks</span> : null}
         </h3>
-        {!node ? <p className="type-small text-muted-foreground">This issue has no block in the transcript, only a place on the page.</p> : null}
+        {node ? null : item.bbox ? (
+          <p className="type-small text-muted-foreground">This issue has no block in the transcript, only a place on the page.</p>
+        ) : (
+          // A table's cell has no box of its own, so the page has nothing to select: its words are here.
+          <>
+            <p className="type-small text-muted-foreground">{kindOf(item)}, with no box of its own on the page.</p>
+            {item.text ? <p className="whitespace-pre-wrap break-words leading-relaxed" data-issue-text>{item.text}</p> : null}
+          </>
+        )}
       </div>
       {reasons.length || suggestions.length ? (
         <div className="flex flex-col gap-1.5">

@@ -63,6 +63,13 @@ export type ReviewBar = {
   }[];
 };
 
+/** The issue Details shows: the one the selected node belongs to. With no node selected, the one
+ *  the URL names: an orphaned decision has no node, and a table's cell has none with a box of its
+ *  own, so neither can be selected on the page. */
+export function shownIssue<T extends { nodeIds: string[]; selected: boolean }>(issues: T[], selected: string | null): T | null {
+  return (selected !== null ? issues.find((i) => i.nodeIds.includes(selected)) : issues.find((i) => i.selected)) ?? null;
+}
+
 // One colour per role, so the page reads at a glance. Table cells are off by default:
 // they sit inside the table box and would hide it.
 // All at least 4.9:1 on the white page image (WCAG 1.4.11 needs 3:1). Boxes are drawn on bg-white
