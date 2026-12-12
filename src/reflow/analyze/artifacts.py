@@ -229,6 +229,28 @@ def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: i
     return True
 
 
+def _placements(occurrences: list[tuple[PageContent, Line]],
+                page_count: int) -> list[list[tuple[PageContent, Line]]]:
+    """The appearances of a margin line that repeat as furniture (see _repeats_in_place): all of
+    them, or, when they sit at more than one height, each height's that repeats on its own. A
+    report prints its running head at one height through its statements and notes and at another
+    through its statistical section; neither height holds POSITION_SHARE of the whole."""
+    if _repeats_in_place(occurrences, page_count):
+        return [occurrences]
+    tol = (SCAN_POSITION_TOLERANCE if all(line.ocr for _, line in occurrences)
+           else POSITION_TOLERANCE)
+    clusters: list[list[tuple[PageContent, Line]]] = []
+    for page, line in sorted(occurrences, key=lambda o: (o[1].rotated, o[1].top)):
+        last = clusters[-1][0][1] if clusters else None
+        if last is not None and last.rotated == line.rotated and line.top - last.top <= tol:
+            clusters[-1].append((page, line))
+        else:
+            clusters.append([(page, line)])
+    if len(clusters) < 2:
+        return []
+    return [c for c in clusters if _repeats_in_place(c, page_count)]
+
+
 def _is_text_block(page: PageContent, line: Line, repeated: Collection[int] = ()) -> bool:
     """Whether a margin line is part of text rather than furniture: a body line sits right
     against it in its column, or the stack of margin lines it sits in is longer than
@@ -450,9 +472,8 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
 
     running: dict[int, str] = {}  # id(line) → reason, for repeating margin lines
     repeated: set[int] = set()  # the bold running lines past their first appearance
-    for occurrences in margin.values():
-        if not _repeats_in_place(occurrences, len(pages)):
-            continue
+    placed = [run for occurrences in margin.values() for run in _placements(occurrences, len(pages))]
+    for occurrences in placed:
         first = min(page.number for page, _ in occurrences)
         repeats = len({page.number for page, _ in occurrences})
         document_wide = repeats >= REPEAT_SHARE * len(pages)

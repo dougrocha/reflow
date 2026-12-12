@@ -1,0 +1,11 @@
+{
+  "doc": "docaccess-audit",
+  "page": 44,
+  "description": "Audit page 44, a page of the notes: the running head printed on every page of the statements and notes (the district's name, the notes' title and the year) is page furniture, not three headings, while the page's own section heading stays.",
+  "assertions": [
+    {"not_heading": ["San Mateo County Mosquito and Vector Control District", "Notes to Basic Financial Statements For the year ended June 30, 2023"], "why": "The running head repeats at one height on pages 3-73 and at another on pages 75-93; each height repeats on its own."},
+    {"no_text": ["Notes to Basic Financial Statements"]},
+    {"heading": {"text": "E. Materials and Supplies Inventory"}},
+    {"contains": ["Inventories consist of expendable supplies and are valued at cost"]}
+  ]
+}
