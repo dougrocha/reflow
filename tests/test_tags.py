@@ -122,7 +122,7 @@ class TestReadBookmarks:
 class TestTagWitness:
 
     def test_claims_in_tree_order_without_wrappers(self, tagged):
-        page = TagWitness.open(tagged).claims(1)
+        page = TagWitness(read_tags(tagged, jobs=1)).claims(1)
         assert page.trusted
         assert [c.role for c in page.order] == [Role.H1, Role.P, Role.FIGURE, Role.P]
         assert page.order[0].attrs == {"level": 1}

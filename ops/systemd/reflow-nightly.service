@@ -1,5 +1,6 @@
-# Runs scripts/nightly once: the slow jobs on the newest commit of origin/main that has no
-# complete report yet. Started by reflow-nightly.timer; `systemctl --user start reflow-nightly`
+# Runs scripts/nightly once: the slow jobs on the head of origin/main, after a fetch, unless that
+# commit already has its jobs' results. An earlier commit that never had a run stays without a
+# report. Started by reflow-nightly.timer; `systemctl --user start reflow-nightly`
 # triggers it by hand. It runs origin/main's scripts/nightly, so a main checkout that is behind
 # or on another branch doesn't matter; the checkout only gives the repository.
 [Unit]

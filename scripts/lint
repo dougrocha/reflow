@@ -75,7 +75,7 @@ def main(argv: list[str]) -> int:
         print("lint: new problems (more than the baseline in these files and rules):")
         for tool, key, line, message in found:
             if (tool, key) in worse:
-                path, rule = key.split(" ")
+                path, rule = key.rsplit(" ", 1)
                 print(f"  {path}:{line}: {rule} {message}")
         return 1
     if better:

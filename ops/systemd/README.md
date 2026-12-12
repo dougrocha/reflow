@@ -1,8 +1,9 @@
 # The nightly runner's systemd units
 
 `reflow-nightly.timer` starts `reflow-nightly.service` every 15 minutes. The service runs
-`scripts/nightly`, which runs the slow jobs on the newest commit of origin/main that has no
-complete report yet, and does nothing when that commit has one. Reports go to
+`scripts/nightly`, which runs the slow jobs on the head of origin/main (after a fetch), and does
+nothing when that commit already has its jobs' results. A commit that was never the head when a
+run started gets no report. Reports go to
 `~/.cache/reflow/nightly/<commit>/`, and `latest` points at the newest. See the docstring of
 `scripts/nightly` for how a run converges.
 

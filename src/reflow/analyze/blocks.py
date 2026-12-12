@@ -237,7 +237,7 @@ def join_wrapped(prev: str, nxt: str) -> str:
     Otherwise join with a space.
     """
     if not prev or not nxt:
-        return f"{prev}{nxt}" if not prev or not nxt else f"{prev} {nxt}"
+        return f"{prev}{nxt}"
 
     if prev.endswith(("-", SOFT_HYPHEN)) and (reads_rtl(prev) or reads_rtl(nxt)):
         return f"{prev} {nxt}"
