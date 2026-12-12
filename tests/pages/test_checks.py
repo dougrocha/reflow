@@ -58,7 +58,7 @@ def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypat
 
     monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
     calls = []
-    _counting_convert_many(monkeypatch, calls, failed={1: "timeout"})
+    _counting_convert_many(monkeypatch, calls, failed={1: "TimeoutExpired: timed out after 300 s"})
     c = corpus_module.Corpus(quick=False)
     c.prepare(["scan"])
 
@@ -71,6 +71,24 @@ def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypat
     corpus_module.Corpus(quick=False).prepare(["scan"])
     corpus_module.Corpus(quick=False).prepare(["scan"])
     assert len(calls) == 3   # a clean conversion is cached
+
+
+def test_prepare_caches_a_conversion_whose_ocr_fails_the_same_way_on_every_run(
+        tmp_path, monkeypatch, capsys):
+    """ocrmypdf rejecting the document itself is no timeout: converting again would fail again."""
+    import corpus as corpus_module
+
+    monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
+    calls = []
+    _counting_convert_many(monkeypatch, calls, failed={0: (
+        "RuntimeError: ocrmypdf exited 4: ERROR: stream 163 0 R (/FlateDecode) could not be "
+        "decoded | Output file: The generated PDF is INVALID")})
+    c = corpus_module.Corpus(quick=False)
+    c.prepare(["scan"])
+    assert "the conversion is cached" in capsys.readouterr().err
+    assert (c.doc("scan").out_dir / "marker").read_text() == "converted"
+    corpus_module.Corpus(quick=False).prepare(["scan"])
+    assert len(calls) == 1
 
 
 LINKS_HTML = ('<p>See <a href="chunks/0001.html#p8">chapter 1,</a> and <a '
