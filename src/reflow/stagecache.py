@@ -1,6 +1,6 @@
 """An opt-in cache of the slowest early stages of a conversion (page checks, `--stage-cache`).
 
-Editing analysis or rendering code should not repeat the PDF reading. Five stages are cached on
+Editing analysis or rendering code should not repeat the PDF reading. Six stages are cached on
 disk (`STAGES`), each keyed by what it reads and a hash of only the code it runs:
 
   * Witness (`reflow.prepare.read_witness`, build `reflow.ingest.witness.read_page`): OCR of one rendered page that the text-trust
@@ -17,6 +17,8 @@ disk (`STAGES`), each keyed by what it reads and a hash of only the code it runs
     ruled tables. Keyed by the working copy once OCR is done and the word grades beside it.
   * Page reads for the tag tree and links (`cached`, see reflow.extract.pagecontent). Keyed by
     the working copy once OCR is done.
+  * The finished model (reflow.saved, written by `keep`): what every pass built, which a
+    conversion with the same identity renders again instead of building it.
 
 So each stage is keyed by the artifact the stage before it made, by its bytes. The working copy
 is the same bytes each time qpdf makes it (reflow.ingest.load.normalize), so a stage after ingest

@@ -345,3 +345,18 @@ def test_cached_and_uncached_conversions_publish_the_same_version(tmp_path, monk
     assert published["off"] == published["cold"] == published["warm"]
 
 
+
+
+def test_a_model_the_stage_root_could_not_keep_is_not_reported_as_kept(tmp_path):
+    from conftest import make_pdf
+
+    from reflow.convert import convert
+    pdf, root = make_pdf(tmp_path / "doc.pdf", ["text", "more text"]), tmp_path / "cache"
+    (root / "model").mkdir(parents=True)
+    (root / "model").chmod(0o500)   # nothing can be written into it
+    try:
+        assert convert(pdf, tmp_path / "out", page_images=False, stage_cache=root).model == "built"
+    finally:
+        (root / "model").chmod(0o700)
+    kept = convert(pdf, tmp_path / "again", page_images=False, stage_cache=tmp_path / "other")
+    assert kept.model == "built, kept"

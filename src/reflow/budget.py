@@ -102,7 +102,13 @@ class Lease:
             self._name = f"{os.getpid()}-{secrets.token_hex(4)}"
             temp = members / f".{self._name}"
             self._member = _try_flock(temp)
-            os.rename(temp, members / self._name)
+            try:
+                os.rename(temp, members / self._name)
+            except BaseException:
+                if self._member is not None:
+                    os.close(self._member)
+                temp.unlink(missing_ok=True)
+                raise
 
     @property
     def held(self) -> int:
