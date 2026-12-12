@@ -25,6 +25,15 @@ def test_a_dropped_sentence_is_dropped():
     assert out.exit_code(report, max_dropped=finding.words) == 0
 
 
+def test_the_reports_carry_no_control_character_from_the_candidate():
+    bad = BODY.replace("Members", "Mem\x1b[2Jbers \x9b31m").replace("Claims", "Cl\x7faims")
+    report = kit.judge(page(BODY), kit.html(f"<p>{bad}</p>"))
+    assert report.findings
+    for shown in (out.to_text(report), out.to_json(report)):
+        assert not [c for c in shown if (c < " " and c != "\n") or "\x7f" <= c <= "\x9f"]
+    assert "[2J" in out.to_text(report)
+
+
 def test_diacritics_rewritten_are_altered_not_matched():
     source = f"{S[0]} {S[1]} The notice reads Díí kwe'é atah nílínigíí in Navajo. {S[2]} {S[3]}"
     changed = source.replace("Díí kwe'é atah nílínigíí", "Dii kwe'e atah nilinigii")
