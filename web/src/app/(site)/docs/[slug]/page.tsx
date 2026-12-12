@@ -16,6 +16,8 @@ import { summarize } from "@/lib/documents";
 import { plural } from "@/lib/format";
 import { pageCountText } from "@/lib/pages";
 import { viewerUrl } from "@/lib/urls";
+import { cn } from "@/lib/utils";
+import { LinkPending } from "@/components/app/link-pending";
 
 export const generateStaticParams = slugParams;
 
@@ -51,14 +53,16 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
         actions={
           converted ? (
             <>
-              <Link href={viewerUrl({ slug })} className={buttonVariants({ size: "lg" })}>
+              <Link href={viewerUrl({ slug })} className={cn(buttonVariants({ size: "lg" }), "relative")}>
                 <BookOpenText aria-hidden="true" />
                 Read transcript
+                <LinkPending variant="bar" />
               </Link>
               {doc.firstIssueHref ? (
-                <Link href={doc.firstIssueHref} className={buttonVariants({ variant: "outline", size: "lg" })}>
+                <Link href={doc.firstIssueHref} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "relative")}>
                   <ScanSearch aria-hidden="true" />
                   Review {plural(items.length, "issue")}
+                  <LinkPending variant="bar" />
                 </Link>
               ) : null}
               <DocumentPageMenu slug={slug} title={doc.title} pdfHref={doc.pdfHref} printHref={`${doc.base}index.html`} />
