@@ -59,8 +59,9 @@ export function VariantMenu({ slug, active, built, view, page }: {
   const router = useRouter();
   const builds = useBuilds();
   const [menu, setMenu] = useState<VariantsAnswer | null>(null);
-  // What each variant had published when `menu` was asked for (see standingChecks).
-  const [checkedAt, setCheckedAt] = useState<Generations>({});
+  // What each variant had published when `menu` was asked for (see standingChecks): null while
+  // the builds poll had not answered yet.
+  const [checkedAt, setCheckedAt] = useState<Generations | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirm, setConfirm] = useState<VariantView | null>(null);
 
@@ -73,7 +74,10 @@ export function VariantMenu({ slug, active, built, view, page }: {
   }
   // A variant published since this page rendered (a sibling's build finished while another tab
   // was open): the poll's publications have it before the page's built list does.
-  const published = builds?.data?.published ?? {};
+  const polled = builds?.data?.published ?? null;
+  // A check asked for before the first poll was made against what that poll reports.
+  if (menu && checkedAt === null && polled) setCheckedAt(polled);
+  const published = polled ?? {};
   for (const key of Object.keys(published)) {
     const v = published[key] ? variantOf(key) : null;
     if (v && v.doc.slug === slug && !tabs.has(key)) tabs.set(key, { name: v.pipeline.name, label: v.pipeline.label, key });
@@ -97,7 +101,7 @@ export function VariantMenu({ slug, active, built, view, page }: {
   async function load() {
     setLoading(true);
     // Read before the request: a build that publishes while it is out makes the check lapse.
-    const at = published;
+    const at = polled;
     try {
       const r = await fetch(`/api/variants/${slug}?fresh=1`, { cache: "no-store" });
       if (r.ok) {

@@ -23,6 +23,7 @@ def test_two_tables_without_a_caption_on_a_page_have_distinct_names(tmp_path):
         _table(6, []),
         _table(7, ["Authorization of agent: the following information must be completed", "Date"]),
         _table(8, ["Fund", "Balance"], caption=""),
+        _table(8, ["Fund", "Balance"], caption=" "),
     ])), pages=[PageInfo(n, 612, 792) for n in range(1, 9)], meta={"lang": "en-US"})
     render_html(doc, "Plans", tmp_path, page_widths=(800,))
     html = "".join(p.read_text() for p in sorted((tmp_path / "chunks").glob("*.html")))
@@ -33,7 +34,8 @@ def test_two_tables_without_a_caption_on_a_page_have_distinct_names(tmp_path):
                      "Table 3. Income by year",
                      "Table on page 6",
                      "Table on page 7: Authorization of agent: the following information…, Date",
-                     "Table on page 8: Fund, Balance"]
+                     "Table 1 of 2 on page 8: Fund, Balance",
+                     "Table 2 of 2 on page 8: Fund, Balance"]
     # A reader who moves from table to table hears the table's own name: its caption, or
     # else the same generated name as its region. A caption with no text names nothing.
     own = re.findall(r'<table id="[^"]*"( aria-label="([^"]*)")? ', html)
