@@ -2,20 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, type DragEvent, type UIEvent } from "react";
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Columns3, GripVertical, X } from "lucide-react";
+import { useMemo, useRef, useState, type UIEvent } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Columns3 } from "lucide-react";
 import { BuildInfoDetails } from "@/components/app/build-info";
+import { BAR_ROW, WorkspaceLead } from "@/components/app/workspace-header";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { BuildInfo } from "@/lib/build-info";
-import { COLUMN_DRAG, diffColumn, moveCol, pdfWordsOf, sameBlock, roleTag, summarize, type Block, type BlockDiff, type PageSummary, type Word } from "@/lib/compare";
+import { diffColumn, moveCol, pdfWordsOf, sameBlock, roleTag, summarize, type Block, type BlockDiff, type PageSummary, type Word } from "@/lib/compare";
 import { pageText } from "@/lib/pages";
 
 import { cn } from "@/lib/utils";
-import { compareUrl, overviewUrl } from "@/lib/urls";
+import { compareUrl } from "@/lib/urls";
 
 export type CompareColumn = {
   name: string;
@@ -36,9 +37,10 @@ type Hover = { from: string; id: string | null; role: string; bbox: number[] } |
  * the others mark what differs from it (words, a heading's level, a field's label, alt text), and
  * every column marks the words the PDF's own text does not have. Hovering or focusing a block
  * outlines its box on the original and the matching block in the other columns. The columns scroll
- * together. The URL holds the columns and the page.
+ * together. The URL holds the columns and the page. The Variants menu adds and removes columns;
+ * each column's arrows move it.
  */
-export function CompareScreen({ slug, title, page, pageCount, labels, image, pageSize, pdfLines, thumbs, columns, built }: {
+export function CompareScreen({ slug, title, page, pageCount, labels, image, pageSize, pdfLines, columns, built }: {
   slug: string;
   title: string;
   page: number;
@@ -47,13 +49,11 @@ export function CompareScreen({ slug, title, page, pageCount, labels, image, pag
   image: { src: string; srcSet?: string };
   pageSize: [number, number] | null;
   pdfLines: string[];
-  thumbs: string[];
   columns: CompareColumn[];
   built: { name: string; label: string }[];
 }) {
   const router = useRouter();
   const [hover, setHover] = useState<Hover>(null);
-  const [dragging, setDragging] = useState<string | null>(null);
   const cols = columns.map((c) => c.name);
   const pdfWords = useMemo(() => pdfWordsOf(pdfLines.map((text) => ({ text }))), [pdfLines]);
   const reference = columns.find((c) => c.blocks)?.blocks ?? null;
@@ -86,44 +86,13 @@ export function CompareScreen({ slug, title, page, pageCount, labels, image, pag
     else bodies.current.delete(name);
   };
 
-  function drop(e: DragEvent, index: number) {
-    const name = e.dataTransfer.getData(COLUMN_DRAG);
-    setDragging(null);
-    if (!name || !built.some((b) => b.name === name)) return;
-    e.preventDefault();
-    go(moveCol(cols, name, index));
-  }
-
   const label = (p: number) => `Page ${pageText(p, labels[p - 1])}`;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
-        <Link prefetch={false} href={overviewUrl(slug)} aria-label={`Back to ${title} overview`}
-              className={buttonVariants({ variant: "ghost", size: "icon-lg" })}>
-          <ArrowLeft aria-hidden="true" />
-        </Link>
-        <h1 className="min-w-0 truncate type-small font-medium">
-          <span className="text-muted-foreground">Compare: </span>{title}
-        </h1>
-        <nav aria-label="Page" className="ml-auto flex items-center gap-1">
-          <PageLink href={page > 1 ? pageHref(page - 1) : null} label="Previous page"><ChevronLeft aria-hidden="true" /></PageLink>
-          <form
-            className="flex items-center gap-1 type-small"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const n = Number(new FormData(e.currentTarget).get("page"));
-              if (Number.isInteger(n) && n >= 1 && n <= pageCount) router.push(pageHref(n), { scroll: false });
-            }}
-          >
-            <label htmlFor="compare-page" className="sr-only">Page number</label>
-            <input id="compare-page" name="page" key={page} defaultValue={page} inputMode="numeric"
-                   className="h-8 w-14 rounded-md border bg-background px-2 text-right tabular-nums" />
-            <span className="whitespace-nowrap text-muted-foreground">of {pageCount}</span>
-          </form>
-          <PageLink href={page < pageCount ? pageHref(page + 1) : null} label="Next page"><ChevronRight aria-hidden="true" /></PageLink>
-        </nav>
+      <header className={`${BAR_ROW} border-b bg-background`}>
+        <WorkspaceLead slug={slug} title={title} current="compare" prefix="Compare:" />
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="sm" aria-label="Columns to compare" />}>
+          <DropdownMenuTrigger render={<Button variant="outline" className="ml-auto" aria-label="Columns to compare" />}>
             <Columns3 aria-hidden="true" />
             <span className="max-sm:hidden">Variants</span>
             <ChevronDown aria-hidden="true" />
@@ -147,31 +116,32 @@ export function CompareScreen({ slug, title, page, pageCount, labels, image, pag
         </DropdownMenu>
       </header>
 
-      <nav aria-label="Pages" className="flex h-20 shrink-0 items-center gap-2 overflow-x-auto border-b bg-muted/30 px-3">
-        {thumbs.map((src, i) => (
-          <Link
-            key={src}
-            prefetch={false}
-            scroll={false}
-            href={pageHref(i + 1)}
-            aria-current={i + 1 === page ? "page" : undefined}
-            aria-label={label(i + 1)}
-            className={cn("relative h-16 shrink-0 overflow-hidden rounded border bg-white",
-              i + 1 === page ? "ring-2 ring-primary" : "opacity-80 hover:opacity-100")}
+      {/* One toolbar: the page, then the key to the marks. */}
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-2 py-1.5 sm:px-3">
+        <nav aria-label="Page" className="flex items-center gap-1">
+          <PageLink href={page > 1 ? pageHref(page - 1) : null} label="Previous page"><ChevronLeft aria-hidden="true" /></PageLink>
+          <form
+            className="flex items-center gap-1.5 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const n = Number(new FormData(e.currentTarget).get("page"));
+              if (Number.isInteger(n) && n >= 1 && n <= pageCount) router.push(pageHref(n), { scroll: false });
+            }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={src} alt="" loading="lazy" className="h-full w-auto" />
-            <span className="absolute right-0 bottom-0 rounded-tl bg-background/90 px-1 type-caption tabular-nums">{i + 1}</span>
-          </Link>
-        ))}
-      </nav>
-
-      <p className="shrink-0 border-b px-3 py-1.5 type-caption text-muted-foreground">
-        {referenceLabel ? <>Marked against <span className="font-medium text-foreground">{referenceLabel}</span>: </> : null}
-        <mark className="rounded-sm bg-amber-200/70 px-0.5 text-foreground dark:bg-amber-500/30">differs</mark>{" "}
-        and <span className="underline decoration-sky-600 decoration-wavy underline-offset-2">not in the PDF&apos;s text</span>.
-        {pdfWords.size === 0 ? " This page has no PDF text to check against." : null}
-      </p>
+            <label htmlFor="compare-page" className="sr-only">Page number</label>
+            <input id="compare-page" name="page" key={page} defaultValue={page} inputMode="numeric"
+                   className="h-8 w-12 rounded-lg border border-input bg-transparent px-2 text-right tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring dark:bg-input/30" />
+            <span className="whitespace-nowrap text-muted-foreground tabular-nums">of {pageCount}</span>
+          </form>
+          <PageLink href={page < pageCount ? pageHref(page + 1) : null} label="Next page"><ChevronRight aria-hidden="true" /></PageLink>
+        </nav>
+        <p className="type-caption text-muted-foreground">
+          {referenceLabel ? <>Marked against <span className="font-medium text-foreground">{referenceLabel}</span>: </> : null}
+          <mark className="rounded-sm bg-amber-200/70 px-0.5 text-foreground dark:bg-amber-500/30">differs</mark>{" "}
+          and <span className="underline decoration-sky-600 decoration-wavy underline-offset-2">not in the PDF&apos;s text</span>.
+          {pdfWords.size === 0 ? " This page has no PDF text to check against." : null}
+        </p>
+      </div>
 
       <div
         className="grid min-h-0 flex-1 overflow-x-auto"
@@ -201,28 +171,15 @@ export function CompareScreen({ slug, title, page, pageCount, labels, image, pag
               key={col.name}
               aria-label={col.label}
               data-compare-column={col.name}
-              className={cn("flex min-h-0 flex-col border-r", dragging && dragging !== col.name && "bg-muted/40")}
-              onDragOver={(e) => { if (e.dataTransfer.types.includes(COLUMN_DRAG)) e.preventDefault(); }}
-              onDrop={(e) => drop(e, index)}
+              className="flex min-h-0 flex-col border-r"
             >
               <div className="shrink-0 border-b">
-                <div className="flex h-10 items-center gap-1 px-1">
-                  <span
-                    draggable
-                    onDragStart={(e) => { e.dataTransfer.setData(COLUMN_DRAG, col.name); e.dataTransfer.effectAllowed = "move"; setDragging(col.name); }}
-                    onDragEnd={() => setDragging(null)}
-                    title="Drag to reorder"
-                    className="cursor-grab p-1 text-muted-foreground active:cursor-grabbing"
-                  >
-                    <GripVertical aria-hidden="true" className="size-4" />
-                  </span>
+                <div className="flex h-10 items-center gap-1 pr-1 pl-3">
                   <h2 className="min-w-0 flex-1 truncate type-small font-medium">{col.label}</h2>
                   <Button variant="ghost" size="icon-sm" aria-label={`Move ${col.label} left`} disabled={index === 0}
                           onClick={() => go(moveCol(cols, col.name, index - 1))}><ChevronLeft aria-hidden="true" /></Button>
                   <Button variant="ghost" size="icon-sm" aria-label={`Move ${col.label} right`} disabled={index === columns.length - 1}
                           onClick={() => go(moveCol(cols, col.name, index + 1))}><ChevronRight aria-hidden="true" /></Button>
-                  <Button variant="ghost" size="icon-sm" aria-label={`Remove ${col.label}`} disabled={columns.length === 1}
-                          onClick={() => go(cols.filter((c) => c !== col.name))}><X aria-hidden="true" /></Button>
                 </div>
                 {d ? <Summary summary={d.summary} reference={index > 0 || col.blocks !== reference ? referenceLabel : null} /> : null}
                 <details className="group px-3 pb-2">
