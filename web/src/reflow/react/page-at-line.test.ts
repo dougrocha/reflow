@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pageAtLine, trackReadingPage } from "./page-at-line";
+import { pageAtLine, pageAtLineOf, trackReadingPage } from "./page-at-line";
 
 const at = (...tops: number[]) => tops.map((top, i) => ({ page: i + 1, top }));
 
@@ -20,6 +20,19 @@ describe("pageAtLine", () => {
   test("no cards is page 1", () => {
     expect(pageAtLine([], 300, false)).toBe(1);
     expect(pageAtLine([], 300, true)).toBe(1);
+  });
+});
+
+describe("pageAtLineOf", () => {
+  test("agrees with a scan of every card, and reads only a few of them", () => {
+    const tops = Array.from({ length: 2616 }, (_, i) => i * 300 + (i % 7) * 11);
+    const scan = (line: number) => { let page = 1; for (let i = 0; i < tops.length && tops[i] <= line; i++) page = i + 1; return page; };
+    for (const line of [-50, 0, 299, 300, 301, 123_456, 784_000, 10_000_000]) {
+      let reads = 0;
+      const page = pageAtLineOf(tops.length, (i) => { reads++; return tops[i]; }, (i) => i + 1, line, false);
+      expect(page).toBe(scan(line));
+      expect(reads).toBeLessThanOrEqual(13);
+    }
   });
 });
 
