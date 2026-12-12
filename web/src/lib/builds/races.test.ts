@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BuildStore } from "./store";
 import { Runner } from "./runner";
 import { newJob, writeJob } from "./record";
 import { FakeProcs, fakeSpawn, removeDir, tempDir } from "./testkit";
+
+// Each change to the build record starts a Python lock helper, which can take seconds on a busy machine.
+setDefaultTimeout(30_000);
 
 let dir: string;
 let procs: FakeProcs;

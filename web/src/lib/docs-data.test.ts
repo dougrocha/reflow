@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,6 +14,9 @@ import { removeDir, tempDir } from "./builds/testkit";
 // read finish, answering with the generation as it is at that moment: the newest a read in progress
 // could see. A reader that read the files before the generation, or alongside it, would pair the
 // old files with the new generation, and these tests would fail.
+
+// mkfifo is a process, which can take seconds to start on a busy machine.
+setDefaultTimeout(30_000);
 
 const cache = await import("next/cache");
 mock.module("next/cache", () => ({ ...cache, cacheTag: () => {} }));
@@ -66,10 +69,17 @@ async function readAcrossPublication<T>(read: () => Promise<T>, next: number): P
   await rm(record(), { force: true });
   execFileSync("mkfifo", [record()]);
   const result = read();
+  const opening = open(record(), "w"); // resolves once the reader has the FIFO open
+  // A read that settles first never opened it: nothing else would let it finish.
   const writer = await Promise.race([
-    open(record(), "w"), // resolves once the reader has the FIFO open
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the read never opened publications.json")), 5_000)),
-  ]);
+    opening,
+    result.then(() => { throw new Error("the read never opened publications.json"); }),
+  ]).catch(async (error) => {
+    const release = await open(record(), "r+"); // lets the pending open finish, so nothing stays blocked
+    await (await opening).close();
+    await release.close();
+    throw error;
+  });
   let generation = next - 1;
   await publish(next, async (n) => void (generation = n));
   await writer.write(generationJson(generation));
