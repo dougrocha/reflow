@@ -9,10 +9,12 @@ The baseline counts the problems per file and rule (`src/reflow/cli.py E741`), n
 an edit that moves lines changes nothing. A count above its baseline fails and is listed with its
 lines. A count below it passes, and the output says to run --update so the baseline keeps up.
 Run it with the main checkout's venv (`.venv/bin/python scripts/lint`), which has the `lint`
-dependency group.
+dependency group. A Python without ruff or mypy is refused: it would find no problem, and
+--update would then empty the baseline.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import subprocess
 import sys
@@ -28,6 +30,9 @@ Problem = tuple[str, str, int, str]   # tool, "path rule", line, message
 
 
 def problems() -> list[Problem]:
+    if missing := [m for m in ("ruff", "mypy") if importlib.util.find_spec(m) is None]:
+        sys.exit(f"lint: {sys.executable} has no {' or '.join(missing)}; run it with the main "
+                 "checkout's venv: .venv/bin/python scripts/lint")
     out: list[Problem] = []
     ruff = subprocess.run([sys.executable, *RUFF], cwd=REPO, capture_output=True, text=True)
     if ruff.returncode not in (0, 1):
