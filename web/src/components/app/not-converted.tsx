@@ -32,24 +32,22 @@ export function NotConvertedNotice({ slug, pdfHref, title, outdated = null }: {
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>
           {outdated
-            ? "Its files are in a format this app no longer reads, so it can't be opened. Build it again: while the build runs, its progress shows here, and the transcript opens when it is done. To build it from a terminal, run:"
+            ? "Its files are in a format this app no longer reads, so it can't be opened until it is built again. While the build runs, its progress shows here, and the transcript opens when it is done."
             : variant
-              ? `There is no ${variant.label} transcript of this PDF yet. While its build runs, its progress shows here, and the transcript opens when it is done. To build it from a terminal, run:`
-              : "reflow has not converted this PDF, so there is no transcript or review to show. To convert it, run:"}
+              ? `There is no ${variant.label} transcript of this PDF yet. While its build runs, its progress shows here, and the transcript opens when it is done.`
+              : "reflow has not converted this PDF yet, so there is no transcript or review to show. The original is here to download."}
         </p>
-        <code className="rounded-md bg-muted px-2 py-1 type-mono text-foreground">{buildCommand(slug)}</code>
         {/* With builds on, the page can convert it: the button, then the status; when the build is published the page refreshes. */}
         <ConvertNow slug={slug} title={title} />
         <a href={pdfHref} download className={buttonVariants({ variant: "outline" })}>
           <Download aria-hidden="true" />
           Download PDF
         </a>
-        {outdated ? (
-          <details className="type-caption text-muted-foreground">
-            <summary className="cursor-pointer hover:text-foreground">What didn&apos;t read</summary>
-            <p className="mt-1 break-words font-mono">{outdated}</p>
-          </details>
-        ) : null}
+        <details className="type-caption text-muted-foreground">
+          <summary className="cursor-pointer hover:text-foreground">Build it from a terminal</summary>
+          <code className="mt-2 inline-block rounded-md bg-muted px-2 py-1 type-mono text-foreground">{buildCommand(slug)}</code>
+          {outdated ? <p className="mt-2 break-words font-mono">What didn&apos;t read: {outdated}</p> : null}
+        </details>
       </AlertDescription>
     </Alert>
   );

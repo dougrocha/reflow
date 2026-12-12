@@ -11,6 +11,7 @@ import type { PageImages } from "@/lib/docs-data";
 import { boxPercent } from "@/lib/source-region";
 import { cn } from "@/lib/utils";
 import { docBase, itemUrl, viewerUrl } from "@/lib/urls";
+import { excerptOf, whereOf } from "./issue-words";
 
 // The dialog is at most 56rem wide (sm:max-w-4xl) and 2rem narrower than the window, minus padding.
 const DIALOG_IMAGE_SIZES = "min(52rem, calc(100vw - 4rem))";
@@ -41,7 +42,7 @@ export function PagePreviewDialog({
   const [width, height] = item.pageSize ?? [];
   const samePage = items.filter((i) => i.page === item.page);
   const image = pageImageSet(docBase(slug), pageImagePath(page), images.widths, images.version);
-  const excerpt = item.description || item.alt || item.text;
+  const excerpt = excerptOf(item);
 
   return (
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
@@ -50,7 +51,7 @@ export function PagePreviewDialog({
           {title}, page {pageText(page, item.pageLabel)}
         </DialogTitle>
         <DialogDescription>
-          {issueType(item)} · item {index + 1} of {items.length}
+          {issueType(item)} · issue {index + 1} of {items.length}
         </DialogDescription>
       </DialogHeader>
 
@@ -81,10 +82,7 @@ export function PagePreviewDialog({
       <div className="flex flex-col gap-2">
         <p className="flex flex-wrap items-center gap-2 type-small">
           <SeverityBadge severity={item.severity} />
-          <span>
-            Page {item.page ? pageText(item.page, item.pageLabel) : "?"} · {item.role} · {Math.round(item.confidence * 100)}%
-            confidence · {item.source}
-          </span>
+          <span>{whereOf(item)}</span>
         </p>
         {excerpt ? <p className="type-small text-muted-foreground">{excerpt}</p> : null}
       </div>

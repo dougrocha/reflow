@@ -29,7 +29,7 @@ export function DecisionsSection({ slug, title }: { slug: string; title: string 
   if (!d.enabled) return null;
   const line = pendingLine(changesNextBuild(d.decisions));
   return (
-    <div className="mt-10">
+    <div>
       <Section
         id="decisions"
         title="Decisions"
