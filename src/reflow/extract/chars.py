@@ -14,8 +14,13 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from reflow import geometry
-from reflow.extract import symbols
-from reflow.extract.fonts import LIGATURE_CODEPOINTS, FontCache, GlyphNames, font_family
+from reflow.extract.fonts import (
+    LIGATURE_CODEPOINTS,
+    FontCache,
+    GlyphNames,
+    code_meaning,
+    font_family,
+)
 from reflow.extract.lines import FIGURE_OPENERS, MINUS, SOFT_HYPHEN
 from reflow.extract.redraws import Redraws
 from reflow.model import BBox
@@ -277,7 +282,7 @@ def read_chars(page: pdfium.PdfPage, glyphs: GlyphNames | None = None,
                 info = read_run(i, obj)
                 if run is not None:
                     runs[run] = info
-            if letters is None and (known := symbols.meaning(info.font, ch, unicode_error)):
+            if letters is None and (known := code_meaning(info.font, ch, unicode_error)):
                 ch, unicode_error = known, False
             elif letters is None and control(ch) and blank(textpage, i):
                 # A font that maps its space glyph to a control character (BEL in the HCA

@@ -1,8 +1,8 @@
 """The last rule before a page is written: it holds no control character and no private-use
 character.
 
-Extraction maps the ones that have a meaning (reflow.extract.symbols, and a control glyph with no
-ink is a space: reflow.extract.chars). What is left has none: reflow.ingest.text_trust counts the
+Extraction maps the ones that have a meaning (extract.fonts.code_meaning, and a control glyph
+with no ink is a space: reflow.extract.chars). What is left has none: reflow.ingest.text_trust counts the
 same characters as text no layer means (a C0 control other than whitespace, a private-use code
 point). Neither is valid in HTML: a browser draws an empty box and a screen reader stumbles.
 

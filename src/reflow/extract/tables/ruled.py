@@ -22,8 +22,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from reflow import geometry
-from reflow.extract import pagecontent
-from reflow.extract import symbols
+from reflow.extract import fonts, pagecontent
 from reflow.extract.chars import control, font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.lines import SOFT_HYPHEN, join_lines, minus_signs
@@ -300,7 +299,7 @@ class _Hidden:
 def _inside(page, box: BBox, hidden: _Hidden | None = None) -> list[tuple[float, float, dict]]:
     """The chars centred in `box` as (centre x, centre y, char): not `hidden`, and a glyph drawn
     again in place once (reflow.extract.redraws). A private-use or control reading with a known
-    meaning reads as it (reflow.extract.symbols: TeX's big brackets come out of pdfminer as
+    meaning reads as it (fonts.code_meaning: TeX's big brackets come out of pdfminer as
     their raw codes, control characters)."""
     x0, top, x1, bottom = box
     inside = []
@@ -314,7 +313,7 @@ def _inside(page, box: BBox, hidden: _Hidden | None = None) -> list[tuple[float,
             cid = CID.fullmatch(raw)   # pdfminer's reading of a code no map gives
             if cid and int(cid[1]) < 0x110000:
                 raw = chr(int(cid[1]))
-            if len(raw) == 1 and (known := symbols.meaning(c.get("fontname") or "", raw,
+            if len(raw) == 1 and (known := fonts.code_meaning(c.get("fontname") or "", raw,
                                                            bool(cid) or control(raw))):
                 c = {**c, "text": known}
             inside.append((h, v, c))
@@ -562,7 +561,7 @@ def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
 
 def _known(text: pdfium.PdfTextPage, rect: BBox, found: str) -> str:
     """`found`, pdfium's text in `rect`, with each private-use or control reading of a glyph
-    whose centre lies in `rect` read as its known meaning (reflow.extract.symbols)."""
+    whose centre lies in `rect` read as its known meaning (fonts.code_meaning)."""
     odd = {ch for ch in found if private_use(ch) or control(ch)}
     if not odd:
         return found
@@ -578,7 +577,7 @@ def _known(text: pdfium.PdfTextPage, rect: BBox, found: str) -> str:
             continue
         n = pdfium_c.FPDFText_GetFontInfo(text.raw, i, buf, len(buf), ctypes.byref(flags))
         name = buf.value.decode("latin-1") if n else ""
-        if known := symbols.meaning(name, ch, bool(pdfium_c.FPDFText_HasUnicodeMapError(text.raw, i))):
+        if known := fonts.code_meaning(name, ch, bool(pdfium_c.FPDFText_HasUnicodeMapError(text.raw, i))):
             table[ch] = known
     return found.translate(str.maketrans(table)) if table else found
 

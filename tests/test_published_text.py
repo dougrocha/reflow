@@ -1,5 +1,5 @@
 """No control character and no unmapped private-use character reaches a published page:
-extraction reads the ones a standard gives a meaning (reflow.extract.symbols, and an inkless
+extraction reads the ones a standard gives a meaning (extract.fonts.code_meaning, and an inkless
 control glyph is a space), and the renderer's last rule (reflow.render.published) removes the
 rest. reflow verify reads both sides alike."""
 
@@ -7,7 +7,7 @@ import pypdfium2 as pdfium
 import pytest
 from testkit import needs, sample
 
-from reflow.extract.symbols import meaning
+from reflow.extract.fonts import code_meaning as meaning
 from reflow.extract.text import page_lines
 from reflow.render.published import published
 from reflow.verify.text import tokens
