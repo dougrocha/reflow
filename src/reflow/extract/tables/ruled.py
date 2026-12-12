@@ -117,8 +117,10 @@ def find_tables(path: Path, pages: Iterable[int],
                             with closing(text_page.get_textpage()) as text:
                                 height = text_page.get_height()
                                 redrawn = _redrawn(text)
+                                marks = _raised_digits(text)
                                 rows = [[cell_text(_bounded_text(
-                                    text, (b[0], height - b[3], b[2], height - b[1]), redrawn))
+                                    text, (b[0], height - b[3], b[2], height - b[1]), redrawn,
+                                    marks))
                                     if b else None
                                     for b in row.cells] for row in complete.rows]
                         table = complete
@@ -327,6 +329,7 @@ RECORD_SHARE = 0.75   # ... when this share of its lines put text in two cells o
 RECORD_FIGURES = 0.6  # ... and this share of the cell texts on each are figures
 LEADER_END = re.compile(rf"\s*{LEADER.pattern}\s*$")  # dot leaders after a stub label
 SUP_SIZE = 0.8        # a digit this much smaller than its line, and raised, is a footnote mark
+RAISE = 0.25          # ... raised this share of its line's size off the line's baseline
 SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 MARKS_END = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+(?:,\s*[⁰¹²³⁴⁵⁶⁷⁸⁹]+)*$")   # "1974¹⁸, ¹⁹"
 DATA_SYMBOL = re.compile(r"\(?(?:[A-Z]{1,2}|[-–—…])\)?$")  # "N", "(NA)", "X", "–": no figure to give
@@ -505,13 +508,39 @@ def _redrawn(text: pdfium.PdfTextPage) -> dict[int, tuple[float, float]]:
     return found
 
 
+def _raised_digits(text: pdfium.PdfTextPage) -> dict[int, tuple[float, float]]:
+    """The digits pdfium gives in smaller type raised off the baseline of the glyph before them
+    (an exponent, "1.8×10⁹", or a footnote mark), by textpage index, with the centre of each
+    digit's box. The glyph before is the last one on the baseline, so every digit of "10¹²" is
+    raised."""
+    raw, found = text.raw, {}
+    matrix = pdfium_c.FS_MATRIX()
+    base: tuple[float, float] | None = None  # (size, bottom) of the last glyph on its baseline
+    for i in range(text.count_chars()):
+        ch = chr(pdfium_c.FPDFText_GetUnicode(raw, i))
+        if ch.isspace():
+            base = None
+            continue
+        box, size = text.get_charbox(i), font_size(raw, i, matrix)
+        if (ch.isdigit() and base is not None and size < SUP_SIZE * base[0]
+                and box[1] > base[1] + RAISE * base[0]):
+            found[i] = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            continue
+        base = (size, box[1])
+    return found
+
+
 def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
-                  redrawn: dict[int, tuple[float, float]]) -> str:
+                  redrawn: dict[int, tuple[float, float]],
+                  marks: dict[int, tuple[float, float]] | None = None) -> str:
     """pdfium's text in `rect` (PDF coordinates: left, bottom, right, top). When a glyph drawn
-    again in place lies in it, the text is the glyphs whose centre lies in it, in pdfium's order,
-    without the redraws: a gap between them (whitespace, or a glyph outside) is one space."""
+    again in place or a raised digit (_raised_digits, written as a superscript) lies in it, the
+    text is the glyphs whose centre lies in it, in pdfium's order, without the redraws: a gap
+    between them (whitespace, or a glyph outside) is one space."""
     left, bottom, right, top = rect
-    if not any(left <= x < right and bottom <= y < top for x, y in redrawn.values()):
+    marks = marks or {}
+    if not any(left <= x < right and bottom <= y < top
+               for x, y in (*redrawn.values(), *marks.values())):
         return _known(text, rect, text.get_text_bounded(left, bottom, right, top))
     out: list[str] = []
     gap = False
@@ -524,7 +553,7 @@ def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
             if left <= (x0 + x1) / 2 < right and bottom <= (y0 + y1) / 2 < top:
                 if gap and out:
                     out.append(" ")
-                out.append(ch)
+                out.append(ch.translate(SUPERSCRIPT) if i in marks else ch)
                 gap = False
                 continue
         gap = True
