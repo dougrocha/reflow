@@ -1,5 +1,4 @@
-import { createReadStream } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import { extname, join, sep } from "node:path";
 import { Readable } from "node:stream";
 import { rawFileCsp } from "./csp";
@@ -102,9 +101,16 @@ export async function servePublicFile(
 ): Promise<Response> {
   const found = await resolvePublicFile(root, kind, segments, slugs);
   if (!found) return NOT_FOUND();
-  // A document being republished can remove the file after it was found.
-  const info = await stat(found.file).catch(() => null);
-  if (!info) return NOT_FOUND();
+  // One open file gives the size, the date and the bytes. A document being republished can
+  // remove the file after it was found, or put another in its place: read by path twice, the
+  // new file's bytes would go out under the old one's length.
+  const handle = await open(found.file, "r").catch(() => null);
+  if (!handle) return NOT_FOUND();
+  const info = await handle.stat().catch(() => null);
+  if (!info) {
+    await handle.close();
+    return NOT_FOUND();
+  }
   const etag = `W/"${info.size.toString(16)}-${Math.round(info.mtimeMs).toString(16)}"`;
   const headers = new Headers({
     "Content-Type": TYPES[extname(found.file).toLowerCase()],
@@ -115,9 +121,14 @@ export async function servePublicFile(
     ...rawFileHeaders(kind, found.rest),
   });
   if (req.headers.get("if-none-match")?.split(",").map((t) => t.trim()).includes(etag)) {
+    await handle.close();
     return new Response(null, { status: 304, headers });
   }
   headers.set("Content-Length", String(info.size));
-  if (req.method === "HEAD") return new Response(null, { headers });
-  return new Response(Readable.toWeb(createReadStream(found.file)) as unknown as ReadableStream, { headers });
+  if (req.method === "HEAD") {
+    await handle.close();
+    return new Response(null, { headers });
+  }
+  // The stream closes the file when it ends or the client goes away.
+  return new Response(Readable.toWeb(handle.createReadStream()) as unknown as ReadableStream, { headers });
 }
