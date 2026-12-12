@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFile, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fold, pending } from "./fold";
 import { storePath } from "../paths";
 import { append, readStore } from "./store";
 import { correct, keep, removeRoot, tempRoot } from "./testkit";
+
+// Each write to a store starts a Python lock helper, which can take seconds on a busy machine.
+setDefaultTimeout(30_000);
 
 let root: string;
 beforeEach(async () => { root = await tempRoot(); });
