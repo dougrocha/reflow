@@ -6,7 +6,7 @@ A line is furniture when
 - it is a page number (a line of only a number, "Page 3", "3 of 10", "- 3 -") in the top or
   bottom 12% of its page; or
 - it sits in that top or bottom band and the same words, digits aside, stand at the same height
-  (within 2% of the page) on at least 3 pages (on every page of a document of 2 or 3 pages); or
+  (within 2% of the page) on at least 3 pages (on 2 pages of a document of 2 or 3 pages); or
 - it sits anywhere else and the same words stand at the same height on at least 4 pages and at
   least 40% of them.
 """
