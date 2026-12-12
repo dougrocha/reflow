@@ -1,7 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Runner, type RunnerOptions } from "./runner";
 import { BuildStore } from "./store";
-import { FakeProcs, fakeSpawn, removeDir, tempDir, tick, until } from "./testkit";
+import { FakeProcs, fakeSpawn, removeDir, tempDir, until } from "./testkit";
+
+// Each change to the build record starts a Python lock helper, which can take seconds on a busy machine.
+setDefaultTimeout(30_000);
 
 let dir: string;
 let procs: FakeProcs;
@@ -73,10 +76,12 @@ describe("the runner", () => {
     const running = runner(newStore(), { concurrency: 1, spawn: fake.spawn });
     await running.enqueue("fw9");
     const b = await running.enqueue("resnet");
+    await running.enqueue("p17");
     await running.cancel(b.job.id);
     fake.children[0].exit(0);
-    await tick();
-    expect(fake.children).toHaveLength(1);
+    // The job behind the cancelled one starting shows the queue moved past it.
+    await until(() => fake.children.length > 1);
+    expect(fake.children.map((c) => c.job.slug)).toEqual(["fw9", "p17"]);
     expect((await running.store.get(b.job.id))?.state).toBe("cancelled");
   });
 });

@@ -65,10 +65,11 @@ export function fakeSpawn(procs: FakeProcs, opts: { failToStart?: boolean } = {}
   return { spawn, children };
 }
 
-export const tick = () => new Promise((r) => setTimeout(r, 200));
-
-/** Wait until `ok()` holds, up to `ms`; a loaded machine slows the runner's file writes, so a
- *  fixed sleep is not enough to wait on them. */
-export async function until(ok: () => boolean, ms = 10_000): Promise<void> {
-  for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+/** Wait until `ok()` holds; throws after `ms`. A loaded machine slows the runner's file writes, so
+ *  a fixed sleep is not enough to wait on them. */
+export async function until(ok: () => boolean, ms = 20_000): Promise<void> {
+  for (const end = Date.now() + ms; !ok(); ) {
+    if (Date.now() > end) throw new Error(`Still false after ${ms} ms: ${ok}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
 }
