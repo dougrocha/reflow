@@ -114,8 +114,8 @@ conversion saved, without converting again. The page labels it "Applying decisio
   that build, which applies the decisions as well; a build asked for while a page's rerender is
   queued turns that job into a build (same id and place); while a rerender runs, it is returned.
   The runner passes `--rerender` for a rerender job. A script adopts only a job of its own kind.
-- **Only on request.** A rerender starts from the *Apply decisions* button (shown beside *Rebuild*
-  in the document's Decisions section when decisions are waiting) or the command. Recording a
+- **Only on request.** A rerender starts from the *Apply decisions* button (shown in the
+  document's Decisions section when decisions are waiting) or the command. Recording a
   decision never starts a job.
 
 ## The runner starts page builds inside the Next server
@@ -218,7 +218,8 @@ never at build time, so one production build can serve with builds on or off.
 
 - **Off.** Every `/api/builds` route except `enabled` answers an empty 404, and `/builds` is a
   404. The runner does not start, and no build control renders.
-- **On.** The Rebuild buttons, the status cells, and the Builds page exist.
+- **On.** The Rebuild actions, the build status lines, and the Builds page and its navigation
+  item exist.
 - **Every request.** `Host` must be `localhost`, `127.0.0.1` or `[::1]`. `Sec-Fetch-Site`, when
   present, must be `same-origin`, and `none` is also allowed for `GET` and `HEAD`. `Origin`, when
   present, must match the request's host, and a write (`POST`) must carry it: a browser always
@@ -358,10 +359,11 @@ The route (`web/src/app/api/files/[kind]/[...path]/route.ts`, logic in
 
 ## The interface shows status on every document
 
-- **Documents list.** `DocumentsTable` gives each row a status and a Rebuild button. The status is
-  built at a time, queued with its place, building with its stage and a progress bar, or failed
-  with the error. The list also links to the Builds page with the number of active jobs. On narrow
-  screens, the status sits under the title.
+- **Documents list.** `DocumentsTable` puts Rebuild in each row's *More actions* menu. A row shows
+  a status line only when there is news: not converted, stale, queued with its place, building
+  with its stage and a progress bar, or failed with the error. A document that is built and
+  current shows none. The navigation's Builds item carries the number of active jobs.
+- **Document page.** Rebuild is in the header's *More actions* menu.
 - **Not converted notice.** On a document page, the notice shows a **Build** button and the build
   status in place of the command.
 - **`/builds`.** The page shows the queue, with running jobs, then queued jobs, each with Cancel. It

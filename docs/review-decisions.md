@@ -310,8 +310,8 @@ every result goes to a polite live region.
   orphaned alt) and *Remove* (an undo). `decisions-other-pdf` offers *Try them on this PDF*.
 - **A decided node.** A node that has a `reviewed-correction`, `reviewed-kept` or `reviewed-alt`
   fact says "Corrected by a reviewer. OCR read ‘…’." with *Change* and *Undo*.
-- **Document page.** A *Decisions* section beside the issue list holds *Rebuild*, the line "N
-  decisions will apply at the next build" and every decision with its status in words, a link to
+- **Document page.** A *Decisions* section under the issue list, shown when the document has
+  decisions, holds the line "N decisions will apply at the next build" and every decision with its status in words, a link to
   its page in the inspector, *Undo* and *Change*. An issue whose decision waits for the next build
   carries a "Decided: …" badge. N counts the decisions that change the next build: an undone
   decision that no build has seen does not count.
@@ -388,8 +388,8 @@ publish 0.07 s. What is left is starting Python and loading the converter.
 
 ### From the web app
 
-The document's Decisions section has an *Apply decisions* button beside *Rebuild*, shown only when
-builds are on and a decision is waiting. It queues a `rerender` job (`POST /api/builds {slug,
+The document's Decisions section has an *Apply decisions* button, shown only when builds are on
+and a decision is waiting. (*Rebuild* is in the page header's *More actions* menu.) It queues a `rerender` job (`POST /api/builds {slug,
 kind: "rerender"}`, [builds.md](builds.md#a-job-is-a-build-or-a-rerender)), which runs
 `bun scripts/build-docs.ts --rerender <slug>`: `reflow rerender` on the document's store, then the
 public files and the carried audit are published. Nothing else starts one: recording a decision
