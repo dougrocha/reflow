@@ -40,6 +40,12 @@
       the header above it (fw9-1's heading and reading-order checks fail).
 - [ ] Read census Table A-3 (page 47) as one table. Only its header band is read as a table; its
       rows of figures come out as dotted paragraphs ("2020 . . . . 87,656 87,599 49,389").
+- [ ] Give a group label in a table's first column a row of its own. census-p60-273 page 47
+      (Table A-3's neighbour, "Selected Measures of Household Income Dispersion"): "Shares of
+      Aggregate Income by Percentile" and "Summary Measures" each stand on a line with no
+      figures, and are joined to the label under them ("Summary Measures Gini index of income
+      inequality"). A wrapped label ("Mean logarithmic deviation" over "of income") must stay
+      joined (extract/tables/ruled.py, `_records`).
 - [ ] Keep the bracket pieces of resnet Table 1's bottleneck cells. Extraction reads
       "⎡ ⎣ 1×1, 64 3×3, 64 1×1, 256 ⎤ ⎦×3"; the published cell is "1×1, 64 3×3, 64 ⎦×3 1×1, 256"
       (the cell text is put back in the text lines' order, analyze/tables/repair.py).

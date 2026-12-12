@@ -65,3 +65,5 @@ def test_a_table_cell_breaks_only_between_words():
     assert "overflow-wrap: break-word" in cell
     figures = _rule(TRANSCRIPT, ".reflow-transcript :is(th, td).num")
     assert "text-align: end" in figures and "tabular-nums" in figures
+    # a figure never breaks after its sign ("$ / 1,080,015"); its header may wrap
+    assert "white-space: nowrap" in _rule(TRANSCRIPT, ".reflow-transcript td.num")
