@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { JobRecord } from "@/lib/builds/view";
-import { variantViews } from "./view";
+import { shownState, variantViews } from "./view";
 
 const job = (slug: string, state: JobRecord["state"], enqueuedAt: number, error: string | null = null) =>
   ({ id: `j${enqueuedAt}`, slug, state, enqueuedAt, stage: state === "running" ? "Reading pages" : null, done: null, total: null, error }) as JobRecord;
@@ -22,5 +22,18 @@ describe("the build dropdown", () => {
     expect(by).toMatchObject({
       haiku: ["crops", true], "direct-haiku": ["pages", false], "polish-haiku": ["pages-and-transcript", false], docling: ["crops", false],
     });
+  });
+});
+
+describe("shownState", () => {
+  test("a built variant shows nothing, unless the fresh check calls it stale", () => {
+    expect(shownState("built", undefined)).toBeNull();
+    expect(shownState("built", "built")).toBeNull();
+    expect(shownState("built", "stale")).toBe("stale");
+  });
+
+  test("a variant being built or failed shows its own state, whatever the check said earlier", () => {
+    expect(shownState("running", "stale")).toBe("running");
+    expect(shownState("failed", undefined)).toBe("failed");
   });
 });

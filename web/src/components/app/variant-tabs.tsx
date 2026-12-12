@@ -13,7 +13,7 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { compareColsFrom } from "@/lib/compare";
-import { variantState, type VariantState, type VariantTab, type VariantView, type VariantsAnswer } from "@/lib/variants/view";
+import { shownState, variantState, type VariantState, type VariantTab, type VariantView, type VariantsAnswer } from "@/lib/variants/view";
 import { DEFAULT_PIPELINE, variantOf } from "@/pipelines";
 import { compareUrl, inspectUrl, viewerUrl } from "@/lib/urls";
 
@@ -79,10 +79,9 @@ export function VariantMenu({ slug, active, built, view, page }: {
   if (shown && !tabs.has(active)) tabs.set(active, { name: shown.pipeline.name, label: shown.pipeline.label, key: active });
   // One variant, on a server that cannot build: nothing to choose.
   if (!builds && tabs.size <= 1) return null;
-  const stateOf = (key: string): VariantState | null => {
-    const state = variantState(jobs.find((j) => j.slug === key), built.some((t) => t.key === key) || Boolean(published[key]));
-    return state === "built" ? null : state;
-  };
+  const checked = new Map(menu?.variants.map((v) => [v.key, v.state]));
+  const stateOf = (key: string): VariantState | null =>
+    shownState(variantState(jobs.find((j) => j.slug === key), built.some((t) => t.key === key) || Boolean(published[key])), checked.get(key));
 
   const builtNames = built.map((t) => t.name);
   const activeName = variantOf(active)?.pipeline.name ?? DEFAULT_PIPELINE;

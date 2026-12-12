@@ -42,6 +42,14 @@ export function variantState(job: Pick<JobRecord, "state"> | undefined, built: b
   return job?.state === "failed" ? "failed" : "not built";
 }
 
+/** What a variant's row in the menu shows beside its name: nothing for one that is simply built,
+ *  "stale" for a built one the menu's fresh check (`checked`, from /api/variants?fresh=1) calls
+ *  stale, and otherwise its own state. */
+export function shownState(state: VariantState, checked: VariantState | undefined): VariantState | null {
+  if (state !== "built") return state;
+  return checked === "stale" ? "stale" : null;
+}
+
 /** The view of every variant of `slug`: the built ones, the ones in the builds queue, and (with
  *  `offer`) every pipeline it could be built with, `models` naming the Ollama ones. */
 export function variantViews(slug: string, built: Set<string>, jobs: JobRecord[], offer: boolean, models: string[] = []): VariantView[] {

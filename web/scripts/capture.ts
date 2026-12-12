@@ -135,8 +135,15 @@ async function capture(base: string, label: string, docs: Doc[], freshness?: Ver
           if (size.width === 1440) {
             const html = join(out, `${doc.slug}-transcript.html`);
             const download = page.waitForEvent("download");
-            await page.locator("aside [data-download-menu]").click();
-            await page.getByRole("menuitem", { name: "Download transcript (HTML)" }).click();
+            const menu = page.locator("aside [data-download-menu]");
+            if (await menu.count()) {
+              await menu.click();
+              await page.getByRole("menuitem", { name: "Download transcript (HTML)" }).click();
+            } else {
+              // A commit from before the menu, which `compare` captures from its own worktree:
+              // the download is a button of its own.
+              await page.getByRole("button", { name: "Download transcript (HTML)" }).click();
+            }
             await (await download).saveAs(html);
           }
         } catch (e) {
