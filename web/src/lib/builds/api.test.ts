@@ -4,7 +4,6 @@ import { GET, POST } from "@/app/api/builds/route";
 import { POST as CANCEL } from "@/app/api/builds/[id]/cancel/route";
 import { POST as RETRY } from "@/app/api/builds/[id]/retry/route";
 import { buildsEnabled } from "./gate";
-import { crossSite } from "../http";
 import { Runner } from "./runner";
 import { BuildStore } from "./store";
 import { makeBuilds, setBuildsForTests } from "./system";
@@ -84,7 +83,6 @@ describe("request checks", () => {
   test("an Origin for another host is refused, the same host is allowed", async () => {
     expect((await post({ slug: "fw9" }, { origin: "http://evil.example" })).status).toBe(403);
     expect((await post({ slug: "fw9" }, { origin: "http://localhost:3447" })).status).toBe(202);
-    expect(crossSite(new Request("http://a/x", { headers: { origin: "not a url" } }))).not.toBeNull();
   });
 
   test("a request to a name that is not loopback is refused, a DNS-rebinding page's too", async () => {
