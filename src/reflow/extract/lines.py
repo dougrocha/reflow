@@ -18,7 +18,8 @@ MINUS = "\u2212"
 # A soft hyphen that opens a figure ("\u00ad60.7%", "(\u00ad5.0)") breaks nothing: it is the minus
 # sign a font maps to U+00AD (pdfplumber reads WinAnsi 0xAD so, and some fonts' ToUnicode maps
 # their minus glyph there), and a browser would not show it.
-SOFT_MINUS = re.compile(r"(?<![^\s(\[$])\u00ad(?=\.?\d)")
+FIGURE_AHEAD = re.compile(r"\.?\d")  # how a figure goes on after its sign: "5", ".5"
+SOFT_MINUS = re.compile(rf"(?<![^\s(\[$])\u00ad(?={FIGURE_AHEAD.pattern})")
 FIGURE_OPENERS = ("", "(", "[", "$")  # what may stand right before a figure's minus sign
 
 

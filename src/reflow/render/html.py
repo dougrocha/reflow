@@ -517,9 +517,12 @@ class NodeRenderer:
         cap = f"<caption>{inline(caption)}</caption>" if caption else ""
         head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
-        # The viewer makes this region keyboard-focusable only while the table overflows.
+        # The viewer makes this region keyboard-focusable only while the table overflows. A
+        # table with a caption is named by it; one without carries the name itself, so that a
+        # reader who moves from table to table hears it.
+        name = "" if caption else f' {attribute("aria-label", label[:120])}'
         return (f'<div class="table-wrap" role="region" {attribute("aria-label", label[:120])}>'
-                f'<table {attribute("id", anchor(node))} '
+                f'<table {attribute("id", anchor(node))}{name} '
                 f'{node_attrs(node)}>{cap}{head}{body}</table></div>')
 
     def _table_name(self, node: Node, header: list[Node]) -> str:
