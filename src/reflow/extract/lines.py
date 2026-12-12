@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -164,3 +167,108 @@ def _merge_runs(runs: list[StyleRun], at: int) -> list[StyleRun]:
     if out and out[0].start:
         out[0] = out[0]._replace(start=0)
     return out
+
+
+# Joining the lines of running text, and the text of a table cell, into one string.
+
+def ends_hyphenated(text: str) -> bool:
+    """A line that ends in a hyphen after a letter or digit: "ResNet-", "de-". Extraction
+    turns a line-end hyphen into a soft hyphen, so both spellings count."""
+    t = text.rstrip()
+    return len(t) >= 2 and t[-1] in "-" + SOFT_HYPHEN and t[-2].isalnum()
+
+
+def reads_rtl(text: str) -> bool:
+    counts = Counter(unicodedata.bidirectional(ch) for ch in text) if not text.isascii() else {}
+    return counts.get("R", 0) + counts.get("AL", 0) > counts.get("L", 0)
+
+
+def join_wrapped(prev: str, nxt: str) -> str:
+    """Join two text fragments, handling wrapped URLs/emails without inserting spaces.
+
+    When `prev`'s last token looks URL-like (starts with http(s)://|www. or contains @)
+    and ends with special characters (. / - _), and `nxt` starts with a domain-like token,
+    join without a space. RTL text keeps a space after a hyphen.
+    Otherwise join with a space.
+    """
+    if not prev or not nxt:
+        return f"{prev}{nxt}" if not prev or not nxt else f"{prev} {nxt}"
+
+    if prev.endswith(("-", SOFT_HYPHEN)) and (reads_rtl(prev) or reads_rtl(nxt)):
+        return f"{prev} {nxt}"
+
+    # Don't join if nxt starts with uppercase letter (likely a new sentence)
+    if nxt and nxt[0].isupper():
+        return f"{prev} {nxt}"
+
+    prev_tokens = prev.split()
+    nxt_tokens = nxt.split()
+    if not prev_tokens or not nxt_tokens:
+        return f"{prev} {nxt}"
+
+    prev_last = prev_tokens[-1]
+    nxt_first = nxt_tokens[0]
+
+    is_url_like = (
+        re.match(r'(https?://|www\.)\S*', prev_last) is not None or
+        '@' in prev_last
+    )
+
+    if not is_url_like:
+        return f"{prev} {nxt}"
+
+    ends_with_relevant = prev_last and prev_last[-1] in './-_'
+    if not ends_with_relevant:
+        return f"{prev} {nxt}"
+
+    if re.match(r'^[a-z0-9-]+(\.com|\.org|\.gov|\.net|\.edu|/|$)', nxt_first, re.IGNORECASE):
+        # More strict: must be mostly lowercase letters/digits/hyphens
+        if re.match(r'^[a-z0-9][a-z0-9.-]*[a-z0-9]$|^[a-z0-9]$', nxt_first, re.IGNORECASE):
+            return f"{prev}{nxt}"
+        # a path-like start: "path/to/resource"
+        if nxt_first[0].isalpha() and '/' in nxt:
+            return f"{prev}{nxt}"
+
+    tld_pattern = r'^([a-z0-9-]+\.[a-z]{2,}|[a-z0-9-]+(?:/|$)|com|org|gov|net|edu|info|biz)'
+    if re.match(tld_pattern, nxt_first, re.IGNORECASE):
+        return f"{prev}{nxt}"
+
+    return f"{prev} {nxt}"
+
+
+def join_lines(texts: list[str]) -> str:
+    """Join lines into running text, rejoining words split at a line end.
+
+    A hyphen at a line end (extraction marks it as a soft hyphen) is a word break when the
+    next line goes on in lowercase: "de-" + "pendent" is "dependent". Otherwise it is part
+    of the word and stays: "ResNet-" + "34." is "ResNet-34.", "well-" + "Known" is
+    "well-Known", and "Female-" + "to-male" is "Female-to-male": a next word with a hyphen
+    of its own goes on with a compound, which typesetting breaks at its hyphens. A compound
+    broken at its only hyphen ("female-" + "householder") cannot be told from a hyphenated
+    word without a dictionary, and is joined. RTL lines keep their word boundaries. Wrapped
+    URLs and emails go through join_wrapped. A table cell's lines join by this rule too
+    (reflow.extract.tables.ruled).
+    """
+    out = ""
+    for t in texts:
+        t = t.strip()
+        if not t:
+            continue
+        if out and ends_hyphenated(out) and not (reads_rtl(out) or reads_rtl(t)):
+            stem = out.rstrip()[:-1]
+            if _is_url_like(out.split()[-1]):
+                # A wrapped URL keeps its hyphen: a URL is not hyphenated by typesetting
+                out = join_wrapped(f"{stem}-", t)
+            elif t[0].islower() and "-" not in t.split()[0].rstrip("-" + SOFT_HYPHEN):
+                out = stem + t  # the hyphen only broke the word
+            elif t[0].isalnum():
+                out = f"{stem}-{t}"  # a compound that wrapped at its hyphen
+            else:
+                out = f"{stem}- {t}"
+        else:
+            out = join_wrapped(out, t) if out else t
+    return out.replace(SOFT_HYPHEN, "")
+
+
+def _is_url_like(token: str) -> bool:
+    return bool(re.match(r"(https?://|www\.)", token, re.I)) or "@" in token
