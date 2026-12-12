@@ -1,5 +1,6 @@
-"""The transcript's layout rules, read from its stylesheets: table cells that break between
-words."""
+"""The transcript's type and layout rules, read from its stylesheets: no heading smaller than the
+text it heads, one leading and one measure, a 24 px target for a check box, and table cells
+that break between words."""
 
 import re
 from pathlib import Path
@@ -32,6 +33,30 @@ def _px(length: str) -> float:
         return max(_px(part.strip()) for part in m.group(1).split(","))
     value, unit = re.fullmatch(r"([\d.]+)(rem|px)", length).groups()
     return float(value) * (ROOT_PX if unit == "rem" else 1)
+
+
+def test_no_heading_is_smaller_than_body_text_and_h5_h6_differ():
+    for level in range(1, 7):
+        size = _token(TRANSCRIPT, f"rt-h{level}")
+        assert size.endswith("em") and float(size[:-2]) >= 1, (level, size)
+    h5 = _rule(TRANSCRIPT, ".reflow-transcript :where(h5)")
+    h6 = _rule(TRANSCRIPT, ".reflow-transcript :where(h6)")
+    assert _style(h5) != _style(h6), "h5 and h6 must be told apart by more than size"
+
+
+def test_check_boxes_and_radios_are_24px_targets():
+    assert _px(_token(TRANSCRIPT, "rt-check")) >= TARGET_PX
+    rule = _rule(TRANSCRIPT, '.reflow-transcript .field :is(input[type="checkbox"], input[type="radio"])')
+    assert "inline-size: var(--rt-check)" in rule and "block-size: var(--rt-check)" in rule
+
+
+def test_the_page_and_the_transcript_share_one_leading_and_one_measure():
+    leading, measure = _token(PAGE, "leading"), _token(PAGE, "measure")
+    assert _token(TRANSCRIPT, "rt-leading") == f"var(--leading, {leading})"
+    assert _token(TRANSCRIPT, "rt-measure") == f"var(--measure, {measure})"
+    body = _rule(PAGE, "body")
+    assert "/var(--leading)" in body
+    assert "var(--measure)" in _rule(PAGE, ".doc-header, .toc, main, .pager")
 
 
 def test_a_table_cell_breaks_only_between_words():
