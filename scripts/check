@@ -18,7 +18,9 @@ output is in .worktree/check/<time>/<n>-<suite>.log (REFLOW_CHECK_DIR moves the 
 code is 1 when a suite failed or the change has a file scripts/affected has no rule for, and 2 on
 a usage error.
 
-It needs no commit and works from any worktree: the commands use the main checkout's venv. It
+It needs no commit and works from any worktree: the commands use the main checkout's venv, and
+a web suite first installs web/'s packages when the worktree has none (as scripts/worktree-setup
+does). In repeated runs the lanes passed as reliably as --serial, and saved about a fifth. It
 does not replace scripts/gate, the merge gate, which runs the same checks one after another on a
 commit and keeps a record of them.
 """
@@ -60,9 +62,18 @@ class Suite:
     @property
     def lane(self) -> str:
         """Suites in one lane run one after another; the lanes run at once."""
-        if self.command.startswith("cd web"):
+        if "cd web" in self.command:
             return "web"
         return "lint" if "scripts/lint" in self.command else "main"
+
+    @property
+    def script(self) -> str:
+        """The command, after installing web/'s packages if it needs them and this worktree has
+        none yet (as scripts/worktree-setup does)."""
+        if "cd web" not in self.command:
+            return self.command
+        return ("{ [ -d web/node_modules ] || (cd web && bun install --frozen-lockfile "
+                "--silent); } && " + self.command)
 
 
 # The named suites, as keys of scripts/affected's CHECKS.
@@ -76,7 +87,8 @@ def named(names: list[str], affected, py: str) -> list[Suite]:
     suites = []
     for name in dict.fromkeys(names):
         commands = [affected.CHECKS[key].command.format(py=py) for key in NAMED[name]]
-        suites.append(Suite(name, " && ".join(commands)))
+        suites.append(Suite(name, " && ".join(f"({c})" if len(commands) > 1 else c
+                                              for c in commands)))
     return suites
 
 
@@ -131,13 +143,13 @@ class Runner:
         log = self.folder / f"{n}-{slug}.log"
         start = time.monotonic()
         with open(log, "w", encoding="utf-8") as out:
-            out.write(f"$ {suite.command}\n")
+            out.write(f"$ {suite.script}\n")
             out.flush()
             with self.lock:
                 if self.stopped:
                     return Result(suite, log, 130, 0.0)
                 # A session of its own, so an interrupt stops its whole process group.
-                proc = subprocess.Popen(["bash", "-c", suite.command], cwd=REPO, stdout=out,
+                proc = subprocess.Popen(["bash", "-c", suite.script], cwd=REPO, stdout=out,
                                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                         start_new_session=True)
                 self.running.add(proc)

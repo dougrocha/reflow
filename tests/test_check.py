@@ -51,6 +51,16 @@ def test_named_suites_and_all(change, capsys):
     assert check.main(["nope"]) == 2
 
 
+def test_the_web_suite_runs_each_command_from_web_and_installs_its_packages_first():
+    affected = check.load_affected()
+    [web] = check.named(["web"], affected, "python")
+    assert web.command.count("(cd web && ") == 3   # each from web/, not from web/web
+    assert web.lane == "web"
+    assert web.script.startswith("{ [ -d web/node_modules ] || (cd web && bun install")
+    [engine] = check.named(["engine"], affected, "python")
+    assert engine.script == engine.command and engine.lane == "main"
+
+
 def test_a_failing_suite_fails_the_run_and_shows_only_its_failures(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("REFLOW_CHECK_DIR", str(tmp_path))
     noisy = "; ".join(f"echo line {i}" for i in range(40))
@@ -58,7 +68,7 @@ def test_a_failing_suite_fails_the_run_and_shows_only_its_failures(tmp_path, mon
               check.Suite("pages", f"{noisy}; echo 'FAILED tests/pages/test_pages.py::"
                                    "test_page[fw9-1-0-min_recall] - CheckFailed: recall 90'; "
                                    "echo '1 failed, 3 passed'; exit 1"),
-              check.Suite("web", "cd web && echo '(fail) find > matches a word'; exit 1")]
+              check.Suite("web", "echo '(fail) find > matches a word'; exit 1")]
     monkeypatch.setattr(check, "named", lambda names, affected, py: suites)
     assert check.main(["all"]) == 1
     out = capsys.readouterr().out.splitlines()
