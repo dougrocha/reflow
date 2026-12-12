@@ -66,3 +66,23 @@ def test_convert_many_cli_prints_the_traceback_of_a_failed_document(tmp_path):
     assert r.exit_code == 1, r.output
     assert "Traceback (most recent call last):" in r.output
     assert "in prepare" in r.output
+
+
+def test_a_worker_that_dies_fails_only_the_document_it_was_on(tmp_path, monkeypatch):
+    import multiprocessing
+    import os
+
+    import reflow.convert as convert_module
+
+    def convert_or_die(pdf, out_dir, **options):
+        if pdf.name == "dies.pdf":
+            os._exit(1)
+
+    # fork, so that the workers run the stand-in above (spawn would import the real convert)
+    fork = multiprocessing.get_context("fork")
+    monkeypatch.setattr(convert_module.multiprocessing, "get_context", lambda method: fork)
+    monkeypatch.setattr(convert_module, "convert", convert_or_die)
+    docs = [(tmp_path / name, tmp_path / name[:-4])
+            for name in ("first.pdf", "dies.pdf", "later.pdf", "last.pdf")]
+    results = convert_many(docs, jobs=1, max_docs=1, isolate=True)
+    assert [r.ok for r in results] == [True, False, True, True]
