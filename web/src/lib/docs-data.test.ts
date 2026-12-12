@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -94,13 +94,17 @@ beforeAll(async () => {
   dir = await tempDir();
   process.env.REFLOW_DATA_ROOT = join(dir, "data");
   await mkdir(join(dir, "data", ".builds"), { recursive: true });
-  await writeFiles(1);
-  await setGeneration(1);
   // DOCS_ROOT is public/docs under the working folder, read once when the module loads: a copy of
   // the module of its own, loaded from the temporary folder.
   process.chdir(dir);
   data = await import(`${new URL("./docs-data.ts", import.meta.url).pathname}?stamped`);
   process.chdir(SAVED_CWD);
+});
+
+// Each test starts at publication 1.
+beforeEach(async () => {
+  await writeFiles(1);
+  await setGeneration(1);
 });
 
 afterAll(async () => {
