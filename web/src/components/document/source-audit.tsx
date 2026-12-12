@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleMinus, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert, CircleCheck, CircleMinus, TriangleAlert } from "lucide-react";
 import { Section } from "@/components/app/section";
 import type { AuditReport } from "@/lib/docs-data";
 import { cn } from "@/lib/utils";
@@ -54,7 +54,8 @@ export function SourceAudit({ audit }: { audit: AuditReport }) {
       ) : null}
       {rest.length ? (
         <details className="group">
-          <summary className="inline-flex cursor-pointer items-center rounded-md type-small text-muted-foreground hover:text-foreground">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md type-small text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open:rotate-90" />
             {open.length ? `The other ${rest.length} checks` : `All ${rest.length} checks`}
           </summary>
           <ul role="list" className="mt-2 divide-y border-y">

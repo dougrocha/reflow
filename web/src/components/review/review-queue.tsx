@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ChevronRight, ArrowRight } from "lucide-react";
 import { IssueSummary } from "@/components/app/issue-summary";
 import { LinkPending } from "@/components/app/link-pending";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -98,7 +98,8 @@ export function FoldedDocuments({ summary, docs, detail }: {
 }) {
   return (
     <details className="group">
-      <summary className="inline-flex cursor-pointer items-center rounded-md type-label text-muted-foreground hover:text-foreground">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md type-label text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open:rotate-90" />
         {summary}
       </summary>
       <ul role="list" className="mt-3 grid gap-x-8 sm:grid-cols-2">
