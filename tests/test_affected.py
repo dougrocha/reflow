@@ -29,3 +29,47 @@ def test_contributing_md_holds_the_generated_table():
         "CONTRIBUTING.md is out of date: run scripts/affected --write-table"
 
 
+
+
+def test_the_rules_point_at_real_files_checks_and_check_kinds():
+    # A rule that names a file, a check or an assertion kind that is gone selects nothing, and
+    # says nothing: the review-queue rule went on naming a kind the page checks had dropped.
+    import checks   # tests/pages/checks.py, on the path once scripts/affected is loaded
+
+    kinds = {*checks.CHECKS, *checks.DOC_CHECKS, *checks.SHELL_CHECKS}
+    stale = [(f.label, k) for f in affected.FEATURES for k in f.kinds if k not in kinds]
+    stale += [(f.label, p) for f in affected.FEATURES for p in f.paths if not (ROOT / p).exists()]
+    stale += [(f.label, n) for f in affected.FEATURES for n in f.files
+              if not (ROOT / "tests/pages" / f"{n}.py").exists()]
+    stale += [(a.label, p) for a in affected.AREAS for p in a.files if not (ROOT / p).exists()]
+    stale += [(a.label, c) for a in affected.AREAS for c in a.checks if c not in affected.CHECKS]
+    stale += [(a.label, g) for a in affected.AREAS for g in a.globs
+              if not any(ROOT.glob(g))]
+    assert stale == []
+
+
+def test_a_file_with_tests_of_its_own_runs_them():
+    # Each of these once ran a check that left its own tests out: a script that fell to the last
+    # scripts/** rule ran none, a web script's test sits outside `bun test src`, and the
+    # transcript stylesheet is read by a Python test and by the site's sanitizer test.
+    unit = "PY -m pytest -o pythonpath=src -q"
+    for path, needed in (("scripts/checkout.py", [unit]),
+                         ("scripts/benchlib.py", ["tests/test_benchlib.py"]),
+                         ("scripts/select_heldout.py", ["tests/test_select_heldout.py"]),
+                         ("web/scripts/a11y-check.ts", ["bun test scripts"]),
+                         ("web/scripts/crossing/verdict.ts", ["bun test scripts"]),
+                         ("src/reflow/viewer/transcript.css",
+                          ["tests/test_transcript_layout.py", "bun test src"])):
+        change = affected.Change("main", None, {path: "M"})
+        plan = affected.plan(change)
+        assert not plan.unknown
+        commands = [row[2] for row in affected.rows(change, plan, "PY")]
+        for part in needed:
+            assert any(part in c for c in commands), (path, part, commands)
+
+
+def test_the_python_of_a_command_is_one_shell_word(monkeypatch, tmp_path):
+    import shlex
+
+    monkeypatch.setattr(affected, "main_checkout", lambda repo: tmp_path / "my checkout")
+    assert shlex.split(affected.python()) == [str(tmp_path / "my checkout/.venv/bin/python")]

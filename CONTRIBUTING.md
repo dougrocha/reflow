@@ -53,7 +53,7 @@ also prints the failing tests and the last lines of the output, and the path of 
 - `scripts/check` with no arguments runs what `scripts/affected` prints for the working tree.
 - `scripts/check engine`, `pages`, `web`, `lint` or `all` runs named suites: `engine` is the
   Python unit suite, `pages` the quick page checks, `web` the typecheck, lint, `bun test src` and
-  the crossing tests, and `lint` is `scripts/lint`. `--dry-run` prints the commands without
+  the scripts' tests, and `lint` is `scripts/lint`. `--dry-run` prints the commands without
   running them.
 - The Python suites run one after another, since each one takes the machine's worker budget.
   The web checks and lint run beside them, each in a lane of its own. `--serial` runs one suite
@@ -100,7 +100,7 @@ corpus budget) fail under their load. Merge a PR only when
 | page checks, quick | `.venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick` | 56 s with nothing to convert, 1 min 24 s warm, 4 min 22 s re-extracting, 5 min 26 s cold | on xdist workers from the worker budget (14 here; measured 2026-12-12, load 6 to 11) |
 | web typecheck and lint | `cd web && bun run typecheck && bun run lint` | 4 s |  |
 | web unit tests | `cd web && bun test src` | 46 s | measured 2026-12-09, load 13 |
-| crossing tests | `cd web && bun test scripts/crossing` | 1 s |  |
+| web script tests | `cd web && bun test scripts` | 3 s |  |
 | verify-parallel | `mise run verify-parallel` | 26 s |  |
 | ruff and mypy | `.venv/bin/python scripts/lint` | 27 s | fails on a problem lint-baseline.json does not count; under 1 s once mypy's cache in .worktree/ is warm |
 | label-assist eval | `.venv/bin/python scripts/eval_label_assist.py` | 3 s | compare the accuracy it prints with main's |
@@ -126,7 +126,7 @@ corpus budget) fail under their load. Merge a PR only when
 | CLI, audit, worker budget, caches, provenance | `src/reflow/cli.py`, `src/reflow/checks/**`, `src/reflow/budget.py`, `src/reflow/cachedir.py`, `src/reflow/provenance.py` | unit tests |
 | reflow verify, the faithfulness check | `src/reflow/verify/**` | unit tests, `tests/verify/test_verify_boundary.py`, `tests/verify/test_verify_candidate.py`, `tests/verify/test_verify_cli.py`, `tests/verify/test_verify_core.py`, `tests/verify/test_verify_real.py`, `tests/verify/test_score_heldout.py` |
 | Stage cache | `src/reflow/stagecache.py`, `tests/stage_equivalence.py` | unit tests, `tests/pages/test_stage_equivalence.py` |
-| Viewer CSS and JS | `src/reflow/viewer/**` | captures |
+| Viewer CSS and JS | `src/reflow/viewer/**` | captures, web unit tests, `tests/test_transcript_layout.py` |
 | Converter | `src/reflow/**` | unit tests, page checks, quick |
 | A page spec | `tests/pages/specs/*.json` | page checks, -k: that page |
 | A page-check function | `tests/pages/checks.py` | `tests/pages/test_checks.py`, page checks, -k: the specs whose checks use the changed functions |
@@ -150,10 +150,13 @@ corpus budget) fail under their load. Merge a PR only when
 | Systemd units | `ops/**` | none |
 | Web build helper | `web/scripts/build-process.py` | `tests/test_build_process.py` |
 | Published-format schema and its contract | `schema/**` | unit tests, web typecheck and lint, web unit tests |
-| Crossing scripts | `web/scripts/crossing/**` | web typecheck and lint, crossing tests |
+| Crossing scripts | `web/scripts/crossing/**` | web typecheck and lint, web script tests |
+| Web scripts | `web/scripts/**` | web typecheck and lint, web unit tests, web script tests |
 | Web app and scripts | `web/**` | web typecheck and lint, web unit tests |
 | Python dependencies | `pyproject.toml`, `uv.lock`, `.python-version` | unit tests, page checks, quick |
-| Checkout lookup, for the scripts and tests | `scripts/checkout.py` | `tests/test_checkout.py` |
+| Checkout lookup, for the scripts and tests | `scripts/checkout.py` | unit tests, page checks, quick |
+| Benchmark helpers | `scripts/benchlib.py` | `tests/test_benchlib.py` |
+| Held-out selection | `scripts/select_heldout.py` | `tests/test_select_heldout.py` |
 | Benchmarks and other scripts | `scripts/**` | none |
 | A sample PDF | `samples/**` | page checks, -k: its document's specs |
 | Python in `src/` and `tests/`, and `pyproject.toml`, `uv.lock` (in addition to its row above) | `src/**/*.py`, `tests/**/*.py`, `pyproject.toml`, `uv.lock` | ruff and mypy |

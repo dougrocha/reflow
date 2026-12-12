@@ -30,6 +30,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -70,7 +71,7 @@ CHECKS = {
     "web": Check("web typecheck and lint", "cd web && bun run typecheck && bun run lint", 4.4),
     "web-test": Check("web unit tests", "cd web && bun test src", 46,
                       "measured 2026-12-09, load 13"),
-    "crossing-test": Check("crossing tests", "cd web && bun test scripts/crossing", 1),
+    "script-test": Check("web script tests", "cd web && bun test scripts", 3),
     "parallel": Check("verify-parallel", "mise run verify-parallel", 26),
     "lint": Check("ruff and mypy", "{py} scripts/lint", 27,
                   "fails on a problem lint-baseline.json does not count; under 1 s once mypy's "
@@ -174,7 +175,9 @@ AREAS = [
     # stage publishes what an uncached conversion does.
     Area("Stage cache", ("src/reflow/stagecache.py", "tests/stage_equivalence.py"), ("unit",),
          ("tests/pages/test_stage_equivalence.py",)),
-    Area("Viewer CSS and JS", ("src/reflow/viewer/**",), ("capture",)),
+    # The site ships the transcript stylesheet too, and its sanitizer keeps the classes it styles.
+    Area("Viewer CSS and JS", ("src/reflow/viewer/**",), ("capture", "web-test"),
+         ("tests/test_transcript_layout.py",)),
     Area("Converter", ("src/reflow/**",), ("unit", "pages"), how="converter"),
     Area("A page spec", (f"{SPEC_DIR}/*.json",), how="spec"),
     Area("A page-check function", (CHECKS_PY,), files=("tests/pages/test_checks.py",),
@@ -213,12 +216,17 @@ AREAS = [
     Area("Web build helper", ("web/scripts/build-process.py",),
          files=("tests/test_build_process.py",)),
     Area("Published-format schema and its contract", ("schema/**",), ("unit", "web", "web-test")),
-    Area("Crossing scripts", ("web/scripts/crossing/**",), ("web", "crossing-test")),
+    Area("Crossing scripts", ("web/scripts/crossing/**",), ("web", "script-test")),
+    # The scripts' own tests sit beside them, outside `bun test src`.
+    Area("Web scripts", ("web/scripts/**",), ("web", "web-test", "script-test")),
     Area("Web app and scripts", ("web/**",), ("web", "web-test")),
     Area("Python dependencies", ("pyproject.toml", "uv.lock", ".python-version"), ("unit", "pages"),
          how="cold"),
-    Area("Checkout lookup, for the scripts and tests", ("scripts/checkout.py",),
-         files=("tests/test_checkout.py",)),
+    # The test helpers and the page-check harness find the samples and the caches through it.
+    Area("Checkout lookup, for the scripts and tests", ("scripts/checkout.py",), ("unit", "pages")),
+    Area("Benchmark helpers", ("scripts/benchlib.py",), files=("tests/test_benchlib.py",)),
+    Area("Held-out selection", ("scripts/select_heldout.py",),
+         files=("tests/test_select_heldout.py",)),
     Area("Benchmarks and other scripts", ("scripts/**",)),
     Area("A sample PDF", ("samples/**",), how="sample"),
 ]
@@ -255,7 +263,7 @@ FEATURES = [
             ("figures", "min_figures", "in_figure", "unread_figures", "max_figure_share",
              "figure_order"), seconds=39.5),
     Feature("the review queue", ("src/reflow/analyze/review.py", "src/reflow/analyze/confidence.py"),
-            ("review_has", "review_lacks", "max_review_items", "signature_items", "title_suspect"), seconds=40.4),
+            ("review_has", "review_lacks", "signature_items", "title_suspect"), seconds=40.4),
     Feature("the title", ("src/reflow/analyze/title.py",), ("doc_title", "title_suspect"), seconds=41.3),
     Feature("tables", (*(f"src/reflow/extract/tables/{m}.py" for m in ("__init__", "cells", "ruled")),
                        *(f"src/reflow/analyze/tables/{m}.py" for m in
@@ -272,6 +280,12 @@ FEATURES = [
     Feature("the page scan", ("src/reflow/extract/scan.py",), files=("test_page_scan_calibration",),
             ocr=True, seconds=48.4),
 ]
+
+
+def python() -> str:
+    """The main checkout's venv python, as a word of a shell command: every check command is run
+    with `bash -c`, and a checkout may sit in a folder whose name has a space."""
+    return shlex.quote(str(main_checkout(REPO) / ".venv/bin/python"))
 
 
 # ---- git ----------------------------------------------------------------------------------------
@@ -750,7 +764,7 @@ def main(argv: list[str]) -> int:
         write_table()
     else:
         ch = Change.of(argv)
-        print(report(ch, plan(ch), str(main_checkout(REPO) / ".venv/bin/python")))
+        print(report(ch, plan(ch), python()))
     return 0
 
 

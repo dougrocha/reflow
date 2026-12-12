@@ -6,7 +6,7 @@ line per suite.
                                    main, uncommitted and untracked files included)
     scripts/check engine pages ... named suites: engine (the Python unit suite), pages (the quick
                                    page checks), web (typecheck, lint, bun test src and the
-                                   crossing tests), lint (scripts/lint, ruff and mypy), all
+                                   scripts' tests), lint (scripts/lint, ruff and mypy), all
     scripts/check --serial ...     one suite at a time
     scripts/check --dry-run ...    print the suites and their commands, run nothing
 
@@ -77,7 +77,7 @@ class Suite:
 
 
 # The named suites, as keys of scripts/affected's CHECKS.
-NAMED = {"engine": ("unit",), "pages": ("pages",), "web": ("web", "web-test", "crossing-test"),
+NAMED = {"engine": ("unit",), "pages": ("pages",), "web": ("web", "web-test", "script-test"),
          "lint": ("lint",)}
 
 
@@ -209,7 +209,7 @@ def main(argv: list[str]) -> int:
               file=sys.stderr)
         return 2
     affected = load_affected()
-    py = str(affected.main_checkout(REPO) / ".venv/bin/python")
+    py = affected.python()
     unknown: list[str] = []
     if names:
         suites = named(names, affected, py)
