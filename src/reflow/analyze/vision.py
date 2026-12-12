@@ -305,7 +305,7 @@ class OllamaVision:
         usage = Usage(_count(used.get("input_tokens")), _count(used.get("output_tokens")),
                       {"usage": used, "probabilities": answer.get("probabilities")})
         choice = answer.get("choice")
-        if choice not in criteria:
+        if not isinstance(choice, str) or choice not in criteria:
             raise ProviderError(f"reply names {choice!r}, which was not offered")
         confidence = answer.get("confidence")
         known = isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
