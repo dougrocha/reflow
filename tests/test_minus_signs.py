@@ -6,7 +6,7 @@ import pypdfium2 as pdfium
 import pytest
 from testkit import needs, sample
 
-from reflow.extract.lines import minus_signs
+from reflow.extract.lines import FIGURE_AHEAD, minus_signs
 from reflow.extract.tables.ruled import cell_text
 from reflow.extract.text import page_lines
 
@@ -22,6 +22,15 @@ AUDIT = sample("docaccess/07-financial-audit-comprehensive.pdf")
 ])
 def test_a_soft_hyphen_that_opens_a_figure_is_a_minus(raw, read):
     assert minus_signs(raw) == read
+
+
+@pytest.mark.parametrize("ahead, figure", [("5", True), (".5", True), ("5.", True),
+                                           (".", False), (". ", False), ("a", False), ("", False)])
+def test_what_follows_a_figures_sign(ahead, figure):
+    # The character reader asks this of the two characters after a soft hyphen, and
+    # minus_signs asks it of the text: "−.5" lost its sign in running text when only a digit
+    # counted.
+    assert bool(FIGURE_AHEAD.match(ahead)) is figure
 
 
 def test_a_cells_negative_figure_keeps_its_minus():

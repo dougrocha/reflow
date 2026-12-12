@@ -32,3 +32,7 @@ def test_two_tables_without_a_caption_on_a_page_have_distinct_names(tmp_path):
                      "Table 3. Income by year",
                      "Table on page 6",
                      "Table on page 7: Authorization of agent: the following information…, Date"]
+    # A reader who moves from table to table hears the table's own name: its caption, or
+    # else the same generated name as its region.
+    own = re.findall(r'<table id="[^"]*"( aria-label="([^"]*)")? ', html)
+    assert [name for _, name in own] == [*names[:2], "", *names[3:]]

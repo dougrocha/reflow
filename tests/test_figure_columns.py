@@ -66,3 +66,16 @@ def test_a_figure_keeps_its_note_marks():
     from reflow.render.tables import is_figure
     assert is_figure("1999⁹") and is_figure("*–4.0") and is_figure("$ (64,760)")
     assert not is_figure("3×3, 64") and not is_figure("See Note 4")
+
+
+def test_figures_printed_without_a_leading_zero_are_a_column_of_figures():
+    # A table of shares or correlations: ".83", "−.5", "(.25)".
+    table = Node(Role.TABLE, page=1, children=[
+        _row("", "r", "Change", head=True),
+        _row("@Reading", ".83", "−.5"),
+        _row("@Writing", ".76", "(.25)"),
+        _row("@Speaking", ".91", "−.25"),
+    ])
+    cells = _cells(render.NodeRenderer({}, {}).render(table))
+    assert {text for text, num in cells if num} == {"r", "Change", ".83", ".76", ".91",
+                                                    "−.5", "(.25)", "−.25"}

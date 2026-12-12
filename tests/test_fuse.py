@@ -100,6 +100,20 @@ def test_a_row_header_takes_its_scope_from_the_tags():
     assert report.filled == {"scope": 1}
 
 
+def test_a_tagged_column_header_beside_data_cells_keeps_its_scope():
+    # A header part way along a row ("Amount" after a blank cell) is written with no scope
+    # unless it names one (render.html): the tags' /Scope /Column has to reach it.
+    blank = Node(Role.TD, text="")
+    amount = Node(Role.TH, text="Amount")
+    table = Node(Role.TABLE, page=1, bbox=(50, 100, 550, 300), children=[
+        Node(Role.TR, children=[blank, amount]),
+        Node(Role.TR, children=[Node(Role.TD, text="Wages"), Node(Role.TD, text="12")])])
+    report = fuse(doc(table), [Fake(page(Claim((300, 110, 400, 130), Role.TH, "Amount",
+                                               {"scope": "col"})))])
+    assert amount.attrs["scope"] == "col" and "tag-scope" in codes(amount)
+    assert report.filled == {"scope": 1}
+
+
 def test_a_cell_of_the_header_rows_is_no_row_header_whatever_the_tags_say():
     # The tagger calls the first column its row headers, the corner cell "Directory for:" too;
     # in the header row it names a column, and a header row with a row header is no thead.

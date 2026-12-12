@@ -46,6 +46,12 @@
       figures, and are joined to the label under them ("Summary Measures Gini index of income
       inequality"). A wrapped label ("Mean logarithmic deviation" over "of income") must stay
       joined (extract/tables/ruled.py, `_records`).
+- [ ] Keep private-use and control characters out of the review queue and the Ask passages. The
+      last rule (render/published.py) covers the page HTML, the index, the contents and the
+      manifest. review.json (pipeline.py) and passages.jsonl (render/passages.py) are written
+      as extraction read them, so a reviewer and Ask's quoted source can still show a glyph no
+      font means. A passage carries ranges into its text (`doubt`, `fixed`), so the cleanup
+      must move those ranges with the characters it removes.
 - [ ] Report a page whose OCR timed out. OCRmyPDF gives tesseract 180 s for a page; past that it
       logs "took too long to OCR - skipping", writes the page with no text and exits 0, so the
       page publishes empty with no OCR failure recorded (seen under a load of 26; inferred from

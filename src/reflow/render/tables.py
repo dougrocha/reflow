@@ -26,6 +26,9 @@ def header_rows(rows: list[Node]) -> list[Node]:
 # "$ (64,760)", "14.7%", "-", "0.830", "1,234*". A note mark set after it as a superscript
 # ("1999⁹"), or a mark of significance before it ("*–4.0"), does not change that.
 FIGURE = NUMBER
+# ... and one printed without its leading zero, as a table of shares or correlations prints
+# it: ".83", "−.5", "(.25)".
+POINT_FIGURE = re.compile(r"^[(\[]?[-–—−+]?\.\d+%?[)\]]?$")
 NOTE_MARK = re.compile(r"^[*†‡§]+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+$")
 # A statistical table's symbol for a figure it cannot give ("N", "(NA)", "(X)", "Z"), or a cell
 # that only says so: neither a figure nor text, it counts for neither.
@@ -56,7 +59,8 @@ def grid(rows: list[Node]) -> list[list[tuple[Node, int, int]]]:
 
 
 def is_figure(text: str) -> bool:
-    return bool(FIGURE.match(NOTE_MARK.sub("", " ".join(text.split()))))
+    figure = NOTE_MARK.sub("", " ".join(text.split()))
+    return bool(FIGURE.match(figure) or POINT_FIGURE.match(figure))
 
 
 def figure_columns(rows: list[Node], header: int) -> set[int]:
