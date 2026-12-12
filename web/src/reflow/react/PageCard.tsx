@@ -112,7 +112,7 @@ function PageError({ height, label, first, onRetry }: { height: string; label: s
   );
 }
 
-export const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, shown, typed, onBack, onBackToAnswer, onStep }: {
+export const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, chunkState, chunkHref, chunkFirst, priority = false, onRetry, canShowSource, onShowSource, onGoToPage, shown, typed, onBack, onBackToAnswer, onStep }: {
   page: ManifestPage; base: string;
   /** The manifest's digest of the output: page image URLs carry it (see core.resolve). */
   version: string | undefined;
@@ -127,6 +127,9 @@ export const PageCard = memo(function PageCard({ page, base, version, imageWidth
   chunkHref: string | undefined;
   /** True on the first page of its chunk: only that page's error box is an alert. */
   chunkFirst: boolean;
+  /** The page the viewer opens on: its image, the first thing seen in the original pages, is
+   *  fetched at once and first, not lazily. */
+  priority?: boolean;
   onRetry: (href: string) => void;
   canShowSource: boolean;
   onShowSource: (page: number, nodeId: string, text: string) => void;
@@ -276,7 +279,7 @@ export const PageCard = memo(function PageCard({ page, base, version, imageWidth
               <img className={`block h-auto w-full bg-white ${CARD}`} {...pageImageSet(base, page.image, imageWidths, version)}
                    sizes={PAGE_IMAGE_SIZES}
                    style={{ aspectRatio: ratio }}
-                   width={page.width} height={page.height} loading="lazy" decoding="async"
+                   width={page.width} height={page.height} loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} decoding="async"
                    alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
               {shown?.items.map((it, i) => it.page === page.number && it.region ? (
                 // Decoration: the section's text is in the transcript, so nothing here is read out.

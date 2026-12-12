@@ -847,6 +847,8 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     return () => window.removeEventListener("keydown", onKey);
   }, [manifest, helpOpen, contentsOpen, mode, current, outline, goTo, say, setMode, openContents, openHelp, askEnabled, returnToAnswer, revealAsk, sections.toc, setSection]);
 
+  // The page the viewer opens on (initialPage, clamped as goTo will): its image is fetched first.
+  const firstPage = manifest ? clampPage(initialPage ?? 1, manifest.pageCount) : 1;
   // The page cards, built only when something they show changes: the page at the reading line
   // (`current`) is not among them, so crossing a page re-renders the toolbar, not 2,616 cards.
   const cards = useMemo(() => manifest?.pages.map((p) => {
@@ -858,6 +860,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
                 chunkState={chunk ? chunkStates[chunk.href] : undefined}
                 chunkHref={chunk?.href}
                 chunkFirst={chunk?.first === p.number}
+                priority={p.number === firstPage}
                 onRetry={retryChunkAt}
                 canShowSource={canShowSource}
                 onShowSource={showSource}
@@ -866,7 +869,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
                 typed={typed} onBack={backToTranscript}
                 onBackToAnswer={returnToAnswer} onStep={stepEvidence} />
     );
-  }), [manifest, base, mode, pages, chunkStates, retryChunkAt, canShowSource, showSource, goTo, shown, typed,
+  }), [manifest, base, mode, pages, chunkStates, firstPage, retryChunkAt, canShowSource, showSource, goTo, shown, typed,
        backToTranscript, returnToAnswer, stepEvidence]);
 
   if (error) {
