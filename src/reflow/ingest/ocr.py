@@ -459,6 +459,11 @@ class OcrmypdfRunner:
     @staticmethod
     def _pass(module, binary: str | None, src: Path, dst: Path, mode: str, spec: str,
               language: str, evidence: Path, drop: bool = True) -> None:
+        # One OpenMP thread for each page's tesseract, unless the caller set a limit. OCRmyPDF
+        # gives a short document's up to three, and reads the limit from the environment. With
+        # several conversions at once (convert-many, the page checks) the threads spin on busy
+        # CPUs: eight one-page scans took 168 s, and 11 s with one thread, for the same output.
+        os.environ.setdefault(TESSERACT_THREADS, "1")
         if module is not None:
             try:
                 code = module.ocr(src, dst, pages=spec, **{f"{mode}_ocr": True},
@@ -483,6 +488,9 @@ class OcrmypdfRunner:
             tail = (error.stderr or "").strip().splitlines()[-3:]
             raise RuntimeError(f"ocrmypdf exited {error.returncode}: {' | '.join(tail)}") \
                 from error
+
+
+TESSERACT_THREADS = "OMP_THREAD_LIMIT"  # the variable tesseract's OpenMP threads are capped by
 
 
 def ocr_environment(langs: tuple[str, ...]) -> str | None:

@@ -6,8 +6,10 @@ onto the requested pages, so the pipeline is tested without an OCR engine.
 
 import importlib
 import json
+import os
 import random
 import shutil
+import subprocess
 from pathlib import Path
 
 import pikepdf
@@ -246,6 +248,23 @@ def test_ocrmypdf_runner_uses_the_module_force_first_then_redo(monkeypatch, tmp_
     assert calls == [(src, middle, {"pages": "1", "force_ocr": True, **common}),
                      (middle, dst, {"pages": "3-5", "redo_ocr": True, **common})]
     assert not middle.exists()
+
+
+@pytest.mark.parametrize("already, expected", [(None, "1"), ("3", "3")])
+def test_an_ocrmypdf_pass_gives_tesseract_one_thread_unless_a_limit_is_set(
+        monkeypatch, tmp_path, already, expected):
+    # OCRmyPDF reads OMP_THREAD_LIMIT when it plans a run, and its tesseract processes inherit
+    # it: the binary is run with the environment the pass leaves.
+    seen = []
+    monkeypatch.setattr(subprocess, "run",
+                        lambda command, **kw: seen.append(kw.get("env", os.environ).get("OMP_THREAD_LIMIT")))
+    if already is None:
+        monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
+    else:
+        monkeypatch.setenv("OMP_THREAD_LIMIT", already)
+    OcrmypdfRunner._pass(None, "ocrmypdf", tmp_path / "a.pdf", tmp_path / "b.pdf", "force", "1",
+                         "eng", tmp_path)
+    assert seen == [expected]
 
 
 def test_real_ocrmypdf_recognizes_a_scanned_page(tmp_path):
