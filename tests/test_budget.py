@@ -76,9 +76,20 @@ def test_a_metered_pool_relays_results_errors_and_cancellation(tmp_path):
 
 
 def test_a_nested_take_in_one_thread_does_not_wait_for_itself(tmp_path):
-    with budget.gpu(folder=tmp_path, holders=1), budget.gpu(folder=tmp_path, holders=1):
-        pass
-    with budget.gpu("cpu", folder=tmp_path, holders=1):   # a model on the CPU takes none
-        assert budget.hold_gpu(folder=tmp_path, holders=1, whole=True).waited < 1
+    import threading
+    finished = []
+
+    def takes():
+        with budget.gpu(folder=tmp_path, holders=1), budget.gpu(folder=tmp_path, holders=1):
+            finished.append("nested")
+        with budget.gpu("cpu", folder=tmp_path, holders=1):   # a model on the CPU takes none
+            budget.hold_gpu(folder=tmp_path, holders=1, whole=True).release()
+            finished.append("cpu")
+
+    # A take that waits for itself never returns: a daemon thread, so it fails and not hangs.
+    thread = threading.Thread(target=takes, daemon=True)
+    thread.start()
+    thread.join(30)
+    assert finished == ["nested", "cpu"]
 
 
