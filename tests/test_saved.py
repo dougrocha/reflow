@@ -51,6 +51,7 @@ def _same_as_full(out: Path, full: SimpleNamespace) -> None:
     assert {k: v for k, v in got.items() if k != BUILD_JSON} == want
 
 
+@pytest.mark.slow
 def test_the_previous_output_is_rendered_again_and_publishes_what_a_full_conversion_does(
         full, tmp_path, monkeypatch):
     out = tmp_path / "out"

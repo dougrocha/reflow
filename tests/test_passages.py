@@ -1,6 +1,8 @@
 import json
 import re
 
+import pytest
+
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.names import PASSAGES_JSONL
 from reflow.render.passages import (
@@ -115,6 +117,7 @@ def test_a_row_longer_than_the_limit_is_its_own_group_and_never_cut():
     assert [t for _, t in table_groups(table)] == ["H\na", f"H\n{huge}", "H\nb"]
 
 
+@pytest.mark.slow
 def test_every_passage_is_in_its_pages_chunk_and_inside_its_page(resnet_plain):
     out = resnet_plain
     header, *rest = [json.loads(line) for line in

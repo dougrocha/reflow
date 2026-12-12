@@ -135,6 +135,7 @@ def _decided(decided, tmp_path) -> tuple[Path, Path]:
     return tmp_path / "root", tmp_path / "out"
 
 
+@pytest.mark.slow
 def test_a_store_replays_on_the_saved_model_and_publishes_what_a_full_build_does(
         resnet, full_build_with_s, decided, tmp_path, monkeypatch):
     plain, figs, s0, s = resnet
@@ -287,6 +288,7 @@ def leftovers(out: Path) -> list[str]:
     return sorted(p.name for p in out.parent.iterdir() if p.name.startswith(f".{out.name}"))
 
 
+@pytest.mark.slow
 def test_rerender_publishes_what_a_full_conversion_with_the_store_publishes(
         built, tmp_path, monkeypatch):
     work, pdf, _, store = built
@@ -347,6 +349,7 @@ def test_a_failure_during_the_replay_leaves_the_output_and_no_stage(
     assert tree(out) == before and not leftovers(out)
 
 
+@pytest.mark.slow
 def test_the_page_images_are_carried_and_the_carried_files_are_the_same_bytes(tmp_path, rendered):
     out = tmp_path / "out"
     convert(FW9, out, stage_cache=tmp_path / "root")
