@@ -52,9 +52,11 @@ export function shownState(state: VariantState, checked: VariantState | undefine
 
 /** The states a fresh check found, for the variants that have not published since: `at` is each
  *  one's generation when the check was asked for, `now` what the builds poll reports. A variant
- *  rebuilt after the check is not the one that was checked, so its "stale" no longer stands. */
-export function standingChecks(variants: Pick<VariantView, "key" | "state">[], at: Generations, now: Generations): Map<string, VariantState> {
-  return new Map(variants.filter((v) => (at[v.key] ?? 0) === (now[v.key] ?? 0)).map((v) => [v.key, v.state]));
+ *  rebuilt after the check is not the one that was checked, so its "stale" no longer stands.
+ *  `at` is null for a check asked for before the first poll answered: nothing is known to have
+ *  been published since, so every check stands. */
+export function standingChecks(variants: Pick<VariantView, "key" | "state">[], at: Generations | null, now: Generations): Map<string, VariantState> {
+  return new Map(variants.filter((v) => at === null || (at[v.key] ?? 0) === (now[v.key] ?? 0)).map((v) => [v.key, v.state]));
 }
 
 /** The view of every variant of `slug`: the built ones, the ones in the builds queue, and (with

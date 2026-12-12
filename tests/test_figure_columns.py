@@ -83,5 +83,5 @@ def test_figures_printed_without_a_leading_zero_are_a_column_of_figures():
 
 def test_a_point_figure_takes_the_signs_any_figure_takes():
     from reflow.render.tables import is_figure
-    assert all(is_figure(t) for t in ("$.83", "$ .76", "$ (.25)", "−$.50", ".5%", ".83*"))
+    assert all(is_figure(t) for t in ("$.83", "$ .76", "$ (.25)", "−$.50", ".5%", ".83*", ".83*2"))
     assert not any(is_figure(t) for t in (".", "$.", ".x", "v.2", "...", ".5.5"))

@@ -51,6 +51,11 @@ describe("standingChecks", () => {
     expect(shownState("built", checks.get("fw9"))).toBeNull();
   });
 
+  test("a check asked for before the first poll stands when that poll reports what was there", () => {
+    expect(standingChecks(checkedStale, null, {}).get("fw9")).toBe("stale");
+    expect(standingChecks(checkedStale, null, { fw9: 3 }).get("fw9")).toBe("stale");
+  });
+
   test("a first publication counts as publishing again", () => {
     expect(standingChecks(checkedStale, {}, { "fw9~haiku": 1 }).has("fw9~haiku")).toBe(false);
   });

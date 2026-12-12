@@ -46,7 +46,8 @@ def table_numbers(doc: Document) -> dict[int, tuple[int, int]]:
     such tables on its page, in reading order."""
     on_page: dict[int, list[int]] = {}
     for n in doc.root.walk():
-        if n.role == Role.TABLE and not any(c.role == Role.CAPTION and c.text for c in n.children):
+        if n.role == Role.TABLE and not any(c.role == Role.CAPTION and c.text and c.text.strip()
+                                            for c in n.children):
             on_page.setdefault(n.page or 0, []).append(id(n))
     return {tid: (k, len(ids)) for ids in on_page.values() for k, tid in enumerate(ids, start=1)}
 

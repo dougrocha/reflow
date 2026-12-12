@@ -513,7 +513,7 @@ class NodeRenderer:
                            f"{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
-        title = (caption.text if caption else "") or ""
+        title = ((caption.text if caption else "") or "").strip()
         label = title or self._table_name(node, header)
         cap = f"<caption>{inline(caption)}</caption>" if caption else ""
         head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
