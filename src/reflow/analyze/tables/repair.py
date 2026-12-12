@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from reflow import geometry
-from reflow.extract.lines import Line
+from reflow.extract.lines import Line, join_lines
 from reflow.extract.tables.cells import TableData
 from reflow.analyze.tables.rows import split_merged
 from reflow.model import BBox
@@ -192,7 +192,7 @@ def refill_ruled(table: TableData, lines: Sequence[Line]) -> TableData | None:
             found = put.get((i, j))
             if found:
                 found.sort(key=lambda l: (round(l.top), l.x0))
-                out.append(" ".join(squash(l.text) for l in found))
+                out.append(squash(join_lines([l.text for l in found])))
                 right = max(hi, max(l.x1 for l in found))
                 out_boxes.append((lo, top, right, bottom))
             elif (i, j) in merged:
@@ -270,7 +270,7 @@ def unscramble_cells(table: TableData, lines: Sequence[Line]) -> TableData:
                           key=lambda l: (round(l.top), l.x0))
             if len(held) < 2:
                 continue
-            read = " ".join(squash(l.text) for l in held)
+            read = squash(join_lines([l.text for l in held]))
             if _letters(read) != _letters(text) and _alnum(read) == _alnum(text):
                 rows[i][j] = read
                 changed = True

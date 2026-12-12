@@ -25,12 +25,14 @@ from reflow import geometry
 from reflow.extract import pagecontent
 from reflow.extract.chars import font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
+from reflow.extract.lines import SOFT_HYPHEN, join_lines
 from reflow.extract.grid import JOIN_GAP, find_ruled_tables, shown_edges, wider_rule_groups
 from reflow.extract.redraws import Redraws
 from reflow.leaders import LEADER
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.extract.text import hidden_indices
 from reflow.model import BBox
+from reflow.pdfobjects import SOFT_BREAK
 from reflow.text_quality import squash
 
 def ruled_header_rows(rows: list[list[str | None]]) -> int:
@@ -107,20 +109,20 @@ def find_tables(path: Path, pages: Iterable[int],
                     # pdfium reads a turned page unturned, so its boxes are not the grid's.
                     if complete is not table and (page.rotation % 360
                                                   or hidden.any_in(page, complete.bbox)):
-                        rows = [[_clean(c) for c in row] for row in _extract(page, complete, hidden)]
+                        rows = [[cell_text(c) for c in row] for row in _extract(page, complete, hidden)]
                         table = complete
                     elif complete is not table:
                         with closing(text_pdf[n - 1]) as text_page:
                             with closing(text_page.get_textpage()) as text:
                                 height = text_page.get_height()
                                 redrawn = _redrawn(text)
-                                rows = [[_clean(_bounded_text(
+                                rows = [[cell_text(_bounded_text(
                                     text, (b[0], height - b[3], b[2], height - b[1]), redrawn))
                                     if b else None
                                     for b in row.cells] for row in complete.rows]
                         table = complete
                     else:
-                        rows = [[_clean(c) for c in row] for row in _extract(page, table, hidden)]
+                        rows = [[cell_text(c) for c in row] for row in _extract(page, table, hidden)]
                     if len(rows) < 2 or max(len(r) for r in rows) < 2:
                         continue
                     if not any(c for row in rows for c in row):
@@ -411,7 +413,7 @@ def _records(row: list[str | None], boxes: list[BBox | None],
                 out.append(None)
                 continue
             got = [_raised(c, size) for c in on if box[0] <= (c["x0"] + c["x1"]) / 2 < box[2]]
-            text = _clean(pdfplumber.utils.extract_text(
+            text = cell_text(pdfplumber.utils.extract_text(
                 got, x_tolerance_ratio=pagecontent.WORD_GAP)) if got else ""
             out.append(LEADER_END.sub("", text) if text else text)
         return out
@@ -437,7 +439,8 @@ def _records(row: list[str | None], boxes: list[BBox | None],
                 continue
         b_top, b_bottom = held[0][0][0], held[-1][0][1]
         joined = [None if box is None else
-                  " ".join(cell for h in held if (cell := h[1][j])) for j, box in enumerate(boxes)]
+                  join_lines([cell for h in held if (cell := h[1][j])])
+                  for j, box in enumerate(boxes)]
         out_rows.append(joined)
         out_grid.append([None if box is None else
                          (box[0], round(b_top, 2), box[2], round(b_bottom, 2)) for box in boxes])
@@ -615,7 +618,7 @@ def _join_block_rows(rows: list[list[str | None]], grid: list[list[BBox | None]]
                 if box is None:
                     continue
                 previous = boxes[-1][j]
-                out[-1][j] = " ".join(t for t in (out[-1][j], text) if t)
+                out[-1][j] = join_lines([t for t in (out[-1][j], text) if t])
                 boxes[-1][j] = geometry.union([previous, box]) if previous else box
         bottom = max(bottom, end)
     return out, boxes
@@ -693,7 +696,10 @@ def is_entry_box(rows: list[list[str | None]]) -> bool:
     return len(filled) <= 1 or all(empty(c) for row in rows[1:] for c in row)
 
 
-def _clean(cell: str | None) -> str | None:
+def cell_text(cell: str | None) -> str | None:
+    """A cell's text as one line: its lines joined as running text is (join_lines), so a word
+    hyphenated over a line end is one word again. pdfium marks such a break "\x02", in place of
+    the hyphen and the line end; pdfplumber keeps the hyphen and the line end."""
     if cell is None:
         return None
-    return squash(cell)
+    return squash(join_lines(cell.replace(SOFT_BREAK, SOFT_HYPHEN + "\n").splitlines()))

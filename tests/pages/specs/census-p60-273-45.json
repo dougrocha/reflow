@@ -5,6 +5,9 @@
   "assertions": [
     {"why": "The rules stop short of the stub and the Mean income columns. The widened grid is read in the turned page's coordinates, and each year is one row.",
      "table": {"rows": 30, "cols": 16,
-               "cells": ["Race and Hispanic origin of householder and year", "Mean income (dollars)", "$200,000 and over", "1999⁹", "62,946", "1972²¹", "48,962"]}}
+               "cells": ["Race and Hispanic origin of householder and year", "Mean income (dollars)", "$200,000 and over", "1999⁹", "62,946", "1972²¹", "48,962"]}},
+    {"why": "The header 'Number (thou-' over 'sands)' is one word again: a cell's lines join as running text does.",
+     "table": {"cells": ["Number (thousands)"]}},
+    {"no_text": ["thou- sands"]}
   ]
 }
