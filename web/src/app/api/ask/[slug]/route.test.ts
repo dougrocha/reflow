@@ -1,20 +1,20 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import type { AskResult } from "@/lib/ask-contract";
 
-// The route is a shell over @/lib/ask. Only the barrel is faked, so no other test file is affected.
+// The route is a shell over @/lib/ask, so only the barrel's `ask` is faked. bun runs every file in
+// one process and a module mock outlives its file: every other export stays the real one, and the
+// real barrel goes back afterwards.
 let next: AskResult = { kind: "none", why: "no-match", model: null };
 const seen: { slug: string; body: unknown }[] = [];
-// oxlint-disable-next-line no-restricted-imports -- the test needs the real module behind the mocked barrel
-const real = await import("@/lib/ask/ask");
+const real = { ...(await import("@/lib/ask")) };
 mock.module("@/lib/ask", () => ({
+  ...real,
   ask: async (slug: string, body: unknown) => {
     seen.push({ slug, body });
     return slug === "nope" ? ({ kind: "error", why: "unknown-document" } as AskResult) : next;
   },
-  statusOf: real.statusOf,
-  cleanQuestion: real.cleanQuestion,
-  clientOf: real.clientOf,
 }));
+afterAll(() => void mock.module("@/lib/ask", () => real));
 const { POST } = await import("./route");
 
 const call = (slug: string, body: unknown, headers: Record<string, string> = {}, raw?: string) =>
