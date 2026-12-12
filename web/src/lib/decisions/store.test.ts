@@ -49,9 +49,9 @@ describe("append", () => {
     const target = join(root, "elsewhere.jsonl");
     await writeFile(target, "keep me\n");
     await symlink(target, storePath(root, "fw9"));
-    await expect(append("fw9", correct(), root)).rejects.toThrow();
+    await expect(append("fw9", correct(), root)).rejects.toMatchObject({ code: "ELOOP" });
     expect(await readFile(target, "utf8")).toBe("keep me\n");
-    await expect(readStore("fw9", root)).rejects.toThrow();
+    await expect(readStore("fw9", root)).rejects.toMatchObject({ code: "ELOOP" });
   });
 
   test("a store with no valid header is refused, an empty file gets its header", async () => {
@@ -65,9 +65,9 @@ describe("append", () => {
   });
 
   test("a slug that is not a document name never becomes a path", async () => {
-    await expect(append("../x", correct(), root)).rejects.toThrow();
-    expect(() => storePath(root, "A-Upper")).toThrow();
-    await expect(readStore("a/b", root)).rejects.toThrow();
+    await expect(append("../x", correct(), root)).rejects.toThrow("not a document slug");
+    expect(() => storePath(root, "A-Upper")).toThrow("not a document slug");
+    await expect(readStore("a/b", root)).rejects.toThrow("not a document slug");
   });
 });
 

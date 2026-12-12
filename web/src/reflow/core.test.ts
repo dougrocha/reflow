@@ -52,15 +52,17 @@ describe("resolve, with a base on another origin", () => {
     expect(resolve(CDN, "https://evil.example/x.json")).toBe("https://cdn.example/x.json");
     expect(resolve("/docs/resnet/", "//evil.example/x.json")).toBe("/x.json");
     expect(resolve("/docs/resnet/", "/.//evil.example/x.json")).toBe("/evil.example/x.json");
-    expect(() => resolve("/docs/resnet/", "data:/\\evil.example/x.json")).toThrow();
-    expect(() => resolve(CDN, "javascript:alert(1)")).toThrow();
+    expect(() => resolve("/docs/resnet/", "data:/\\evil.example/x.json")).toThrow("Not a relative path");
+    expect(() => resolve(CDN, "javascript:alert(1)")).toThrow("Not a relative path");
   });
 
   test("refuses a base that is not a path or an http(s) URL", () => {
     for (const base of ["javascript:alert(1)", "data:text/html,x", "file:///etc/", "ftp://h/d/", " javascript:alert(1)",
-      "https:/h/d/", "https:/x/d/", " https:/x/d/", "///x/d/", "http:/x/d/", "/\\x/d/", "/\\evil.example/d/", "\\\\evil.example/d/", "http://"]) {
-      expect(() => resolve(base, "manifest.json")).toThrow();
+      "https:/h/d/", "https:/x/d/", " https:/x/d/", "///x/d/", "http:/x/d/", "/\\x/d/", "/\\evil.example/d/", "\\\\evil.example/d/"]) {
+      expect(() => resolve(base, "manifest.json")).toThrow(/^The document base /);
     }
+    // No host at all: the URL parser itself refuses it.
+    expect(() => resolve("http://", "manifest.json")).toThrow("Invalid URL");
   });
 });
 
