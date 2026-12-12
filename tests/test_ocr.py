@@ -234,6 +234,7 @@ def test_ocrmypdf_runner_uses_the_module_force_first_then_redo(monkeypatch, tmp_
         def ocr(src, dst, **kwargs):
             calls.append((src, dst, kwargs))
             dst.write_bytes(b"%PDF")
+            return 0
 
     ocrmypdf_module(monkeypatch, FakeModule)
     src, dst = tmp_path / "a.pdf", tmp_path / "b.pdf"
@@ -272,10 +273,11 @@ def _spec_pages(spec):
 
 class StampingModule:
     """A stand-in for the ocrmypdf module: copies src to dst with "<mode> words" stamped on the
-    pages of the pass, or raises `fail` on the pass of that mode."""
+    pages of the pass, raises `fail` on the pass of that mode, or returns the exit code 4
+    (an invalid output PDF, which ocrmypdf.ocr returns) after writing it on the `reject` pass."""
 
-    def __init__(self, fail=None, error=RuntimeError("redo crashed")):
-        self.calls, self.fail, self.error = [], fail, error
+    def __init__(self, fail=None, error=RuntimeError("redo crashed"), reject=None):
+        self.calls, self.fail, self.error, self.reject = [], fail, error, reject
 
     def ocr(self, src, dst, *, pages, **kwargs):
         mode = "force" if kwargs.get("force_ocr") else "redo"
@@ -285,6 +287,7 @@ class StampingModule:
         FakeRunner(f"{mode} words").run(src, dst, scan_plan(*_spec_pages(pages)), (), None)
         for n in _spec_pages(pages):     # what the grading plugin writes (ingest.ocr_trust)
             write_grade(Path(kwargs["reflow_evidence"]), n, mode, f"{mode} words")
+        return 4 if mode == self.reject else 0
 
 
 def merge(path, parts):
@@ -373,6 +376,13 @@ def test_a_failing_redo_pass_leaves_the_working_copy_and_flags_by_reason(monkeyp
     assert [f.code for f in run.doc.root.facts if f.code == "ocr-doc"] == ["ocr-doc"]
     assert sorted(p.name for p in run.working.parent.iterdir()
                   if p.suffix == ".tmp" or ".tmp" in p.name) == []
+
+
+def test_an_output_ocrmypdf_returns_as_invalid_leaves_the_working_copy(monkeypatch, tmp_path,
+                                                                       planned):
+    run, before = prepare_with(monkeypatch, tmp_path, planned, StampingModule(reject="redo"))
+    assert run.working.read_bytes() == before["bytes"]
+    assert run.ocr.done == [] and run.ocr.failed[0].startswith("RuntimeError: ocrmypdf exited 4")
 
 
 def test_a_photo_under_a_title_is_redone_and_keeps_its_title(monkeypatch, tmp_path):
