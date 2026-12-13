@@ -39,6 +39,14 @@ describe("GET /api/source/[slug]/[page]", () => {
     expect(again.headers.get("etag")).toBe(etag);
   });
 
+  test("the 304 holds for the weak form of the tag, a list that has it, and *", async () => {
+    const etag = (await call("fw9", "1")).headers.get("etag")!;
+    for (const sent of [`W/${etag}`, `"other", ${etag}`, `"other",W/${etag}`, "*"]) {
+      expect((await call("fw9", "1", { "if-none-match": sent })).status).toBe(304);
+    }
+    expect((await call("fw9", "1", { "if-none-match": `"other", "another"` })).status).toBe(200);
+  });
+
   test("a rebuilt page has another ETag, so the old one gets the new boxes", async () => {
     const etag = (await call("fw9", "1")).headers.get("etag")!;
     pages[1] = { width: 612, height: 792, sections: [{ id: "s1", bbox: [36, 60, 576, 120] }] };
