@@ -12,7 +12,6 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { Generations } from "@/lib/builds/view";
 import { compareColsFrom } from "@/lib/compare";
 import { shownState, standingChecks, variantState, type VariantState, type VariantTab, type VariantView, type VariantsAnswer } from "@/lib/variants/view";
 import { DEFAULT_PIPELINE, variantOf } from "@/pipelines";
@@ -59,9 +58,6 @@ export function VariantMenu({ slug, active, built, view, page }: {
   const router = useRouter();
   const builds = useBuilds();
   const [menu, setMenu] = useState<VariantsAnswer | null>(null);
-  // What each variant had published when `menu` was asked for (see standingChecks): null while
-  // the builds poll had not answered yet.
-  const [checkedAt, setCheckedAt] = useState<Generations | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirm, setConfirm] = useState<VariantView | null>(null);
 
@@ -75,8 +71,6 @@ export function VariantMenu({ slug, active, built, view, page }: {
   // A variant published since this page rendered (a sibling's build finished while another tab
   // was open): the poll's publications have it before the page's built list does.
   const polled = builds?.data?.published ?? null;
-  // A check asked for before the first poll was made against what that poll reports.
-  if (menu && checkedAt === null && polled) setCheckedAt(polled);
   const published = polled ?? {};
   for (const key of Object.keys(published)) {
     const v = published[key] ? variantOf(key) : null;
@@ -86,7 +80,9 @@ export function VariantMenu({ slug, active, built, view, page }: {
   if (shown && !tabs.has(active)) tabs.set(active, { name: shown.pipeline.name, label: shown.pipeline.label, key: active });
   // One variant, on a server that cannot build: nothing to choose.
   if (!builds && tabs.size <= 1) return null;
-  const checked = standingChecks(menu?.variants ?? [], checkedAt, published);
+  // The menu's answer says which publication each check was made of; the poll says what is
+  // published now.
+  const checked = standingChecks(menu?.variants ?? [], menu?.published ?? {}, polled);
   const stateOf = (key: string): VariantState | null =>
     shownState(variantState(jobs.find((j) => j.slug === key), built.some((t) => t.key === key) || Boolean(published[key])), checked.get(key));
 
@@ -100,14 +96,9 @@ export function VariantMenu({ slug, active, built, view, page }: {
 
   async function load() {
     setLoading(true);
-    // Read before the request: a build that publishes while it is out makes the check lapse.
-    const at = polled;
     try {
       const r = await fetch(`/api/variants/${slug}?fresh=1`, { cache: "no-store" });
-      if (r.ok) {
-        setMenu((await r.json()) as VariantsAnswer);
-        setCheckedAt(at);
-      }
+      if (r.ok) setMenu((await r.json()) as VariantsAnswer);
     } finally {
       setLoading(false);
     }

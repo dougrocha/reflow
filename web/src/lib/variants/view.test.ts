@@ -51,9 +51,22 @@ describe("standingChecks", () => {
     expect(shownState("built", checks.get("fw9"))).toBeNull();
   });
 
-  test("a check asked for before the first poll stands when that poll reports what was there", () => {
-    expect(standingChecks(checkedStale, null, {}).get("fw9")).toBe("stale");
-    expect(standingChecks(checkedStale, null, { fw9: 3 }).get("fw9")).toBe("stale");
+  test("a check made before the first poll answers stands until a poll says otherwise", () => {
+    expect(standingChecks(checkedStale, { fw9: 3 }, null).get("fw9")).toBe("stale");
+  });
+
+  test("the first poll keeps the badge when it reports the generation that was checked", () => {
+    expect(standingChecks(checkedStale, { fw9: 3 }, { fw9: 3 }).get("fw9")).toBe("stale");
+  });
+
+  test("the first poll clears the badge when a rebuild published after the check", () => {
+    // The check read generation 3; a build published 4 before the first poll answered. The poll
+    // is not the check's baseline: the check names its own.
+    expect(standingChecks(checkedStale, { fw9: 3 }, { fw9: 4 }).has("fw9")).toBe(false);
+  });
+
+  test("a poll answered before the check says nothing against it", () => {
+    expect(standingChecks(checkedStale, { fw9: 4 }, { fw9: 3 }).get("fw9")).toBe("stale");
   });
 
   test("a first publication counts as publishing again", () => {

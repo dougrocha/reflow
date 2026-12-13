@@ -11,6 +11,7 @@ import { FakeProcs, fakeSpawn, removeDir, tempDir } from "@/lib/builds/testkit";
 
 let dir: string;
 let runs: string;
+let store: BuildStore;
 const SAVED = { ...process.env };
 
 beforeEach(async () => {
@@ -25,7 +26,7 @@ beforeEach(async () => {
     writeFileSync(join(dir, "docs", key, "manifest.json"), "{}");
   }
   const procs = new FakeProcs();
-  const store = new BuildStore({ dir, procs });
+  store = new BuildStore({ dir, procs });
   setBuildsForTests(makeBuilds({
     store, runner: new Runner(store, { concurrency: 1, spawn: fakeSpawn(procs).spawn }),
     docsRoot: join(dir, "docs"), slugs: () => ["fw9"], revalidate: async () => {},
@@ -59,6 +60,22 @@ describe("?fresh=1 with builds on", () => {
     expect(spawned()).toBe(1);
   });
 
+  test("the answer names the publication its check was made of, not one a build made meanwhile", async () => {
+    process.env.REFLOW_BUILDS = "1";
+    const first = (await store.enqueue("fw9~haiku", "cli", { state: "running" })).job;
+    await store.publish(first.id, async () => {});
+    await store.finish(first.id, "done");
+    // The check (the fake bun) takes 0.3 s: a second build publishes while it runs.
+    const pending = fresh();
+    await new Promise((done) => setTimeout(done, 100));
+    const second = (await store.enqueue("fw9~haiku", "cli", { state: "running" })).job;
+    await store.publish(second.id, async () => {});
+    const answer = await (await pending).json();
+    expect(answer.variants.find((v: { key: string }) => v.key === "fw9~haiku").state).toBe("stale");
+    expect(answer.published).toEqual({ "fw9~haiku": 1 });
+    expect((await store.publications())["fw9~haiku"].generation).toBe(2);
+  });
+
   test("a request to another host is answered as with builds off, and runs nothing", async () => {
     process.env.REFLOW_BUILDS = "1";
     const r = await freshAt("reflow.example.com");
@@ -66,6 +83,7 @@ describe("?fresh=1 with builds on", () => {
     const answer = await r.json();
     expect(answer.builds).toBe(false);
     expect(answer.variants.every((v: { state: string }) => v.state === "built")).toBe(true);
+    expect(answer.published).toEqual({});
     expect(spawned()).toBe(0);
   });
 });

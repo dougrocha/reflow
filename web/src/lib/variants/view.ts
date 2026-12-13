@@ -32,6 +32,10 @@ export type VariantsAnswer = {
   /** Whether this server builds (the builds gate): only then are unbuilt pipelines listed. */
   builds: boolean;
   variants: VariantView[];
+  /** What each variant had published when its state was read, before the fresh check ran: the
+   *  publication a "stale" in `variants` is about (see standingChecks). {} on a server that
+   *  does not build, which checks nothing. */
+  published: Generations;
 };
 
 /** A variant's state from its newest job (if any) and whether it is published. A failed job shows
@@ -50,13 +54,14 @@ export function shownState(state: VariantState, checked: VariantState | undefine
   return checked === "stale" ? "stale" : null;
 }
 
-/** The states a fresh check found, for the variants that have not published since: `at` is each
- *  one's generation when the check was asked for, `now` what the builds poll reports. A variant
- *  rebuilt after the check is not the one that was checked, so its "stale" no longer stands.
- *  `at` is null for a check asked for before the first poll answered: nothing is known to have
- *  been published since, so every check stands. */
-export function standingChecks(variants: Pick<VariantView, "key" | "state">[], at: Generations | null, now: Generations): Map<string, VariantState> {
-  return new Map(variants.filter((v) => at === null || (at[v.key] ?? 0) === (now[v.key] ?? 0)).map((v) => [v.key, v.state]));
+/** The states a fresh check found, for the variants that have not published since. `at` is each
+ *  one's generation when the server made the check (VariantsAnswer.published), `now` what the
+ *  builds poll reports. A variant that has published a later generation is not the one that was
+ *  checked, so its "stale" no longer stands. Generations only grow, so a poll that reports an
+ *  earlier one was answered before the check and says nothing against it; nor does having no
+ *  poll answer yet (`now` is null). */
+export function standingChecks(variants: Pick<VariantView, "key" | "state">[], at: Generations, now: Generations | null): Map<string, VariantState> {
+  return new Map(variants.filter((v) => now === null || (now[v.key] ?? 0) <= (at[v.key] ?? 0)).map((v) => [v.key, v.state]));
 }
 
 /** The view of every variant of `slug`: the built ones, the ones in the builds queue, and (with
