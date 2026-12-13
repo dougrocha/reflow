@@ -76,6 +76,24 @@ describe("?fresh=1 with builds on", () => {
     expect((await store.publications())["fw9~haiku"].generation).toBe(2);
   });
 
+  test("requests that read one publication share a check; one that read a later publication runs its own", async () => {
+    process.env.REFLOW_BUILDS = "1";
+    const first = (await store.enqueue("fw9~haiku", "cli", { state: "running" })).job;
+    await store.publish(first.id, async () => {});
+    await store.finish(first.id, "done");
+    const early = [fresh(), fresh()];
+    await new Promise((done) => setTimeout(done, 100));
+    const second = (await store.enqueue("fw9~haiku", "cli", { state: "running" })).job;
+    await store.publish(second.id, async () => {});
+    await store.finish(second.id, "done");
+    // Opened in another tab while the first check runs: its answer must not be the first check's
+    // verdict under the new publication's name, which no later poll would ever clear.
+    const late = await (await fresh()).json();
+    expect(late.published).toEqual({ "fw9~haiku": 2 });
+    for (const r of early) expect((await (await r).json()).published).toEqual({ "fw9~haiku": 1 });
+    expect(spawned()).toBe(2);
+  });
+
   test("a request to another host is answered as with builds off, and runs nothing", async () => {
     process.env.REFLOW_BUILDS = "1";
     const r = await freshAt("reflow.example.com");
