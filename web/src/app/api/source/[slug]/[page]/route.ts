@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readPage } from "@/lib/docs-data";
+import { noneMatch } from "@/lib/http";
 import { parsePage } from "@/lib/pages";
 import type { PageSource } from "@/lib/source-region";
 
@@ -27,6 +28,6 @@ export async function GET(req: Request, ctx: RouteContext<"/api/source/[slug]/[p
   const body: PageSource = { width: layout.width, height: layout.height, sections: layout.sections };
   const text = JSON.stringify(body);
   const headers = { "Cache-Control": CACHE, ETag: `"${createHash("sha256").update(text).digest("base64url")}"` };
-  if (req.headers.get("if-none-match") === headers.ETag) return new Response(null, { status: 304, headers });
+  if (noneMatch(req, headers.ETag)) return new Response(null, { status: 304, headers });
   return new Response(text, { headers: { ...headers, "Content-Type": "application/json" } });
 }

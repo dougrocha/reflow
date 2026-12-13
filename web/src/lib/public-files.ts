@@ -2,6 +2,7 @@ import { open, realpath, stat } from "node:fs/promises";
 import { extname, join, sep } from "node:path";
 import { Readable } from "node:stream";
 import { rawFileCsp } from "./csp";
+import { noneMatch } from "./http";
 
 // Serves the files a build publishes (public/docs/<slug>/..., public/pdfs/<slug>.pdf) from disk on
 // every request. `next start` indexes `public/` once, at boot, and answers 404 for a file added
@@ -120,7 +121,7 @@ export async function servePublicFile(
     "X-Content-Type-Options": "nosniff",
     ...rawFileHeaders(kind, found.rest),
   });
-  if (req.headers.get("if-none-match")?.split(",").map((t) => t.trim()).includes(etag)) {
+  if (noneMatch(req, etag)) {
     await handle.close();
     return new Response(null, { status: 304, headers });
   }
