@@ -77,9 +77,9 @@ export function behindParam(reported: Generations): string {
   return Object.entries(reported).map(([slug, generation]) => `${slug}:${generation}`).join(",");
 }
 
-/** The path of a poll: `/api/builds`, with the report of a page that is stuck when it has one. */
+/** The path of a poll (a POST): `/api/builds/poll`, with the report of a page that is stuck when it has one. */
 export function pollPath(reported: Generations): string {
-  return Object.keys(reported).length ? `/api/builds?behind=${encodeURIComponent(behindParam(reported))}` : "/api/builds";
+  return Object.keys(reported).length ? `/api/builds/poll?behind=${encodeURIComponent(behindParam(reported))}` : "/api/builds/poll";
 }
 
 /** What a poll's `behind` query value says, for the slugs `known` accepts. Anything that is not a

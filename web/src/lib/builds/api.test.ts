@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { join } from "node:path";
 import { GET, POST } from "@/app/api/builds/route";
 import { POST as CANCEL } from "@/app/api/builds/[id]/cancel/route";
+import { POST as POLL } from "@/app/api/builds/poll/route";
 import { POST as RETRY } from "@/app/api/builds/[id]/retry/route";
 import { buildsEnabled } from "./gate";
 import { Runner } from "./runner";
@@ -49,6 +50,9 @@ const post = (body: unknown, headers: Record<string, string> = {}, raw?: string)
     body: raw ?? JSON.stringify(body),
   }));
 const get = (headers: Record<string, string> = {}) => GET(new Request(URL_, { headers: { host: "localhost:3447", ...headers } }));
+/** A page's poll: a POST from this site. */
+const poll = (headers: Record<string, string> = {}) =>
+  POLL(new Request(`${URL_}/poll`, { method: "POST", headers: { host: "localhost:3447", origin: "http://localhost:3447", ...headers } }));
 const idCall = (fn: (req: Request, ctx: never) => Promise<Response>, action: string, id: string, headers: Record<string, string> = {}) =>
   fn(new Request(`${URL_}/${id}/${action}`, { method: "POST", headers: { host: "localhost:3447", origin: "http://localhost:3447", ...headers } }),
     { params: Promise.resolve({ id }) } as never);
@@ -67,7 +71,7 @@ describe("the gate", () => {
     delete process.env.REFLOW_BUILDS;
     const { job } = await store.enqueue("fw9", "ui");
     const responses = [
-      await get(), await post({ slug: "fw9" }),
+      await get(), await poll(), await post({ slug: "fw9" }),
       await idCall(CANCEL, "cancel", job.id), await idCall(RETRY, "retry", job.id),
     ];
     for (const r of responses) {
@@ -89,6 +93,7 @@ describe("request checks", () => {
     const rebound = { host: "evil.example:3447", origin: "http://evil.example:3447" };
     expect((await post({ slug: "fw9" }, rebound)).status).toBe(403);
     expect((await get(rebound)).status).toBe(403);
+    expect((await poll(rebound)).status).toBe(403);
     const { job } = await store.enqueue("p17", "ui");
     await store.finish(job.id, "failed", "boom");
     expect((await idCall(CANCEL, "cancel", job.id, rebound)).status).toBe(403);
@@ -134,35 +139,76 @@ describe("the routes", () => {
     expect(body.built).toEqual({ fw9: null, resnet: null, p17: null });
   });
 
-  test("GET settles a job whose process died", async () => {
+  test("a poll settles a job whose process died", async () => {
     const { job } = await (await post({ slug: "fw9" })).json();
     procs.alive.delete(1000);
-    const body = await (await get()).json();
+    const body = await (await poll()).json();
     expect(body.active).toEqual([]);
     expect(body.recent[0]).toMatchObject({ id: job.id, state: "interrupted" });
+  });
+
+  test("GET changes nothing: it starts no queued job, settles none and marks no cached read", async () => {
+    // Queued behind nothing (enqueued in the store, as a command-line build's wait would leave it),
+    // and a publication no poll has seen yet.
+    const queued = await store.enqueue("resnet", "ui");
+    const ref = procs.add(77);
+    const { job } = await store.enqueue("fw9", "cli", { state: "running", pid: ref.pid, pidStart: ref.start });
+    await store.publish(job.id, async () => {});
+    procs.alive.delete(ref.pid);
+    const before = await store.snapshot();
+
+    const body = await (await get()).json();
+    expect(body.published).toEqual({ fw9: 1 });
+    expect(body.active.map((j: { id: string; state: string }) => [j.id, j.state])).toEqual(before.active.map((j) => [j.id, j.state]));
+    expect(await store.snapshot()).toEqual(before);
+    expect(fake.children).toHaveLength(0);
+    expect(revalidated).toEqual([]);
+
+    // The poll is what does all three.
+    const polled = await (await poll()).json();
+    expect(polled.published).toEqual({ fw9: 1 });
+    expect(revalidated).toEqual(["fw9"]);
+    expect(fake.children).toHaveLength(1);
+    expect((await store.get(queued.job.id))?.state).toBe("running");
+    expect((await store.get(job.id))?.state).toBe("interrupted");
+  });
+
+  test("a poll is a write: without this site's Origin it is refused, and nothing is started or marked", async () => {
+    const queued = await store.enqueue("resnet", "ui");
+    const { job } = await store.enqueue("fw9", "cli", { state: "running" });
+    await store.publish(job.id, async () => {});
+    const foreign: Record<string, string>[] = [{ origin: "http://evil.example" }, { origin: "http://localhost:3447", "sec-fetch-site": "cross-site" }];
+    for (const headers of foreign) {
+      expect((await poll(headers)).status).toBe(403);
+    }
+    const bare = await POLL(new Request(`${URL_}/poll`, { method: "POST", headers: { host: "localhost:3447" } }));
+    expect(bare.status).toBe(403);
+    expect(fake.children).toHaveLength(0);
+    expect(revalidated).toEqual([]);
+    expect((await store.get(queued.job.id))?.state).toBe("queued");
   });
 
   test("a publication has its document's cached data expired once, whatever the job's state", async () => {
     const ref = procs.add(77);
     const { job } = await store.enqueue("fw9", "cli", { state: "running", pid: ref.pid, pidStart: ref.start });
-    expect((await (await get()).json()).published).toEqual({});
+    expect((await (await poll()).json()).published).toEqual({});
     // Published, still running (the audit is next): expired at the next look, before `done`.
     await store.publish(job.id, async () => {});
-    const body = await (await get()).json();
+    const body = await (await poll()).json();
     expect(body.published).toEqual({ fw9: 1 });
     expect(body.active.map((j: { state: string }) => j.state)).toEqual(["running"]);
     expect(revalidated).toEqual(["fw9"]);
-    await get();
+    await poll();
     expect(revalidated).toEqual(["fw9"]);
     // A cancelled build that had published (P2-C): its output is still expired.
     await store.publish(job.id, async () => {});
     await store.finish(job.id, "cancelled");
-    expect((await (await get()).json()).published).toEqual({ fw9: 2 });
+    expect((await (await poll()).json()).published).toEqual({ fw9: 2 });
     expect(revalidated).toEqual(["fw9", "fw9"]);
     // A failed job that never published expires nothing.
     const failed = await store.enqueue("p17", "cli");
     await store.finish(failed.job.id, "failed", "x");
-    await get();
+    await poll();
     expect(revalidated).toEqual(["fw9", "fw9"]);
   });
 
