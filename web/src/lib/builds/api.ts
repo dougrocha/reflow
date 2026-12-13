@@ -34,7 +34,21 @@ export async function buildsProbe(): Promise<Response> {
   return json({ enabled: buildsEnabled() });
 }
 
+/** GET /api/builds: the queue, the recent history and what each document has published. It reads
+ *  and nothing else: no job is started and no cached read is marked, so a request a browser makes
+ *  on its own (a prefetch, a link typed into the address bar) changes nothing. */
 export function listBuilds(req: Request): Promise<Response> {
+  return guarded(req, async (_req, b) => {
+    const { active, recent } = await b.store.snapshot();
+    return json({ concurrency: b.runner.concurrency, active, recent, built: await builtTimes(b), published: await b.published() });
+  });
+}
+
+/** POST /api/builds/poll: a page's poll. The same answer as the GET, after the two things only a
+ *  request can do: start what is queued and can run now (a command-line build that held a
+ *  document may have ended), and mark stale the cached reads of what was published since the last
+ *  poll. A POST, so the same-origin rule of a write applies to it. */
+export function pollBuilds(req: Request): Promise<Response> {
   return guarded(req, async (_req, b) => {
     // A page that has stayed behind a publication says which documents it rendered, and at which
     // generation (`?behind=fw9:154`, Freshness.report); unknown slugs and junk are dropped.

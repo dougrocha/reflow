@@ -9,7 +9,7 @@ import { BuildsContext, BuildsStore, RenderedContext, type Builds } from "./cont
 // Build tracking for every page (docs/builds.md). The root layout renders this around its one
 // content tree, and the page is the same static page whether builds are on or off. After hydration
 // it asks the server once whether builds are on (GET /api/builds/enabled). Off, that is all it does:
-// no context, no polling, no live region. On, it polls GET /api/builds (every second while
+// no context, no polling, no live region. On, it polls POST /api/builds/poll (every second while
 // something is queued or running or the page has just fallen behind, every 5 s otherwise, not at
 // all while the tab is hidden), offers rebuild, cancel and retry, and refreshes the page while a
 // document it shows was read at another publication than the published one (Freshness, in
@@ -100,7 +100,8 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   const poll = useCallback(async (signal: AbortSignal) => {
     try {
       // A page that has stayed behind says which documents it rendered, so the server marks them again.
-      const res = await fetch(pollPath(freshness.current?.report() ?? {}), { cache: "no-store", signal });
+      // A POST: the poll starts queued builds and marks cached reads stale (pollBuilds).
+      const res = await fetch(pollPath(freshness.current?.report() ?? {}), { method: "POST", cache: "no-store", signal });
       if (res.status === 404) {
         // The server has builds off now (it restarted without them): stop asking.
         if (!signal.aborted && mounted.current) setOn(false);

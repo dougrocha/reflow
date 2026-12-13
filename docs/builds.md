@@ -195,12 +195,13 @@ Every route is under `/api/builds` and answers JSON with `Cache-Control: no-stor
 | Route | Answer |
 | --- | --- |
 | `GET /api/builds/enabled` | `{enabled: boolean}`, with 200 whether builds are on or off. It reads only the gate. |
-| `GET /api/builds` | `{concurrency, active, recent, built, published}`. `active` is the running jobs, then the queued jobs in order. `recent` is the 20 newest finished jobs. `built` is the mtime of `public/docs/<slug>/manifest.json`. `published` is each document's publication generation. It takes an optional `?behind=<slug>:<generation>,...`. See [A stuck page reports itself](#a-stuck-page-reports-itself). |
+| `GET /api/builds` | `{concurrency, active, recent, built, published}`. `active` is the running jobs, then the queued jobs in order. `recent` is the 20 newest finished jobs. `built` is the mtime of `public/docs/<slug>/manifest.json`. `published` is each document's publication generation. It reads and changes nothing: no job is started and no cached read is marked. |
+| `POST /api/builds/poll` | The page's poll. The same answer as `GET /api/builds`, after it starts what is queued and can run, and marks stale the cached reads of what was published since the last poll. It takes an optional `?behind=<slug>:<generation>,...`. See [A stuck page reports itself](#a-stuck-page-reports-itself). |
 | `POST /api/builds` `{slug, kind?}` | 202 `{job, created: true}`. 200 `{job, created: false}` when the slug is already queued or running. `kind` may only be `"rerender"` (see [A job is a build or a rerender](#a-job-is-a-build-or-a-rerender)); another value is 400. |
 | `POST /api/builds/<id>/cancel` | 200 `{job}`. 404 for an unknown job. 409 when the job has already finished. |
 | `POST /api/builds/<id>/retry` | 202 or 200 as for `POST /api/builds`. 404 for an unknown job. 409 when the job is not failed, interrupted, or cancelled. |
 
-The page polls `GET /api/builds` every second while a job is queued or running. It also polls
+The page polls `POST /api/builds/poll` every second while a job is queued or running. It also polls
 every second for its first ten polls while it is behind a publication. Otherwise it polls every
 5 s, and it does not poll while the tab is hidden.
 
@@ -290,7 +291,7 @@ generation.
 
 ### The poll marks changed documents stale
 
-`GET /api/builds` returns `published`, each document's current generation. It also marks as stale
+`POST /api/builds/poll` returns `published`, each document's current generation. It also marks as stale
 the cached reads of every document whose generation changed since this server last asked, with
 `revalidateTag("doc:<slug>", "max")`. The server keeps in memory what it has marked. Each server
 on a shared data root therefore marks every publication itself, and a restarted server marks every

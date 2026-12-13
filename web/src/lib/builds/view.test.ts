@@ -116,6 +116,6 @@ describe("the poll's behind query", () => {
   test("a report survives the trip, slug names with hyphens included", () => {
     const report = { fw9: 154, "cdc-firstline-slides-es": 0 };
     expect(parseBehind(new URLSearchParams(pollPath(report).split("?")[1]).get("behind"), known)).toEqual(report);
-    expect(pollPath({})).toBe("/api/builds");
+    expect(pollPath({})).toBe("/api/builds/poll");
   });
 });
