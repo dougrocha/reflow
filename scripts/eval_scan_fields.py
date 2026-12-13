@@ -18,7 +18,8 @@ reaches a model), reads the FIELD nodes from document.json and scores them again
 
 A negative check follows the scores (see `prose_circles`): scanned prose has round letters, bullets and
 degree signs, and none of them may become a certain answer circle. Its counts are printed per page, for
-the NACA report in `samples/naca-ocr.pdf` and for rendered prose pages in real fonts.
+the NACA report in `samples/naca-ocr.pdf` and for rendered prose pages in real fonts. When the total
+is not 0 the run exits 1, after the whole report.
 
 `--record` makes REAL calls through --provider (a local Ollama server by default) for every
 labelled form, writes each call's wall time, question kind ("scan-field" or "label"), answer and
@@ -70,6 +71,7 @@ RECORD_MAX_CALLS = 200
 PROSE_PDFS = ("samples/naca-ocr.pdf",)          # a real scanned report: text, tables, charts, no form
 PROSE_FONTS = ("sans", "bold", "serif", "dejavu")   # rendered prose pages: these fonts at these sizes
 PROSE_SIZES = (9, 11, 12, 14)
+FAIL = "  <-- FAIL"   # ends the line of a check that failed; such a line makes the run exit 1
 HOLDOUT: dict[str, frozenset[int]] = {"census1960-scan": frozenset({1}), "census1970-scan": frozenset({2})}
 
 
@@ -447,7 +449,7 @@ def prose_circles(work: Path) -> list[str]:
             total += count
             shaped.append(f"list {marker} {font} {size}pt {count}")
     out.append("  edges and lists: " + (", ".join(shaped) or "no font found"))
-    out.append(f"  total {total}" + ("" if total == 0 else "  <-- FAIL"))
+    out.append(f"  total {total}" + ("" if total == 0 else FAIL))
     return out
 
 
@@ -479,12 +481,16 @@ def main() -> None:
         print(f"recorded in {time.time() - started:.0f}s: " + json.dumps(stats))
     print(report(evaluate(args.labels, args.cache, model, forms=forms, rules_only=args.rules_only), model,
                  args.rules_only, args.show_holdout))
+    negative: list[str] = []
     if not forms:
         with tempfile.TemporaryDirectory() as tmp:
-            print("\n".join(prose_circles(Path(tmp))))
+            negative = prose_circles(Path(tmp))
+        print("\n".join(negative))
     text = latency_report(args.calls_csv)
     if text:
         print(text)
+    if any(line.endswith(FAIL) for line in negative):
+        sys.exit(1)   # the gate reads the exit code, not the report
 
 
 if __name__ == "__main__":

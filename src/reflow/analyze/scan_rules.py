@@ -765,6 +765,11 @@ def _circles(page: _Page, number: int) -> list[Candidate]:
         if not (lo <= w <= hi and lo <= h <= hi) or abs(w - h) > 0.2 * max(w, h) \
                 or not 0.12 <= b.ink / (w * h) <= thin:
             continue
+        # The sides' limits above are whole pixels, and rounding lets a ring under CIRCLE_D
+        # through: a plot symbol in a chart's legend, 9 px or 4.3 pt. The diameter is held to
+        # the limit in points.
+        if (w + h) / 2 < CIRCLE_D[0] * SCALE:
+            continue
         cx, cy = (b.x0 + b.x1) / 2 / SCALE, (b.y0 + b.y1) / 2 / SCALE
         r = (w + h) / 4 / SCALE
         bbox = (cx - r, cy - r, cx + r, cy + r)
