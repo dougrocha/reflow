@@ -253,8 +253,8 @@ about behavior.
 - The page checks test text and structure, not looks. For a change to how the transcript
   looks, capture screenshots of a fixed set of five documents (a flyer, an RFP, an appeal form,
   an audit and a scanned page; the set is `DOCS` in `web/scripts/capture.ts`). Run
-  `cd web && bun run capture` with this worktree's dev server running (`scripts/dev start`; source
-  `.worktree/env` so `REFLOW_PORT` names its port, or pass `--base`; the default is 3417). It saves
+  `cd web && bun run capture` with this worktree's dev server running (`scripts/dev start`; the
+  script reads its port from `.worktree/env`, and `REFLOW_PORT` or `--base` names another). It saves
   the transcript view at 1440x900 and 390x844, and the downloaded HTML at both sizes, in
   `web/.captures/<commit>/` of the main checkout, which every worktree shares. Then
   `bun run capture compare main <commit>` puts before and after side by side in
