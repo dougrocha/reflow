@@ -26,17 +26,21 @@ export async function getVariants(req: Request, slug: string): Promise<Response>
   let jobs: JobRecord[] = [];
   let models: string[] = [];
   if (b) {
-    await b.runner.pump();
+    // Read only: a page's poll (POST /api/builds/poll) is what starts a queued build.
     const { active, recent } = await b.store.snapshot(200);
     jobs = [...active, ...recent].filter((j) => isKeyOf(slug, j.slug));
     models = await b.models();
   }
   const variants = variantViews(slug, built, jobs, builds, models);
+  // Read before the check: it takes about a second, and a build that publishes meanwhile leaves
+  // the answer naming the generation that was checked, which the page then sees has passed.
+  const all = b ? await b.published() : {};
+  const published = Object.fromEntries(variants.flatMap((v) => all[v.key] ? [[v.key, all[v.key]]] : []));
   // The check spawns a process, so it is a build-side action: with builds off for this request, ?fresh=1 answers as without it.
   if (builds && new URL(req.url).searchParams.get("fresh") === "1") {
     const stale = await staleKeys(variants.filter((v) => v.state === "built").map((v) => v.key));
     for (const v of variants) if (stale.has(v.key)) v.state = "stale";
   }
-  const answer: VariantsAnswer = { slug, builds, variants };
+  const answer: VariantsAnswer = { slug, builds, variants, published };
   return json(answer);
 }
