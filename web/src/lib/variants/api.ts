@@ -14,7 +14,7 @@ import { variantViews, type VariantsAnswer } from "./view";
 // no pipelines to build, and nothing is spawned.
 
 /** GET /api/variants/<slug>; with ?fresh=1 and builds on, built variants that are stale say so (it
- *  runs the provenance check, about a second; concurrent ones share one run). */
+ *  runs the provenance check, about a second; concurrent ones of one publication share one run). */
 export async function getVariants(req: Request, slug: string): Promise<Response> {
   await perRequest();
   if (!sampleDoc(slug)) return notFound();
@@ -38,7 +38,7 @@ export async function getVariants(req: Request, slug: string): Promise<Response>
   const published = Object.fromEntries(variants.flatMap((v) => all[v.key] ? [[v.key, all[v.key]]] : []));
   // The check spawns a process, so it is a build-side action: with builds off for this request, ?fresh=1 answers as without it.
   if (builds && new URL(req.url).searchParams.get("fresh") === "1") {
-    const stale = await staleKeys(variants.filter((v) => v.state === "built").map((v) => v.key));
+    const stale = await staleKeys(variants.filter((v) => v.state === "built").map((v) => v.key), JSON.stringify(published));
     for (const v of variants) if (stale.has(v.key)) v.state = "stale";
   }
   const answer: VariantsAnswer = { slug, builds, variants, published };

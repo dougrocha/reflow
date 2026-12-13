@@ -15,7 +15,7 @@ describe("staleKeys", () => {
       { slug: "other", status: "stale", reasons: [] },
     ])}\nEOF\n`);
     chmodSync(fake, 0o755);
-    expect([...await staleKeys(["fw9", "fw9~haiku", "fw9~docling"], dir, fake)]).toEqual(["fw9~haiku"]);
-    expect([...await staleKeys(["fw9"], dir, join(dir, "missing"))]).toEqual([]);
+    expect([...await staleKeys(["fw9", "fw9~haiku", "fw9~docling"], "", dir, fake)]).toEqual(["fw9~haiku"]);
+    expect([...await staleKeys(["fw9"], "", dir, join(dir, "missing"))]).toEqual([]);
   });
 });
