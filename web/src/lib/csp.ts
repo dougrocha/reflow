@@ -22,9 +22,22 @@ const BASE = [
   // The transcript prints from a hidden frame holding a blob: copy of the document.
   "frame-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
+  // A document's HTML is untrusted and reaches a page only through the sanitizer
+  // (src/reflow/sanitize.ts). These four hold if it ever lets something through: an event-handler
+  // attribute (onclick, onerror) does not run, no plugin content loads, a <base> cannot point the
+  // page's relative URLs at another site, and a form cannot post to one. Nothing of the app's own
+  // needs any of them: React attaches its handlers in script, and the chunk pages' <base href="../">
+  // stays on this origin.
+  "script-src-attr 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
 ];
 
-/** Next injects inline scripts for the RSC payload, so script-src keeps 'unsafe-inline';
+/** Next writes inline <script> elements for the RSC payload, so script-src keeps 'unsafe-inline'
+ *  for elements. Removing it needs a nonce per request, which turns off prerendering for every
+ *  page and does not work with the partial prerendering this site uses (Next's guide,
+ *  content-security-policy.md), so the attribute rule above is the part that is closed.
  *  'unsafe-eval' is only for the dev server (React's debugging tools). */
 const scriptSrc = (dev: boolean): string => `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`;
 
