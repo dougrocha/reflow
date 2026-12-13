@@ -23,6 +23,7 @@ from reflow.analyze.decisions import (
     Kind,
     Keep,
     ProposalVerdict,
+    Range,
     Snapshot,
     Stackable,
     TextDecision,
@@ -126,7 +127,7 @@ def match(doc: Document, decision: Correct | Keep | AltText) -> Match:
         return Orphan(Reason.NOT_OCR)
     raw, r = node.text or "", decision.range
     hits = 0
-    for form, span in _readings(raw):
+    for form in _forms(r):
         text, before, was, after = form(raw), form(r.before), form(r.was), form(r.after)
         needle = before + was + after
         hits = _count(text, needle)
@@ -141,7 +142,7 @@ def match(doc: Document, decision: Correct | Keep | AltText) -> Match:
         # Print only what the page says: a decision may change only a span reflow itself doubted.
         # The edit is made where that mark is in the node's own text.
         flagged = next((m for m in node.marks if m.kind == "doubt"
-                        and span(m.start, m.end) == found_at), None)
+                        and _span(form, raw, m.start, m.end) == found_at), None)
         if flagged is None:
             return Orphan(Reason.NOT_FLAGGED)
         return Target(node, flagged.start, flagged.end, tier)
@@ -153,16 +154,23 @@ def match(doc: Document, decision: Correct | Keep | AltText) -> Match:
 Form = Callable[[str], str]
 
 
-def _readings(raw: str) -> tuple[tuple[Form, Callable[[int, int], tuple[int, int]]], ...]:
-    """The two ways a record's words are looked up in a node's text `raw`, the stricter first:
-    each is how to read a text, and where a range of `raw` is in that reading.
+def _forms(r: Range) -> tuple[Form, ...]:
+    """How a record's words and a node's text are read to look the words up, in the order tried.
 
-    As written: a record made when the review queue held the text as read has the node's own
-    characters, and they can tell apart two places that publishing makes alike. As published
-    (reflow.published): what the queue holds now, so a record copied from it finds its words in
-    the published form of the text. The second is tried only when the first finds nothing."""
-    return ((str, lambda start, end: (start, end)),
-            (published, lambda start, end: published_range(raw, start, end)))
+    As published (reflow.published): what the review queue holds, so a record copied from it
+    finds its words in the published form of the text.
+
+    As written, and first, only for a record whose words hold a character publishing removes.
+    That record was made when the queue held the text as read, and the character can tell apart
+    two places that publishing makes alike. A record without one may be of either queue, so its
+    words are never looked up as written: they would be found at one place when they name two."""
+    words = r.before + r.was + r.after
+    return (published,) if published(words) == words else (str, published)
+
+
+def _span(form: Form, raw: str, start: int, end: int) -> tuple[int, int]:
+    """Where raw[start:end] is in form(raw)."""
+    return (start, end) if form is str else published_range(raw, start, end)
 
 
 def _find_node(nodes: list[Node], anchor: Anchor) -> tuple[Node, Tier] | Orphan:
@@ -193,7 +201,7 @@ def _satisfied(nodes: list[Node], decision: Correct | Keep) -> Satisfied | Orpha
     r, anchor = decision.range, decision.anchor
     near = [n for n in nodes if n.bbox and (_edges_close(n.bbox, anchor.bbox)
                                            or geometry.iou(n.bbox, anchor.bbox) >= MOVED_IOU)]
-    for form in (str, published):   # as written, then as published: see _readings
+    for form in _forms(r):
         needle = form(r.before + decision.now + r.after)
         holding = [n for n in near if _count(form(n.text or ""), needle)]
         if not holding:

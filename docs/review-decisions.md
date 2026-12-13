@@ -82,9 +82,9 @@ Every record but the header carries `v`, `id`, `at`, `pdf` and `kind`:
 - **Families.** A decision replaces the active decision of its own family:
   - `correct` and `keep`: `(pdf, page, bbox rounded to 1 pt, text_sha, before, was, after)`, so
     a `keep` after a `correct` of the same range replaces it, and two equal address blocks on one
-    page are two families. A record whose three words are the published form
-    (`reflow/published.py`) of an earlier record's also replaces that record: the review queue once
-    showed control and private-use characters and no longer does, and both name the same range;
+    page are two families. The three words are compared as published (`reflow/published.py`): the
+    review queue once showed control and private-use characters and no longer does, and a record
+    copied from either names the same range;
   - `alt`: `(pdf, page, crop_sha)`;
   - `dismiss`: each fingerprint is its own family;
   - `proposal`: `(pdf, proposal id)`;
@@ -134,13 +134,12 @@ it was before the pass changed anything. Tiers run in order:
 - One candidate in a tier goes on to range location. Two or more stop the search: `ambiguous`,
   and weaker tiers are not tried. None lets the next tier run; after the last, `no-node`.
 - The node id is never a shortcut: a node whose id is the `hint` gets no preference.
-- **Range location.** `before + was + after` must occur exactly once in `node.text`. They are
-  compared as written first, which is how a record made when the review queue showed every
-  character names its range. When that finds nothing, both are read as published
-  (`reflow/published.py`: the review queue a record copies from now holds no control or
-  private-use character). More than one occurrence in the reading that finds any is
-  `range-missing`. The edit is made at the flagged span of the raw text. Hash normalization is
-  never used to locate a range.
+- **Range location.** `before + was + after` must occur exactly once in `node.text`, both read as
+  published (`reflow/published.py`: the review queue a record copies from holds no control or
+  private-use character). Else `range-missing`. A record whose words hold such a character was
+  made when the queue showed them, so its words are first looked up as written, where that
+  character can tell apart two places that read alike as published. The edit is made at the
+  flagged span of the raw text. Hash normalization is never used to locate a range.
 - **Only a flagged span.** The located range must be exactly a `doubt` mark of the node, a span
   reflow itself flagged (an OCR suggestion, or a doubtful OCR word). Anything else, a wider range
   included, is `not-flagged`.
