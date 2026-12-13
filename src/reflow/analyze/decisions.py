@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from reflow.analyze.anchors import Anchor
+from reflow.published import published
 
 VERSION = 1
 MAX_LINE = 8 * 1024           # bytes in a store line, newline excluded
@@ -444,6 +445,11 @@ def _family(rec: Stackable) -> list[tuple]:
             return [("font-map", rec.pdf, rec.map)]
 
 
+def _as_published(key: tuple) -> tuple:
+    """A text family's key with its three words as the review queue shows them."""
+    return (*key[:-3], *map(published, key[-3:]))
+
+
 def _kin(rec: Stackable) -> type | tuple[type, ...] | None:
     """What a `supersedes` of this record may name."""
     if isinstance(rec, (Correct, Keep)):
@@ -458,11 +464,18 @@ def fold(snapshot: Snapshot) -> Fold:
 
     The first record with an id wins. A record sits on the stack of its family and replaces the
     one beneath it; `supersedes` also puts it on the stack of an earlier record of its kind.
+
+    A text record names its place by the words around it, and the review queue has shown them
+    two ways: as read, then as published (reflow.published). So a record whose words are the
+    published form of an earlier record's also sits on that record's stack: a keep made today
+    replaces the correction made of the same word when the queue still showed a character it no
+    longer does. Two earlier records that differ only in such a character stay two families.
     `undo` takes a record off its stacks. A record is active when it is on top of every stack it
     sits on (a dismissal: of any, each fingerprint being its own family)."""
     seen: dict[str, Parsed] = {}
     stacks: dict[tuple, list[Stackable]] = {}
     keys: dict[str, list[tuple]] = {}
+    written: dict[tuple, list[tuple]] = {}   # a text family as published: its keys as written
     order: list[Stackable] = []
     undone: set[str] = set()
     invalid: list[Invalid] = []
@@ -495,6 +508,12 @@ def fold(snapshot: Snapshot) -> Fold:
                     stacks[key].remove(target)
         else:
             own = _family(rec)
+            if isinstance(rec, (Correct, Keep)):
+                [key] = own
+                own = own + [k for k in written.get(key, ()) if k != key]
+                spellings = written.setdefault(_as_published(key), [])
+                if key not in spellings:
+                    spellings.append(key)
             sup = getattr(rec, "supersedes", None)
             if sup is not None:
                 target = seen.get(sup)
