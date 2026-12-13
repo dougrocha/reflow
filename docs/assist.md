@@ -538,7 +538,7 @@ layers are bad ("Stoles", "K1nder9orten"), and a caption counts only if it conta
 text.
 
 On scanned prose, the 12 pages of `samples/naca-ocr.pdf` (a NACA report) give 0 certain circles.
-They give 137 other certain candidates, and none of them is a real field. These false candidates are
+They give 143 other certain candidates, and none of them is a real field. These false candidates are
 why `--scan-fields` stays opt-in.
 
 Reading a page takes about 0.8 s for a 2478 by 1696 pixel page and 0.4 s for a letter page.
