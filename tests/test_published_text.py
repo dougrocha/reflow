@@ -1,15 +1,23 @@
 """No control character and no unmapped private-use character reaches a published page:
 extraction reads the ones a standard gives a meaning (extract.fonts.code_meaning, and an inkless
-control glyph is a space), and the renderer's last rule (reflow.render.published) removes the
+control glyph is a space), and the renderer's last rule (reflow.published) removes the
 rest. reflow verify reads both sides alike."""
+
+import json
+from dataclasses import replace
 
 import pypdfium2 as pdfium
 import pytest
 from testkit import needs, sample
 
+from reflow.analyze import review
+from reflow.analyze.anchors import anchor_of
 from reflow.extract.fonts import code_meaning as meaning
 from reflow.extract.text import page_lines
-from reflow.render.published import published
+from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+from reflow.names import DOCUMENT_JSON, REVIEW_JSON
+from reflow.pipeline import Model
+from reflow.published import published
 from reflow.verify.text import tokens
 
 HANDBOOK = sample("azblue/site/hca-member-handbook-2026.pdf")
@@ -79,3 +87,26 @@ def test_verify_reads_a_bracket_piece_as_no_word():
     # control before "×3": both sides read "×3".
     published_piece, source_piece = "64 \u23a6\u00d73 1\u00d71", "64 \uf8fb\u00d73 1\u00d71"
     assert tokens(published_piece) == tokens(source_piece) == ["64", "\u00d73", "1\u00d71"]
+
+
+def test_the_review_queue_is_written_as_published_and_document_json_as_read(tmp_path):
+    node = Node(Role.P, page=1, bbox=(72.0, 100.0, 300.0, 112.0), source=Source.OCR,
+                text="\uf0b7 Fee\x07schedule",
+                facts=[Fact("unicode-errors", Source.OCR, "lost \uf0b7 here")])
+    doc = Document(root=Node(Role.DOC, children=[node]),
+                   pages=[PageInfo(number=1, width=612, height=792)], meta={"lang": "en-US"})
+    items = review.queue(doc)
+    body = doc.to_json(indent=None)
+    model = Model(doc, body, items, {}, None)   # write_document reads no facts
+    model.write_document(tmp_path)
+
+    written = (tmp_path / REVIEW_JSON).read_text(encoding="utf-8")
+    [item] = json.loads(written)
+    assert item["text"] == " Fee schedule"
+    assert "\uf0b7" not in written and "\\u0007" not in written
+    # The queue still names the node, and its hashes are those of the model's own text.
+    assert (item["id"], item["anchor"]) == (node.id, anchor_of(node).to_dict())
+    assert (tmp_path / DOCUMENT_JSON).read_text(encoding="utf-8") == body and "\uf0b7" in body
+
+    replace(model, items=json.loads(written)).write_document(tmp_path)
+    assert (tmp_path / REVIEW_JSON).read_text(encoding="utf-8") == written

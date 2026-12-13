@@ -132,8 +132,10 @@ it was before the pass changed anything. Tiers run in order:
 - One candidate in a tier goes on to range location. Two or more stop the search: `ambiguous`,
   and weaker tiers are not tried. None lets the next tier run; after the last, `no-node`.
 - The node id is never a shortcut: a node whose id is the `hint` gets no preference.
-- **Range location.** `before + was + after` must occur exactly once in the raw `node.text`.
-  Else `range-missing`. Text is normalized only to compare hashes, never to locate a range.
+- **Range location.** `before + was + after` must occur exactly once in `node.text`, both read as
+  published (`reflow/published.py`: the review queue a record copies from holds no control or
+  private-use character). Else `range-missing`. The edit is made at the flagged span of the raw
+  text. Hash normalization is never used to locate a range.
 - **Only a flagged span.** The located range must be exactly a `doubt` mark of the node, a span
   reflow itself flagged (an OCR suggestion, or a doubtful OCR word). Anything else, a wider range
   included, is `not-flagged`.

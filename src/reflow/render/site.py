@@ -25,12 +25,12 @@ from reflow.analyze.language import (
 )
 from reflow.model import Document, Role
 from reflow.names import ASSETS_DIR, CHUNKS_DIR, INDEX_HTML, MANIFEST_JSON, TOC_JSON
+from reflow.published import published, published_json
 from reflow.render.alt import figure_headings
 from reflow.render.casing import Casing
 from reflow.render.chunks import inline_count, make_chunks, resolve_links
 from reflow.render.html import NodeRenderer
 from reflow.render.manifest import make_manifest
-from reflow.render.published import published, published_json
 from reflow.render.shell import VIEWER_CSS, VIEWER_JS, chunk_page, index_page
 from reflow.render.toc import drop_repeats, nest_toc, toc_entries
 

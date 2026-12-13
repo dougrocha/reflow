@@ -34,6 +34,7 @@ from reflow.analyze.decisions import (
 from reflow.ingest.font_map import FACT_MAP, LAYER_TEXT
 from reflow.model import (AI_DRAFTED, BBox, Document, Fact, Mark, Node, Role, Source, Span, is_ai_draft,
                           mark_order)
+from reflow.published import published, published_range
 from reflow.text_quality import squash
 
 
@@ -122,17 +123,24 @@ def match(doc: Document, decision: Correct | Keep | AltText) -> Match:
     node, tier = found
     if node.source != Source.OCR:
         return Orphan(Reason.NOT_OCR)
-    text, r = node.text or "", decision.range
-    needle = r.before + r.was + r.after
+    # The record's words were copied from the review queue, which holds them as published
+    # (reflow.published), so they are looked up in the published form of the node's text.
+    raw, r = node.text or "", decision.range
+    text = published(raw)
+    before, was, after = published(r.before), published(r.was), published(r.after)
+    needle = before + was + after
     if (hits := _count(text, needle)) == 1:
-        if isinstance(decision, Correct) and _count(text, r.before + decision.now + r.after):
+        if isinstance(decision, Correct) and _count(text, before + published(decision.now) + after):
             return Orphan(Reason.AMBIGUOUS)
-        start = text.index(needle) + len(r.before)
-        end = start + len(r.was)
+        start = text.index(needle) + len(before)
+        found_at = (start, start + len(was))
         # Print only what the page says: a decision may change only a span reflow itself doubted.
-        if not any(m.kind == "doubt" and (m.start, m.end) == (start, end) for m in node.marks):
+        # The edit is made where that mark is in the node's own text.
+        flagged = next((m for m in node.marks if m.kind == "doubt"
+                        and published_range(raw, m.start, m.end) == found_at), None)
+        if flagged is None:
             return Orphan(Reason.NOT_FLAGGED)
-        return Target(node, start, end, tier)
+        return Target(node, flagged.start, flagged.end, tier)
     if hits == 0:
         return _satisfied(nodes, decision) or Orphan(Reason.RANGE_MISSING)
     return Orphan(Reason.RANGE_MISSING)
@@ -164,13 +172,13 @@ def _satisfied(nodes: list[Node], decision: Correct | Keep) -> Satisfied | Orpha
     if not isinstance(decision, Correct):
         return None
     r, anchor = decision.range, decision.anchor
-    needle = r.before + decision.now + r.after
+    needle = published(r.before + decision.now + r.after)
     near = [n for n in nodes if n.bbox and (_edges_close(n.bbox, anchor.bbox)
                                            or geometry.iou(n.bbox, anchor.bbox) >= MOVED_IOU)]
-    holding = [n for n in near if _count(n.text or "", needle)]
+    holding = [n for n in near if _count(published(n.text or ""), needle)]
     if not holding:
         return None
-    if len(holding) > 1 or _count(holding[0].text or "", needle) > 1:
+    if len(holding) > 1 or _count(published(holding[0].text or ""), needle) > 1:
         return Orphan(Reason.AMBIGUOUS)
     return Satisfied(holding[0])
 

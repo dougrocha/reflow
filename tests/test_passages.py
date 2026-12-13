@@ -3,10 +3,10 @@ import re
 
 import pytest
 
-from reflow.model import Document, Node, PageInfo, Role
+from reflow.model import Document, Mark, Node, PageInfo, Role
 from reflow.names import PASSAGES_JSONL
 from reflow.render.passages import (
-    TABLE_GROUP_CHARS, passages, table_groups,
+    TABLE_GROUP_CHARS, passages, table_groups, write_passages,
 )
 
 BOX = (10.0, 20.0, 200.0, 40.0)
@@ -148,3 +148,42 @@ def test_only_an_alt_the_author_wrote_is_quoted():
     doc = document(printed, *alts)
     assert [(p.kind, p.text) for p in passages(doc)] == [("p", "Fees by year"),
                                                          ("fig", "A bar chart of fees")]
+
+
+def test_a_passage_is_published_and_its_ranges_still_select_the_same_letters(tmp_path):
+    """A private-use character before or inside a range goes, a control character becomes a
+    space where it is, and a range with nothing left is dropped. The model keeps what it read."""
+    # an icon, then "Fee" BEL "8011O", a doubtful icon, a corrected word with an icon inside
+    text = "\uf0b7 Fee\x078011O \uf0b7 80\uf0b7112 due\uf0b7"
+
+    def mark(word, kind, alt=""):
+        start = text.index(word)
+        return Mark(start, start + len(word), kind, word, alt)
+
+    icon = text.index("\uf0b7", 2)
+    para = node(Role.P, text)
+    para.marks = [mark("8011O", "doubt"), Mark(icon, icon + 1, "doubt", "\uf0b7"),
+                  mark("80\uf0b7112", "fix", "8\uf0b7O112")]
+    title = node(Role.H1, "Fees\uf0b7 by\x07year")
+    doc = document(node(Role.SECTION, children=[title, para]))
+    heading, passage = passages(doc)
+    assert (heading.text, passage.trail) == ("Fees by year", "Fees by year")
+    assert passage.text == " Fee 8011O  80112 due"
+    assert [passage.text[a:b] for a, b in passage.doubt] == ["8011O"]
+    assert [(passage.text[a:b], was) for a, b, was in passage.fixed] == [("80112", "8O112")]
+    assert para.text == text
+
+    write_passages(doc, tmp_path, "v1")
+    written = (tmp_path / PASSAGES_JSONL).read_text(encoding="utf-8")
+    assert "\uf0b7" not in written and "\\u0007" not in written
+    line = json.loads(written.splitlines()[2])
+    assert [line["t"][a:b] for a, b in line["u"]] == ["8011O"]
+    assert [(line["t"][a:b], was) for a, b, was in line["f"]] == [("80112", "8O112")]
+
+
+def test_a_passage_whose_only_doubt_is_a_removed_character_has_no_ranges():
+    para = node(Role.P, "Total\uf0b7 due")
+    para.marks = [Mark(5, 6, "doubt", "\uf0b7")]
+    [passage] = passages(document(para))
+    assert passage.text == "Total due" and passage.doubt == ()
+    assert "u" not in json.loads(passage.to_line())

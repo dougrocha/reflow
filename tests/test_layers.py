@@ -14,7 +14,7 @@ LAYERS = (
     # The base: the document model and the helpers every stage shares. They import no stage.
     "reflow", "model", "geometry", "text_quality", "leaders", "patterns", "pdfobjects", "names", "cachedir",
     "pool", "budget", "providers", "device", "pageimages", "identity", "tessdata", "fontcensus",
-    "progress_lines",
+    "progress_lines", "published",
     # The stages that read the PDF, and the cache that keys them. `verify` checks a conversion
     # with readers of its own (docs/verify.md) and imports no stage of the converter.
     "ingest", "stagecache", "extract", "checks", "verify",
