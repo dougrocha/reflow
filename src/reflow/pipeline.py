@@ -45,6 +45,7 @@ from reflow.ingest import font_map, text_trust
 from reflow.ingest.ocr import OcrPage, OcrPlan, OcrResult
 from reflow.model import Document
 from reflow.names import DOCUMENT_JSON, MODEL_JSON, REVIEW_JSON, TRACE_DIR
+from reflow.published import published_json
 from reflow.run import Options, Run
 
 SCHEMA = 1   # of MODEL_JSON
@@ -114,10 +115,12 @@ class Model:
     facts: ModelFacts
 
     def write_document(self, folder: Path) -> None:
-        """DOCUMENT_JSON and REVIEW_JSON: the two files a reviewer's decisions change."""
+        """DOCUMENT_JSON and REVIEW_JSON: the two files a reviewer's decisions change. The review
+        queue is shown to a person, so its text is published (reflow.published); the document
+        keeps what extraction read."""
         (folder / DOCUMENT_JSON).write_text(self.body, encoding="utf-8")
-        (folder / REVIEW_JSON).write_text(json.dumps(self.items, ensure_ascii=False, indent=1),
-                                          encoding="utf-8")
+        review_json = json.dumps(published_json(self.items), ensure_ascii=False, indent=1)
+        (folder / REVIEW_JSON).write_text(review_json, encoding="utf-8")
 
     def write(self, folder: Path, trace: dict) -> None:
         """DOCUMENT_JSON, REVIEW_JSON, TRACE_DIR/NNNN.json from the engine's `trace` (when it

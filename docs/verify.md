@@ -57,7 +57,7 @@ are dropped. The viewer's own chrome is dropped by a short list per vendor, foun
 
 **Matching.** Both sides are normalized for the match decision (NFKC, one quote and one dash,
 ligatures, no invisible or private-use characters, a control character or a tall bracket's piece
-read as a space, as the renderer publishes them (`render/published.py`), hyphenated line breaks
+read as a space, as the renderer publishes them (`published.py`), hyphenated line breaks
 joined) and compared word by word.
 Diacritics and case are *not* folded: a change that only differs after folding is `altered`.
 Folding is used only to pair an altered run with its source.

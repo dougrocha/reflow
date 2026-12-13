@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
 from reflow.analyze.sections import heading_of
 from reflow.model import BBox, Document, HEADING_ROLES, Node, Role, is_model_text
 from reflow.names import PASSAGES_JSONL
+from reflow.published import published, published_range
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import annotated_text
 from reflow.render.tables import header_rows
@@ -70,8 +71,26 @@ def passages(doc: Document) -> Iterator[Passage]:
     TABLE row groups (the TABLE's bbox and id), FIGURE alt text that is not AI-drafted, and
     headings (kind "h", whose trail is the headings above it), with the heading trail from
     enclosing SECTION nodes. Skips artifacts, form controls, nodes without a page or bbox, and
-    text with no letter or digit. Pure and deterministic."""
-    yield from _walk(doc.root.children, [], "")
+    text with no letter or digit. A passage is quoted to a person, so its strings are published
+    (reflow.published). Pure and deterministic."""
+    for passage in _walk(doc.root.children, [], ""):
+        yield _published_passage(passage)
+
+
+def _published_passage(passage: Passage) -> Passage:
+    """`passage` as it is quoted. Its ranges move with the characters the rule removes, and one
+    with no character left is dropped."""
+    def moved(start: int, end: int) -> Iterator[tuple[int, int]]:
+        a, b = published_range(passage.text, start, end)
+        if a < b:
+            yield a, b
+
+    return replace(
+        passage, text=published(passage.text), trail=published(passage.trail),
+        lead=published(passage.lead),
+        doubt=tuple(r for start, end in passage.doubt for r in moved(start, end)),
+        fixed=tuple((a, b, published(was)) for start, end, was in passage.fixed
+                    for a, b in moved(start, end)))
 
 
 def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage]:

@@ -21,7 +21,7 @@ _TABLE = str.maketrans({**_QUOTES, **_DASHES})
 # Zero-width and bidi controls, the soft hyphen, and private-use glyphs (pdftotext writes a
 # symbol font's bullets and arrows there): none is text to compare.
 _INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060\ufeff\ue000-\uf8ff]")
-# A control character is no text: the converter publishes one as a space (reflow.render.published),
+# A control character is no text: the converter publishes one as a space (reflow.published),
 # and the source's reading of a font that maps its space glyph to one (BEL) is read alike.
 _CONTROL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 # The pieces of a tall bracket, brace or parenthesis (U+239B-23AD, the bar and rule of U+23AF and

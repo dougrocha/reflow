@@ -14,6 +14,7 @@ from reflow.analyze import confidence, decisions as d, decisions_apply as da, re
 from reflow.analyze.anchors import anchor_of
 from reflow.analyze.ocr_words import flag
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+from reflow.published import published_json
 
 PDF = "a1" * 32
 OTHER = "b2" * 32
@@ -502,3 +503,27 @@ def test_a_correction_moves_no_other_mark_or_link_of_the_node(tmp_path):
     assert node.text == "cat dog cat cat"
     assert [(m.start, m.end, m.kind) for m in node.marks] == [(4, 7, "fix"), (8, 11, "doubt")]
     assert [(s.start, s.end, s.kind) for s in node.spans] == [(12, 15, "link")]
+
+
+@pytest.mark.parametrize("as_published", [True, False])
+def test_a_correction_finds_its_word_past_characters_the_review_queue_does_not_show(
+        tmp_path, as_published):
+    """review.json holds the words as published, and a record copied from it must still find
+    them; so must a record made when the queue held the text as read."""
+    doc = flagged(zip_node("\uf0b7\x07Englewood, CO 8011O"))
+    [item] = [i for i in review.items(doc) if i.get("suggestions")]
+    s = (published_json(item) if as_published else item)["suggestions"][0]
+    assert ("\uf0b7" in s["before"]) is not as_published
+    record = rec("correct", target={"anchor": s["anchor"], "range": {
+        "was": s["was"], "before": s["before"], "after": s["after"], "rule": s["rule"]}},
+        now="80110")
+    da.apply(doc, store(tmp_path, record))
+    assert doc.meta["decisions"]["ledger"]["orphaned"] == []
+    [node] = doc.root.children
+    assert node.text == "\uf0b7\x07Englewood, CO 80110"
+    assert [node.text[m.start:m.end] for m in node.marks if m.kind == "fix"] == ["80110"]
+
+    # A later build that already reads the word right has nothing left to do.
+    again = flagged(zip_node("\uf0b7\x07Englewood, CO 80110"))
+    da.apply(again, store(tmp_path, record, name="again.jsonl"))
+    assert len(again.meta["decisions"]["ledger"]["satisfied"]) == 1
