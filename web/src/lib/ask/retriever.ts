@@ -9,10 +9,12 @@
 // (unit-length float32 rows in file order) and .json (what the rows were made from). The cache is
 // keyed by the conversion's version, so every worktree that has the same conversion shares it, and
 // it stays out of the conversion's folder, which a reconversion replaces whole and refuses to
-// replace when it holds files the conversion didn't write. Only passages.jsonl text is embedded,
+// replace when it holds files the conversion didn't write. The .json also records a digest of the
+// passage texts, which the version does not cover. Only passages.jsonl text is embedded,
 // so text drafted by `--assist local` stays out, as it stays out of passages.jsonl. Nothing leaves
 // the machine.
 
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -48,7 +50,8 @@ const EMBED_CTX = 2048;
 /** Depth of each ranking that reciprocal rank fusion reads, and its constant. */
 const FUSE_DEPTH = 100;
 const RRF_K = 60;
-/** Bumped when the text sent for a passage changes, so old caches are rebuilt. */
+/** Bumped when the same texts would get other vectors (the model's options, the task wording),
+ *  so old caches are rebuilt. A change to the texts themselves is seen by `textsDigest`. */
 const RECIPE = 1;
 const QUERY_TIMEOUT_MS = 30_000;
 
@@ -109,7 +112,17 @@ function unit(v: Float32Array): Float32Array {
 
 type Vectors = { dim: number; count: number; data: Float32Array };
 
-type Meta = { recipe: number; model: string; v: string; count: number; dim: number };
+type Meta = { recipe: number; model: string; v: string; count: number; dim: number; texts: string };
+
+/** A digest of the texts the rows of `corpus` are made of, in file order. The conversion's version
+ *  does not cover them: it digests the pages (reflow.output.stamp_version), and passages.jsonl is
+ *  written after it, so a converter that words a passage differently can publish the same version
+ *  and the same count. Rows made of other texts are another corpus's. */
+function textsDigest(corpus: Pick<Corpus, "passages">): string {
+  const h = createHash("sha256");
+  for (const p of corpus.passages) h.update(passageText(p)).update("\0");
+  return h.digest("hex").slice(0, 16);
+}
 
 const safe = (model: string) => model.replace(/[^A-Za-z0-9._-]+/g, "_");
 
@@ -136,12 +149,14 @@ export async function embedCorpus(corpus: Corpus, embed: Embedder, onBatch?: (do
 }
 
 /** The cached vectors of `corpus` for `model`, or null when absent or made from another version,
- *  model, passage count or recipe. */
+ *  model, recipe, passage count or passage texts (a cache written before the texts were recorded
+ *  is one of those). */
 export async function readVectors(corpus: Corpus, model: string, dir: string): Promise<Vectors | null> {
   const { vec, meta } = cachePaths(corpus, model, dir);
   try {
     const m = JSON.parse(await readFile(meta, "utf8")) as Meta;
     if (m.recipe !== RECIPE || m.model !== model || m.v !== corpus.version || m.count !== corpus.passageCount) return null;
+    if (m.texts !== textsDigest(corpus)) return null;
     const buf = await readFile(vec);
     if (buf.byteLength !== m.count * m.dim * 4) return null;
     const data = new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
@@ -156,7 +171,7 @@ export async function writeVectors(corpus: Corpus, model: string, vectors: Vecto
   await mkdir(dirname(vec), { recursive: true });
   const tmp = `.${process.pid}.${Date.now()}.tmp`;
   await writeFile(vec + tmp, new Uint8Array(vectors.data.buffer, vectors.data.byteOffset, vectors.data.byteLength));
-  const m: Meta = { recipe: RECIPE, model, v: corpus.version, count: vectors.count, dim: vectors.dim };
+  const m: Meta = { recipe: RECIPE, model, v: corpus.version, count: vectors.count, dim: vectors.dim, texts: textsDigest(corpus) };
   await writeFile(meta + tmp, JSON.stringify(m));
   // The rows first, so a reader that finds the new meta finds rows of the matching size.
   await rename(vec + tmp, vec);
