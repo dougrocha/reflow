@@ -63,7 +63,9 @@ describe("embeddingRetriever", () => {
     await retrieve(corpus, "bypass", 3);
     expect(calls.inputs).toBe(corpus.passageCount + 2);
 
-    expect(cachePaths(corpus, "fake:1", dir).vec).toBe(join(dir, "fake_1", `resnet-${corpus.version}.f32`));
+    const { vec } = cachePaths(corpus, "fake:1", dir);
+    expect(vec.startsWith(join(dir, "fake_1", `resnet-${corpus.version}-`))).toBe(true);
+    expect(vec).toMatch(/-[0-9a-f]{16}\.f32$/);
     const cached = await readVectors(corpus, "fake:1", dir);
     expect(cached?.count).toBe(corpus.passageCount);
     // A new process (a fresh retriever) reads the cache instead of embedding again.
@@ -87,11 +89,14 @@ describe("embeddingRetriever", () => {
     const reworded = parseCorpus("resnet", hand.replace(JSON.stringify(first).slice(1, -1), JSON.stringify(first.slice(1)).slice(1, -1)));
     expect([reworded.version, reworded.passageCount]).toEqual([corpus.version, corpus.passageCount]);
     expect(reworded.passages[0].text).not.toBe(first);
+    expect(cachePaths(reworded, "fake:1", dir).vec).not.toBe(cachePaths(corpus, "fake:1", dir).vec);
     expect(await readVectors(reworded, "fake:1", dir)).toBeNull();
     const again = { inputs: 0 };
     await embeddingRetriever(config, { embed: fakeEmbedder(again) })(reworded, "bypass", 3);
     expect(again.inputs).toBe(reworded.passageCount + 1);
+    // Each wording has its own files: a checkout with the other converter still finds its own.
     expect(await readVectors(reworded, "fake:1", dir)).not.toBeNull();
+    expect(await readVectors(corpus, "fake:1", dir)).not.toBeNull();
   });
 
   test("a failed embedding call falls back to BM25 and is logged", async () => {

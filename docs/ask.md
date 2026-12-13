@@ -230,11 +230,11 @@ an embedding model in the local Ollama (`POST /api/embed` at `OLLAMA_HOST`):
 Neither mode drops passages under a score floor, so a question with no word of the document still
 goes to the model. The first question about a document embeds all its passages, which takes
 minutes on a large document, and caches the vectors in `REFLOW_ASK_EMBED_CACHE` (default
-`~/.cache/reflow/embeddings`) as `<model>/<slug>-<version>.f32` and `.json`. The cache is keyed by
-the conversion's version, so worktrees with the same conversion share it, and a new conversion
-gets new vectors. The version covers the pages, not `passages.jsonl`, so the `.json` also holds a
-digest of the passage texts, and a conversion that changes a passage under the same version is
-embedded again. It is not in the conversion's folder, because a conversion refuses to replace a
+`~/.cache/reflow/embeddings`) as `<model>/<slug>-<version>-<texts>.f32` and `.json`. The cache is
+keyed by the conversion's version, so worktrees with the same conversion share it, and a new
+conversion gets new vectors. The version covers the pages, not `passages.jsonl`, so the name also
+holds a digest of the passage texts: a conversion that changes a passage under the same version
+gets its own files. It is not in the conversion's folder, because a conversion refuses to replace a
 folder that holds files it didn't write. Nothing evicts it: delete a model's folder to free the
 space (about 0.5 GB for 0.6b over the golden documents and maricopa-directory). Only the
 text of `passages.jsonl` is embedded, so text drafted by `--assist local` stays out. If the
