@@ -76,6 +76,24 @@ describe("embeddingRetriever", () => {
     expect(await readVectors(reconverted, "fake:1", dir)).toBeNull();
   });
 
+  test("a conversion that words a passage differently under the same version is embedded again", async () => {
+    const calls = { inputs: 0 };
+    const config = cfg("embed", "fake:1");
+    await embeddingRetriever(config, { embed: fakeEmbedder(calls) })(corpus, "bypass", 3);
+    expect(await readVectors(corpus, "fake:1", dir)).not.toBeNull();
+    // The version digests the pages, not passages.jsonl: the converter stopped publishing a
+    // character in a passage, and the version and the passage count stayed.
+    const first = corpus.passages[0].text;
+    const reworded = parseCorpus("resnet", hand.replace(JSON.stringify(first).slice(1, -1), JSON.stringify(first.slice(1)).slice(1, -1)));
+    expect([reworded.version, reworded.passageCount]).toEqual([corpus.version, corpus.passageCount]);
+    expect(reworded.passages[0].text).not.toBe(first);
+    expect(await readVectors(reworded, "fake:1", dir)).toBeNull();
+    const again = { inputs: 0 };
+    await embeddingRetriever(config, { embed: fakeEmbedder(again) })(reworded, "bypass", 3);
+    expect(again.inputs).toBe(reworded.passageCount + 1);
+    expect(await readVectors(reworded, "fake:1", dir)).not.toBeNull();
+  });
+
   test("a failed embedding call falls back to BM25 and is logged", async () => {
     const log: string[] = [];
     const broken: Embedder = async () => {
