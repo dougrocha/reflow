@@ -5,6 +5,7 @@ fold are analyze.decisions."""
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -123,27 +124,45 @@ def match(doc: Document, decision: Correct | Keep | AltText) -> Match:
     node, tier = found
     if node.source != Source.OCR:
         return Orphan(Reason.NOT_OCR)
-    # The record's words were copied from the review queue, which holds them as published
-    # (reflow.published), so they are looked up in the published form of the node's text.
     raw, r = node.text or "", decision.range
-    text = published(raw)
-    before, was, after = published(r.before), published(r.was), published(r.after)
-    needle = before + was + after
-    if (hits := _count(text, needle)) == 1:
-        if isinstance(decision, Correct) and _count(text, before + published(decision.now) + after):
+    hits = 0
+    for form, span in _readings(raw):
+        text, before, was, after = form(raw), form(r.before), form(r.was), form(r.after)
+        needle = before + was + after
+        hits = _count(text, needle)
+        if hits == 0:
+            continue
+        if hits > 1:
+            break
+        if isinstance(decision, Correct) and _count(text, before + form(decision.now) + after):
             return Orphan(Reason.AMBIGUOUS)
         start = text.index(needle) + len(before)
         found_at = (start, start + len(was))
         # Print only what the page says: a decision may change only a span reflow itself doubted.
         # The edit is made where that mark is in the node's own text.
         flagged = next((m for m in node.marks if m.kind == "doubt"
-                        and published_range(raw, m.start, m.end) == found_at), None)
+                        and span(m.start, m.end) == found_at), None)
         if flagged is None:
             return Orphan(Reason.NOT_FLAGGED)
         return Target(node, flagged.start, flagged.end, tier)
     if hits == 0:
         return _satisfied(nodes, decision) or Orphan(Reason.RANGE_MISSING)
     return Orphan(Reason.RANGE_MISSING)
+
+
+Form = Callable[[str], str]
+
+
+def _readings(raw: str) -> tuple[tuple[Form, Callable[[int, int], tuple[int, int]]], ...]:
+    """The two ways a record's words are looked up in a node's text `raw`, the stricter first:
+    each is how to read a text, and where a range of `raw` is in that reading.
+
+    As written: a record made when the review queue held the text as read has the node's own
+    characters, and they can tell apart two places that publishing makes alike. As published
+    (reflow.published): what the queue holds now, so a record copied from it finds its words in
+    the published form of the text. The second is tried only when the first finds nothing."""
+    return ((str, lambda start, end: (start, end)),
+            (published, lambda start, end: published_range(raw, start, end)))
 
 
 def _find_node(nodes: list[Node], anchor: Anchor) -> tuple[Node, Tier] | Orphan:
@@ -172,15 +191,17 @@ def _satisfied(nodes: list[Node], decision: Correct | Keep) -> Satisfied | Orpha
     if not isinstance(decision, Correct):
         return None
     r, anchor = decision.range, decision.anchor
-    needle = published(r.before + decision.now + r.after)
     near = [n for n in nodes if n.bbox and (_edges_close(n.bbox, anchor.bbox)
                                            or geometry.iou(n.bbox, anchor.bbox) >= MOVED_IOU)]
-    holding = [n for n in near if _count(published(n.text or ""), needle)]
-    if not holding:
-        return None
-    if len(holding) > 1 or _count(published(holding[0].text or ""), needle) > 1:
-        return Orphan(Reason.AMBIGUOUS)
-    return Satisfied(holding[0])
+    for form in (str, published):   # as written, then as published: see _readings
+        needle = form(r.before + decision.now + r.after)
+        holding = [n for n in near if _count(form(n.text or ""), needle)]
+        if not holding:
+            continue
+        if len(holding) > 1 or _count(form(holding[0].text or ""), needle) > 1:
+            return Orphan(Reason.AMBIGUOUS)
+        return Satisfied(holding[0])
+    return None
 
 
 def _match_figure(doc: Document, anchor: Anchor) -> FigureTarget | Orphan:
