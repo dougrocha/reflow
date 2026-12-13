@@ -3,8 +3,9 @@
 //   bun run capture [--base URL] [--label NAME] [--allow-stale] [slug ...]
 //   bun run capture compare BEFORE AFTER [--port N]
 //
-// capture: opens /view/<slug> of every document in DOCS on a running server (default
-// http://localhost:$REFLOW_PORT, else :3417; --port picks another) and saves the transcript view at 1440x900 and at 390x844 (DPR 2), then
+// capture: opens /view/<slug> of every document in DOCS on a running server (default: this
+// checkout's dev server, on $REFLOW_PORT or the port scripts/dev recorded in .worktree/env, else
+// :3417; --port picks another) and saves the transcript view at 1440x900 and at 390x844 (DPR 2), then
 // picks "Download transcript (HTML)" from the Download and print menu, keeps the file and saves it rendered at the same two sizes.
 // The folder is .captures/<label>/ in the web/ folder of the main checkout, shared by every
 // worktree. The label defaults to the short commit, with "-dirty" when the checkout has changes.
@@ -34,6 +35,7 @@ import { checkFreshness, formatVerdicts, type Verdict } from "./freshness";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
 import { isCaptureLabel } from "./lib/capture-label";
 import { mainCheckout } from "./lib/checkout";
+import { devServerPort } from "./lib/dev-port";
 import { answers, waitFor } from "./lib/net";
 
 type Doc = {
@@ -363,8 +365,8 @@ async function main() {
     const unknown = rest.filter((s) => !known.has(s));
     if (unknown.length) fail(`not in the capture set: ${unknown.join(", ")} (the set is ${[...known.keys()].join(", ")})`, 64);
     const docs = rest.length ? rest.map((s) => known.get(s)!) : DOCS;
-    // The worktree's own dev server (scripts/dev, REFLOW_PORT) unless told otherwise.
-    const base = (flags.base ?? `http://localhost:${flags.port ?? process.env.REFLOW_PORT ?? DEFAULT_PORT}`).replace(/\/$/, "");
+    // The checkout's own dev server (the port scripts/dev recorded) unless told otherwise.
+    const base = (flags.base ?? `http://localhost:${flags.port ?? devServerPort() ?? DEFAULT_PORT}`).replace(/\/$/, "");
     const freshness = checkDocuments(docs, flags["allow-stale"] === "1");
     await capture(base, flags.label ?? checkoutLabel(), docs, freshness);
   }

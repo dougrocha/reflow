@@ -41,6 +41,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { SAMPLE_DOCS, type SampleDoc } from "../src/docs";
 import { docBase } from "../src/lib/urls";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
+import { devServerPort } from "./lib/dev-port";
 import { kb } from "./lib/text";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
@@ -114,7 +115,7 @@ type DocResult = {
 type Args = { base: string; json?: string; slugs: string[] };
 
 function parseArgs(argv: string[]): Args {
-  let base = `http://localhost:${process.env.REFLOW_PORT ?? 3000}`;
+  let base = `http://localhost:${devServerPort() ?? 3000}`;
   let json: string | undefined;
   const slugs: string[] = [];
   const known = new Set(SAMPLE_DOCS.map((d) => d.slug));
