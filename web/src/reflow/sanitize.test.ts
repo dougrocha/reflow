@@ -147,6 +147,33 @@ describe("loadChunkPages, on the markup a real chunk page holds", () => {
   });
 });
 
+describe("sanitizeChunk, on ids", () => {
+  const sanitized = (html: string): HTMLElement => {
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    sanitizeChunk(root);
+    return root;
+  };
+
+  test("drops an id a script could read as a global, and keeps the element", () => {
+    // What a page's scripts read before they set it, or read without setting it at all.
+    const names = ["__next_f", "TURBOPACK", "webpackChunk_N_E", "__REACT_DEVTOOLS_GLOBAL_HOOK__", "config", "$RC", "x", "é"];
+    const root = sanitized(names.map((n) => `<p id="${n}">${n}</p>`).join(""));
+    expect([...root.querySelectorAll("p")].map((p) => p.textContent)).toEqual(names);
+    expect(root.querySelectorAll("[id]")).toHaveLength(0);
+  });
+
+  test("keeps every shape of id the renderer writes, and what points at it", () => {
+    const ids = ["p12", "n12-ab12cd", "n-3", "r-3", "r-3-2", "f3-14", "d2-1", "12:ab12cd-h1-2"];
+    const root = sanitized(ids.map((id) => `<span id="${id}">${id}</span>`).join("")
+      + '<a href="#n-3">3</a><label for="f3-14">Name</label><table><tr><td headers="12:ab12cd-h1-2">1</td></tr></table>');
+    expect([...root.querySelectorAll("span[id]")].map((el) => el.id)).toEqual(ids);
+    expect(root.querySelector("a")?.getAttribute("href")).toBe("#n-3");
+    expect(root.querySelector("label")?.getAttribute("for")).toBe("f3-14");
+    expect(root.querySelector("td")?.getAttribute("headers")).toBe("12:ab12cd-h1-2");
+  });
+});
+
 describe("what counts as a safe URL", () => {
   test("links: a fragment, a path in the document, http(s), mailto and tel", () => {
     for (const url of ["#p3", "chunks/0002.html#n-1:a", "other.html", "https://example.org/", "HTTP://example.org", "mailto:a@b.c", "tel:+1555"]) {
