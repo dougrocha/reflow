@@ -13,6 +13,12 @@ describe("a document's variants", () => {
     expect(views.find((v) => v.name === "haiku")?.state).toBe("built");
     expect(views.find((v) => v.name === "hybrid")?.state).toBe("not built");
   });
+
+  test("a failed build says why, and a variant in any other state says nothing", () => {
+    const views = variantViews("fw9", new Set(["fw9", "fw9~hybrid"]), [job("fw9~haiku", "failed", 5, "boom"), job("fw9~hybrid", "failed", 6, "bang")], true);
+    expect(views.find((v) => v.name === "haiku")).toMatchObject({ state: "failed", error: "boom" });
+    expect(views.find((v) => v.name === "hybrid")).toMatchObject({ state: "built", error: null });
+  });
 });
 
 describe("the build dropdown", () => {

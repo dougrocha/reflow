@@ -20,8 +20,8 @@ export type VariantView = {
   sends: "pages" | "pages-and-transcript" | "crops";
   /** Whether an assist step is on, so the run asks the model about fields, headings or scanned fields. */
   asks: boolean;
-  /** The variant's latest job while it is queued or running, or the one that failed. */
-  job: Pick<JobRecord, "id" | "state" | "stage" | "done" | "total" | "error"> | null;
+  /** Why the variant's latest build failed, while "failed" is its state. */
+  error: string | null;
 };
 
 /** A variant's tab: the built variants of a document, for its tab strip. */
@@ -88,10 +88,9 @@ export function variantViews(slug: string, built: Set<string>, jobs: JobRecord[]
     const key = variantKey(slug, p.name);
     const job = latest.get(key);
     const state = variantState(job, built.has(key));
-    const shown = state === "queued" || state === "running" || state === "failed" ? job : undefined;
     return {
       name: p.name, label: p.label, where: p.where, key, state, steps: pipelineSteps(p), ...sendsOf(p),
-      job: shown ? { id: shown.id, state: shown.state, stage: shown.stage, done: shown.done, total: shown.total, error: shown.error } : null,
+      error: state === "failed" ? job?.error ?? null : null,
     };
   }).filter((v) => offer || v.state !== "not built")
     .sort((a, b) => Number(b.name === DEFAULT_PIPELINE) - Number(a.name === DEFAULT_PIPELINE));
