@@ -96,7 +96,7 @@ export function parseBehind(value: string | null, known: (slug: string) => boole
 }
 
 /**
- * When a page refreshes to show what has been published (docs/builds.md, After a build). The page
+ * When a page refreshes to show what has been published (system.ts, BuildStore.publish). The page
  * renders the generation each document's data was read at (RenderedFrom); a poll says what is
  * published. While they differ the page is behind, and it refreshes, but only:
  *  - once per poll answer, and once after arriving at another path (a client navigation, which can

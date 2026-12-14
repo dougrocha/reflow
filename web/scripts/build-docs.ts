@@ -62,7 +62,7 @@
 // (this checkout's, else the main checkout's) and given only to the converter of a set that asks
 // the Anthropic API.
 //
-// Every build is also written to the shared build record (DATA_ROOT/.builds/, docs/builds.md), so
+// Every build is also written to the shared build record (DATA_ROOT/.builds/, src/lib/builds/record.ts), so
 // the web app shows it: one job per slug, with the stage and its progress. A slug that already has
 // a queued or running build (from the web app or another run of this script) is skipped, so two
 // builds of one document never run at once. The web app starts this script with REFLOW_BUILD_JOB=<id>
