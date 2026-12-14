@@ -257,8 +257,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--robustness-out", default=None,
                      help="robustness: the folder for scorecard.md and run.json (default: the "
                           "session's temporary folder)")
-    parser.addoption("--robustness-doc", action="store_true",
-                     help="robustness: also write the scorecard into docs/robustness-scorecard.md")
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:

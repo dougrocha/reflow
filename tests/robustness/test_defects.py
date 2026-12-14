@@ -3,7 +3,7 @@ conversion of each document, rendered again, and scored by which page checks and
 items catch it (tests/robustness/inject.py).
 
     .venv/bin/python -m pytest -o pythonpath=src -q -m pages --robustness \\
-        tests/robustness/test_defects.py [--robustness-out DIR] [--robustness-doc]
+        tests/robustness/test_defects.py [--robustness-out DIR]
 
 Collected only with --robustness, beside the damage suite. A cell fails pytest when its
 mutation is invalid (a harness bug), when a control does not render back to its conversion or
@@ -11,17 +11,15 @@ fails a spec assertion with no defect (a false alarm), when recall catches swapp
 is order-blind, so that would be a harness bug), or when an enforced cell is missed. The session also checks that the cached conversions it copied are
 untouched, and that a second run scores every cell the same. Every other miss is a scorecard
 entry: the session writes defects.md and defects.json to --robustness-out, or to its temporary
-folder, and with --robustness-doc into docs/robustness-scorecard.md.
+folder.
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
-from robustness.harness import REPO
-from robustness.inject import CONTROL, Run, cells, update_doc
+from robustness.inject import CONTROL, Run, cells
 from robustness.oracle import Outcome
 
 pytestmark = pytest.mark.pages
@@ -40,9 +38,6 @@ def injected(request, tmp_path_factory):
     out = request.config.getoption("--robustness-out")
     folder = Path(out) if out else root / "report"
     held.write(folder)
-    if request.config.getoption("--robustness-doc"):
-        update_doc(REPO / "docs/robustness-scorecard.md",
-                   json.loads((folder / "defects.json").read_text(encoding="utf-8")))
     reporter = request.config.pluginmanager.get_plugin("terminalreporter")
     if reporter is not None:
         reporter.write_line(f"defect scorecard: {folder / 'defects.md'}")
