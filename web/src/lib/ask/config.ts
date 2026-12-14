@@ -8,6 +8,9 @@ type ConfigResult =
   | { ok: true; config: AskConfig }
   | { ok: false; why: "no-credentials"; operatorMessage: string };
 
+// gemma4:e4b validated as many answers as gemma4:12b on the golden questions at half the median
+// time and about 4 GB less video memory; try 12b when wrong places matter more than speed.
+// qwen3-vl:8b does not work here: it reasons at length before it replies and times out.
 const OLLAMA_MODEL = "gemma4:e4b";
 const ANTHROPIC_MODEL = "claude-haiku-5-5";
 

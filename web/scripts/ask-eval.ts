@@ -23,7 +23,7 @@
 //
 // --model mode is manual. It calls ask() from @/lib/ask, the very function the route calls, so the
 // provider, model and prompt are exactly the server's: REFLOW_ASK_PROVIDER, REFLOW_ASK_MODEL,
-// OLLAMA_HOST (see docs/ask.md). For each question it reports one of:
+// OLLAMA_HOST (src/lib/ask/config.ts). For each question it reports one of:
 //   right        validated, and a cited passage holds the expected text
 //   mis-cited    validated, but no cited passage holds the expected text (a wrong place, well quoted)
 //   unverified   the model said it found an answer, but the quote or a number did not check out
@@ -57,7 +57,7 @@ import { GOLDEN, GOLDEN_SLUGS, type GoldenSet, type TaggedGolden } from "./ask-g
 import { checkFreshness, formatVerdicts, type Verdict as Freshness } from "./freshness";
 import { norm } from "./lib/text";
 
-/** The floors for retrieval mode: a few points under the measured run (recall@1 69/107 = 64.5%, recall@8 103/107 = 96.3%, 2026-11-01, docs/ask.md). */
+/** The floors for retrieval mode: a few points under the measured run (recall@1 69/107 = 64.5%, recall@8 103/107 = 96.3%, 2026-11-01). */
 const FLOOR_AT_1 = 0.58;
 const FLOOR_AT_8 = 0.9;
 
@@ -195,7 +195,7 @@ async function modelMode(): Promise<number> {
     const result = await askOnce(g.slug, g.question, corpus.version);
     const ms = Date.now() - t0;
     if (result.kind === "unavailable") {
-      console.error(`The provider is unavailable (${result.why}). Check docs/ask.md, "Set up the model". Nothing was measured.`);
+      console.error(`The provider is unavailable (${result.why}). Start "ollama serve" and "ollama pull" the model, or set REFLOW_ASK_PROVIDER=anthropic and ANTHROPIC_API_KEY. Nothing was measured.`);
       return 2;
     }
     let verdict: Verdict;
@@ -238,7 +238,7 @@ async function modelMode(): Promise<number> {
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
 /** Build the corpus of one document three times and report size, passages, build time, heap and
- *  the time of a question. Bun's heap, not Node's: the server's own memory is in docs/ask.md. */
+ *  the time of a question. Bun's heap, not Node's, so the server's own memory is higher. */
 async function benchMode(slug: string): Promise<number> {
   const path = passagesPath(data, slug);
   const text = readFileSync(path, "utf8");
