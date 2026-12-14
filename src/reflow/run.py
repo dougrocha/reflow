@@ -144,7 +144,7 @@ class Options:
         "heuristic",
         help=(f"Layout engine: {', '.join(ENGINES)}. docling needs the docling extra (ML models); "
             "hybrid runs the heuristics, with docling on hard pages; direct has a model transcribe "
-            "each page (--direct-model, docs/direct.md)."),
+            "each page (--direct-model)."),
     )
     device: str = option(
         "auto",
@@ -298,11 +298,11 @@ class Options:
             f"model ({CLAUDE_HAIKU}, the default, {CLAUDE_SONNET}, {CLAUDE_OPUS}) runs on the "
             "Anthropic API with your ANTHROPIC_API_KEY: each uncached page's picture and text layer "
             "leave the machine. Any other name is a model on the local Ollama server, such as "
-            "glm-ocr. See docs/direct.md."),
+            "glm-ocr, which reads the picture alone. Answers are cached, so a page is asked once."),
     )
     direct_prompt: str = option(
         "base",
-        help=('With --engine direct: the prompt variant (docs/direct.md). base (the default); '
+        help=('With --engine direct: the prompt variant. base (the default); '
             'complete: transcribe every entry, never summarize; forms: stricter form rules; '
             'example: a short example of the HTML wanted.'),
     )
@@ -324,7 +324,7 @@ class Options:
             'and its transcript and proposes structural edits (heading levels, lists, table '
             "headers, reading order, form groups). An edit that would change the page's text "
             "is rejected; each applied one is marked AI-drafted. Sends each uncached page's "
-            'picture and transcript to the Anthropic API. See docs/polish.md.'),
+            'picture and transcript to the Anthropic API, with your ANTHROPIC_API_KEY.'),
     )
     polish_model: str = option(
         POLISH_MODEL,
