@@ -90,7 +90,7 @@ def convert_in_process(pdf: str, out: Path, model: str, stage_cache: str | None,
     from reflow.analyze import page_vision as pv
     from reflow.convert import convert
 
-    provider = OcrPagesOnly(pv.make_provider(model), pages)
+    provider = OcrPagesOnly(pv.OllamaPageProvider(model), pages)
     convert(Path(pdf), out, page_images=False, assist_page_vision=True,
             assist_page_vision_unread=True, assist_page_vision_model=model,
             assist_page_vision_max_pages=100000, page_vision_provider=provider,
