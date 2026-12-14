@@ -131,13 +131,13 @@ def _ok_detail(summary: Summary) -> str:
             + (f", model: {summary.model}" if summary.model else ""))
 
 
-def _stage_times(summary: Summary, floor: float = 0.1) -> str:
-    """The stages of a conversion that took `floor` seconds or more, in order, on one line
+def _stage_times(summary: Summary) -> str:
+    """The stages of a conversion that took 0.1 seconds or more, in order, on one line
     ("extract 0.9s, publish 1s"). Empty when none did."""
     return ", ".join(
         f"{stage} {seconds:.1f}s" + (f" ({summary.gpu_wait[stage]:.1f}s on the GPU lease)"
-                                     if summary.gpu_wait.get(stage, 0) >= floor else "")
-        for stage, seconds in summary.seconds.items() if seconds >= floor)
+                                     if summary.gpu_wait.get(stage, 0) >= 0.1 else "")
+        for stage, seconds in summary.seconds.items() if seconds >= 0.1)
 
 
 @app.command(cls=PasswordCommand)
@@ -198,17 +198,14 @@ def with_options(command: str, after: str):
     return decorate
 
 
-def option_of(name: str):
-    """The typer annotation of one Options field, for a command that takes just that setting."""
-    return _declared(next(f for f in dataclasses.fields(Options) if f.name == name)).annotation
-
-
 DecisionsDirOpt = Annotated[Path | None, typer.Option(
     "--decisions-dir", file_okay=False,
     help="Off by default. A folder of decisions files: each document reads "
          "<folder>/<its output folder name>.jsonl. See `reflow convert --decisions`.")]
 
-StageCacheOpt = option_of("stage_cache")
+# The typer annotation of one Options field, for a command that takes just that setting.
+StageCacheOpt = _declared(next(
+    f for f in dataclasses.fields(Options) if f.name == "stage_cache")).annotation
 
 
 def _convert_options(options: dict) -> dict:
