@@ -14,8 +14,14 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from reflow import geometry
-from reflow.extract.fonts import LIGATURE_CODEPOINTS, FontCache, GlyphNames, font_family
-from reflow.extract.lines import SOFT_HYPHEN
+from reflow.extract.fonts import (
+    LIGATURE_CODEPOINTS,
+    FontCache,
+    GlyphNames,
+    code_meaning,
+    font_family,
+)
+from reflow.extract.lines import FIGURE_AHEAD, FIGURE_OPENERS, MINUS, SOFT_HYPHEN
 from reflow.extract.redraws import Redraws
 from reflow.model import BBox
 from reflow.pdfobjects import displayed, displayed_angle, fill_colour, iter_objects
@@ -101,6 +107,24 @@ SYMBOL_BOXES = {
     "zapfdingbats": ZAPF,
     "zapfdingbatsitc": ZAPF,
 }
+
+
+BLANK_INK = 0.1  # points: a tight glyph box this thin draws no ink (the HCA handbook's is 0.012)
+
+
+def control(ch: str) -> bool:
+    """A C0 or C1 control character that is not whitespace: no text (reflow.ingest.text_trust)."""
+    o = ord(ch)
+    return (o < 0x20 or 0x7F <= o <= 0x9F) and not ch.isspace()
+
+
+def blank(textpage, i: int) -> bool:
+    """Whether the character at index `i` of a raw textpage draws no ink: pdfium gives a glyph
+    that draws nothing (a space) a tight box of no height or no width, within BLANK_INK."""
+    x0, x1, y0, y1 = (ctypes.c_double() for _ in range(4))
+    if not pdfium_c.FPDFText_GetCharBox(textpage, i, x0, x1, y0, y1):
+        return False
+    return x1.value - x0.value < BLANK_INK or y1.value - y0.value < BLANK_INK
 
 
 def symbol_box(font: str, ch: str) -> str | None:
@@ -244,6 +268,10 @@ def read_chars(page: pdfium.PdfPage, glyphs: GlyphNames | None = None,
                 # pdfium reports a line-end hyphen as \x02. Keep it as a soft hyphen so
                 # the layout step can rejoin the word ("learn-" + "ing").
                 ch = SOFT_HYPHEN
+            elif (ch == SOFT_HYPHEN and (space or prev_ch in FIGURE_OPENERS)
+                  and FIGURE_AHEAD.match("".join(chr(get_unicode(textpage, j))
+                                                 for j in range(i + 1, min(i + 3, count))))):
+                ch = MINUS  # a soft hyphen that opens a figure is its minus sign (lines.SOFT_MINUS)
             box = box_of(i)
             # pdfium draws an "fi" pair as two characters in one box (the ligature glyph's
             # advance); the second letter continues the first's glyph.
@@ -255,6 +283,13 @@ def read_chars(page: pdfium.PdfPage, glyphs: GlyphNames | None = None,
                 info = read_run(i, obj)
                 if run is not None:
                     runs[run] = info
+            if letters is None and (known := code_meaning(info.font, ch, unicode_error)):
+                ch, unicode_error = known, False
+            elif letters is None and control(ch) and blank(textpage, i):
+                # A font that maps its space glyph to a control character (BEL in the HCA
+                # handbook's Roboto): no ink, so a word space, as its glyph shows.
+                space, space_at = True, i
+                continue
             if redraws.seen(ch, box, info.size, run):
                 space = False  # the gap before a copy is the copy's, not a word gap
                 continue

@@ -3,6 +3,7 @@
   "page": 20,
   "description": "Provider directory page 20: the running title and revision date are page furniture, not headings or text.",
   "assertions": [
+    {"contains": ["Health Center at Divide", "Wray Community District Hospital"]},
     {"not_heading": ["CICP Provider Directory"]},
     {"no_text": ["Revised:"]}
   ]

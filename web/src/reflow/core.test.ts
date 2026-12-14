@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { loadChunkPages, resolve } from "./core";
+import { firstLoadUrls, loadChunkPages, resolve } from "./core";
 import { BASE, published, serveContract } from "./contract-fixture";
 
 const realFetch = globalThis.fetch;
@@ -52,15 +52,17 @@ describe("resolve, with a base on another origin", () => {
     expect(resolve(CDN, "https://evil.example/x.json")).toBe("https://cdn.example/x.json");
     expect(resolve("/docs/resnet/", "//evil.example/x.json")).toBe("/x.json");
     expect(resolve("/docs/resnet/", "/.//evil.example/x.json")).toBe("/evil.example/x.json");
-    expect(() => resolve("/docs/resnet/", "data:/\\evil.example/x.json")).toThrow();
-    expect(() => resolve(CDN, "javascript:alert(1)")).toThrow();
+    expect(() => resolve("/docs/resnet/", "data:/\\evil.example/x.json")).toThrow("Not a relative path");
+    expect(() => resolve(CDN, "javascript:alert(1)")).toThrow("Not a relative path");
   });
 
   test("refuses a base that is not a path or an http(s) URL", () => {
     for (const base of ["javascript:alert(1)", "data:text/html,x", "file:///etc/", "ftp://h/d/", " javascript:alert(1)",
-      "https:/h/d/", "https:/x/d/", " https:/x/d/", "///x/d/", "http:/x/d/", "/\\x/d/", "/\\evil.example/d/", "\\\\evil.example/d/", "http://"]) {
-      expect(() => resolve(base, "manifest.json")).toThrow();
+      "https:/h/d/", "https:/x/d/", " https:/x/d/", "///x/d/", "http:/x/d/", "/\\x/d/", "/\\evil.example/d/", "\\\\evil.example/d/"]) {
+      expect(() => resolve(base, "manifest.json")).toThrow(/^The document base /);
     }
+    // No host at all: the URL parser itself refuses it.
+    expect(() => resolve("http://", "manifest.json")).toThrow("Invalid URL");
   });
 });
 
@@ -82,5 +84,13 @@ describe("loadChunkPages, with a base on another origin", () => {
     expect(html).toContain('href="#p2"');
     expect(html).toContain('href="#top"');
     expect(html).toContain('href="https://ext.example/"');
+  });
+});
+
+describe("firstLoadUrls", () => {
+  test("the manifest as loadManifest fetches it, and page 1's chunk with the digest", () => {
+    expect(firstLoadUrls("/docs/resnet/", "abc", true)).toEqual(["/docs/resnet/manifest.json", "/docs/resnet/chunks/0001.html?v=abc"]);
+    expect(firstLoadUrls("/docs/resnet/", undefined, true)).toEqual(["/docs/resnet/manifest.json", "/docs/resnet/chunks/0001.html"]);
+    expect(firstLoadUrls("/docs/resnet/", "abc", false)).toEqual(["/docs/resnet/manifest.json"]);
   });
 });

@@ -36,6 +36,9 @@ export type Builds = {
    *  reports behind its published generation, whose mark this server asked for at least
    *  RENEW_AFTER_MS ago, is marked again. */
   invalidatePublished: (behind?: Generations) => Promise<Record<string, number>>;
+  /** What each document has published (its generation, when above 0), read and nothing else:
+   *  no cached read is marked. The answer of a GET, which must change nothing. */
+  published: () => Promise<Generations>;
 };
 
 /** How long after this server last marked a document before a report that a page is still behind it
@@ -97,10 +100,11 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | 
   let waiting: Promise<Record<string, number>> | undefined;
   // One pass at a time. Callers that arrive while a pass waits share it: it reads publications.json
   // after all of them asked, so each answer covers every publication completed before its request.
+  const generations = async () => new Map(Object.entries(await opts.store.publications())
+    // Generation 0 is a first publication still being written: nothing to mark yet.
+    .flatMap(([slug, p]) => p.generation > 0 ? [[slug, p.generation] as const] : []));
   const invalidate = async () => {
-    const current = new Map(Object.entries(await opts.store.publications())
-      // Generation 0 is a first publication still being written: nothing to mark yet.
-      .flatMap(([slug, p]) => p.generation > 0 ? [[slug, p.generation] as const] : []));
+    const current = await generations();
     const changed = [...new Set([...asked.keys(), ...current.keys()])].filter((slug) => asked.get(slug) !== current.get(slug));
     // A page behind a generation whose mark was asked for long enough ago: that mark did not reach
     // what it rendered from (see invalidatePublished). A document marked in this pass is not marked twice.
@@ -124,6 +128,7 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | 
   return {
     store: opts.store, runner: opts.runner, docsRoot: opts.docsRoot, slugs: opts.slugs,
     models: opts.models ?? (async () => []),
+    published: async () => Object.fromEntries(await generations()),
     invalidatePublished: (behind = {}) => {
       // Before joining or making a pass: one that has not started reads them when it does.
       for (const [slug, generation] of Object.entries(behind)) reported.set(slug, Math.min(reported.get(slug) ?? generation, generation));

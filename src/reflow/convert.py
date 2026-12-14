@@ -48,7 +48,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     (reflow.saved: the previous output, or the stage root) is rendered instead of built again.
     Raises OptionsError (a ValueError: bad option, foreign files in out_dir), ProviderUnavailable,
     OcrUnavailable, SourceUnreadable (the PDF needs a password, or is not one), RestrictedPdf.
-    Nothing is written before the checks.
+    The checks write nothing of the output; first `recover` undoes what a killed run left beside
+    `out_dir` (it may move an `.old` folder back or remove leftovers).
     `label_provider` replaces the provider (`assist_provider`) of `assist_labels`, `assist_structure` and `assist_scan_fields` (tests).
     `page_vision_provider` replaces the local Ollama model of `assist_page_vision` (tests).
     `direct_reader` replaces the model of `engine="direct"` (tests), `polish_reader` that of
@@ -307,9 +308,15 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
 
     results: list[DocResult | None] = [None] * len(docs)
     waiting = list(range(len(docs)))
-    running: dict = {}   # future -> (document, slots it holds)
-    with ProcessPoolExecutor(max_workers=max(1, max_docs),
-                             mp_context=multiprocessing.get_context("spawn")) as pool:
+    running: dict = {}   # future -> (document, slots it holds, the pool it runs in)
+
+    def new_pool() -> ProcessPoolExecutor:
+        return ProcessPoolExecutor(max_workers=max(1, max_docs),
+                                   mp_context=multiprocessing.get_context("spawn"))
+
+    pool = new_pool()
+    retired: list[ProcessPoolExecutor] = []   # broken pools; a worker that died leaves one unusable for every later document
+    try:
         while waiting or running:
             while waiting and len(running) < max(1, max_docs):
                 pdf, out_dir = docs[waiting[0]]
@@ -324,30 +331,36 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
                 budget_at = lease.where() if lease and page_jobs > 1 else None
                 if on_start:
                     on_start(i)
-                try:
-                    running[pool.submit(_convert_in_process, pdf, out_dir, page_jobs,
-                                        _options_of(options, decisions_dir, out_dir),
-                                        budget_at)] = (i, slots)
-                except BrokenProcessPool as e:   # a worker crashed: this one fails as it would have
-                    if lease:
-                        lease.give(slots)
-                    results[i] = DocResult.failed(pdf, out_dir, e)
-                    if on_done:
-                        on_done(i, results[i])
+                while True:
+                    try:
+                        future = pool.submit(_convert_in_process, pdf, out_dir, page_jobs,
+                                             _options_of(options, decisions_dir, out_dir),
+                                             budget_at)
+                        break
+                    except BrokenProcessPool:   # it broke after its last result: nothing of this ran
+                        retired.append(pool)
+                        pool = new_pool()
+                running[future] = (i, slots, pool)
             if not running:
                 continue
             done, _ = wait(running, timeout=0.25 if waiting else None,
                            return_when=FIRST_COMPLETED)
             for future in done:
-                i, slots = running.pop(future)
+                i, slots, its_pool = running.pop(future)
                 if lease:
                     lease.give(slots)
                 try:
                     results[i] = future.result()
                 except Exception as e:  # noqa: BLE001 - a crashed worker fails the documents on it
+                    if isinstance(e, BrokenProcessPool) and its_pool is pool:
+                        retired.append(pool)   # the documents that start later get a fresh one
+                        pool = new_pool()
                     results[i] = DocResult.failed(docs[i][0], docs[i][1], e)
                 if on_done:
                     on_done(i, results[i])
+    finally:
+        for old in [pool, *retired]:
+            old.shutdown(wait=True, cancel_futures=True)
     return results  # type: ignore[return-value]
 
 

@@ -48,8 +48,11 @@ Make the committed scorecard from a full run on an idle machine.
 }
 ```
 
-Specs use 1-based PDF page numbers. Each assertion is one test. The assertions check structure and
-words, not markup, so an improvement to the markup does not break them.
+Specs use 1-based PDF page numbers. Each assertion is one test: one check, with the notes `xfail`,
+`xfail_without_ocr` and `why` beside it. A second check in the same assertion, a key that is neither
+a check nor a note, or an empty list of texts stops the load, because nothing would read it. The
+assertions check structure and words, not markup, so an improvement to the markup does not break
+them.
 
 The table lists every check kind.
 
@@ -69,7 +72,7 @@ The table lists every check kind.
 | `no_text` | None of the strings is on the page. Use it for `�`, letter-spaced junk and dropped words. |
 | `no_blank_runs` | No run of three or more underscores is on the page: every printed blank became a field. |
 | `same_block` | Each pair is in one paragraph, list item, table cell or table row. |
-| `separate_blocks` | Each pair is not in one block, for example two index entries that were merged. |
+| `separate_blocks` | Both texts of each pair are on the page, and no block holds both, for example two index entries that were merged. |
 | `same_entry` | A heading that holds the name is followed, before the next heading, by the text. This is a directory entry, with a name and then its address. |
 | `field_labels` | Each text (a key) is the text of exactly that many labels (the value), and each label is bound with `for=` to a control. Neighbouring captions are separate labels. |
 | `heading` | A heading with that text (exact, or with `"contains": true`) is at a level in `levels` (default 1-6). |
@@ -88,7 +91,7 @@ The table lists every check kind.
 | `nested_list` | The list item that starts with `parent` has a nested list that holds `items` in order. |
 | `fields` | The page has exactly these controls: `{"text": n, "select": n, "checkbox": n, "radio": n}`. Kinds left out must be absent. |
 | `field_group` | A fieldset whose legend is `legend` holds checkboxes, radios or text boxes labelled `options`, in order. Each label is bound to a control inside the fieldset. With `type` (`radio`, `checkbox` or `text`) every control in it is of that type; radios also share one `name` and each has a `data-pdf-field`. |
-| `fieldsets_named` | `true`: every fieldset has a legend with words in it. A legend hidden from sight (`sr-only`) must have its words printed elsewhere on the page too (the heading right above the group). |
+| `fieldsets_named` | `true`: the page has a fieldset, and every fieldset has a legend with words in it. A legend hidden from sight (`sr-only`) must have its words printed elsewhere on the page too (the heading right above the group). |
 | `ruled_box` | `{"name": "MAIL TO: ...", "texts": [...]}`: a framed group (`section.ruled-box`, role `group`) whose accessible name is `name` (`null` for none) starts with the first text and holds them all in order. With `"filled": true` it is the tinted callout (`.filled-box`) instead, an `aside` when `"tag": "aside"`. |
 | `labelled_once` | Each text is the label of exactly one control and is on the page exactly once. |
 | `control_names` | Each text is the accessible name of at least one control (`aria-label`, else its bound label). |
@@ -110,8 +113,7 @@ excerpt's page that holds the spec's source page.
 | `max_figure_share` | No figure of the page covers more than this share of the page. |
 | `min_figures` | The page has at least this many figures (`figures` asserts an exact count). |
 | `box_on_page` | `{"name": "...", "bbox": [x0, top, x1, bottom]}`: exactly one ruled box of the page has that name, its box is `bbox` (within `tol` points, default 2) and every block it holds lies inside it. |
-| `max_review_items` | The page has at most this many `review.json` items. |
-| `unread_over_text` | No unread figure (writing OCR could not read, shown as a crop) overlaps a block whose text holds one of the printed strings. |
+| `unread_over_text` | Each printed string is in a block of the page, and no unread figure (writing OCR could not read, shown as a crop) overlaps a block that holds one. A table's cell is held against the table's box. |
 | `signature_items` | The page has exactly this many `review.json` items that target a signature (`unread-signature`). |
 | `figure_order` | The entries come in this order among the page's nodes in `document.json`, skipping a figure's children. A text entry is a node whose text holds it. `"<figure kind=signature>"` is a signature figure, and it must come directly before the node of the text entry that follows it. |
 
@@ -199,6 +201,34 @@ marked `*`.
 
 `--write [PATH]` writes the same table as markdown. The default path is `docs/corpus-scorecard.md`.
 
+## A run converts first, then spreads its tests over workers
+
+`-m pages` without `-n` (with or without `--quick`, `-k` or file paths) runs on pytest-xdist
+workers, as many as the machine's worker budget gives it. Its first line says how many. A run
+whose budget share is under 2 slots, a `--robustness` run, or one with `-n 0` stays in one
+process. Starting the workers costs about 3 s, so a run of one small file takes 2 to 8 s.
+
+- Before the first test, the run asks for every conversion its selected tests read, in one
+  `prepare` on one pool (`prime` in `corpus.py`, from `tests/conftest.py`). Each module that
+  reads conversions says which with `conversions(items)`, and its fixture asks for the same, so
+  the fixture then finds them cached. On workers, every worker asks: the first to take a
+  document's lock converts it, on the slots the run holds (the run lends them to its
+  conversions), and the others wait and read the cache.
+- What a run must not cache (a conversion that failed, or whose OCR timed out) is kept beside
+  its cache entry under the run's id, so the other workers read it instead of converting it
+  again. The run removes it at its end.
+- The stage-equivalence cases convert on their own. Each document's uncached and primed
+  conversions are made once for the run (`tests/runonce.py`), so its cases run on any worker.
+- The run prunes the caches once, at its end, in the process that started it, also with an
+  explicit `-n`. A `--collect-only` run never prunes, and neither does a `--robustness` run.
+- On workers, the long tests start first, one per worker: those marked `slow`, and in a
+  page-check run the page checks outside `tests/pages`. Otherwise xdist hands each worker a run
+  of consecutive tests, and long tests that sit together queue on one worker.
+- Test runs set `OMP_THREAD_LIMIT=1` unless it is already set (`tests/conftest.py`). Many OCR
+  conversions run at once, and ocrmypdf otherwise gives each page's tesseract up to 3 OpenMP
+  threads, which spin when the CPUs are busy. Eight scan-w4 conversions at once took 168 s with
+  them and 11 s without, and published the same files.
+
 ## Conversions are cached and shared by every worktree
 
 The suite converts each document once, into `.pytest_cache/reflow-page-checks/<doc>/<hash>/` in the
@@ -219,8 +249,12 @@ pages are selected.
 
 The harness publishes a conversion to the cache with a rename, so a concurrent run never reads a
 partial entry. If another worktree published an entry first, the harness keeps that entry. If an
-OCR runner was available but failed on some pages, the run uses the conversion but does not cache
-it, and prints a warning. Without that rule, a timeout under load would satisfy later runs.
+OCR runner was available but failed on some pages, the run uses the conversion and prints a
+warning. It caches the conversion only when the failure is the document's: a timeout, a killed
+process, or memory or disk running out may not happen next time, so such a conversion is not
+cached (`ocr_failure_is_transient` in `corpus.py`). Any other failure fails the same way on every
+run, as ocrmypdf does on a stream of `az-aca-guide-es` it cannot decode, so the conversion is
+cached until the code or the PDF changes.
 
 Conversions run without page images (`--no-page-images`). This changes nothing in the transcript.
 

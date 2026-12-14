@@ -70,6 +70,14 @@ def test_ollama_down_or_model_missing_is_unavailable_and_a_timeout_is_one_failed
         ask.OllamaChoiceProvider("m").choose(QUESTION, b"png", BOX)
 
 
+@pytest.mark.parametrize("choice", [["a"], {"a": 1}])
+def test_a_reply_whose_choice_is_not_a_name_is_one_failed_question(monkeypatch, choice):
+    reply = {"answers": {"answer": {"type": "choice", "choice": choice}}}
+    monkeypatch.setattr("reflow.analyze.vision.send", FakeHttp(reply))
+    with pytest.raises(ProviderError, match="not offered"):
+        ask.OllamaChoiceProvider("clef-flash").choose(QUESTION, b"png", BOX)
+
+
 # -- the cache -------------------------------------------------------------------------------
 
 
@@ -158,7 +166,7 @@ class Chooser:
         return answer if isinstance(answer, Reply) else Reply(answer)
 
 
-def loop(tmp_path, provider, questions, *, max_calls=5):
+def loop(tmp_path, provider, questions, *, max_calls=5, degrade=False):
     stats = dict.fromkeys(("asked", "cached", "accepted", "none", "failed", "skipped", "calls"), 0)
     applied = []
 
@@ -168,7 +176,7 @@ def loop(tmp_path, provider, questions, *, max_calls=5):
 
     with ask.Store(tmp_path / "cache.json").saving() as store:
         asker = ask.Asker(store, provider, kind="label", model="m", version=1,
-                          max_calls=max_calls, stats=stats)
+                          max_calls=max_calls, stats=stats, degrade=degrade)
         ask.ask_choices(questions, lambda q: q.node, apply, asker,
                         lambda q: (b"png", q.crop_box((612, 792))))
     return stats, applied
@@ -185,6 +193,14 @@ def test_answers_are_applied_none_is_counted_and_a_failure_applies_nothing(tmp_p
     assert entries["n0"] == {"kind": "label", "answer": "a", "confidence": 0.9, "model": "m",
                              "prompt_version": 1, "page": 1, "node": "n0"}
     assert "n2" not in entries
+
+
+def test_a_provider_that_goes_away_leaves_the_rest_of_the_questions_unanswered(tmp_path):
+    qs = [Pick(1, "n0"), Pick(1, "n1")]
+    chooser = Chooser("a", ProviderUnavailable("no server"))
+    stats, applied = loop(tmp_path, chooser, qs, degrade=True)
+    assert applied == [("n0", "a", None)]
+    assert stats["asked"] == 1
 
 
 def test_a_second_run_replays_the_cache_with_its_confidence_and_calls_nothing(tmp_path):

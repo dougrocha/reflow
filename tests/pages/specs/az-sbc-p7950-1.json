@@ -4,6 +4,14 @@
   "description": "The SBC table's column headers are not a heading (#159).",
   "assertions": [
     {
+      "contains_in_order": [
+        "Important Questions",
+        "Answers",
+        "Why This Matters:",
+        "What is the overall deductible?"
+      ]
+    },
+    {
       "not_heading": [
         "Important Questions Answers Why This Matters:"
       ]

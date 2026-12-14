@@ -1,9 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { listJobs } from "./record";
 import { BuildStore } from "./store";
 import { FakeProcs, removeDir, tempDir } from "./testkit";
+
+// Each change to the build record starts a Python lock helper, which can take seconds on a busy machine.
+setDefaultTimeout(30_000);
 
 let dir: string;
 let procs: FakeProcs;
@@ -60,7 +63,7 @@ describe("enqueue and the per-slug lock", () => {
 
   test("a slug that is not a plain name is refused before any file is made", async () => {
     for (const bad of ["../x", "a/b", "", "A", ".hidden", "x".repeat(200)]) {
-      await expect(store.enqueue(bad, "ui")).rejects.toThrow();
+      await expect(store.enqueue(bad, "ui")).rejects.toThrow("not a document slug");
     }
     expect(await readdir(dir)).toEqual([]);
   });

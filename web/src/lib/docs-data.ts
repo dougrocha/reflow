@@ -55,9 +55,26 @@ export function docSlug(slug: string): string {
   return slug;
 }
 
-/** The document's publication generation now; 0 before its first publication is complete. */
+/** The read of publications.json in progress, if one is: the reads that start while it runs share
+ *  it (see generationOf). */
+let publicationsRead: ReturnType<typeof readPublications> | null = null;
+
+/** The document's publication generation now; 0 before its first publication is complete.
+ *
+ *  A list page reads every document at once, and on a cold cache each of those reads asks for the
+ *  generation first. They share one read of publications.json while it is in flight, instead of
+ *  96 reads of the same file. That keeps the coupling above: a read that joins one already running
+ *  gets a generation read before its own call, so no newer than the files it reads after. Nothing
+ *  is kept once the read settles, and the cache keys on the slug alone, as before. */
 async function generationOf(slug: string): Promise<number> {
-  return (await readPublications(buildsDir(DATA_ROOT)))[slug]?.generation ?? 0;
+  if (!publicationsRead) {
+    const read = readPublications(buildsDir(DATA_ROOT));
+    publicationsRead = read;
+    void read.finally(() => {
+      if (publicationsRead === read) publicationsRead = null;
+    });
+  }
+  return (await publicationsRead)[slug]?.generation ?? 0;
 }
 
 /** One document as the pages show it, stamped (see the top of this file). Throws for a slug that is

@@ -1,38 +1,29 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import { DocumentCard } from "@/components/app/document-card";
-import { IssueCounts } from "@/components/app/issue-counts";
-import { StatusBadge } from "@/components/app/status-badge";
-import { useBuilds } from "@/components/builds/context";
-import { BuildStatus, BuildsLink, RebuildButton } from "@/components/builds/controls";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { ArrowDown, ArrowUp, ArrowUpDown, Search } from "lucide-react";
+import { DocumentMenu } from "@/components/app/document-menu";
+import { IssueSummary } from "@/components/app/issue-summary";
+import { LinkPending } from "@/components/app/link-pending";
+import { StatusNote } from "@/components/app/status-note";
+import { BuildNote } from "@/components/builds/controls";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { sortDocuments, type DocumentRow, type DocumentSort, type SortColumn } from "./documents-sort";
-import { overviewUrl } from "@/lib/urls";
 
-/** One section of the list: a collection (docs.ts) and its rows, in the server's order. */
-export type DocumentSection = { id: string; name: string; rows: DocumentRow[] };
+/** A collection (docs.ts) the list can be narrowed to. */
+export type CollectionOption = { id: string; name: string };
 
-/** The id of a section's heading, the target of the jump links. */
-const sectionAnchor = (id: string) => `collection-${id}`;
+const ALL = "all";
 
-// Column-specific cell and header classes.
-const HEAD_BASE = "h-11 px-3 first:pl-4 last:pr-4 type-label text-muted-foreground";
-const CELL_BASE = "px-3 py-3 align-top first:pl-4 last:pr-4";
+const HEAD = "h-10 px-3 first:pl-0 last:pr-0 type-label text-muted-foreground";
+const CELL = "px-3 py-1.5 first:pl-0 last:pr-0";
+const TITLE_LINK =
+  "relative type-body font-medium leading-6 text-link underline decoration-link/40 underline-offset-4 hover:decoration-link";
 
 // The phone sort select and the table header buttons share one `sort` state. The select
 // offers the orders worth naming; any other order shows as the default.
@@ -69,108 +60,141 @@ function SortHeader({ column, sort, onSort, label, className }: {
   const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowUpDown;
   return (
     <TableHead
-      className={cn(HEAD_BASE, className)}
+      className={cn(HEAD, className)}
       aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}
     >
-      <Button
-        variant="ghost"
-        size="sm"
-        className={cn("-mx-2.5 font-medium", column === "pages" && "ml-auto")}
-        onClick={() => onSort(toggled(sort, column))}
-      >
+      <Button variant="ghost" size="sm" className="-mx-2.5 font-medium text-muted-foreground" onClick={() => onSort(toggled(sort, column))}>
         {label}
-        <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+        <Icon aria-hidden="true" className={cn("size-3.5", direction ? "text-foreground" : "text-muted-foreground")} />
       </Button>
     </TableHead>
   );
 }
 
-function BuildCommand({ slug, className }: { slug: string; className?: string }) {
+/** What a row says in place of its issues: nothing, or its state when that is not the normal one. */
+function RowState({ row }: { row: DocumentRow }) {
+  return row.pages !== null ? <IssueSummary errors={row.errors} warnings={row.warnings} /> : <StatusNote stale={row.stale} />;
+}
+
+function RowMenu({ row }: { row: DocumentRow }) {
   return (
-    <code className={cn("rounded-md bg-muted px-1.5 py-0.5 type-mono", className)}>
-      bun run docs:build {slug}
-    </code>
+    <DocumentMenu slug={row.slug} title={row.title} converted={row.pages !== null} inspectHref={row.inspectHref} pdfHref={row.pdfHref} />
   );
 }
 
-function RowActions({ row, size }: { row: DocumentRow; size?: "lg" }) {
+// Rows are memoised on the row object, which the server made once: typing in the filter or changing
+// the order re-renders the list, not every row in it.
+const DesktopRow = memo(function DesktopRow({ row }: { row: DocumentRow }) {
   return (
-    <>
-      <Link href={overviewUrl(row.slug)} className={buttonVariants({ variant: "outline", size })}>
-        Overview<span className="sr-only">, {row.title}</span>
-      </Link>
-      {row.pages ? (
-        <Link href={row.inspectHref} className={buttonVariants({ variant: "outline", size })}>
-          Inspect<span className="sr-only">, {row.title}</span>
+    <TableRow className="hover:bg-transparent">
+      <TableCell className={cn(CELL, "whitespace-normal")}>
+        <Link href={row.href} dir="auto" className={TITLE_LINK}>
+          {row.title}
+          <LinkPending />
         </Link>
-      ) : null}
-      <RebuildButton slug={row.slug} title={row.title} size={size} built={row.pages !== null} />
-    </>
+        <div className="flex min-w-0 items-center gap-3">
+          <p className="min-w-0 truncate type-caption text-muted-foreground">{row.description}</p>
+          <BuildNote slug={row.slug} title={row.title} className="shrink-0" />
+        </div>
+      </TableCell>
+      <TableCell className={cn(CELL, "text-right tabular-nums type-small")}>
+        {row.pages?.toLocaleString("en-US") ?? <span className="text-muted-foreground">—</span>}
+      </TableCell>
+      <TableCell className={CELL}>
+        <RowState row={row} />
+      </TableCell>
+      <TableCell className={cn(CELL, "w-10 text-right")}>
+        <RowMenu row={row} />
+      </TableCell>
+    </TableRow>
   );
-}
+});
 
-/** The documents list, in sections: rows arrive in the server's order; one filter and sort,
- *  local, apply to every section. */
-export function DocumentsTable({ sections }: { sections: DocumentSection[] }) {
-  // Set when the server has builds on (a BuildsProvider above): then each row shows its build
-  // status and a Rebuild button, in place of the command that builds it.
-  const builds = useBuilds();
+const PhoneRow = memo(function PhoneRow({ row }: { row: DocumentRow }) {
+  return (
+    <li className="flex items-start gap-2 py-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <Link href={row.href} dir="auto" className={cn(TITLE_LINK, "self-start")}>
+          {row.title}
+          <LinkPending />
+        </Link>
+        <p className="type-caption text-muted-foreground">{row.description}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {row.pages !== null ? <span className="type-small tabular-nums">{row.pages.toLocaleString("en-US")} {row.pages === 1 ? "page" : "pages"}</span> : null}
+          <RowState row={row} />
+          <BuildNote slug={row.slug} title={row.title} />
+        </div>
+      </div>
+      <RowMenu row={row} />
+    </li>
+  );
+});
+
+/** The documents list: a collection switch, a filter and a sort, all local; rows arrive in the
+ *  server's order (the sample list's). */
+export function DocumentsTable({ rows, collections }: { rows: DocumentRow[]; collections: CollectionOption[] }) {
   const filterId = useId();
   const sortId = useId();
+  const collectionName = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
+  const [collection, setCollection] = useState<string>(ALL);
   const [sort, setSort] = useState<DocumentSort>(null);
+  // The input shows each key at once; the list follows at the next idle moment.
+  const deferredQuery = useDeferredValue(query);
 
-  const total = sections.reduce((n, section) => n + section.rows.length, 0);
-  const filtering = query.trim() !== "";
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return sections.map((section) => ({
-      ...section,
-      body: sortDocuments(
-        q ? section.rows.filter((row) => `${row.title} ${row.description}`.toLowerCase().includes(q)) : section.rows,
-        sort,
-      ),
-    }));
-  }, [sections, query, sort]);
-  const matches = shown.reduce((n, section) => n + section.body.length, 0);
-  // While filtering, a section with no matches is left out, from the list and from the jump links.
-  const visible = shown.filter((section) => !filtering || section.body.length > 0);
-  const count = (section: (typeof shown)[number]) =>
-    filtering ? `${section.body.length} of ${section.rows.length}` : `${section.rows.length}`;
-
-  const emptyFilter = (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center">
-      <p>No documents match &ldquo;{query.trim()}&rdquo;.</p>
-      <Button
-        variant="outline"
-        onClick={() => {
-          setQuery("");
-          inputRef.current?.focus();
-        }}
-      >
-        Clear filter
-      </Button>
-    </div>
-  );
+  const haystack = useMemo(() => new Map(rows.map((row) => [row, `${row.title} ${row.description}`.toLowerCase()])), [rows]);
+  const inCollection = useMemo(() => (collection === ALL ? rows : rows.filter((row) => row.collection === collection)), [rows, collection]);
+  // Sorted before it is filtered: typing filters the sorted rows and never sorts again.
+  const sorted = useMemo(() => sortDocuments(inCollection, sort), [inCollection, sort]);
+  const q = deferredQuery.trim().toLowerCase();
+  const shown = useMemo(() => (q ? sorted.filter((row) => haystack.get(row)!.includes(q)) : sorted), [sorted, q, haystack]);
+  const filtering = q !== "";
+  const noun = (n: number) => (n === 1 ? "document" : "documents");
+  const countText = filtering ? `${shown.length} of ${inCollection.length} ${noun(inCollection.length)}` : `${inCollection.length} ${noun(inCollection.length)}`;
+  const collectionLabel = collection === ALL ? null : collections.find((c) => c.id === collection)?.name;
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <fieldset className="inline-flex self-start rounded-lg bg-muted p-0.5">
+          <legend className="sr-only">Collection</legend>
+          {[{ id: ALL, name: "All" }, ...collections].map((c) => (
+            <label key={c.id} className="relative">
+              <input
+                type="radio"
+                name={collectionName}
+                value={c.id}
+                checked={collection === c.id}
+                onChange={() => setCollection(c.id)}
+                className="peer sr-only"
+              />
+              <span className="inline-flex h-8 cursor-pointer items-center rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors select-none peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring hover:text-foreground">
+                {c.name}
+              </span>
+            </label>
+          ))}
+        </fieldset>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Label htmlFor={filterId} className="sr-only">
-            Filter documents by title or description
-          </Label>
-          <Input
-            ref={inputRef}
-            id={filterId}
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Filter by title or description"
-            autoComplete="off"
-            className="h-9 sm:w-80"
-          />
+          <p aria-live="polite" className="order-last type-small text-muted-foreground tabular-nums sm:order-first">
+            {countText}
+          </p>
+          <div className="relative">
+            <Label htmlFor={filterId} className="sr-only">
+              Filter documents by title or description
+            </Label>
+            <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              ref={inputRef}
+              id={filterId}
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter"
+              autoComplete="off"
+              className="h-9 pl-8 sm:w-64"
+            />
+          </div>
           <div className="flex items-center gap-2 md:hidden">
             <Label htmlFor={sortId} className="type-label">
               Sort
@@ -188,119 +212,59 @@ export function DocumentsTable({ sections }: { sections: DocumentSection[] }) {
             </select>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <p aria-live="polite" className="type-small text-muted-foreground">
-            {filtering ? `${matches} of ${total} documents` : `${total} documents`}
-          </p>
-          <BuildsLink />
-        </div>
       </div>
 
-      {visible.length > 0 ? (
-        <nav aria-label="Jump to section">
-          <ul role="list" className="flex flex-wrap gap-x-4 gap-y-2 type-small">
-            {visible.map((section) => (
-              <li key={section.id}>
-                <a
-                  href={`#${sectionAnchor(section.id)}`}
-                  className="text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
-                >
-                  {section.name} ({count(section)})
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
+      {shown.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center">
+          <p>
+            No documents{collectionLabel ? ` in ${collectionLabel}` : ""} match &ldquo;{deferredQuery.trim()}&rdquo;.
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setQuery("");
+              inputRef.current?.focus();
+            }}
+          >
+            Clear filter
+          </Button>
+        </div>
       ) : (
-        emptyFilter
-      )}
-
-      {visible.map((section) => (
-        <section key={section.id} aria-labelledby={sectionAnchor(section.id)} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-          <h2 id={sectionAnchor(section.id)} className="mt-4 scroll-mt-20 type-h2">
-            {section.name} ({count(section)})
-          </h2>
-
-          {/* Phones: cards. The same rows, filter and sort as the table. */}
-          <ul role="list" className="grid gap-3 md:hidden">
-            {section.body.map((row) => (
-              <li key={row.slug}>
-                <DocumentCard
-                  doc={row}
-                  titleHref={row.href}
-                  headingLevel={3}
-                  footer={builds ? <BuildStatus slug={row.slug} /> : row.pages ? undefined : <BuildCommand slug={row.slug} className="self-start" />}
-                  actions={<RowActions row={row} size="lg" />}
-                />
-              </li>
-            ))}
+        <>
+          {/* Phones: one line of facts under each title. The same rows, filter and sort as the table. */}
+          <ul role="list" aria-label="Documents" className="divide-y border-y md:hidden">
+            {shown.map((row) => <PhoneRow key={row.slug} row={row} />)}
           </ul>
 
           {/* md and up: the table. */}
-          <div className="hidden overflow-hidden rounded-xl ring-1 ring-foreground/10 md:block">
-            <Table>
+          <div className="hidden md:block">
+            <Table className="table-fixed">
               <TableCaption className="sr-only">
-                {section.name} documents, with page counts, review issues and links to the overview and inspector
+                Documents{collectionLabel ? ` in ${collectionLabel}` : ""}, with page counts and issues. Each title opens the transcript; More actions has the overview, the inspector and the PDF.
               </TableCaption>
+              <colgroup>
+                <col />
+                <col className="w-24" />
+                <col className="w-60" />
+                <col className="w-12" />
+              </colgroup>
               <TableHeader>
-                <TableRow>
-                  <TableHead className={HEAD_BASE}>Document</TableHead>
-                  <SortHeader column="pages" sort={sort} onSort={setSort} label="Pages" className="text-right" />
-                  <TableHead className={cn(HEAD_BASE, "hidden lg:table-cell")}>Status</TableHead>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className={HEAD}>Document</TableHead>
+                  <SortHeader column="pages" sort={sort} onSort={setSort} label="Pages" className="text-right [&>button]:ml-auto [&>button]:mr-[-0.625rem] [&>button]:flex" />
                   <SortHeader column="issues" sort={sort} onSort={setSort} label="Issues" />
-                  <TableHead className={cn(HEAD_BASE, "text-right")}>
+                  <TableHead className={HEAD}>
                     <span className="sr-only">Actions</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {section.body.map((row) => (
-                  <TableRow key={row.slug}>
-                    <TableCell className={cn(CELL_BASE, "min-w-64 whitespace-normal")}>
-                      <Link
-                        href={row.href}
-                        className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
-                      >
-                        {row.title}
-                      </Link>
-                      <p className="mt-1 type-small text-muted-foreground">{row.description}</p>
-                      {builds ? <BuildStatus slug={row.slug} className="mt-2 lg:hidden" /> : null}
-                    </TableCell>
-                    <TableCell className={cn(CELL_BASE, "text-right tabular-nums")}>
-                      {row.pages?.toLocaleString("en-US") ?? "—"}
-                    </TableCell>
-                    <TableCell className={cn(CELL_BASE, "hidden lg:table-cell")}>
-                      {row.pages ? (
-                        <div className="flex flex-col items-start gap-1.5">
-                          <StatusBadge converted />
-                          {builds ? <BuildStatus slug={row.slug} /> : null}
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-start gap-1.5">
-                          <StatusBadge converted={false} />
-                          {builds ? <BuildStatus slug={row.slug} /> : <BuildCommand slug={row.slug} className="text-foreground" />}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className={cn(CELL_BASE, "whitespace-normal")}>
-                      {row.pages ? (
-                        <IssueCounts errors={row.errors} warnings={row.warnings} href={`${overviewUrl(row.slug)}#issues`} />
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className={cn(CELL_BASE, "whitespace-normal text-right")}>
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <RowActions row={row} />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {shown.map((row) => <DesktopRow key={row.slug} row={row} />)}
               </TableBody>
             </Table>
           </div>
-        </section>
-      ))}
+        </>
+      )}
     </div>
   );
 }

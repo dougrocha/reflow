@@ -4,6 +4,13 @@
   "description": "The value at the end of a list item's row does not run into the lead-in under it (#159).",
   "assertions": [
     {
+      "contains_in_order": [
+        "Peg is Having a Baby",
+        "Other coinsurance",
+        "This EXAMPLE event includes services like:"
+      ]
+    },
+    {
       "not_heading": [
         "50% This EXAMPLE event includes services like:"
       ]

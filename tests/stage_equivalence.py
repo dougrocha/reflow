@@ -35,12 +35,14 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
-from typing import Callable
 
 import pikepdf
+from runonce import once
 
 from reflow import stagecache
 from reflow.names import BUILD_JSON, OCR_WORDS, WORKING_PDF
@@ -436,11 +438,14 @@ class Primed:
 
 @dataclass
 class Subject:
-    """One PDF: its uncached conversion and its primed stage root, each made once. Every check
-    runs on its own copy of the root, so checks do not share state."""
+    """One PDF: its uncached conversion and its primed stage root, each made once, in `shared`
+    (default `work`): with a folder every pytest-xdist worker of the run sees, one worker makes
+    them and the others read them (runonce). Every check runs in `work`, on its own copy of the
+    root, so checks do not share state."""
     pdf: Path
     work: Path
     expects: frozenset[Stage] = frozenset()
+    shared: Path | None = None
     _runs: int = field(default=0, repr=False)
 
     def _fresh(self, name: str) -> Path:
@@ -449,15 +454,22 @@ class Subject:
 
     @cached_property
     def uncached(self) -> Path:
-        out = self._fresh("uncached") / "out"
-        convert_in_child(self.pdf, out, stage_root=None)
-        return out
+        run = once((self.shared or self.work) / "uncached",
+                   lambda run: convert_in_child(self.pdf, run / "out", stage_root=None))
+        return run / "out"
 
     @cached_property
     def primed(self) -> Primed:
-        run = self._fresh("cold")
-        convert_in_child(self.pdf, run / "out", stage_root=run / "root")
+        run = once((self.shared or self.work) / "cold",
+                   lambda run: convert_in_child(self.pdf, run / "out", stage_root=run / "root"))
         return Primed(run / "out", run / "root", stages_in(run / "root"))
+
+    def _shared(self) -> None:
+        """Make the uncached conversion and the primed root side by side, not one after the
+        other: a worker blocked on the one another worker is making can make the other."""
+        with ThreadPoolExecutor(2) as pool:
+            for made in [pool.submit(lambda: self.uncached), pool.submit(lambda: self.primed)]:
+                made.result()
 
     def _root_copy(self, run: Path) -> Path:
         root = run / "root"
@@ -477,6 +489,7 @@ class Subject:
         first) every stage that reads the PDF must be read."""
         what = (f"{self.pdf.name}: cached stages" + ("" if model else " without the model")
                 + (f", {plant[0].value} planted stale" if plant else ""))
+        self._shared()
         run = self._fresh("warm")
         root = self._root_copy(run)
         if not model:
@@ -558,6 +571,7 @@ class Subject:
         the model again from the same reading (the model entries removed), and an uncached one
         (OCR_NOISE aside, on an OCR'd document)."""
         what = f"{self.pdf.name}: {RENDER_EDIT[0]} edited"
+        self._shared()
         if Stage.MODEL not in self.primed.stages:
             return Verdict(what, (Problem(Code.NOT_EXERCISED, Stage.MODEL.value),), ())
         run = self._fresh("edit-render")

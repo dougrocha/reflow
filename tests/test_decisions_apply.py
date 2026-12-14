@@ -14,6 +14,7 @@ from reflow.analyze import confidence, decisions as d, decisions_apply as da, re
 from reflow.analyze.anchors import anchor_of
 from reflow.analyze.ocr_words import flag
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+from reflow.published import published_json
 
 PDF = "a1" * 32
 OTHER = "b2" * 32
@@ -502,3 +503,95 @@ def test_a_correction_moves_no_other_mark_or_link_of_the_node(tmp_path):
     assert node.text == "cat dog cat cat"
     assert [(m.start, m.end, m.kind) for m in node.marks] == [(4, 7, "fix"), (8, 11, "doubt")]
     assert [(s.start, s.end, s.kind) for s in node.spans] == [(12, 15, "link")]
+
+
+@pytest.mark.parametrize("as_published", [True, False])
+def test_a_correction_finds_its_word_past_characters_the_review_queue_does_not_show(
+        tmp_path, as_published):
+    """review.json holds the words as published, and a record copied from it must still find
+    them; so must a record made when the queue held the text as read."""
+    doc = flagged(zip_node("\uf0b7\x07Englewood, CO 8011O"))
+    [item] = [i for i in review.items(doc) if i.get("suggestions")]
+    s = (published_json(item) if as_published else item)["suggestions"][0]
+    assert ("\uf0b7" in s["before"]) is not as_published
+    record = rec("correct", target={"anchor": s["anchor"], "range": {
+        "was": s["was"], "before": s["before"], "after": s["after"], "rule": s["rule"]}},
+        now="80110")
+    da.apply(doc, store(tmp_path, record))
+    assert doc.meta["decisions"]["ledger"]["orphaned"] == []
+    [node] = doc.root.children
+    assert node.text == "\uf0b7\x07Englewood, CO 80110"
+    assert [node.text[m.start:m.end] for m in node.marks if m.kind == "fix"] == ["80110"]
+
+    # A later build that already reads the word right has nothing left to do.
+    again = flagged(zip_node("\uf0b7\x07Englewood, CO 80110"))
+    da.apply(again, store(tmp_path, record, name="again.jsonl"))
+    assert len(again.meta["decisions"]["ledger"]["satisfied"]) == 1
+
+
+TWINS = ("Mail it to \ue001Englewood, CO 8011O by the end of June. "
+         "Mail it to \ue002Englewood, CO 8011O by the end of June.")
+
+
+def twins(text: str = TWINS) -> Document:
+    """One OCR node with the same doubted ZIP code twice, each with its suggestion."""
+    from reflow.model import Mark
+    node = suggested(text, "8011O", "80110", rule="zip-digit")
+    at = text.rindex("8011O")
+    node.marks.append(Mark(at, at + 5, "doubt", "8011O", "80110"))
+    node.fact("ocr-suggestion", Source.OCR, "second", was="8011O", now="80110",
+              rule="zip-digit", start=at, end=at + 5, line_box=None)
+    return build(node)
+
+
+def target_of(s: dict) -> dict:
+    return {"anchor": s["anchor"], "range": {
+        "was": s["was"], "before": s["before"], "after": s["after"], "rule": s["rule"]}}
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_record_as_read_still_reaches_its_own_place_of_two_that_publish_alike(tmp_path, which):
+    """Two flagged words whose surroundings differ only in a character the queue no longer shows.
+    A record made when it showed them names one place, and must still reach that one."""
+    doc = twins()
+    [item] = [i for i in review.items(doc) if i.get("suggestions")]
+    suggestions = item["suggestions"]
+    assert "\ue001" in suggestions[0]["before"] and "\ue002" in suggestions[1]["before"]
+    assert published_json(suggestions[0])["before"] == published_json(suggestions[1])["before"]
+    da.apply(doc, store(tmp_path, rec("correct", target=target_of(suggestions[which]), now="80110")))
+    assert doc.meta["decisions"]["ledger"]["orphaned"] == []
+    [node] = doc.root.children
+    at = [TWINS.index("8011O"), TWINS.rindex("8011O")][which]
+    assert node.text == TWINS[:at] + "80110" + TWINS[at + 5:]
+
+
+def test_a_record_from_todays_queue_that_names_two_places_reaches_neither(tmp_path):
+    """Copied from the queue as published, the same words are at both places. That holds when
+    only one place has the removed character too: read as written the record's words would be
+    found once, at the other place, and the wrong word would be changed."""
+    for text in (TWINS, TWINS.replace("\ue002", "")):
+        doc = twins(text)
+        [item] = [i for i in review.items(doc) if i.get("suggestions")]
+        unclear = rec("correct", target=target_of(published_json(item)["suggestions"][0]), now="80110")
+        da.apply(doc, store(tmp_path, unclear, name=f"unclear-{len(text)}.jsonl"))
+        assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["range-missing"]
+        assert doc.root.children[0].text == text
+
+
+@pytest.mark.parametrize("keep_from", ["today", "earlier"])
+def test_a_keep_replaces_a_correction_of_the_same_word_made_from_the_other_queue(tmp_path, keep_from):
+    """One flagged word, decided twice: once when the queue showed a private-use character beside
+    it, once from the queue as published, in either order. The later record is the decision."""
+    doc = flagged(zip_node("\uf0b7\x07Englewood, CO 8011O"))
+    [item] = [i for i in review.items(doc) if i.get("suggestions")]
+    as_read, as_published = item["suggestions"][0], published_json(item)["suggestions"][0]
+    assert as_read["before"] != as_published["before"]
+    first, second = (as_read, as_published) if keep_from == "today" else (as_published, as_read)
+    correct = rec("correct", target=target_of(first), now="80110")
+    keep = rec("keep", target=target_of(second))
+    da.apply(doc, store(tmp_path, correct, keep))
+    ledger = doc.meta["decisions"]["ledger"]
+    assert ledger["orphaned"] == []
+    assert [e["kind"] for e in ledger["applied"]] == ["keep"]
+    [node] = doc.root.children
+    assert node.text == "\uf0b7\x07Englewood, CO 8011O" and node.marks == []

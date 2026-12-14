@@ -54,6 +54,11 @@ def corpus(request: pytest.FixtureRequest) -> Corpus:
     return c
 
 
+def conversions(items: list[pytest.Item]) -> dict[str, set[int] | None]:
+    """Every calibrated document, whole."""
+    return dict.fromkeys(_calibrated_docs())
+
+
 def _all_docs() -> set[str]:
     return {doc for doc, _, _ in _xfail_pages()} | BIG_DOCS | CAP_DOCS
 

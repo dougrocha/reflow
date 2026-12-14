@@ -65,7 +65,7 @@ def run() -> int:
     commit = git("rev-parse", "HEAD")
     ch = affected.Change.of([])
     plan = affected.plan(ch)
-    py = str(affected.main_checkout(REPO) / ".venv/bin/python")
+    py = affected.python()
     checks = affected.rows(ch, plan, py)
 
     folder = ROOT / commit / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")

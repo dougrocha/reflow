@@ -163,13 +163,12 @@ def test_ink_left_out_lends_no_letters_to_a_sure_number_or_a_word_it_lies_in(tmp
              ("He can pay", "She can pay",
               [word("He", 0), word("can", 100), word("pay", 140),
                replace(word("x", 5, grade=Grade.UNREAD), bbox=(5.0, 0.0, 10.0, 20.0))])]
-    changed = []
     for i, (text, answer, words) in enumerate(lines):
         doc, graded = doc_and_words([para(text, (0, 0, 250, 20))], *words)
-        read_again(doc, graded, Answers(answer), tmp_path / f"{i}.json")
-        if doc.root.children[0].text != text:
-            changed.append(doc.root.children[0].text)
-    assert changed == []
+        _, stats = read_again(doc, graded, Answers(answer), tmp_path / f"{i}.json")
+        # The line was read again and the reading turned down, not merely never asked for.
+        assert (stats["rejected"], stats["drafted"]) == (1, 0), answer
+        assert doc.root.children[0].text == text
 
 
 def test_the_reading_loses_the_rules_a_model_draws_around_cells():

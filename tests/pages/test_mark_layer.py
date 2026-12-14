@@ -13,7 +13,7 @@ from collections import Counter
 
 import pytest
 
-from corpus import DOCUMENTS, Corpus
+from corpus import DOCUMENTS, Corpus, pages_of
 from specs import load_specs
 from reflow.model import ACCENTS, HEADING_ROLES, Document, Role, Source
 
@@ -42,15 +42,21 @@ def selected_slugs(items: list[pytest.Item]) -> list[str]:
     return sorted(slugs)
 
 
+def conversions(items: list[pytest.Item]) -> dict[str, set[int] | None]:
+    """The selected documents, each with the pages its specs test (None for a document with no
+    spec: converted whole)."""
+    need: dict[str, set[int] | None] = dict.fromkeys(selected_slugs(items))
+    for spec in load_specs():
+        if spec.doc in need:
+            need[spec.doc] = (need[spec.doc] or set()) | {spec.page}
+    return need
+
+
 @pytest.fixture(scope="module")
 def corpus(request: pytest.FixtureRequest) -> Corpus:
-    slugs = selected_slugs(request.session.items)
-    needed: dict[str, set[int]] = {}
-    for spec in load_specs():
-        if spec.doc in slugs:
-            needed.setdefault(spec.doc, set()).add(spec.page)
+    need = conversions(request.session.items)
     c = Corpus()
-    c.prepare(slugs, pages=needed)
+    c.prepare(need, pages=pages_of(need))
     return c
 
 

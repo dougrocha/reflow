@@ -82,7 +82,9 @@ Every record but the header carries `v`, `id`, `at`, `pdf` and `kind`:
 - **Families.** A decision replaces the active decision of its own family:
   - `correct` and `keep`: `(pdf, page, bbox rounded to 1 pt, text_sha, before, was, after)`, so
     a `keep` after a `correct` of the same range replaces it, and two equal address blocks on one
-    page are two families;
+    page are two families. The three words are compared as published (`reflow/published.py`): the
+    review queue once showed control and private-use characters and no longer does, and a record
+    copied from either names the same range;
   - `alt`: `(pdf, page, crop_sha)`;
   - `dismiss`: each fingerprint is its own family;
   - `proposal`: `(pdf, proposal id)`;
@@ -132,8 +134,12 @@ it was before the pass changed anything. Tiers run in order:
 - One candidate in a tier goes on to range location. Two or more stop the search: `ambiguous`,
   and weaker tiers are not tried. None lets the next tier run; after the last, `no-node`.
 - The node id is never a shortcut: a node whose id is the `hint` gets no preference.
-- **Range location.** `before + was + after` must occur exactly once in the raw `node.text`.
-  Else `range-missing`. Text is normalized only to compare hashes, never to locate a range.
+- **Range location.** `before + was + after` must occur exactly once in `node.text`, both read as
+  published (`reflow/published.py`: the review queue a record copies from holds no control or
+  private-use character). Else `range-missing`. A record whose words hold such a character was
+  made when the queue showed them, so its words are first looked up as written, where that
+  character can tell apart two places that read alike as published. The edit is made at the
+  flagged span of the raw text. Hash normalization is never used to locate a range.
 - **Only a flagged span.** The located range must be exactly a `doubt` mark of the node, a span
   reflow itself flagged (an OCR suggestion, or a doubtful OCR word). Anything else, a wider range
   included, is `not-flagged`.
@@ -301,7 +307,7 @@ All of them render only when the builds are on (`useBuilds()` is not null) and t
 build it shows (the manifest `v`, sent as `rev`). They are real buttons and labelled fields, and
 every result goes to a polite live region.
 
-- **Inspector, under "Review issue".** An OCR suggestion offers *Accept ‘…’*, *Keep ‘…’* and
+- **Inspector, in Details, under the issue and why it was flagged.** An OCR suggestion offers *Accept ‘…’*, *Keep ‘…’* and
   *Another reading…* (one labelled field, with its length limit in its description). A figure
   offers an *Alt text* textarea, a *Decorative* checkbox and *Save alt text*. Each warning finding
   gets a *Dismiss: <label>* button; an error gets none, and the panel says "Errors are fixed, not
@@ -310,8 +316,8 @@ every result goes to a polite live region.
   orphaned alt) and *Remove* (an undo). `decisions-other-pdf` offers *Try them on this PDF*.
 - **A decided node.** A node that has a `reviewed-correction`, `reviewed-kept` or `reviewed-alt`
   fact says "Corrected by a reviewer. OCR read ‘…’." with *Change* and *Undo*.
-- **Document page.** A *Decisions* section beside the issue list holds *Rebuild*, the line "N
-  decisions will apply at the next build" and every decision with its status in words, a link to
+- **Document page.** A *Decisions* section under the issue list, shown when the document has
+  decisions, holds the line "N decisions will apply at the next build" and every decision with its status in words, a link to
   its page in the inspector, *Undo* and *Change*. An issue whose decision waits for the next build
   carries a "Decided: …" badge. N counts the decisions that change the next build: an undone
   decision that no build has seen does not count.
@@ -388,8 +394,8 @@ publish 0.07 s. What is left is starting Python and loading the converter.
 
 ### From the web app
 
-The document's Decisions section has an *Apply decisions* button beside *Rebuild*, shown only when
-builds are on and a decision is waiting. It queues a `rerender` job (`POST /api/builds {slug,
+The document's Decisions section has an *Apply decisions* button, shown only when builds are on
+and a decision is waiting. (*Rebuild* is in the page header's *More actions* menu.) It queues a `rerender` job (`POST /api/builds {slug,
 kind: "rerender"}`, [builds.md](builds.md#a-job-is-a-build-or-a-rerender)), which runs
 `bun scripts/build-docs.ts --rerender <slug>`: `reflow rerender` on the document's store, then the
 public files and the carried audit are published. Nothing else starts one: recording a decision

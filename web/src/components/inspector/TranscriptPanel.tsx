@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
-import { Button } from "@/components/ui/button";
 import { chunkFor, loadChunkPages, type Manifest } from "@/reflow/core";
 import { manifestFor } from "./manifest-cache";
 import { CARD_CLASS, TRANSCRIPT_CLASS, transcriptAnchor } from "@/reflow/react/transcript-style";
@@ -9,6 +8,11 @@ import { cn } from "@/lib/utils";
 import type { InspectNode } from "@/lib/inspect";
 
 export const TEXT_SCALES = [0.875, 1, 1.125, 1.25, 1.5];
+
+/** The next text size down or up from `scale`, or null at either end. */
+export function nextScale(scale: number, dir: 1 | -1): number | null {
+  return (dir > 0 ? TEXT_SCALES.find((s) => s > scale) : TEXT_SCALES.filter((s) => s < scale).at(-1)) ?? null;
+}
 
 // The page's HTML, with the document's language and direction that the transcript is set in.
 type Loaded =
@@ -30,7 +34,6 @@ export function TranscriptPanel({
   selected,
   onSelect,
   textScale,
-  onTextScale,
 }: {
   title: string;
   base: string;
@@ -41,8 +44,8 @@ export function TranscriptPanel({
   nodes: InspectNode[];
   selected: string | null;
   onSelect: (id: string) => void;
+  /** The text size, from the View menu. */
   textScale: number;
-  onTextScale: (scale: number) => void;
 }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -98,25 +101,11 @@ export function TranscriptPanel({
     target.scrollIntoView({ block: "nearest" });
   }, [selected, html]);
 
-  const smaller = TEXT_SCALES.filter((s) => s < textScale).at(-1);
-  const larger = TEXT_SCALES.find((s) => s > textScale);
   const headingId = useId();
 
   return (
     <section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col bg-card">
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
-        <h2 id={headingId} className="type-label font-semibold">Transcript</h2>
-        <div className="flex items-center gap-1">
-          <Button variant="outline" size="icon" aria-label="Smaller text" disabled={smaller === undefined}
-                  onClick={() => smaller !== undefined && onTextScale(smaller)}>
-            <span aria-hidden="true" className="text-xs">A−</span>
-          </Button>
-          <Button variant="outline" size="icon" aria-label="Larger text" disabled={larger === undefined}
-                  onClick={() => larger !== undefined && onTextScale(larger)}>
-            <span aria-hidden="true" className="text-sm">A+</span>
-          </Button>
-        </div>
-      </header>
+      <h2 id={headingId} className="sr-only">Transcript</h2>
 
       <div className="min-h-0 flex-1 overflow-y-auto" onClick={onClick}>
         {!current ? (

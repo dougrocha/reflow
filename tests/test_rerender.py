@@ -5,7 +5,10 @@ the same pass a full build runs) and publishes what a full build with that store
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,7 +20,8 @@ from reflow.analyze import decisions as dec, decisions_apply as da
 from reflow.convert import convert
 from reflow.model import Document, Role, Source
 from reflow.names import BUILD_JSON, DOCUMENT_JSON
-from testkit import NOT_COMMITTED, no_build, ocr_available, sample
+from runonce import once, run_root
+from testkit import no_build, ocr_available, sample
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 SAME = ("document.json", "review.json", "decisions.json", "passages.jsonl", "index.html",
@@ -57,13 +61,10 @@ RESNET = sample("resnet.pdf")
 
 
 @pytest.fixture(scope="module")
-def resnet(tmp_path_factory):
+def resnet(tmp_path_factory, resnet_plain):
     """S0 = one alt text. S = S0, a dismissal, another alt, and an undo of S0's alt."""
-    if not RESNET.exists():
-        pytest.skip(f"samples/resnet.pdf {NOT_COMMITTED}")
     work = tmp_path_factory.mktemp("resnet")
-    plain = work / "plain"
-    convert(RESNET, plain, page_images=False)
+    plain = resnet_plain
     doc = doc_of(plain)
     sha = doc.meta["sha256"]
     figs = [n for n in doc.root.walk() if n.role == Role.FIGURE and n.bbox]
@@ -84,7 +85,34 @@ def resnet(tmp_path_factory):
     for body in (kit.record(sha, "dismiss", findings=[warning]), second,
                  kit.record(sha, "undo", of=first["id"])):
         kit.append(s, body)
-    return work, figs, s0, s
+    return plain, figs, s0, s
+
+
+# A conversion in a child process, run by the tree under test (src/ first on its path).
+BUILD = ("import sys; from pathlib import Path; from reflow.convert import convert; "
+         "convert(Path(sys.argv[1]), Path(sys.argv[2]), page_images=False, "
+         "decisions=Path(sys.argv[3]))")
+
+
+@pytest.fixture(scope="module")
+def full_build_with_s(resnet, tmp_path_factory):
+    """A full build of resnet with S and no stage cache, in a child process that starts now, so it
+    runs while `decided` builds. Call it to wait for its output folder."""
+    s = resnet[3]
+    out = tmp_path_factory.mktemp("full-with-s") / "out"
+    env = {**os.environ, "PYTHONPATH": str(SAMPLES.parent / "src"),
+           "REFLOW_STRICT_HTML_ATTRIBUTES": "1", "REFLOW_GPU_HOLDERS": "0"}
+    child = subprocess.Popen([sys.executable, "-c", BUILD, str(RESNET), str(out), str(s)],
+                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def wait() -> Path:
+        output, _ = child.communicate()
+        assert child.returncode == 0, output[-3000:]
+        return out
+    yield wait
+    if child.poll() is None:
+        child.kill()
+        child.wait()
 
 
 @pytest.fixture(scope="module")
@@ -107,9 +135,10 @@ def _decided(decided, tmp_path) -> tuple[Path, Path]:
     return tmp_path / "root", tmp_path / "out"
 
 
+@pytest.mark.slow
 def test_a_store_replays_on_the_saved_model_and_publishes_what_a_full_build_does(
-        resnet, decided, tmp_path, monkeypatch):
-    work, figs, s0, s = resnet
+        resnet, full_build_with_s, decided, tmp_path, monkeypatch):
+    plain, figs, s0, s = resnet
     root, out = _decided(decided, tmp_path)
     real = pipeline.read_pages
     no_build(monkeypatch)
@@ -118,13 +147,12 @@ def test_a_store_replays_on_the_saved_model_and_publishes_what_a_full_build_does
     assert again.model == "previous output"
     assert again.decisions == {"applied": 1, "dismissed": 1, "orphaned": 0}
 
-    fresh = tmp_path / "fresh"
-    convert(RESNET, fresh, page_images=False, decisions=s)
+    fresh = full_build_with_s()
     assert files(out) == files(fresh)
     assert (json.loads((out / "manifest.json").read_text())["v"]
             == json.loads((fresh / "manifest.json").read_text())["v"])
     # the undone alt is the draft's again, as in a build that never saw it
-    plain_alts = figure_alts(doc_of(work / "plain"))
+    plain_alts = figure_alts(doc_of(plain))
     assert figure_alts(doc_of(out))[figs[0].id] == plain_alts[figs[0].id]
     assert figure_alts(doc_of(out))[figs[1].id] == ("Another reading", "reviewer")
 
@@ -239,13 +267,16 @@ def tree(root: Path) -> dict[str, tuple[bytes, int]]:
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
-    """fw9, under another file name, converted with the stage cache, and a store of one dismissal."""
-    work = tmp_path_factory.mktemp("rerender")
-    pdf = work / "Form W-9 (2024).pdf"
-    shutil.copyfile(FW9, pdf)
-    out = work / "out"
-    convert(pdf, out, page_images=False, stage_cache=work / "root")
-    return work, pdf, out, _store(work, pdf, out)
+    """fw9, under another file name, converted with the stage cache, and a store of one dismissal:
+    made once for the run (runonce). Copy the output before changing it."""
+    def build(work: Path) -> None:
+        shutil.copyfile(FW9, work / "Form W-9 (2024).pdf")
+        convert(work / "Form W-9 (2024).pdf", work / "out", page_images=False,
+                stage_cache=work / "root")
+        _store(work, work / "Form W-9 (2024).pdf", work / "out")
+
+    work = once(run_root(tmp_path_factory) / "fw9-rerender", build)
+    return work, work / "Form W-9 (2024).pdf", work / "out", work / "s.jsonl"
 
 
 def fresh_out(built, tmp_path) -> Path:
@@ -257,6 +288,7 @@ def leftovers(out: Path) -> list[str]:
     return sorted(p.name for p in out.parent.iterdir() if p.name.startswith(f".{out.name}"))
 
 
+@pytest.mark.slow
 def test_rerender_publishes_what_a_full_conversion_with_the_store_publishes(
         built, tmp_path, monkeypatch):
     work, pdf, _, store = built
@@ -317,6 +349,7 @@ def test_a_failure_during_the_replay_leaves_the_output_and_no_stage(
     assert tree(out) == before and not leftovers(out)
 
 
+@pytest.mark.slow
 def test_the_page_images_are_carried_and_the_carried_files_are_the_same_bytes(tmp_path, rendered):
     out = tmp_path / "out"
     convert(FW9, out, stage_cache=tmp_path / "root")

@@ -10,10 +10,13 @@ from pathlib import Path
 
 from reflow.ingest.ocr import make_runner
 
-from checks import Assertion, Node, assertion_kind, run_check
+from checks import (ASSERTION_NOTES, CHECKS, DOC_CHECKS, SHELL_CHECKS, Assertion, Node, norm,
+                    run_check)
 from corpus import DOCUMENTS, DocOutput, source_text
 
 SPEC_DIR = Path(__file__).resolve().parent / "specs"
+# Checks of texts that must be there: an empty list or string would hold on any page.
+TEXT_CHECKS = ("contains", "contains_in_order", "in_figure")
 
 
 @dataclass
@@ -23,6 +26,26 @@ class PageSpec:
     page: int
     description: str
     assertions: list[Assertion]
+
+
+def _check_of(raw: dict, file: str) -> str:
+    """The one check an assertion entry names. Every other key is a note: a second check or a
+    mistyped note would be read by nobody, so either stops the load."""
+    def refuse(why: str) -> None:
+        raise ValueError(f"{file}: {why}, in the assertion {json.dumps(raw, ensure_ascii=False)}")
+
+    keys = [k for k in raw if k not in ASSERTION_NOTES]
+    if len(keys) != 1:
+        refuse(f"an assertion holds one check and notes ({', '.join(ASSERTION_NOTES)}), "
+               f"not the keys {keys}")
+    check = keys[0]
+    if check not in CHECKS.keys() | DOC_CHECKS.keys() | SHELL_CHECKS.keys():
+        refuse(f"unknown check {check!r}")
+    value = raw[check]
+    if check in TEXT_CHECKS and not (isinstance(value, list) and value and all(
+            isinstance(s, str) and norm(s) for s in value)):
+        refuse(f"{check} takes a list of texts, none of them empty")
+    return check
 
 
 def load_specs(only: str | None = None) -> list[PageSpec]:
@@ -39,7 +62,7 @@ def load_specs(only: str | None = None) -> list[PageSpec]:
             raise ValueError(f"{path.name}: unknown doc {doc!r}")
         asserts = []
         for i, raw in enumerate(data["assertions"]):
-            check = assertion_kind(raw)
+            check = _check_of(raw, path.name)
             if check == "min_recall" and isinstance(raw[check], dict):
                 value = raw[check]
                 if type(value["floor"]) not in (int, float):

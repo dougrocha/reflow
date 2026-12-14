@@ -14,6 +14,8 @@
                  {"row": {"col": 0, "text": "Nonspendable"}, "cols": [3], "text": "$ (10,231)"},
                  {"row": {"col": 0, "text": "Assigned"}, "cols": [2], "text": "$ 2,784,670"},
                  {"row": {"col": 0, "text": "Assigned"}, "cols": [3], "text": "$ 1,300,000"},
-                 {"row": {"col": 0, "text": "Accrued Salaries and Benefits"}, "cols": [2], "text": "$ 106,865"}]}}
+                 {"row": {"col": 0, "text": "Accrued Salaries and Benefits"}, "cols": [2], "text": "$ 106,865"}]}},
+    {"contains": ["−60.7%", "−36.9%"], "why": "The font maps its minus sign to U+00AD, a soft hyphen a browser hides: a fall read as a rise."},
+    {"no_text": ["­60.7%", "­36.9%"]}
   ]
 }

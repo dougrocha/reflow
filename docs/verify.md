@@ -56,7 +56,9 @@ are dropped. The viewer's own chrome is dropped by a short list per vendor, foun
 `data-page-number`) places the text after it on that page; `--pages` needs one.
 
 **Matching.** Both sides are normalized for the match decision (NFKC, one quote and one dash,
-ligatures, no invisible characters, hyphenated line breaks joined) and compared word by word.
+ligatures, no invisible or private-use characters, a control character or a tall bracket's piece
+read as a space, as the renderer publishes them (`published.py`), hyphenated line breaks
+joined) and compared word by word.
 Diacritics and case are *not* folded: a change that only differs after folding is `altered`.
 Folding is used only to pair an altered run with its source.
 
@@ -71,8 +73,8 @@ The price: a swap of words within about 600 words of each other is not seen. Two
 words) that are unlike are a drop and an invention, not one alteration.
 
 **Furniture** is decided from the source's text layer alone (`furniture.py`): a page number in the
-top or bottom 12% of the page, or a line that repeats at the same height on at least 3 pages (every
-page of a 2 or 3 page document) in that band, or on at least 4 pages and 40% of them elsewhere.
+top or bottom 12% of the page, or a line that repeats at the same height on at least 3 pages (2
+pages of a 2 or 3 page document) in that band, or on at least 4 pages and 40% of them elsewhere.
 
 **Fields** are the source's AcroForm widgets: text fields, check boxes, radio buttons and choices,
 not push buttons or signatures, not hidden ones. The candidate's controls are `input` (not

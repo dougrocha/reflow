@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""ruff and mypy, held to a baseline: the code has never been clean, so a change may not add a
-problem, but it need not fix the ones already there.
+"""ruff (src, tests and scripts) and mypy (src/reflow), held to a baseline: the code has never
+been clean, so a change may not add a problem, but it need not fix the ones already there.
 
     scripts/lint              run both and compare with lint-baseline.json; exit 1 on a new problem
     scripts/lint --update     write the current counts to lint-baseline.json
@@ -9,10 +9,12 @@ The baseline counts the problems per file and rule (`src/reflow/cli.py E741`), n
 an edit that moves lines changes nothing. A count above its baseline fails and is listed with its
 lines. A count below it passes, and the output says to run --update so the baseline keeps up.
 Run it with the main checkout's venv (`.venv/bin/python scripts/lint`), which has the `lint`
-dependency group.
+dependency group. A Python without ruff or mypy is refused: it would find no problem, and
+--update would then empty the baseline.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import subprocess
 import sys
@@ -21,15 +23,31 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 BASELINE = REPO / "lint-baseline.json"
-RUFF = ["-m", "ruff", "check", "src", "tests", "--output-format", "json", "--no-cache"]
+RUFF = ["-m", "ruff", "check", "--output-format", "json", "--no-cache", "src", "tests", "scripts"]
 MYPY = ["-m", "mypy", "-O", "json", "--cache-dir", ".worktree/mypy-cache", "src/reflow"]
 
 Problem = tuple[str, str, int, str]   # tool, "path rule", line, message
 
 
+def python_scripts() -> list[str]:
+    """The scripts with no .py in their name that python runs (scripts/gate, this one): ruff
+    reads a folder's .py files, and these only when named."""
+    found = []
+    for path in sorted((REPO / "scripts").iterdir()):
+        if path.is_file() and path.suffix == "":
+            with path.open("rb") as file:
+                if b"python" in file.readline():
+                    found.append(str(path.relative_to(REPO)))
+    return found
+
+
 def problems() -> list[Problem]:
+    if missing := [m for m in ("ruff", "mypy") if importlib.util.find_spec(m) is None]:
+        sys.exit(f"lint: {sys.executable} has no {' or '.join(missing)}; run it with the main "
+                 "checkout's venv: .venv/bin/python scripts/lint")
     out: list[Problem] = []
-    ruff = subprocess.run([sys.executable, *RUFF], cwd=REPO, capture_output=True, text=True)
+    ruff = subprocess.run([sys.executable, *RUFF, *python_scripts()], cwd=REPO,
+                          capture_output=True, text=True)
     if ruff.returncode not in (0, 1):
         sys.exit(f"lint: ruff failed:\n{ruff.stderr}")
     for p in json.loads(ruff.stdout or "[]"):
@@ -75,7 +93,7 @@ def main(argv: list[str]) -> int:
         print("lint: new problems (more than the baseline in these files and rules):")
         for tool, key, line, message in found:
             if (tool, key) in worse:
-                path, rule = key.split(" ")
+                path, rule = key.rsplit(" ", 1)
                 print(f"  {path}:{line}: {rule} {message}")
         return 1
     if better:

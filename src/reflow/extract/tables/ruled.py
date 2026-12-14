@@ -22,15 +22,17 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from reflow import geometry
-from reflow.extract import pagecontent
-from reflow.extract.chars import font_size
+from reflow.extract import fonts, pagecontent
+from reflow.extract.chars import control, font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
+from reflow.extract.lines import SOFT_HYPHEN, join_lines, minus_signs
 from reflow.extract.grid import JOIN_GAP, find_ruled_tables, shown_edges, wider_rule_groups
 from reflow.extract.redraws import Redraws
 from reflow.leaders import LEADER
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.extract.text import hidden_indices
 from reflow.model import BBox
+from reflow.pdfobjects import SOFT_BREAK, private_use
 from reflow.text_quality import squash
 
 def ruled_header_rows(rows: list[list[str | None]]) -> int:
@@ -107,20 +109,22 @@ def find_tables(path: Path, pages: Iterable[int],
                     # pdfium reads a turned page unturned, so its boxes are not the grid's.
                     if complete is not table and (page.rotation % 360
                                                   or hidden.any_in(page, complete.bbox)):
-                        rows = [[_clean(c) for c in row] for row in _extract(page, complete, hidden)]
+                        rows = [[cell_text(c) for c in row] for row in _extract(page, complete, hidden)]
                         table = complete
                     elif complete is not table:
                         with closing(text_pdf[n - 1]) as text_page:
                             with closing(text_page.get_textpage()) as text:
                                 height = text_page.get_height()
                                 redrawn = _redrawn(text)
-                                rows = [[_clean(_bounded_text(
-                                    text, (b[0], height - b[3], b[2], height - b[1]), redrawn))
+                                marks = _raised_digits(text)
+                                rows = [[cell_text(_bounded_text(
+                                    text, (b[0], height - b[3], b[2], height - b[1]), redrawn,
+                                    marks))
                                     if b else None
                                     for b in row.cells] for row in complete.rows]
                         table = complete
                     else:
-                        rows = [[_clean(c) for c in row] for row in _extract(page, table, hidden)]
+                        rows = [[cell_text(c) for c in row] for row in _extract(page, table, hidden)]
                     if len(rows) < 2 or max(len(r) for r in rows) < 2:
                         continue
                     if not any(c for row in rows for c in row):
@@ -294,7 +298,9 @@ class _Hidden:
 
 def _inside(page, box: BBox, hidden: _Hidden | None = None) -> list[tuple[float, float, dict]]:
     """The chars centred in `box` as (centre x, centre y, char): not `hidden`, and a glyph drawn
-    again in place once (reflow.extract.redraws)."""
+    again in place once (reflow.extract.redraws). A private-use or control reading with a known
+    meaning reads as it (fonts.code_meaning: TeX's big brackets come out of pdfminer as
+    their raw codes, control characters)."""
     x0, top, x1, bottom = box
     inside = []
     redraws = Redraws()
@@ -303,8 +309,18 @@ def _inside(page, box: BBox, hidden: _Hidden | None = None) -> list[tuple[float,
         if (x0 <= h < x1 and top <= v < bottom and not (hidden is not None and c in hidden)
                 and not redraws.seen(c["text"], (c["x0"], c["top"], c["x1"], c["bottom"]),
                                      c["size"] or 0.0)):
+            raw = c["text"]
+            cid = CID.fullmatch(raw)   # pdfminer's reading of a code no map gives
+            if cid and int(cid[1]) < 0x110000:
+                raw = chr(int(cid[1]))
+            if len(raw) == 1 and (known := fonts.code_meaning(c.get("fontname") or "", raw,
+                                                           bool(cid) or control(raw))):
+                c = {**c, "text": known}
             inside.append((h, v, c))
     return inside
+
+
+CID = re.compile(r"\(cid:(\d+)\)")
 
 
 RECORD_LINES = 2      # a ruled row holding this many lines of figures or more may be records
@@ -312,6 +328,7 @@ RECORD_SHARE = 0.75   # ... when this share of its lines put text in two cells o
 RECORD_FIGURES = 0.6  # ... and this share of the cell texts on each are figures
 LEADER_END = re.compile(rf"\s*{LEADER.pattern}\s*$")  # dot leaders after a stub label
 SUP_SIZE = 0.8        # a digit this much smaller than its line, and raised, is a footnote mark
+RAISE = 0.25          # ... raised this share of its line's size off the line's baseline
 SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 MARKS_END = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+(?:,\s*[⁰¹²³⁴⁵⁶⁷⁸⁹]+)*$")   # "1974¹⁸, ¹⁹"
 DATA_SYMBOL = re.compile(r"\(?(?:[A-Z]{1,2}|[-–—…])\)?$")  # "N", "(NA)", "X", "–": no figure to give
@@ -411,7 +428,7 @@ def _records(row: list[str | None], boxes: list[BBox | None],
                 out.append(None)
                 continue
             got = [_raised(c, size) for c in on if box[0] <= (c["x0"] + c["x1"]) / 2 < box[2]]
-            text = _clean(pdfplumber.utils.extract_text(
+            text = cell_text(pdfplumber.utils.extract_text(
                 got, x_tolerance_ratio=pagecontent.WORD_GAP)) if got else ""
             out.append(LEADER_END.sub("", text) if text else text)
         return out
@@ -437,7 +454,8 @@ def _records(row: list[str | None], boxes: list[BBox | None],
                 continue
         b_top, b_bottom = held[0][0][0], held[-1][0][1]
         joined = [None if box is None else
-                  " ".join(cell for h in held if (cell := h[1][j])) for j, box in enumerate(boxes)]
+                  join_lines([cell for h in held if (cell := h[1][j])])
+                  for j, box in enumerate(boxes)]
         out_rows.append(joined)
         out_grid.append([None if box is None else
                          (box[0], round(b_top, 2), box[2], round(b_bottom, 2)) for box in boxes])
@@ -489,14 +507,40 @@ def _redrawn(text: pdfium.PdfTextPage) -> dict[int, tuple[float, float]]:
     return found
 
 
+def _raised_digits(text: pdfium.PdfTextPage) -> dict[int, tuple[float, float]]:
+    """The digits pdfium gives in smaller type raised off the baseline of the glyph before them
+    (an exponent, "1.8×10⁹", or a footnote mark), by textpage index, with the centre of each
+    digit's box. The glyph before is the last one on the baseline, so every digit of "10¹²" is
+    raised."""
+    raw, found = text.raw, {}
+    matrix = pdfium_c.FS_MATRIX()
+    base: tuple[float, float] | None = None  # (size, bottom) of the last glyph on its baseline
+    for i in range(text.count_chars()):
+        ch = chr(pdfium_c.FPDFText_GetUnicode(raw, i))
+        if ch.isspace():
+            base = None
+            continue
+        box, size = text.get_charbox(i), font_size(raw, i, matrix)
+        if (ch.isdigit() and base is not None and size < SUP_SIZE * base[0]
+                and box[1] > base[1] + RAISE * base[0]):
+            found[i] = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            continue
+        base = (size, box[1])
+    return found
+
+
 def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
-                  redrawn: dict[int, tuple[float, float]]) -> str:
+                  redrawn: dict[int, tuple[float, float]],
+                  marks: dict[int, tuple[float, float]] | None = None) -> str:
     """pdfium's text in `rect` (PDF coordinates: left, bottom, right, top). When a glyph drawn
-    again in place lies in it, the text is the glyphs whose centre lies in it, in pdfium's order,
-    without the redraws: a gap between them (whitespace, or a glyph outside) is one space."""
+    again in place or a raised digit (_raised_digits, written as a superscript) lies in it, the
+    text is the glyphs whose centre lies in it, in pdfium's order, without the redraws: a gap
+    between them (whitespace, or a glyph outside) is one space."""
     left, bottom, right, top = rect
-    if not any(left <= x < right and bottom <= y < top for x, y in redrawn.values()):
-        return text.get_text_bounded(left, bottom, right, top)
+    marks = marks or {}
+    if not any(left <= x < right and bottom <= y < top
+               for x, y in (*redrawn.values(), *marks.values())):
+        return _known(text, rect, text.get_text_bounded(left, bottom, right, top))
     out: list[str] = []
     gap = False
     for i in range(text.count_chars()):
@@ -508,11 +552,34 @@ def _bounded_text(text: pdfium.PdfTextPage, rect: BBox,
             if left <= (x0 + x1) / 2 < right and bottom <= (y0 + y1) / 2 < top:
                 if gap and out:
                     out.append(" ")
-                out.append(ch)
+                out.append(ch.translate(SUPERSCRIPT) if i in marks else ch)
                 gap = False
                 continue
         gap = True
-    return "".join(out)
+    return _known(text, rect, "".join(out))
+
+
+def _known(text: pdfium.PdfTextPage, rect: BBox, found: str) -> str:
+    """`found`, pdfium's text in `rect`, with each private-use or control reading of a glyph
+    whose centre lies in `rect` read as its known meaning (fonts.code_meaning)."""
+    odd = {ch for ch in found if private_use(ch) or control(ch)}
+    if not odd:
+        return found
+    left, bottom, right, top = rect
+    buf, flags = ctypes.create_string_buffer(256), ctypes.c_int()
+    table: dict[str, str | int | None] = {}
+    for i in range(text.count_chars()):
+        ch = chr(pdfium_c.FPDFText_GetUnicode(text.raw, i))
+        if ch not in odd or ch in table:
+            continue
+        x0, y0, x1, y1 = text.get_charbox(i)
+        if not (left <= (x0 + x1) / 2 < right and bottom <= (y0 + y1) / 2 < top):
+            continue
+        n = pdfium_c.FPDFText_GetFontInfo(text.raw, i, buf, len(buf), ctypes.byref(flags))
+        name = buf.value.decode("latin-1") if n else ""
+        if known := fonts.code_meaning(name, ch, bool(pdfium_c.FPDFText_HasUnicodeMapError(text.raw, i))):
+            table[ch] = known
+    return found.translate(str.maketrans(table)) if table else found
 
 
 def _complete_open_sides(page, table, edges=None):
@@ -615,7 +682,7 @@ def _join_block_rows(rows: list[list[str | None]], grid: list[list[BBox | None]]
                 if box is None:
                     continue
                 previous = boxes[-1][j]
-                out[-1][j] = " ".join(t for t in (out[-1][j], text) if t)
+                out[-1][j] = join_lines([t for t in (out[-1][j], text) if t])
                 boxes[-1][j] = geometry.union([previous, box]) if previous else box
         bottom = max(bottom, end)
     return out, boxes
@@ -693,7 +760,11 @@ def is_entry_box(rows: list[list[str | None]]) -> bool:
     return len(filled) <= 1 or all(empty(c) for row in rows[1:] for c in row)
 
 
-def _clean(cell: str | None) -> str | None:
+def cell_text(cell: str | None) -> str | None:
+    """A cell's text as one line: its lines joined as running text is (join_lines), so a word
+    hyphenated over a line end is one word again. pdfium marks such a break "\x02", in place of
+    the hyphen and the line end; pdfplumber keeps the hyphen and the line end."""
     if cell is None:
         return None
-    return squash(cell)
+    lines = minus_signs(cell).replace(SOFT_BREAK, SOFT_HYPHEN + "\n").splitlines()
+    return squash(join_lines(lines))

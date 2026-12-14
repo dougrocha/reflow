@@ -22,6 +22,11 @@ KEEP = 0.90
 HREF = re.compile(r'<a [^>]*?href="([^"]*)"')
 
 
+def conversions(items: list[pytest.Item]) -> dict[str, set[int] | None]:
+    """p17 whole, outside quick mode."""
+    return {} if quick_mode() else {"p17": None}
+
+
 @pytest.fixture(scope="module")
 def retention() -> dict[str, tuple[int, int]]:
     if quick_mode():

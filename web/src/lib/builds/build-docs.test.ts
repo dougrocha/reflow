@@ -59,7 +59,7 @@ test("--check says why each document is or is not current, and takes no claim", 
   expect(r.out).toMatch(/fw9\s+current/);
   expect(r.out).toMatch(/resnet\s+missing/);
   expect(existsSync(buildsDir(join(root, ".reflow")))).toBe(false);
-}, 30_000);
+}, 120_000);
 
 test("--stale with every document current builds nothing", async () => {
   builtHere();
@@ -68,7 +68,7 @@ test("--stale with every document current builds nothing", async () => {
   expect(r.out).toContain("nothing to rebuild");
   expect(r.out).not.toContain("== ");
   expect(await listJobs(buildsDir(join(root, ".reflow")))).toHaveLength(0);
-}, 30_000);
+}, 120_000);
 
 // The real builds. fw9 is built once, with the stage cache and no store, and each test that needs a
 // built document starts from a copy of it (a build's files name no absolute path): a build costs

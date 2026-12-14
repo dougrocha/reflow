@@ -1,0 +1,10 @@
+{
+  "doc": "az-hca-member-handbook",
+  "page": 14,
+  "description": "2026 HCA member handbook, Member Services: the bulleted list of interpreter services. The bold lead-ins are set in a Roboto subset whose /ToUnicode maps the space glyph to BEL (U+0007), so the text layer reads '\\u0007Interpreter\\u0007Services\\u0007(Spoken\\u0007Services):'.",
+  "assertions": [
+    {"why": "A control character whose glyph draws no ink is a word space; none is published.",
+     "contains": ["Interpreter Services (Spoken Services):", "Interpreter Services (Written Services):"]},
+    {"no_text": ["\u0007", "InterpreterServices"]}
+  ]
+}

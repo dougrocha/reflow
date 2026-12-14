@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 import textwrap
 
 from reflow.verify.model import CONFIDENCE, FAULTS, Finding, Report
 
 EXCERPT = 160   # characters of a run in the text report
+# What a terminal acts on: C0 (but for the tab and the line break), DEL and C1. The candidate's
+# text can hold them.
+_CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
 def is_fault(finding: Finding, min_confidence: str = "low") -> bool:
@@ -67,7 +71,8 @@ def score_line(values: dict[str, int | float]) -> str:
 
 
 def to_json(report: Report) -> str:
-    return json.dumps(report.to_dict(), indent=2, ensure_ascii=False)
+    shown = json.dumps(report.to_dict(), indent=2, ensure_ascii=False)
+    return re.sub("[\x7f-\x9f]", lambda m: f"\\u{ord(m[0]):04x}", shown)   # json escapes the C0 ones
 
 
 def _short(text: str, limit: int = EXCERPT) -> str:
@@ -138,4 +143,4 @@ def to_text(report: Report, max_dropped: int = 0, min_confidence: str = "low") -
             out.append(f"      candidate: {_short(x.candidate_text)}")
         if x.diff:
             out.append("      diff:      " + textwrap.shorten(x.diff, EXCERPT + 40, placeholder="…"))
-    return "\n".join(out) + "\n"
+    return _CONTROL.sub("\ufffd", "\n".join(out) + "\n")

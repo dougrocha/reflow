@@ -1,33 +1,15 @@
 "use client";
 
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { PageImageSet } from "@/reflow/core";
 import { styleFor, type InspectNode, type InspectTrace } from "@/lib/inspect";
 import { boxPercent } from "@/lib/source-region";
 import { typingIn } from "@/reflow/react/shortcuts";
+import { stepPercent, ZOOM_MAX, ZOOM_MIN, type Zoom } from "./zoom";
 
-export type Zoom = { fit: "width" | "page" | "custom"; percent: number };
-const ZOOM_MIN = 50;
-const ZOOM_MAX = 300;
-const ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 250, 300];
-
-// The next zoom step up or down from `percent`.
-function stepPercent(percent: number, dir: 1 | -1): number {
-  if (dir > 0) return ZOOM_STEPS.find((s) => s > percent) ?? ZOOM_MAX;
-  return [...ZOOM_STEPS].reverse().find((s) => s < percent) ?? ZOOM_MIN;
-}
+export type { Zoom } from "./zoom";
 
 const PAD = 32; // px of breathing room around the page
 
@@ -64,11 +46,12 @@ export function PagePanel({
   suggestions,
   onSelect,
   hidden,
-  onToggleRole,
+  hiddenByDefault,
+  onResetBoxes,
   showLines,
-  onToggleLines,
   zoom,
   setZoom,
+  onPercent,
 }: {
   title: string;
   pageText: string;
@@ -82,11 +65,14 @@ export function PagePanel({
   suggestions: { text: string; bbox: number[] | null }[];
   onSelect: (id: string) => void;
   hidden: Set<string>;
-  onToggleRole: (role: string) => void;
+  /** How many boxes the default layers hide: the footer speaks only when more are hidden. */
+  hiddenByDefault: number;
+  onResetBoxes: () => void;
   showLines: boolean;
-  onToggleLines: () => void;
   zoom: Zoom;
   setZoom: (z: Zoom) => void;
+  /** The zoom as a percentage of the fitted width, for the toolbar's zoom control. */
+  onPercent: (percent: number) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -94,6 +80,7 @@ export function PagePanel({
   const ratio = width / height;
   const { width: surfaceWidth, fitWidth } = displayWidth(zoom, box, ratio);
   const percent = fitWidth > 0 ? Math.round((surfaceWidth / fitWidth) * 100) : 100;
+  useEffect(() => { onPercent(percent); }, [percent, onPercent]);
 
   // Wheel with Ctrl or Cmd zooms around the cursor: the point under it stays under it.
   const pendingAnchor = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
@@ -147,8 +134,6 @@ export function PagePanel({
     el?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected]);
 
-  const stepZoom = (dir: 1 | -1) => setZoom({ fit: "custom", percent: stepPercent(percent, dir) });
-
   // + and - zoom the page. Ignored while typing in a field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -165,76 +150,11 @@ export function PagePanel({
   }, [percent, setZoom]);
 
   const shown = nodes.filter((n) => !hidden.has(n.role));
-  const bySource: Record<string, number> = {};
-  for (const n of shown) bySource[n.source] = (bySource[n.source] ?? 0) + 1;
-  const roles = [...new Set(nodes.map((n) => n.role))];
-  const options = ZOOM_STEPS.includes(percent) ? ZOOM_STEPS : [...ZOOM_STEPS, percent].sort((a, b) => a - b);
+  const hiddenCount = nodes.length - shown.length;
 
   return (
-    <section aria-label={`Page ${pageText}`} className="flex h-full min-h-0 flex-col bg-muted/40">
-      <header className="flex min-h-11 flex-wrap items-center gap-2 border-b bg-background px-3 py-1.5">
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" />}>
-            Layers
-            <ChevronDown aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-64">
-            <DropdownMenuGroup>
-            <DropdownMenuLabel>Roles</DropdownMenuLabel>
-            {roles.map((role) => {
-              const style = styleFor(role);
-              return (
-                <DropdownMenuCheckboxItem
-                  key={role}
-                  checked={!hidden.has(role)}
-                  onCheckedChange={() => onToggleRole(role)}
-                >
-                  <span aria-hidden="true" className="inline-block size-3 shrink-0 rounded-sm ring-1 ring-foreground/25" style={{ backgroundColor: style.color }} />
-                  {style.label}
-                  <span className="ml-auto pl-4 text-muted-foreground tabular-nums">
-                    {nodes.filter((n) => n.role === role).length}
-                  </span>
-                </DropdownMenuCheckboxItem>
-              );
-            })}
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuCheckboxItem checked={showLines} disabled={!trace} onCheckedChange={onToggleLines}>
-              Text lines
-              <span className="ml-auto pl-4 text-muted-foreground tabular-nums">{trace ? trace.lines.length : "no trace"}</span>
-            </DropdownMenuCheckboxItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <div className="ml-auto flex items-center gap-1.5">
-          <Button variant={zoom.fit === "width" ? "secondary" : "outline"} aria-pressed={zoom.fit === "width"}
-                  onClick={() => setZoom({ fit: "width", percent: 100 })}>
-            Fit width
-          </Button>
-          <Button variant={zoom.fit === "page" ? "secondary" : "outline"} aria-pressed={zoom.fit === "page"}
-                  onClick={() => setZoom({ fit: "page", percent: 100 })}>
-            Fit page
-          </Button>
-          <Button variant="outline" size="icon" aria-label="Zoom out" onClick={() => stepZoom(-1)} disabled={percent <= ZOOM_MIN}>
-            <Minus />
-          </Button>
-          <label className="sr-only" htmlFor="zoom-select">Zoom</label>
-          <select
-            id="zoom-select"
-            value={String(percent)}
-            onChange={(e) => setZoom({ fit: "custom", percent: Number(e.target.value) })}
-            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring dark:bg-input/30"
-          >
-            {options.map((o) => (
-              <option key={o} value={o}>{o}%</option>
-            ))}
-          </select>
-          <Button variant="outline" size="icon" aria-label="Zoom in" onClick={() => stepZoom(1)} disabled={percent >= ZOOM_MAX}>
-            <Plus />
-          </Button>
-        </div>
-      </header>
-
+    <section aria-labelledby={`page-panel-${pageText}`} className="flex h-full min-h-0 flex-col bg-muted/40">
+      <h2 id={`page-panel-${pageText}`} className="sr-only">Page {pageText}</h2>
       {/* The gutter is always reserved: fit width reads clientWidth, and a scrollbar that
           comes and goes would resize the page, toggle the scrollbar again, and loop. */}
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto p-4 [scrollbar-gutter:stable]">
@@ -258,11 +178,19 @@ export function PagePanel({
         </div>
       </div>
 
-      <footer className="border-t bg-background px-3 py-2 text-right type-small text-muted-foreground">
-        {shown.length} of {nodes.length} boxes shown
-        {Object.keys(bySource).length > 0 ? ` · engines: ${Object.entries(bySource).map(([s, n]) => `${s} ${n}`).join(", ")}` : ""}
-        {trace && showLines ? ` · reading order: ${trace.split}` : null}
-      </footer>
+      {/* Said only when the page shows less than usual: more boxes hidden than the default layers
+          hide. The reading order is said while the text lines are drawn. */}
+      {hiddenCount > hiddenByDefault || (trace && showLines) ? (
+        <footer className="flex h-10 shrink-0 items-center justify-end gap-3 border-t bg-background px-3 type-small text-muted-foreground" data-page-footer>
+          {trace && showLines ? <span>Reading order: {trace.split}</span> : null}
+          {hiddenCount > hiddenByDefault ? (
+            <>
+              <span>{shown.length} of {nodes.length} boxes shown</span>
+              <Button variant="ghost" size="sm" onClick={onResetBoxes}>Reset boxes</Button>
+            </>
+          ) : null}
+        </footer>
+      ) : null}
     </section>
   );
 }

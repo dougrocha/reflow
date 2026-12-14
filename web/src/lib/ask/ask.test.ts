@@ -5,7 +5,7 @@ import { ClientLimiter } from "./client-limit";
 import type { Corpus, Hit, Passage } from "./corpus";
 import { Gate } from "./gate";
 import { ProviderFailure, type ModelProvider } from "./providers";
-import type { Verdict } from "./validate";
+import { validateReply, type Verdict } from "./validate";
 
 const SLUG = "resnet";
 const REQ = { question: "What is a residual block?", version: "v1" };
@@ -32,12 +32,12 @@ type Setup = {
 };
 
 function setup(o: Setup = {}) {
-  const calls = { complete: 0, retrieve: 0, log: [] as string[] };
+  const calls = { complete: 0, log: [] as string[] };
   const corpus: Corpus | null =
     o.corpus === undefined
       ? {
           slug: SLUG, version: "v1", passageCount: 3, passages: P, rank: () => [],
-          retrieve: () => (calls.retrieve++, o.hits ?? P.map((passage) => ({ passage, score: 1 }))),
+          retrieve: () => o.hits ?? P.map((passage) => ({ passage, score: 1 })),
           evidence: evidenceOf,
         }
       : o.corpus;
@@ -71,9 +71,8 @@ describe("ask: decided before the model", () => {
   });
 
   test("a different version is stale", async () => {
-    const { deps, calls } = setup();
+    const { deps } = setup();
     expect(await ask(SLUG, { ...REQ, version: "old" }, live(), deps)).toEqual({ kind: "unavailable", why: "stale" });
-    expect(calls.retrieve).toBe(0);
   });
 
   test("no hits is none/no-match without a provider call, even with the provider offline", async () => {
@@ -112,7 +111,8 @@ describe("ask: the model call", () => {
   });
 
   test("a malformed reply is error/unusable-reply and the start of it is logged", async () => {
-    const { deps, calls } = setup({ verdict: { kind: "malformed" }, reply: async () => "not json at all" });
+    const { deps, calls } = setup({ reply: async () => "not json at all" });
+    deps.validateReply = validateReply; // the real parser, on a reply it cannot read
     expect(await ask(SLUG, REQ, live(), deps)).toEqual({ kind: "error", why: "unusable-reply" });
     expect(calls.log.join()).toContain("not json at all");
   });

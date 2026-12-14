@@ -1,0 +1,10 @@
+{
+  "doc": "census-p60-273",
+  "page": 55,
+  "description": "Census P60-273, Table A-7 (number and real median earnings of workers by sex, and the female-to-male earnings ratio), a landscape ruled table whose last header cell wraps the compound 'Female-' over 'to-male earnings ratio'.",
+  "assertions": [
+    {"why": "A compound that wraps at one of its hyphens keeps it: the next line's first word has a hyphen of its own.",
+     "table": {"cells": ["Female-to-male earnings ratio"]}},
+    {"no_text": ["Femaleto-male", "Female- to-male"]}
+  ]
+}

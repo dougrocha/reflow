@@ -73,8 +73,7 @@ def ocr_languages(lang: str) -> tuple[str, ...] | None:
     return tessdata.installed(wanted) or None
 
 
-def read_ocr(pdf: Path, numbers: Iterable[int], langs: tuple[str, ...],
-             on_page: Callable[[int], None] | None = None) -> dict[int, OcrPage]:
+def read_ocr(pdf: Path, numbers: Iterable[int], langs: tuple[str, ...]) -> dict[int, OcrPage]:
     """Tesseract's reading of each page: rendered here (one render at a time, since pdfium is not
     thread-safe), read by `witness.read_image` on a pool within the machine's worker budget."""
     wanted = sorted(set(numbers))
@@ -101,9 +100,6 @@ def read_ocr(pdf: Path, numbers: Iterable[int], langs: tuple[str, ...],
             return OcrPage(number, tuple(w.text for w in words))
         except Exception as error:  # noqa: BLE001 - an unread page is recorded, never fatal
             return OcrPage(number, error=f"{type(error).__name__}: {error}")
-        finally:
-            if on_page is not None:
-                on_page(number)
 
     with budget.lease() as lease:
         workers = lease.cap(budget.cpu_slots())

@@ -11,7 +11,6 @@ SCHEMA_VERSION = 1
 # Finding kinds. `dropped`, `altered`, `invented` and `invented-field` are faults (they fail the
 # exit code); the rest are information.
 FAULTS = ("dropped", "altered", "invented", "invented-field")
-INFO = ("furniture", "supported-by-ocr", "description", "marker")
 CONFIDENCE = ("low", "medium", "high")
 
 

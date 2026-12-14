@@ -62,38 +62,44 @@ def _kept(root: Path, kind: str) -> list[Path]:
     return [p for p in (root / kind).glob("*/*") if not p.name.startswith(".")]
 
 
-def _code_changes_after(monkeypatch, hashes: int) -> None:
-    """The code hash is the same for the first `hashes` calls, then another: an edit made while a
-    stage builds, after its key was computed and before the check that follows the build."""
-    calls = iter(range(hashes))
-    monkeypatch.setattr(stagecache, "code_hash",
-                        lambda entries, root=None: "before" if next(calls, None) is not None else "after")
+def _source_on_disk(monkeypatch) -> dict[str, str]:
+    """The stage's source as the code hash sees it: set ["code"] to edit it."""
+    source = {"code": "before"}
+    monkeypatch.setattr(stagecache, "code_hash", lambda entries, root=None: source["code"])
+    return source
 
 
 def test_a_source_edit_during_a_build_keeps_its_result_out_of_the_cache(tmp_path, monkeypatch):
     pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     entries = stagecache.EXTRACT_ENTRIES
-    _code_changes_after(monkeypatch, 2)   # the key, then the check: no edit
+    source = _source_on_disk(monkeypatch)
     assert stagecache.cached(root, "extract", entries, pdf, lambda: "built") == ("built", False)
-    assert len(_kept(root, "extract")) == 1
-    monkeypatch.setattr(stagecache, "code_hash", lambda entries, root=None: "before")
-    assert stagecache.cached(root, "extract", entries, pdf, lambda: "again")[1] is True
+    assert stagecache.cached(root, "extract", entries, pdf, lambda: "again") == ("built", True)
 
     other = blank_pdf(tmp_path / "b.pdf", 2)
-    _code_changes_after(monkeypatch, 1)   # the key, then an edit before the check
-    assert stagecache.cached(root, "extract", entries, other, lambda: "new") == ("new", False)
+
+    def build_while_editing():
+        source["code"] = "after"
+        return "new"
+
+    assert stagecache.cached(root, "extract", entries, other, build_while_editing) == ("new", False)
     assert len(_kept(root, "extract")) == 1   # the result is returned, and nothing is stored
 
 
 def test_a_source_edit_during_ocr_keeps_its_output_out_of_the_cache(tmp_path, monkeypatch):
     pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    inner = FakeRunner()
+    source = _source_on_disk(monkeypatch)
+
+    class EditedWhileRunning(FakeRunner):
+        def run(self, *args) -> None:
+            super().run(*args)
+            source["code"] = "after"
+
+    inner = EditedWhileRunning()
     runner = CachedRunner(inner, root, pdf)
-    _code_changes_after(monkeypatch, 1)
     runner.run(pdf, tmp_path / "o1.pdf", PLAN, ("eng",), _evidence(tmp_path, "e1"))
     assert inner.calls == 1 and (tmp_path / "o1.pdf").exists()   # the run's output is used
     assert not _kept(root, "ocr")
-    monkeypatch.setattr(stagecache, "code_hash", lambda entries, root=None: "after")
     runner.run(pdf, tmp_path / "o2.pdf", PLAN, ("eng",), _evidence(tmp_path, "e2"))
     runner.run(pdf, tmp_path / "o3.pdf", PLAN, ("eng",), _evidence(tmp_path, "e3"))
     assert inner.calls == 2   # the first of these was a miss, and kept: the second hit
@@ -339,3 +345,18 @@ def test_cached_and_uncached_conversions_publish_the_same_version(tmp_path, monk
     assert published["off"] == published["cold"] == published["warm"]
 
 
+
+
+def test_a_model_the_stage_root_could_not_keep_is_not_reported_as_kept(tmp_path):
+    from conftest import make_pdf
+
+    from reflow.convert import convert
+    pdf, root = make_pdf(tmp_path / "doc.pdf", ["text", "more text"]), tmp_path / "cache"
+    (root / "model").mkdir(parents=True)
+    (root / "model").chmod(0o500)   # nothing can be written into it
+    try:
+        assert convert(pdf, tmp_path / "out", page_images=False, stage_cache=root).model == "built"
+    finally:
+        (root / "model").chmod(0o700)
+    kept = convert(pdf, tmp_path / "again", page_images=False, stage_cache=tmp_path / "other")
+    assert kept.model == "built, kept"

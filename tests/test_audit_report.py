@@ -97,6 +97,18 @@ def test_markdown_escapes_table_cells(tmp_path):
     assert "**Failed.**" in md
 
 
+def test_markdown_cells_cannot_become_a_link_an_image_or_a_tag(tmp_path):
+    from markdown_it import MarkdownIt
+    report = audit(make_pdf(tmp_path / "a.pdf", ["scan"]))
+    report.filename = "[open](https://evil.example/x) <img src=x onerror=1>"
+    report.findings[0].detail = "![pic](https://evil.example/p.png) <b>bold</b> `code` <https://e.x>"
+    md = to_markdown(report)
+    tokens = MarkdownIt().enable("table").parse(md)
+    seen = {t.type for top in tokens for t in [top, *(top.children or [])]}
+    assert not seen & {"link_open", "image", "html_inline", "html_block"}
+    assert "onerror=1" in md and "bold" in md   # the text is kept, as text
+
+
 class _Collect(HTMLParser):
     def __init__(self):
         super().__init__()

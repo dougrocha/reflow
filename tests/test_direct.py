@@ -15,6 +15,7 @@ from reflow.analyze.direct import Cache, PageInput, Reading, Spend, join_across_
 from reflow.analyze.direct_html import page_nodes
 from reflow.analyze.vision import ProviderError
 from reflow.model import Node, Role
+from reflow.run import Options, OptionsError
 
 REPO = Path(__file__).resolve().parents[1]
 SIZE = (612.0, 792.0)
@@ -215,3 +216,13 @@ def test_a_paid_answer_that_cannot_be_used_still_counts(tmp_path):
     spend = Spend("claude-haiku-5-5", 5.0)
     (result,) = read_pages(page, [1], Refuses(), Cache(tmp_path), spend, jobs=1)
     assert result.reading is None and spend.spent == pytest.approx(0.01 * (1 + direct.RETRIES))
+
+
+@pytest.mark.parametrize("field", ["direct_model", "polish_model"])
+def test_a_claude_model_with_no_price_is_refused_before_any_request(field):
+    with pytest.raises(OptionsError, match=r"claude-nonesuch.*claude-haiku-5-5"):
+        Options(**{field: "claude-nonesuch"})
+
+
+def test_a_local_model_is_not_priced_and_is_accepted():
+    assert Options(direct_model="qwen3-vl:8b").direct_model == "qwen3-vl:8b"

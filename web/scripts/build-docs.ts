@@ -80,7 +80,7 @@ import { writeAtomic } from "../src/lib/builds/record";
 import type { JobKind, JobRecord } from "../src/lib/builds/view";
 import { BuildStore } from "../src/lib/builds/store";
 import {
-  anthropicKey, buildDocOf, buildOptions, checkFreshness, convertArgs, docOptions, formatVerdicts, usesAnthropic, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
+  absentSources, anthropicKey, buildDocOf, buildOptions, checkFreshness, convertArgs, docOptions, formatVerdicts, usesAnthropic, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
   samplePdf, specFile, stageRoot, summarizeVerdicts, web, type Roots,
 } from "./freshness";
 
@@ -228,8 +228,13 @@ if (present) {
   if (wanted.length === 0) process.exit(0);
 }
 // Without slugs, a sample whose source PDF is absent (most are, in a public clone) is skipped.
-if (!checkOnly && only.size === 0) {
-  const absent = wanted.filter((d) => !existsSync(samplePdf(d.source)));
+// A slug asked for by name is refused, before it is claimed in the build record.
+if (!checkOnly) {
+  const absent = absentSources(wanted);
+  if (only.size > 0 && absent.length) {
+    for (const d of absent) console.error(`!! ${d.slug}: source PDF absent (samples/${d.source}); nothing to build`);
+    process.exit(2);
+  }
   for (const d of absent) console.log(`-- ${d.slug}: skipped, source PDF absent (samples/${d.source})`);
   wanted = wanted.filter((d) => !absent.includes(d));
   if (wanted.length === 0) {

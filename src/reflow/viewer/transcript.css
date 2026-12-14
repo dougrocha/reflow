@@ -12,16 +12,18 @@
   --rt-rule: var(--rule);
   --rt-bar: var(--focus);            /* the bar at the start of a form note */
   /* Type and rhythm: body text, then each heading as a size relative to it. Spacing is
-     in em, so it follows the size of the text it spaces. */
+     in em, so it follows the size of the text it spaces. The leading and the measure are the
+     page's (viewer.css --leading, --measure) where it sets them. No heading is smaller than the
+     text it heads: h5 and h6 are body size, told apart by weight (h5 bold) and slant (h6 italic). */
   --rt-size: 1.0625rem;
-  --rt-leading: 1.55;
-  --rt-measure: 70ch;                /* the longest line of running text */
+  --rt-leading: var(--leading, 1.6);
+  --rt-measure: var(--measure, 70ch); /* the longest line of running text */
   --rt-h1: 1.875em;
   --rt-h2: 1.5em;
   --rt-h3: 1.25em;
   --rt-h4: 1.125em;
   --rt-h5: 1em;
-  --rt-h6: .9375em;
+  --rt-h6: 1em;
   --rt-heading-leading: 1.25;
   --rt-heading-above: 1.5em;         /* in the heading's own size */
   --rt-heading-below: .45em;
@@ -49,6 +51,7 @@
   --rt-label-size: .9rem;
   --rt-label-gap: .15rem;
   --rt-input-pad: .25rem .4rem;
+  --rt-check: max(1.5rem, 24px);     /* a check box or radio button: a 24 px target at least (WCAG 2.5.8) */
   --rt-fieldset-margin: .5rem .9rem;
   --rt-fieldset-pad: .4rem .75rem .2rem;
   --rt-legend-pad: 0 .35rem;
@@ -83,8 +86,8 @@
 .reflow-transcript :where(h2) { font-size: var(--rt-h2); font-weight: 700; }
 .reflow-transcript :where(h3) { font-size: var(--rt-h3); font-weight: 600; }
 .reflow-transcript :where(h4) { font-size: var(--rt-h4); font-weight: 600; }
-.reflow-transcript :where(h5) { font-size: var(--rt-h5); font-weight: 600; }
-.reflow-transcript :where(h6) { font-size: var(--rt-h6); font-weight: 600; }
+.reflow-transcript :where(h5) { font-size: var(--rt-h5); font-weight: 700; }
+.reflow-transcript :where(h6) { font-size: var(--rt-h6); font-weight: 600; font-style: italic; }
 /* A heading printed in capitals (render.html._in_capitals): spaced a little. */
 .reflow-transcript .caps { letter-spacing: var(--rt-tracking); }
 /* A run printed in capitals, shown in sentence case (render.casing, docs/display-case.md): the
@@ -198,10 +201,20 @@
 .reflow-transcript .table-wrap { overflow-x: auto; margin-block: var(--rt-gap); margin-inline: 0; }
 .reflow-transcript table { border-collapse: collapse; font-size: var(--rt-small); }
 .reflow-transcript caption { text-align: start; color: var(--rt-muted); padding-bottom: var(--rt-caption-pad); }
+/* A cell breaks between words, never inside one ("T / ot / al", "1,080,01 / 5"): the page's
+   `overflow-wrap: anywhere` would let a column shrink below its longest word, and the table
+   scrolls in its wrap instead. */
 .reflow-transcript :is(th, td) {
   border: 1px solid var(--rt-rule); padding: var(--rt-cell-pad); text-align: start; vertical-align: top;
+  overflow-wrap: break-word;
 }
 .reflow-transcript th { font-weight: 600; }
+/* A column of figures (render.tables.figure_columns), and its header: set to the end of the cell
+   (the left in a right-to-left document) in figures of one width, so the amounts line up. */
+.reflow-transcript :is(th, td).num { text-align: end; font-variant-numeric: tabular-nums; }
+/* A figure stays on one line ("$ 1,080,015" does not break after its sign): the table scrolls in
+   its wrap instead. Its header may still wrap ("June 30, / 2023"). */
+.reflow-transcript td.num { white-space: nowrap; }
 /* Header cells sit on a band, with a heavier rule under the header row; a row's own header stays
    bold on the page's background. */
 .reflow-transcript :is(thead th, th[scope="col"], th[scope="colgroup"]) { background: var(--rt-head-bg); }
@@ -249,7 +262,7 @@
   display: block; font-size: var(--rt-label-size); font-weight: 600; color: var(--rt-fg);
   margin-block-end: var(--rt-label-gap);
 }
-.reflow-transcript .field-check { display: flex; align-items: baseline; gap: .5rem; }
+.reflow-transcript .field-check { display: flex; align-items: flex-start; gap: .5rem; }
 .reflow-transcript .field-check label {
   display: inline; font-size: 1rem; font-weight: 400; color: var(--rt-fg); margin: 0; overflow-wrap: anywhere;
 }
@@ -260,7 +273,9 @@
   background: var(--rt-bg); border: 1px solid var(--rt-muted); border-radius: 3px;
 }
 .reflow-transcript .field textarea { min-height: 4rem; resize: vertical; }
-.reflow-transcript .field :is(input[type="checkbox"], input[type="radio"]) { width: 1.1rem; height: 1.1rem; flex: none; }
+.reflow-transcript .field :is(input[type="checkbox"], input[type="radio"]) {
+  inline-size: var(--rt-check); block-size: var(--rt-check); flex: none; margin: 0;
+}
 .reflow-transcript fieldset.fields {
   border: 1px solid var(--rt-rule); border-radius: 3px;
   margin-block: var(--rt-fieldset-margin); margin-inline: 0; padding: var(--rt-fieldset-pad);

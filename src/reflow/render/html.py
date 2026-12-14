@@ -36,7 +36,7 @@ from reflow.render.links import (
     page_link,
     ref_id,
 )
-from reflow.render.tables import header_rows
+from reflow.render.tables import figure_columns, grid, header_rows
 from reflow.text_quality import squash
 
 
@@ -260,14 +260,27 @@ def _has_words(name: str, label: str) -> bool:
     return not words(label) or f" {words(label)} " in f" {words(name)} "
 
 
+TABLE_NAME_HEADS = 3  # header cells that name a table without a caption
+TABLE_NAME_WORDS = 6  # words of each, so a paragraph set in a header cell is not read out whole
+
+
+def _first_words(text: str, n: int = TABLE_NAME_WORDS) -> str:
+    """The first `n` words of `text`, with an ellipsis when there are more."""
+    words = text.split()
+    return " ".join(words[:n]) + ("…" if len(words) > n else "")
+
+
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
                  page_of_label: dict[str, int] | None = None, rtl_document: bool = False,
                  ltr_lang: str | None = None, second_lang: str | None = None,
                  doc_lang: str = "en", version: str = "",
                  page_langs: dict[int, str] | None = None,
-                 headings: dict[str, str] | None = None, casing: Casing | None = None):
+                 headings: dict[str, str] | None = None, casing: Casing | None = None,
+                 table_numbers: dict[int, tuple[int, int]] | None = None):
         self.figures = figures  # node id → (filename, width, height)
+        # id() of a table node → (k, n): the k-th of the n tables without a caption on its page
+        self.table_numbers = table_numbers or {}
         self.headings = headings or {}  # figure id → the heading before it (render.alt)
         self.labels = labels
         self.page_of_label = page_of_label or {}  # printed page label → page number
@@ -463,19 +476,29 @@ class NodeRenderer:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
         rows = [c for c in node.children if c.role == Role.TR]
         header = header_rows(rows)
+        # The cells of a column of figures, and its own header, align to the end of their
+        # cells in tabular figures (transcript.css .num), so the amounts line up.
+        figures = figure_columns(rows, len(header))
+        columns = {id(c): (col, span) for cells in grid(rows) for c, col, span in cells}
+        heads = {id(tr) for tr in header}
 
         def row_html(tr: Node) -> str:
             out = []
+            band = all(c.role == Role.TH for c in tr.children if c.role in (Role.TD, Role.TH))
             for c in tr.children:
                 span = "".join(f" {attribute(k, int(c.attrs[k]))}" for k in ("colspan", "rowspan")
                                if c.attrs.get(k))
                 tag = "th" if c.role == Role.TH else "td"
-                # A tagged /Scope /Both is a header of its row and its column, which the HTML
-                # attribute cannot say (row, col, rowgroup, colgroup): with none, a browser
-                # infers the role from the cell's place, so neither axis is lost.
-                scope_value = c.attrs.get("scope", "col")
+                # A header cell that names no scope heads its column when its whole row is
+                # header cells. Beside data cells ("Facility name:" before its blank, part way
+                # along a form's row) it is a label for its neighbour, and "col" would have it
+                # read out for every cell below. A tagged /Scope /Both is a header of its row
+                # and its column, which the HTML attribute cannot say (row, col, rowgroup,
+                # colgroup). In both cases no attribute is written: a browser then infers the
+                # role from the cell's place.
+                scope_value = c.attrs.get("scope") or ("col" if band else "")
                 scope = (f" {attribute('scope', scope_value)}"
-                         if tag == "th" and scope_value != "both" else "")
+                         if tag == "th" and scope_value not in ("", "both") else "")
                 cell_id = f" {attribute('id', c.attrs['id'])}" if c.attrs.get("id") else ""
                 headers = (f" {attribute('headers', ' '.join(c.attrs['headers']))}"
                            if c.attrs.get("headers") else "")
@@ -483,19 +506,36 @@ class NodeRenderer:
                 fields = bar + self.cell_fields([f for f in c.children
                                                   if f.role in (Role.FIELD, Role.GROUP)])
                 trace = f' {node_attrs(c)}' if c.bbox else ""
-                out.append(f"<{tag}{scope}{span}{cell_id}{headers}{trace}>{inline(c)}{status(c)}"
+                col, width = columns.get(id(c), (-1, 0))
+                figure = (' class="num"' if width == 1 and col in figures
+                          and (tag == "td" or id(tr) in heads) else "")
+                out.append(f"<{tag}{scope}{span}{figure}{cell_id}{headers}{trace}>{inline(c)}{status(c)}"
                            f"{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
-        label = (caption.text if caption and caption.text
-                 else f"Table on page {self.labels.get(node.page or 0, node.page)}")
+        title = ((caption.text if caption else "") or "").strip()
+        label = title or self._table_name(node, header)
         cap = f"<caption>{inline(caption)}</caption>" if caption else ""
         head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
-        # The viewer makes this region keyboard-focusable only while the table overflows.
+        # The viewer makes this region keyboard-focusable only while the table overflows. A
+        # table whose caption has text is named by it; any other carries the name itself, so
+        # that a reader who moves from table to table hears it.
+        name = "" if title else f' {attribute("aria-label", label[:120])}'
         return (f'<div class="table-wrap" role="region" {attribute("aria-label", label[:120])}>'
-                f'<table {attribute("id", anchor(node))} '
+                f'<table {attribute("id", anchor(node))}{name} '
                 f'{node_attrs(node)}>{cap}{head}{body}</table></div>')
+
+    def _table_name(self, node: Node, header: list[Node]) -> str:
+        """The name of a table the page gives no caption, which tells it from the page's other
+        tables: its number among them when there are several, and the words of its first header
+        cells ("Table 2 of 3 on page 5: Plan, Copay, Deductible")."""
+        k, n = self.table_numbers.get(id(node), (1, 1))
+        where = f"on page {self.labels.get(node.page or 0, node.page)}"
+        name = f"Table {k} of {n} {where}" if n > 1 else f"Table {where}"
+        heads = [_first_words(c.text) for c in (header[0].children if header else [])
+                 if c.text and c.text.strip()][:TABLE_NAME_HEADS]
+        return f"{name}: {', '.join(heads)}" if heads else name
 
     def _field_name(self, node: Node) -> str:
         """The accessible name of a control with no tooltip, printed label or cell header: its

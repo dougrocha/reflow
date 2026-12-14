@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from reflow.analyze.anchors import Anchor
+from reflow.published import published
 
 VERSION = 1
 MAX_LINE = 8 * 1024           # bytes in a store line, newline excluded
@@ -28,8 +29,8 @@ NO_HEADER = "no-header"
 # The limits on a correction's `now` (invalid_now).
 NOW_MAX_CHARS = 200
 NOW_MAX_GROWTH = 4            # times the length of `was`
-BIDI_CHARS = frozenset("؜‎‏‪‫‬‭‮"
-                       "⁦⁧⁨⁩")
+BIDI_CHARS = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+                       "\u2066\u2067\u2068\u2069")
 
 _ID = re.compile(r"^[0-9a-z]{1,13}-[0-9a-f]{8}$")
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -432,8 +433,11 @@ def _family(rec: Stackable) -> list[tuple]:
     match rec:
         case Correct() | Keep():
             a = rec.anchor
+            # The words as published (reflow.published). The review queue showed them as read
+            # and now shows them as published, and a record of either names the same range: a
+            # keep made from one replaces a correction made from the other, in any order.
             return [("text", rec.pdf, a.page, *map(_round_half_up, a.bbox), a.text_sha,
-                     rec.range.before, rec.range.was, rec.range.after)]
+                     *map(published, (rec.range.before, rec.range.was, rec.range.after)))]
         case AltText():
             return [("alt", rec.pdf, rec.anchor.page, rec.anchor.crop_sha)]
         case Dismiss():

@@ -48,6 +48,7 @@ lint = [
 [tool.pytest.ini_options]
 markers = [
     "pages: page-check regression tests on the sample PDFs (slow; run with -m pages)",
+    "slow: a test that takes seconds on its own; on xdist workers these start first, one per worker",
 ]
 # The page-check suite converts the sample PDFs, which takes minutes, so it is opt-in.
 addopts = "-m 'not pages'"
@@ -59,7 +60,14 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+# After the general families, rules that each name a bug, so that no test has to: a comparison
+# or assertion that cannot fail (PLR0124, PLR0133, PLW0129, PT015), a statement with no effect
+# (PLW0127, PLW0133), a pytest.raises or except that hides the failure (PT010, PT017), pylint's
+# errors (PLE), and running text as code or as a shell command (S102, S307, S506, S602, S604,
+# S605, S609, S701).
+select = ["E", "F", "I", "UP", "B",
+          "PLE", "PLR0124", "PLR0133", "PLW0127", "PLW0129", "PLW0133", "PT010", "PT015", "PT017",
+          "S102", "S307", "S506", "S602", "S604", "S605", "S609", "S701"]
 # E501 (line length) is ignored for now: the existing code has long lines. Remove when fixed.
 ignore = ["E501"]
 

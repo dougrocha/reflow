@@ -69,7 +69,7 @@ def text_layer(pdf: Path, first: int, last: int) -> list[SourcePage]:
     if done.returncode != 0:
         raise SourceError(f"pdftotext failed on {pdf}: {done.stderr.strip()[:200]}")
     pages = []
-    for number, found in enumerate(_PAGE.finditer(_XML_BAD.sub("", done.stdout)), start=first):
+    for number, found in enumerate(_PAGE.finditer(_XML_BAD.sub(" ", done.stdout)), start=first):
         width, height, body = float(found.group(1)), float(found.group(2)), found.group(3)
         lines = []
         for line in _LINE.finditer(body):

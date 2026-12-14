@@ -11,7 +11,7 @@ export default function BuildsPage() {
     <>
       <PageHeader
         title="Builds"
-        lead="Document builds that are queued, running or finished, whether you started them here or from the command line."
+        lead="Builds that are queued, running or finished, from this site or the command line."
       />
       <BuildsView />
     </>

@@ -21,7 +21,7 @@ describe("the job record", () => {
   test("a write that fails removes its temp file and leaves the old file", async () => {
     const path = join(dir, "x.json");
     await writeFile(path, "old");
-    await expect(writeAtomic(join(dir, "missing", "x.json"), "new")).rejects.toThrow();
+    await expect(writeAtomic(join(dir, "missing", "x.json"), "new")).rejects.toMatchObject({ code: "ENOENT" });
     expect(await readFile(path, "utf8")).toBe("old");
     expect(await readdir(dir)).toEqual(["x.json"]);
   });

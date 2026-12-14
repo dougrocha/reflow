@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { pythonCmd, reflowEnv, repo } from "../../../scripts/freshness";
 import { CANNOT_RERENDER, parseLine, type Line } from "./lines";
+
+// Python starts and imports the converter, which can take seconds on a busy machine.
+setDefaultTimeout(60_000);
 
 type Status = Extract<Line, { kind: "status" }>["status"];
 

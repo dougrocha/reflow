@@ -1,0 +1,10 @@
+{
+  "doc": "epa-ghg-inventory-2024",
+  "page": 69,
+  "description": "EPA Inventory of U.S. GHG Emissions and Sinks 2024, Trends chapter: running text and footnote 40, whose plus-minus sign is set in SymbolMT, a symbolic TrueType font without a /ToUnicode. pdfium reads it at the font's code plus 0xF000 (U+F0B1), the private-use range Symbol's codes sit in.",
+  "assertions": [
+    {"why": "The Symbol font's private-use code reads as its Adobe Symbol encoding: U+F0B1 is ±.",
+     "contains": ["fluctuated by about ±10 ppmv around 280 ppmv"]},
+    {"no_text": ["\uf0b1"]}
+  ]
+}

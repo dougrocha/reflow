@@ -11,6 +11,7 @@ const SHEET = "[data-slot=sheet-content]";
 
 /** The same control, found by what it is rather than by where it is: null when it has no twin. */
 function selectorFor(el: Element): string | null {
+  if (el.matches("[data-download-menu]")) return "[data-download-menu]";
   if (el.matches("form[role=search] input")) return "form[role=search] input";
   if (el.matches("form[role=search] button[type=submit]")) return "form[role=search] button[type=submit]";
   if (el.matches("article[aria-labelledby]")) return "article[aria-labelledby]";

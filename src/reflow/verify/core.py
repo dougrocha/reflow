@@ -285,8 +285,7 @@ def _by_page(a: int, b: int, pages: Sequence[int | None]) -> list[tuple[int, int
 
 
 def judge(a: Aligned, ocr: Mapping[int, OcrPage], *, source: str = "", candidate: str = "",
-          witnesses: Mapping[str, str] | None = None, notes: Sequence[str] = (),
-          page_notes: Mapping[int, str] | None = None) -> Report:
+          witnesses: Mapping[str, str] | None = None, notes: Sequence[str] = ()) -> Report:
     s, c, al = a.s, a.c, a.al
     n, m = len(s), len(c)
     s_page, near = a.s_page, _near_pages(a)
@@ -470,7 +469,7 @@ def judge(a: Aligned, ocr: Mapping[int, OcrPage], *, source: str = "", candidate
     findings.sort(key=lambda t: t[0])
     out = [f for _, f in findings]
     return _report(a, out, controls, field_summary, ignored, s_ok, c_ok, s_out, c_out, source,
-                   candidate, dict(witnesses or {}), list(notes), page_notes or {}, altered)
+                   candidate, dict(witnesses or {}), list(notes), altered)
 
 
 def _runs_of(lo: int, hi: int, flags: Sequence[bool]) -> list[tuple[int, int]]:
@@ -709,7 +708,7 @@ def _fields(a: Aligned):
 # ---- the report ----------------------------------------------------------------------------------
 
 def _report(a: Aligned, findings: list[Finding], controls, field_summary, ignored, s_ok, c_ok,
-            s_out, c_out, source, candidate, witnesses, notes, page_notes, altered) -> Report:
+            s_out, c_out, source, candidate, witnesses, notes, altered) -> Report:
     widgets, placed, unplaced = controls
     kind_words: Counter[str] = Counter()
     kind_count: Counter[str] = Counter()
@@ -735,7 +734,7 @@ def _report(a: Aligned, findings: list[Finding], controls, field_summary, ignore
         wit = [] if pi.skipped else (["tesseract"] if pi.ocr_only else ["pdftotext"])
         if pi.bag is not None and not pi.ocr_only:
             wit.append("tesseract")
-        note = (page_notes or {}).get(number, "")
+        note = ""
         if status == "witnesses-disagree":
             note = (f"the text layer and OCR disagree (OCR reads {pi.agreement:.0%} of the layer's "
                     "words); neither is trusted, findings here are low confidence")

@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 // The viewer itself, not the package index: that also exports ReflowLinks (the dialog viewer
 // for the about page), which would bring its dialog code into this page's first load.
 import { DocumentViewer } from "@/reflow/react/DocumentViewer";
-import { WorkspaceHeader } from "@/components/app/workspace-header";
+import { WorkspaceLead, WorkspaceTrail } from "@/components/app/workspace-header";
 
 import type { BuildInfo } from "@/lib/build-info";
 import type { VariantTab } from "@/lib/variants/view";
 import { inspectUrl, viewerUrl } from "@/lib/urls";
 
-// The /view page: the workspace header (whose view switch follows the page being read) and the viewer.
+// The /view page: the viewer, with the workspace's header in its top row (the link to the
+// inspector follows the page being read).
 export function ViewerWithInspect({ slug, title, base, initialPage, askReady, build, variants }: {
   slug: string; title: string; base: string; initialPage?: number;
   /** How the transcript was made (the header's panel). */
@@ -21,6 +22,7 @@ export function ViewerWithInspect({ slug, title, base, initialPage, askReady, bu
   askReady?: boolean;
 }) {
   const [current, setCurrent] = useState(initialPage ?? 1);
+  const pageSourceUrl = useCallback((page: number) => `/api/source/${slug}/${page}`, [slug]);
   useEffect(() => {
     const next = viewerUrl({ slug, page: current });
     if (window.location.pathname + window.location.search + window.location.hash !== next) {
@@ -28,23 +30,16 @@ export function ViewerWithInspect({ slug, title, base, initialPage, askReady, bu
     }
   }, [slug, current]);
 
+  // The workspace's back link, title and screen link sit in the viewer's own top row, around its
+  // toolbar: one bar on a wide screen.
   return (
-    <>
-      <WorkspaceHeader
-        slug={slug}
-        title={title}
-        current="view"
-        viewHref={viewerUrl({ slug, page: current })}
-        inspectHref={inspectUrl({ slug, page: current })}
-        build={build}
-        variants={variants}
-        page={current}
-      />
-      <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
-        <DocumentViewer base={base} documentTitle={title} initialPage={initialPage} onPageChange={setCurrent}
-                        pageSourceUrl={(page) => `/api/source/${slug}/${page}`}
-                        askUrl={askReady ? `/api/ask/${slug}` : undefined} />
-      </main>
-    </>
+    <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
+      <DocumentViewer base={base} documentTitle={title} initialPage={initialPage} onPageChange={setCurrent}
+                      pageSourceUrl={pageSourceUrl}
+                      askUrl={askReady ? `/api/ask/${slug}` : undefined}
+                      barStart={<WorkspaceLead slug={slug} title={title} current="view" />}
+                      barEnd={<WorkspaceTrail slug={slug} current="view" viewHref={viewerUrl({ slug, page: current })}
+                                              inspectHref={inspectUrl({ slug, page: current })} build={build} variants={variants} page={current} />} />
+    </main>
   );
 }

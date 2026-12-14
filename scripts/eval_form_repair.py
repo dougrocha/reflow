@@ -48,9 +48,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
+import checkout  # noqa: E402
 import pypdfium2 as pdfium  # noqa: E402
 
-import checkout  # noqa: E402
 from reflow import geometry, providers  # noqa: E402
 from reflow.analyze import assist  # noqa: E402
 from reflow.analyze import form_regions as fr  # noqa: E402
