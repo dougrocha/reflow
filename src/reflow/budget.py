@@ -31,7 +31,10 @@ worker slot, it waits: a stage that loads a model on the GPU cannot run serially
 model that fills the card takes every slot (`whole`). Each holder takes a `gate` lock first and
 keeps it until it has its slots, so a waiting whole holder is not starved by a stream of small
 ones. The time spent waiting goes to the callback in `GPU_WAIT` (reflow.run.Run.step sets one per
-stage). REFLOW_GPU_HOLDERS sets the slot count (0 turns the lease off).
+stage). REFLOW_GPU_HOLDERS sets the slot count (0 turns the lease off). The lease covers only
+reflow's own requests: Ollama is a separate server that keeps a model loaded for minutes after a
+request and serves other clients (a chat, `ollama run`) without it, so check `nvidia-smi` and
+`ollama ps` before measuring GPU time or memory.
 """
 
 from __future__ import annotations
