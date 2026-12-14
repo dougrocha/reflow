@@ -14,8 +14,12 @@ Two checks, both on the code in src/reflow, not on a model of it:
     synthetic (read_contents, walk_tags and scan_links are replaced), and some pages fail to
     parse. What the evidence pass gets must be the same with and without the pool.
 
-An open finding of README.md is a test whose name contains "finding": run.sh runs it apart
-from the gate and expects it to fail until the code is fixed. None is open now.
+An open finding (FINDINGS in run.sh) is a test whose name contains "finding": run.sh runs it
+apart from the gate and expects it to fail until the code is fixed. None is open now.
+
+Hypothesis runs derandomized, so a run is reproducible: 12 examples of completion order and 8 of
+the page parse over fw9 and resnet, 400 of each prefetch test over documents of up to 5 pages. It
+samples; the model is the exhaustive part.
 """
 
 from __future__ import annotations

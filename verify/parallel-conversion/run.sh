@@ -1,11 +1,45 @@
 #!/usr/bin/env bash
-# Verify that a pooled conversion (--jobs N) gives what --jobs 1 gives. See README.md.
+# Verify that a pooled conversion (--jobs N, the CLI's default and every document of convert-many)
+# publishes what --jobs 1 publishes, and fails exactly when it fails. A difference shows only on
+# some documents and some schedules, and the page checks run one mode, so without this a reader
+# could get missing links, tag evidence or review warnings and nobody would notice.
 #
-#   run.sh            the gate (must pass) and the open findings, if any (must still reproduce)
-#   run.sh selftest   also show each model property failing on its broken variant
+#   mise run verify-parallel             the gate (must pass) and the open findings, if any (must
+#                                        still reproduce); about 25 s
+#   mise run verify-parallel selftest    also show each model property failing on its broken variant
+#   TLA_N=3 mise run verify-parallel     a deeper model bound: 33M states in about 1 min (N=2: 1.4M
+#                                        states in about 5 s)
 #
-# Exit 0: the gate passed and every open finding (the FINDINGS list) reproduced as recorded.
-# Needs: mise (Java from the repo's mise.toml) and the repo's dev Python (hypothesis).
+# Two tools check the two halves. TLC checks model/ParallelConvert.tla over every schedule of the
+# parent, the prefetch threads and the pool's tasks, which no Python tool can run; every action
+# there names the code it stands for. Hypothesis runs the real functions in checks/test_real_code.py,
+# to show the code does what the model assumes. Not covered: the work inside a page task (whether
+# extract_chunk or plan_chunk read pages outside their chunk; tests/test_parallel.py and
+# tests/test_pageplan.py compare a few documents byte for byte), ingest and figure crops on the
+# pool, the hybrid and Docling engines, several convert-many documents on threads sharing one pool
+# (_PoolHolder.replace, PDFIUM_LOCK), the stage cache, and the /ID qpdf makes fresh for working.pdf.
+#
+# Exit 0 and a final OK line: the gate passed and every open finding (FINDINGS) reproduced.
+# Needs mise (it installs the Java of the repo's mise.toml), and hypothesis from the dev group in
+# the main checkout's .venv (`uv sync` there; from a worktree without touching its other packages:
+# UV_PROJECT_ENVIRONMENT=<main>/.venv uv sync --inexact --no-install-project). REFLOW_PYTHON names
+# another interpreter; KEEP_OUTPUT=1 keeps the raw TLC and pytest output.
+#
+# Reading a failure:
+#   FAIL: the model breaks ...      TLC prints the violated invariant, the document it chose and the
+#       steps by action name. If the code allows that sequence it is a real bug; if not, the model
+#       is wrong (say so in the commit). Never weaken an invariant to make it pass.
+#   FAIL: the real code breaks ...  Hypothesis prints the smallest failing input: a real difference,
+#       unless a stand-in (AdversarialPool, the patched read_contents, walk_tags, scan_links) no
+#       longer matches the code's signature. Update the stand-in, not the assertion.
+#   CHANGED: Fn no longer fails     the finding was fixed, or the check stopped exercising it.
+#   ERROR: ... did not run to a verdict   a tool problem (TLA+ syntax, jar, hypothesis, import).
+#
+# For an intended change to covered code (COVERAGE in scripts/affected): change the matching action
+# so it does what the new code does, with the same order, blocking (a wait is an enabling
+# condition) and step boundaries; split an action for a new wait-free step another thread can
+# interleave with, add a variable for new state that crosses threads; call a new path from the
+# real-code tests in convert's order; then run selftest, so no invariant became vacuous.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,7 +63,10 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/reflow_verify_XXXXXX")"   # no dot: TLC 1.7.4
 if [[ -n "${KEEP_OUTPUT:-}" ]]; then echo "tool output kept in $WORK"; else trap 'rm -rf "$WORK"' EXIT; fi
 fail=0
 # Open findings, "ID INVARIANT TEST" each: a property the code is known to break. Empty when
-# every property is in the gate. See README.md, "Findings".
+# every property is in the gate. To record one, add a real-code test named test_finding_* that
+# fails and a model invariant TLC reports as violated, then its entry here. Once the code is fixed:
+# add the invariant to the gate's tlc list, drop the entry, rename the test without "finding", and
+# bring the model's reader rules up to the new code.
 FINDINGS=()
 export HYPOTHESIS_STORAGE_DIRECTORY="$WORK/hypothesis"   # keep .hypothesis/ out of the repo
 
@@ -105,7 +142,7 @@ elif grep -q "Failing test case" "$PYOUT"; then
 else tool_error pytest "$PYOUT"; fi
 
 # Open findings: each must still fail, in the model and in the real code. When one no
-# longer does, the code was fixed (or the check broke): see README.md, "Findings".
+# longer does, the code was fixed (or the check broke): see FINDINGS above.
 for f in "${FINDINGS[@]}"; do
     read -r id inv test <<< "$f"
     echo "== open finding $id"

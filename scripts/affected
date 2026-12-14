@@ -10,8 +10,8 @@ commands that covers it, with how long each takes on this machine.
 
 This file is the source of truth for which check a change needs: to change a rule, edit AREAS.
 The first rule that matches a file wins, and scripts/gate fails a change with a file no rule
-matches. The verify-parallel files come from the coverage record in
-verify/parallel-conversion/README.md, read when the script runs.
+matches. The verify-parallel files are COVERAGE, the files verify/parallel-conversion's model
+stands for.
 
 The times come from runs on one machine while other jobs ran (the unit tests and the page checks
 on 2026-12-12, load 3 to 11; the rest on 2026-11-02 and 2026-12-09, load 2 to 13). Read them as
@@ -51,7 +51,6 @@ from checks import assertion_kind  # noqa: E402  (tests/pages/checks.py: the sta
 
 from reflow import stagecache  # noqa: E402  (standard library, reflow.cachedir and reflow.names only)
 
-COVERAGE_README = "verify/parallel-conversion/README.md"
 CHECKS_PY = "tests/pages/checks.py"
 SPEC_DIR = "tests/pages/specs"
 
@@ -130,6 +129,21 @@ UNIT_FILE = f"{PY} {{path}}"
 PAGE_FILE = f"{PY} -m pages --quick {{path}}"
 PAGES_K = f'{PY} -m pages --quick -k "{{k}}"'
 
+
+# The files whose functions verify/parallel-conversion's model stands for: a change to one runs
+# verify-parallel. The model and its checks were last confirmed against them at commit 9b0f8a3f,
+# which predates this repository's public history. Read a change to these files for the functions
+# the model's actions name; a docstring or an option the pool never sees needs no model change.
+# Add a file here when the pool, a prefetch thread or a wait reaches it.
+COVERAGE = ("src/reflow/convert.py", "src/reflow/pipeline.py", "src/reflow/saved.py",
+            "src/reflow/run.py", "src/reflow/output.py", "src/reflow/analyze/engine.py",
+            "src/reflow/analyze/layout.py", "src/reflow/analyze/pageplan.py", "src/reflow/pool.py",
+            "src/reflow/analyze/prefetch.py", "src/reflow/extract/parallel.py",
+            "src/reflow/extract/weights.py", "src/reflow/extract/pagecontent.py",
+            "src/reflow/extract/tags.py", "src/reflow/extract/links.py", "src/reflow/render/pages.py",
+            "src/reflow/analyze/evidence.py", "src/reflow/prepare.py",
+            "src/reflow/ingest/text_trust.py", "src/reflow/ingest/witness.py",
+            "src/reflow/ingest/font_map.py")
 
 # The test files of tests/verify, which `reflow verify` and scripts/score_heldout.py are checked by.
 VERIFY_TESTS = ("test_verify_boundary", "test_verify_candidate", "test_verify_cli",
@@ -384,15 +398,6 @@ def area_of(path: str) -> Area | None:
     return next((a for a in AREAS if any(glob_re(g).match(path) for g in a.globs)), None)
 
 
-def coverage_files() -> list[str]:
-    """The files of verify-parallel-conversion's coverage record: its `git diff --stat` line."""
-    text = (REPO / COVERAGE_README).read_text(encoding="utf-8")
-    m = re.search(r"git diff --stat [0-9a-f]{40} -- (.+)", text)
-    if not m:
-        raise SystemExit(f"scripts/affected: no coverage record in {COVERAGE_README}")
-    return m.group(1).split()
-
-
 def stage_closures() -> dict[str, set[str]]:
     """The files each stage of the stage cache is keyed by, from reflow.stagecache itself."""
     def files(entries: tuple[str, ...]) -> set[str]:
@@ -554,7 +559,7 @@ def is_linted(path: str) -> bool:
 
 def plan(ch: Change) -> Plan:
     p = Plan()
-    covered = set(coverage_files())
+    covered = set(COVERAGE)
     specs: list[Spec] = []
 
     def all_specs() -> list[Spec]:
@@ -767,7 +772,7 @@ def table() -> str:
     lines.append(f"| Python in `src/` and `tests/`, and {', '.join(f'`{f}`' for f in LINTED)} "
                  f"(in addition to its row above) | `src/**/*.py`, `tests/**/*.py`, "
                  f"{', '.join(f'`{f}`' for f in LINTED)} | {CHECKS['lint'].name} |")
-    cov = ", ".join(f"`{f.removeprefix('src/reflow/')}`" for f in coverage_files())
+    cov = ", ".join(f"`{f.removeprefix('src/reflow/')}`" for f in COVERAGE)
     lines.append(f"| The coverage record of verify-parallel-conversion, in `src/reflow/` "
                  f"(in addition to its row above) | {cov} | {CHECKS['parallel'].name} |")
     return "\n".join(lines)
