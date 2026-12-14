@@ -266,6 +266,10 @@
 .reflow-transcript .field-check label {
   display: inline; font-size: 1rem; font-weight: 400; color: var(--rt-fg); margin: 0; overflow-wrap: anywhere;
 }
+/* In a table cell the caption breaks between words, like the cell's other text: `anywhere` lets
+   its column shrink to a few letters ("Instructio / ns"), and the table scrolls in its wrap
+   instead. */
+.reflow-transcript :is(th, td) .field-check label { overflow-wrap: break-word; }
 .reflow-transcript .field input:is([type="text"], [type="email"], [type="tel"]), .reflow-transcript .field select,
 .reflow-transcript .field textarea {
   box-sizing: border-box; width: min(100%, max(var(--w, 12rem), 6rem)); max-width: 100%;
