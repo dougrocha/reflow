@@ -1,4 +1,5 @@
-"""The base install (no extras) declares every third-party package the converter imports."""
+"""pyproject.toml declares every third-party package the converter imports: what a module imports
+as it loads in the base install, and what a function imports later there or in an extra."""
 
 from __future__ import annotations
 
@@ -17,37 +18,43 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "reflow"
 
 # Import name -> distribution name, where they differ.
-DISTRIBUTION = {"PIL": "pillow", "pypdfium2": "pypdfium2"}
+DISTRIBUTION = {"PIL": "pillow", "docling_core": "docling-core", "markdown_it": "markdown-it-py",
+                "pdfminer": "pdfminer.six"}
 
-# Packages pdfplumber requires, imported directly where the converter reads pdfminer's objects.
-VIA_PDFPLUMBER = {"pdfminer"}
-
-
-def _declared() -> set[str]:
-    dependencies = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
-    return {re.split(r"[<>=!~\[ ;]", d, maxsplit=1)[0].lower().replace("_", "-") for d in dependencies}
+# Not declared: reflow.ingest.ocr uses the module when it is installed, or else the program on PATH.
+USED_WHEN_INSTALLED = {"ocrmypdf"}
 
 
-def _top_level_imports(path: Path) -> set[str]:
-    """Names imported at module level, outside `if`/`try` and function bodies."""
+def _declared(*, extras: bool) -> set[str]:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    dependencies = list(project["dependencies"])
+    if extras:
+        for more in project["optional-dependencies"].values():
+            dependencies += more
+    return {re.split(r"[<>=!~\[ ;]", d, maxsplit=1)[0].lower() for d in dependencies}
+
+
+def _imported(*, anywhere: bool) -> set[str]:
+    """The distributions src/reflow imports: at module level, outside `if`/`try` and function
+    bodies, or `anywhere` in a module."""
     names: set[str] = set()
-    for node in ast.parse(path.read_text()).body:
-        if isinstance(node, ast.Import):
-            names.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            names.add(node.module.split(".")[0])
-    return names
+    for path in SRC.rglob("*.py"):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree) if anywhere else tree.body:
+            if isinstance(node, ast.Import):
+                names.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names.add(node.module.split(".")[0])
+    return {DISTRIBUTION.get(name, name) for name in names
+            if name not in sys.stdlib_module_names | USED_WHEN_INSTALLED | {"reflow"}}
 
 
 def test_base_dependencies_cover_the_converter_imports():
-    declared = _declared()
-    needed = set()
-    for path in SRC.rglob("*.py"):
-        for name in _top_level_imports(path):
-            if name in sys.stdlib_module_names or name == "reflow" or name in VIA_PDFPLUMBER:
-                continue
-            needed.add(DISTRIBUTION.get(name, name).lower().replace("_", "-"))
-    assert needed - declared == set()
+    assert _imported(anywhere=False) - _declared(extras=False) == set()
+
+
+def test_every_import_is_declared_by_the_base_or_an_extra():
+    assert _imported(anywhere=True) - _declared(extras=True) == set()
 
 
 _CONVERT_WITHOUT_NUMPY = """
