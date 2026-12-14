@@ -16,7 +16,7 @@ LAYERS = (
     "pool", "budget", "providers", "device", "pageimages", "identity", "tessdata", "fontcensus",
     "progress_lines", "published",
     # The stages that read the PDF, and the cache that keys them. `verify` checks a conversion
-    # with readers of its own (docs/verify.md) and imports no stage of the converter.
+    # with readers of its own (reflow.verify) and imports no stage of the converter.
     "ingest", "stagecache", "extract", "checks", "verify",
     # One conversion's options and workers, which every pass reads, and the pass that builds it.
     "run", "steps", "prepare",
