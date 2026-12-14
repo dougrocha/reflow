@@ -14,7 +14,7 @@
 // Both modes read the converted documents in .reflow/<slug>/passages.jsonl (REFLOW_DATA_ROOT
 // overrides), so run `bun run docs:build --stale` with the slugs in ask-golden.ts (GOLDEN_SLUGS) first. Run from web/.
 // Both refuse (exit 2) while one of those documents is not current against this checkout, because a
-// seeded or stale conversion gives a wrong baseline (docs/provenance.md). --allow-stale measures
+// seeded or stale conversion gives a wrong baseline (scripts/freshness.ts). --allow-stale measures
 // anyway, says which documents are behind, and puts their status in the --json file.
 //
 // Retrieval mode asks the corpus for its top 8 passages and checks that one of them holds the

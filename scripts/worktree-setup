@@ -51,7 +51,7 @@ fi
 
 # 3. Main's published documents. A document is public/docs/<slug>, public/pdfs/<slug>.pdf and its
 # conversion data in .reflow/<slug>, with its provenance record .reflow/.provenance/<slug>.json
-# when it has one (docs/provenance.md). Copies are reflinks (copy-on-write), so a rebuild here never
+# when it has one (reflow.provenance). Copies are reflinks (copy-on-write), so a rebuild here never
 # touches main's files; where reflinks don't work there is no fallback to links, and only the
 # documents named on the command line are copied in full. Build state (.reflow/.builds: jobs,
 # claims, locks) and temporary output are never copied: main's records name live PIDs and queued

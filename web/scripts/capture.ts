@@ -19,7 +19,7 @@
 // Every capture reads the converted output in public/docs, which the commits share. A change to
 // the Python renderer (its stylesheet included) shows only after `bun run docs:build --stale` of the
 // set. So capture first checks this checkout's documents (what `bun run dev` here serves) and refuses
-// (exit 2) while one is not current against the checkout (docs/provenance.md); --allow-stale
+// (exit 2) while one is not current against the checkout (scripts/freshness.ts); --allow-stale
 // captures anyway. capture.json records each document's status. A commit that compare captures from
 // a temporary worktree shows the main checkout's documents, which no commit's check describes.
 //
