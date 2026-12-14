@@ -56,7 +56,8 @@
 // as public/docs/<slug>/build-info.json, which the viewer and the inspector show.
 //
 // Env: REFLOW_ENGINE (heuristic | docling | hybrid) and REFLOW_ALT_TEXT are passed to
-// `reflow convert-many` when set; otherwise the CLI defaults apply. A document's own options
+// `reflow convert-many` when set; otherwise the CLI defaults apply, so figure alt text stays off
+// unless REFLOW_ALT_TEXT asks (ollama drafts it on a local Ollama server). A document's own options
 // (SampleDoc.options in src/docs.ts) go over them: the documents that share options convert in one
 // `reflow convert-many`, one set after another. ANTHROPIC_API_KEY is read from the gitignored .env
 // (this checkout's, else the main checkout's) and given only to the converter of a set that asks
