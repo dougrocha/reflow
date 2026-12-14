@@ -239,8 +239,6 @@ def run_pass(run: Run, pages: list[PageContent], provider: ChoiceProvider | None
     """The engine's pass over the extracted pages (analyze.engine._extract). `provider` None
     replays the cache only. Mutates `page.widgets` and `page.lines` of the eligible pages, the
     page facts and `run.doc.meta["scan_fields"]`."""
-    from reflow.names import ASSIST_CACHE
-
     opts = run.options
     asking = opts.assist_scan_fields
     model = opts.assist_model_id
@@ -256,7 +254,7 @@ def run_pass(run: Run, pages: list[PageContent], provider: ChoiceProvider | None
             p.number: [(c, Detection(DetectionSource.RULES, c.shape.value)) for c in cs if c.certain]
             for p, cs in found}
         if asking and doubtful:
-            accepted = _ask(run, doubtful, provider, model, stats, ASSIST_CACHE)
+            accepted = _ask(run, doubtful, provider, model, stats)
             for page, candidate, detection in accepted:
                 kept[page.number].append((candidate, detection))
         _inject(run, found, kept, stats)
@@ -292,8 +290,10 @@ def _detect(run: Run, pages: Sequence[PageContent], stats: dict[str, int]
 
 
 def _ask(run: Run, doubtful: list[tuple[PageContent, Candidate]],
-         provider: ChoiceProvider | None, model: str, stats: dict[str, int], cache_name: str
+         provider: ChoiceProvider | None, model: str, stats: dict[str, int]
          ) -> list[tuple[PageContent, Candidate, Detection]]:
+    from reflow.names import ASSIST_CACHE
+
     sha = str(run.doc.meta.get("sha256", ""))
     renderer = MarkedCropRenderer(run.working, run.workers.pdfium)
     by_node: dict[str, tuple[PageContent, Candidate]] = {}
@@ -315,7 +315,7 @@ def _ask(run: Run, doubtful: list[tuple[PageContent, Candidate]],
         return verdict
 
     try:
-        with ask.Store(run.stage / cache_name).saving() as store:
+        with ask.Store(run.stage / ASSIST_CACHE).saving() as store:
             asker = ask.Asker(store, provider, kind="scan-field", model=model,
                               version=SCAN_PROMPT_VERSION,
                               max_calls=run.options.assist_scan_fields_max_calls, stats=stats)
