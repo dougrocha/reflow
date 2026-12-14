@@ -1,8 +1,7 @@
 """Precision and recall of page-complexity routing: the page-vision pass and the
 rules' own signals, per class, against the held-out labels in tests/complexity/labels.json.
 
-The labels come from the written definitions in docs/research/complexity-labels.md, never from a
-model. Each labelled document is converted with the default options (no assist), and each
+The labels come from the written definitions below, never from a model. Each labelled document is converted with the default options (no assist), and each
 labelled page is asked the pass's own question (page_vision.question_for, the same picture and
 cache key). The answers are replayed from the committed cache tests/complexity/answers-cache.json
 and nothing is called. `--record` asks a local Ollama server for the pages the cache lacks (REAL
@@ -15,6 +14,33 @@ call, so it is not scored. A page with no offered block, or more than MAX_BLOCKS
 from the pass and counts as not flagged.
 
 The set is held out: nothing here tunes the pass. It reports counts only.
+
+The labels. One PDF page gets four independent booleans, judged as a person sees the page
+rendered at a readable size, never from the text layer, the converter's output or a model:
+
+- handwriting: at least one handwritten word, number, signature or set of initials, on paper or
+  by a pen on a screen (a signature image in a born-digital page counts). Not print in any
+  typeface (a script font is print), stamps or seals, marks with no letters or digits (a tick, a
+  circle round print, a strike), or handwriting inside a photo. `signature_only` marks a page
+  whose only handwriting is signatures or initials; the scorer reports handwriting with and
+  without those pages.
+- poor_scan: a raster image of paper where skew over about 1 degree, warped lines, faint or
+  broken strokes, speckle, streaks, bleed-through, a low-contrast background, or blur makes some
+  print hard to read. Not a born-digital page, a clean scan (crisp, straight, readable, even if
+  grey or bitonal), or a scan whose only flaw is in handwriting, a stamp or a photo.
+- dense_table: at least 40 data cells over the page's grids together, and one grid of at least 4
+  columns (DENSE_CELLS, DENSE_COLUMNS). Not prose in columns, a contents page, an index, a
+  directory, scattered form fields, a chart, or a grid inside a screenshot.
+- diagram: a chart, graph, flowchart, organisation chart, timeline, map, plan, drawing or
+  schematic that carries information and covers about a tenth of the page or more. Not photos,
+  logos, decoration, screenshots or tables.
+
+The rules' own signals were declared before any scoring, from what a default conversion
+publishes in document.json, and none was tuned on the set: handwriting from an unread crop marked
+handwritten; poor_scan from the `scan-noisy` page fact or an unread crop of print; dense_table
+from any table, or tables meeting the dense_table counts (headers included); diagram from any
+figure that is not an unread crop, or one found as a vector drawing. Each is scored alone and
+their union as the rules' signal for the class.
 
     .venv/bin/python scripts/eval_complexity.py [--record] [--model ID] [--work DIR] [--pages]
 """
@@ -54,7 +80,7 @@ DENSE_CELLS = 40
 DENSE_COLUMNS = 4
 
 
-# -- the rules' signals (docs/research/complexity-labels.md, "The rules' own signals") -------------
+# -- the rules' signals (see the module docstring) ---------------------------------------------------
 
 
 def _on_page(doc: Document, page: int) -> list[Node]:
