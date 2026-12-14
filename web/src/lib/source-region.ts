@@ -1,13 +1,10 @@
 // "Show on page": which part of a page image a transcript section came from. A plain module,
 // shared by the server route (the types) and the viewer (the arithmetic).
+import type { PageSidecar } from "./inspect";
 
-/** One page's layout as /api/source sends it. Boxes are [x0, top, x1, bottom] in PDF points. */
-export type PageSource = {
-  width: number;
-  height: number;
-  /** The page's sections as the conversion wrote them: the heading's id and the section's box. */
-  sections: { id: string; level: number; bbox: number[] }[];
-};
+/** One page's layout as /api/source sends it: the page size, and each section's heading id and box.
+ *  Boxes are [x0, top, x1, bottom] in PDF points. */
+export type PageSource = Pick<PageSidecar, "width" | "height" | "sections">;
 
 export type SourceRegion = { bbox: [number, number, number, number]; width: number; height: number };
 
