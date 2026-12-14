@@ -1,4 +1,4 @@
-// Automated WCAG 2.x A/AA check of the converted documents (SPEC §11, TODO Step 5).
+// Automated WCAG 2.x A/AA check of the converted documents.
 //
 //   bun run a11y [--base URL] [--json out.json] [slug ...]
 //
@@ -8,7 +8,8 @@
 // and per rule. The home page, /about and /demo are checked once each. Unconverted documents are
 // listed as skipped.
 //
-// Budgets (SPEC §6, measured on each converted document), all counted as the compressed body
+// Budgets (the viewer's, for a document of 1,000 pages or more; measured on each converted
+// document), all counted as the compressed body
 // bytes on the wire:
 //   - the transcript HTML transfer: index.html shell + first chunk, excluding JS and CSS;
 //   - the first load of /view/<slug>: the document, every script and stylesheet it loads, the
@@ -46,7 +47,7 @@ import { kb } from "./lib/text";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
-const TRANSFER_BUDGET_BYTES = 200 * 1024; // SPEC §6: initial transfer < 200 KB
+const TRANSFER_BUDGET_BYTES = 200 * 1024; // initial transfer < 200 KB, a hard limit
 const FIRST_LOAD_BUDGET_BYTES = 200 * 1024; // soft target: over it only warns
 const FIRST_LOAD_WARN_BYTES = 180 * 1024; // early warning before the soft target
 const READY_TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
@@ -395,7 +396,7 @@ async function main() {
   for (const p of scanErrors) console.log(`  ${p.path}: ${p.error}`);
   console.log(`Serious or critical violations: ${severe.length}`);
 
-  console.log("\nBudgets (SPEC §6; HTML transfer enforced; the viewer's first load is a soft target that only warns; DCL informational):");
+  console.log("\nBudgets (HTML transfer enforced; the viewer's first load is a soft target that only warns; DCL informational):");
   const byTypeText = (byType: Record<string, number>) =>
     Object.entries(byType)
       .sort((x, y) => y[1] - x[1])

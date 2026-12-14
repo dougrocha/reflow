@@ -650,7 +650,7 @@ def audit(
                           "result into the report.")] = False,
     jobs: AuditJobsOpt = budget.cpu_slots(),
 ) -> None:
-    """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails, or
+    """Check the source PDF against the SRC-* checks, each mapped to WCAG and Matterhorn. Exits 1 when a check fails, or
     when --verapdf finds the file not PDF/UA-1 compliant."""
     report = run_audit(pdf, password, jobs=jobs, verapdf=verapdf)   # within the worker budget
     if as_json:
