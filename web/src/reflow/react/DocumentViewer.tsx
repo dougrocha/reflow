@@ -4,7 +4,7 @@ import { lazy, Suspense, type ReactNode, useCallback, useEffect, useId, useLayou
 import { createPortal, flushSync } from "react-dom";
 import { BookOpenText, FileText, Keyboard, ListTree, X } from "lucide-react";
 import { chunkFor, resolve, type Manifest } from "../core";
-import { useReflowDocument, type ViewMode } from "./useReflowDocument";
+import { useReflowDocument } from "./useReflowDocument";
 import { Button } from "@/components/ui/native-button";
 import { clampPage, pageText } from "@/lib/pages";
 import type { AnswerResult } from "@/lib/ask-contract";
@@ -972,7 +972,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
                   onClick={() => { pickedFromSheet.current = false; openContents(); }}>
             <ListTree aria-hidden="true" />
           </Button>
-          <ViewModeToggle<ViewMode>
+          <ViewModeToggle
             value={mode}
             onChange={setMode}
             options={[
@@ -1013,7 +1013,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside ref={asideRef} aria-label={sidebarName} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card lg:flex">
-          <Sidebar where="column" id={fallbackId} contents={outlineProps} onPick={(page, id, text) => goTo(page, id, text)}
+          <Sidebar where="column" id={fallbackId} contents={outlineProps} onPick={goTo}
                    head={downloadMenu} note={fillMessage}
                    sections={sections} setSection={setSection} askEnabled={askEnabled} onAskOpen={() => setAskSeen(true)}
                    askHeader={columnAskHeader} askHost={setColumnAskHost} />

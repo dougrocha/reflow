@@ -8,7 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { groupByType, suggestionText, type ReviewItem } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 import { cn } from "@/lib/utils";
-import type { PageImages } from "@/lib/docs-data";
+import type { PageImages } from "@/lib/docs-data-core";
 import { DecidedBadge } from "@/components/builds/controls";
 import { LinkPending } from "@/components/app/link-pending";
 import { PagePreviewDialog } from "./page-preview-dialog";

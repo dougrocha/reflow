@@ -153,13 +153,6 @@ html, body { margin: 0; }
 }
 
 /* Type scale. Use these utilities instead of ad hoc text-* sizes for headings and body roles. */
-@utility type-display {
-  font-size: clamp(2.25rem, 1.75rem + 2vw, 3rem);
-  line-height: 1.1;
-  letter-spacing: -0.025em;
-  font-weight: 600;
-  text-wrap: balance;
-}
 @utility type-h1 {
   font-size: clamp(1.875rem, 1.6rem + 1vw, 2.25rem);
   line-height: 1.2;

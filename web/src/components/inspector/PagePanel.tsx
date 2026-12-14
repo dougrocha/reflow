@@ -9,8 +9,6 @@ import { boxPercent } from "@/lib/source-region";
 import { typingIn } from "@/reflow/react/shortcuts";
 import { stepPercent, ZOOM_MAX, ZOOM_MIN, type Zoom } from "./zoom";
 
-export type { Zoom } from "./zoom";
-
 const PAD = 32; // px of breathing room around the page
 
 // The page panel's surface size: the widest width that fits, then the zoom on top of it.
