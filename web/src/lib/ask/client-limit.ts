@@ -27,12 +27,11 @@ export function readClientLimitConfig(env: Record<string, string | undefined> = 
 
 /** Who sent the request. Next.js 16 gives a route handler no peer address (`request.ip` is gone
  *  and the socket is not reachable), and it fills `x-forwarded-for` from the socket only when the
- *  client sent none, so every header is the client's to write. Without a configured `header`, every
- *  request is the one SHARED_CLIENT. With one, the last comma-separated entry of its value: a proxy
- *  appends to `x-forwarded-for`, so the last entry is the one the nearest proxy saw, and the client
- *  cannot change it. A missing or empty header is also SHARED_CLIENT, never a free pass. */
-export function clientKey(headers: Headers, header: string | undefined): string {
-  if (!header) return SHARED_CLIENT;
+ *  client sent none, so every header is the client's to write. Only a configured `header` is read:
+ *  the key is the last comma-separated entry of its value. A proxy appends to `x-forwarded-for`, so
+ *  the last entry is the one the nearest proxy saw, and the client cannot change it. A missing or
+ *  empty header is SHARED_CLIENT, never a free pass. */
+export function clientKey(headers: Headers, header: string): string {
   const last = (headers.get(header) ?? "").split(",").pop()?.trim().toLowerCase() ?? "";
   return last === "" ? SHARED_CLIENT : last.slice(0, MAX_KEY_CHARS);
 }

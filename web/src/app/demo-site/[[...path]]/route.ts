@@ -20,7 +20,7 @@ function answer(req: Request): Response {
   if (host === null || `${url.protocol}//${host}` !== demo) {
     return Response.redirect(`${demo}${url.pathname}`, 307);
   }
-  return demoResponse(new Request(new URL(url.pathname, demo), { method: req.method }), { reflowOrigin: reflow });
+  return demoResponse(req, { reflowOrigin: reflow });
 }
 
 export const GET = answer;

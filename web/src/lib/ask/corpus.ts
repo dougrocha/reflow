@@ -390,13 +390,9 @@ const fsIO: CorpusIO = {
   readText: (path) => readFile(path, "utf8"),
 };
 
-const defaultLoader = corpusLoader(fsIO, 2);
-
 /** The process-wide loader over node:fs (corpusLoader with capacity 2). Not "use cache": the index
  *  is not serializable. Throws only when docSlug(slug) does. */
-export async function loadCorpus(slug: string): Promise<Corpus | null> {
-  return defaultLoader(slug);
-}
+export const loadCorpus = corpusLoader(fsIO, 2);
 
 /** Whether the viewer should offer Ask for `slug`: it is a sample document and its passages.jsonl
  *  exists (stat only, no parse). Never throws. */

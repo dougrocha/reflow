@@ -1,5 +1,6 @@
+import { SITE_KEY } from "@/embed/loader-rules";
 import { exactOrigin, INSTANCE_ID } from "@/embed/protocol";
-import { SITE_KEY, type ResolverStore } from "./index";
+import type { ResolverStore } from "./index";
 
 // Who may frame /embed/<id>: the answer is the page's `frame-ancestors` (src/lib/csp.ts, sent by
 // src/proxy.ts). One exact origin, or 'none'. docs/embed.md.
