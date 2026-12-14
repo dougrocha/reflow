@@ -10,7 +10,7 @@ import { firstLoadUrls } from "@/reflow/core";
 
 // /embed/<id>: the viewer that another site frames, opened by the loader from the
 // resolver's answer (/v1/resolve), and the same document's shareable hosted page when it is not
-// framed. docs/embed.md.
+// framed.
 //
 // The id is a registered document, a catalogue slug (src/docs.ts): never a base URL or a path, and
 // never a variant, so nothing in the URL chooses which HTML this origin loads. Who may frame it is
