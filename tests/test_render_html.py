@@ -67,7 +67,7 @@ def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
     doc = doc_with([Node(Role.H2, page=1, text="One"), Node(Role.P, page=1, text="a"),
                     Node(Role.H2, page=2, text="Two"), Node(Role.P, page=2, text="b")])
     summary, index = write(tmp_path, doc)
-    assert summary["chunks"] == 2
+    assert summary.chunks == 2
     chunk2 = (tmp_path / "chunks" / "0002.html").read_text()
     assert len(re.findall(r"<h1[ >]", chunk2)) == 1
     assert '<div class="chunk-content">' in chunk2

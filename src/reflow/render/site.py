@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
@@ -41,6 +42,16 @@ TOC_DEPTH = 3
 TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
 
 
+@dataclass(frozen=True)
+class SiteStats:
+    """What the renderer measured: the chunk count, the contents length and the two sizes
+    the first-load budget watches."""
+    chunks: int
+    headings: int
+    index_bytes: int
+    largest_chunk_bytes: int
+
+
 def table_numbers(doc: Document) -> dict[int, tuple[int, int]]:
     """Each table without a caption, by the node's identity (id()): (k, n), the k-th of the n
     such tables on its page, in reading order."""
@@ -55,9 +66,8 @@ def table_numbers(doc: Document) -> dict[int, tuple[int, int]]:
 def render_html(doc: Document, title: str, out_dir: Path, *,
                 figures: dict[str, tuple[str, int, int]] | None = None,
                 labels: dict[int, str] | None = None, version: str = "",
-                page_widths: tuple[int, ...]) -> dict:
-    """Write the HTML output. Returns what it measured: chunks, headings, index_bytes,
-    largest_chunk_bytes (reflow.output.SiteStats). `page_widths` are the page image widths
+                page_widths: tuple[int, ...]) -> SiteStats:
+    """Write the HTML output. Returns what it measured. `page_widths` are the page image widths
     written, `()` when there are none; `version` is the digest of the output the manifest
     carries as "v" (see make_manifest)."""
     labels = labels or {}
@@ -119,6 +129,5 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     with resources.as_file(viewer / "viewer.js") as src:
         shutil.copyfile(src, out_dir / VIEWER_JS)
 
-    return {"chunks": len(chunks), "index_bytes": len(index.encode()),
-            "largest_chunk_bytes": max(len(c.html.encode()) for c in chunks),
-            "headings": len(toc)}
+    return SiteStats(chunks=len(chunks), headings=len(toc), index_bytes=len(index.encode()),
+                     largest_chunk_bytes=max(len(c.html.encode()) for c in chunks))
