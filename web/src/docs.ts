@@ -15,11 +15,11 @@ export type ConvertOptions = {
   assist_page_vision?: boolean;
   assist_provider?: string;
   assist_model?: string;
-  /** With engine "direct": the model that transcribes each page (docs/direct.md). */
+  /** With engine "direct": the model that transcribes each page (reflow.analyze.direct). */
   direct_model?: string;
   /** With engine "direct": the prompt variant (base, complete, forms, example). */
   direct_prompt?: string;
-  /** After the heuristics, a Claude model proposes structural edits (docs/polish.md). */
+  /** After the heuristics, a Claude model proposes structural edits (reflow.analyze.polish). */
   polish?: boolean;
   polish_model?: string;
 };

@@ -134,6 +134,9 @@ table and form fields (the content is made up; transcribe your page, not this):
 <fieldset><legend>Sex</legend><label><input type="checkbox"> Male</label>
 <label><input type="checkbox" checked> Female</label></fieldset></fieldset>
 <footer>Form 1234 (Rev. 1-2026) Page 1 of 2</footer>"""
+# Each variant adds one thing to the base rules, and its id is in the answer cache's key. In the
+# scored eval (scripts/eval_direct.py) each helped where it aims and lost elsewhere, and none won
+# overall, so base stays the default.
 PROMPTS: dict[str, str] = {
     "base": SYSTEM_PROMPT,
     "complete": f"{RULES}\n\n{COMPLETE_RULES}\n\n{DATA_NOTE}",

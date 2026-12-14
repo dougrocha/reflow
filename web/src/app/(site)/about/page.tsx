@@ -42,7 +42,7 @@ export default function AboutPage() {
             <dt className="font-semibold">Documents</dt>
             <dd className="text-muted-foreground">The library. Select a title to read its transcript; More actions has the rest.</dd>
             <dt className="font-semibold">Transcript</dt>
-            <dd className="text-muted-foreground">The whole document as accessible text, with a switch to the original pages.</dd>
+            <dd className="text-muted-foreground">The whole document as accessible text, with a switch to the original pages. Short lines printed in capitals are shown in sentence case; copying, the download and a screen reader keep the capitals.</dd>
             <dt className="font-semibold">Review</dt>
             <dd className="text-muted-foreground">Every document with issues to check, the most errors first.</dd>
             <dt className="font-semibold">Inspector</dt>
