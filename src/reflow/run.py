@@ -158,7 +158,8 @@ class Options:
             'review.json: ollama (a local Ollama server, nothing leaves the machine), '
             "anthropic (the Anthropic API with your ANTHROPIC_API_KEY: each figure's crop and"
             ' nearby text leave the machine), or local (an on-device model in this process: '
-            'GPU, docling extra). See docs/assist.md.'),
+            'GPU, docling extra). A draft that names a number, date or quotation its context lacks '
+            'is marked uncertain. Answers are cached in alt-text-cache.json.'),
     )   # providers.ALT_TEXT_PROVIDERS: none | local | ollama | anthropic
     alt_text_model: str | None = option(
         None,
@@ -171,7 +172,7 @@ class Options:
             f'a local vision model through Ollama ({TRANSCRIPTION_MODEL}). A reading that passes '
             "its checks against the crop is a draft, labelled and queued for review. Nothing "
             'leaves the machine unless OLLAMA_HOST points elsewhere. Figure alt text is '
-            '--alt-text. See docs/assist.md.'),
+            '--alt-text.'),
     )
     # Opt-in AI choice of which printed caption labels a form field the rules could not name
     # (analyze.label_assist). Sends page crops to a model: off by default.
@@ -181,14 +182,15 @@ class Options:
             'which printed caption labels each form field the rules could not name. Sends, '
             "per question, a PNG crop of the page around the field, the candidate captions' "
             "texts and boxes, and the field's PDF name and tooltip: forms can hold personal "
-            'data. See docs/assist.md.'),
+            'data.'),
     )
     assist_provider: str = option(
         DEFAULT_ASSIST_PROVIDER,
         help=("Where --assist-labels, --assist-structure and --assist-scan-fields run the model: "
             "ollama (default; a local Ollama server, nothing leaves the machine: `ollama serve`, "
             f"`ollama pull {ASSIST_MODELS['ollama']}`) or anthropic (the Anthropic API; needs the "
-            "anthropic package and ANTHROPIC_API_KEY)."),
+            "anthropic package, `uv sync --extra anthropic`, and ANTHROPIC_API_KEY). Answers "
+            "are cached in ai-assist-cache.json in the output folder, so a rerun asks nothing new."),
     )   # providers.ASSIST_PROVIDERS: ollama (local server, default) | anthropic
     assist_model: str | None = option(
         None,
@@ -207,7 +209,7 @@ class Options:
         help=('Off by default. Ask a model (same provider and model as --assist-labels) whether'
             ' each heading of a form that the rules are unsure of is really a heading, a '
             'label or a value. Sends, per question, a PNG crop of the page around the line, '
-            'its text, box and neighbouring lines. See docs/assist.md.'),
+            'its text, box and neighbouring lines.'),
     )
     assist_structure_max_calls: int = option(
         STRUCTURE_MAX_CALLS,
@@ -222,7 +224,8 @@ class Options:
         help=('Off by default. Find the form fields of a scanned form that has no fillable '
             'fields: rules read the page image (underlines, blank cells, digit boxes, '
             'checkbox squares) and keep the places they are sure of. No model, nothing leaves'
-            ' the machine. Skipped for a PDF with a form of its own. See docs/assist.md.'),
+            ' the machine. Skipped for a PDF with a form of its own. Off because scanned prose '
+            'gives false fields too.'),
     )
     assist_scan_fields: bool = option(
         False,
@@ -230,7 +233,8 @@ class Options:
             ' as --assist-labels) about the places the rules are unsure of, and which printed'
             ' caption names each field it found. Sends, per question, a PNG crop of the '
             'scanned page around the place with the place outlined, its shape and box, and '
-            'the nearby text: forms can hold personal data. See docs/assist.md.'),
+            'the nearby text: forms can hold personal data. The rules alone are the safer '
+            'choice: the model misses fewer fields but adds more false ones.'),
     )
     assist_scan_fields_max_calls: int = option(
         SCAN_FIELDS_MAX_CALLS,
@@ -276,7 +280,7 @@ class Options:
             ' its reading is checked against the page: field numbers, cells, letters and '
             'controls. A reading that passes is a review item beside the OCR text; nothing in'
             ' the transcript changes. Born-digital pages are never read. Sends one PNG crop '
-            'per region to the local server. See docs/assist.md.'),
+            'per region to the local server.'),
     )
     assist_form_repair_max_calls: int = option(
         FORM_REPAIR_MAX_CALLS,

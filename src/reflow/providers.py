@@ -21,7 +21,10 @@ CLAUDE_OPUS = "claude-opus-5-5"
 ALT_TEXT_MODELS = {"local": "Qwen/Qwen3-VL-8B-Instruct",   # Apache-2.0
                    "ollama": "qwen3-vl:8b",
                    "anthropic": CLAUDE_HAIKU}
-# The default of the form assists (labels, structure, scan fields) for each provider.
+# The default of the form assists (labels, structure, scan fields) for each provider. gemma4:e4b
+# had the best combined label and structure score on the 48-question local benchmark
+# (scripts/bench_assist_models.py), demoted no real heading, and was the fastest at 5.7 GB of VRAM;
+# ornith-1.5:9b and gemma4:12b were one answer behind, so choose among the three by speed and memory.
 ASSIST_MODELS = {"ollama": "gemma4:e4b", "anthropic": CLAUDE_HAIKU}
 PAGE_VISION_MODEL = "qwen3-vl:8b"
 TRANSCRIPTION_MODEL = "qwen3-vl:8b"   # --assist local, through Ollama
