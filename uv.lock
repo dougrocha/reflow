@@ -2665,7 +2665,6 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "markupsafe" },
-    { name = "numpy" },
     { name = "pdfplumber" },
     { name = "pikepdf" },
     { name = "pillow" },
@@ -2685,6 +2684,7 @@ docling = [
 [package.dev-dependencies]
 dev = [
     { name = "hypothesis" },
+    { name = "numpy" },
     { name = "pytest" },
     { name = "pytest-xdist" },
 ]
@@ -2698,7 +2698,6 @@ requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=2.4.0" },
     { name = "docling", marker = "extra == 'docling'", specifier = ">=2.134.0" },
     { name = "markupsafe", specifier = ">=3.0.2" },
-    { name = "numpy", specifier = ">=2.0.0" },
     { name = "pdfplumber", specifier = ">=0.11.10" },
     { name = "pikepdf", specifier = ">=10.16.0" },
     { name = "pillow", specifier = ">=11.0.0" },
@@ -2711,6 +2710,7 @@ provides-extras = ["docling", "anthropic"]
 [package.metadata.requires-dev]
 dev = [
     { name = "hypothesis", specifier = ">=6.170.5" },
+    { name = "numpy", specifier = ">=2.0.0" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
 ]
