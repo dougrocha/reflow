@@ -210,6 +210,10 @@ def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str], doc=None,
 
 
 def _min_recall(value, pg, pdf_text):
+    """The page's word recall against the PDF text layer (pypdfium2) meets the floor: a number, or
+    {"floor": n, "reference": {"doc", "page"}} for a scan, whose words are read from another page's
+    text layer. Floors sit about 1.5 points under the value measured when the spec was written;
+    raise one when a fix raises recall, never lower one to pass."""
     floor = value["floor"] if isinstance(value, dict) else value
     got = recall(pdf_text(), page_text(pg))
     if got < float(floor):
@@ -217,6 +221,7 @@ def _min_recall(value, pg, pdf_text):
 
 
 def _contains(values, pg, pdf_text):
+    """Each snippet is on the page."""
     t = page_text(pg)
     for s in values:
         if norm(s) not in t:
@@ -224,6 +229,7 @@ def _contains(values, pg, pdf_text):
 
 
 def _contains_in_order(values, pg, pdf_text):
+    """The snippets are on the page, each after the previous one in reading order."""
     t = page_text(pg)
     pos = 0
     prev = None
@@ -238,6 +244,7 @@ def _contains_in_order(values, pg, pdf_text):
 
 
 def _no_text(values, pg, pdf_text):
+    """None of the strings is on the page: for U+FFFD, letter-spaced junk and dropped words."""
     t = page_text(pg)
     for s in values:
         if norm(s) in t:
@@ -254,6 +261,7 @@ def _no_blank_runs(value, pg, pdf_text):
 
 
 def _same_block(pairs, pg, pdf_text):
+    """Each pair is in one paragraph, list item, table cell or table row."""
     blocks = [n for n in pg.walk() if n.tag in BLOCK or n.tag == "tr"]
     for a, b in pairs:
         a, b = norm(a), norm(b)
@@ -325,6 +333,7 @@ def _heading(spec, pg, pdf_text):
 
 
 def _not_heading(values, pg, pdf_text):
+    """None of the texts is a heading."""
     heads = {norm(text_of(n, _is_label)) for n in pg.find_all(*HEADINGS)}
     for s in values:
         if norm(s) in heads:
@@ -363,6 +372,7 @@ def _in_figure(values, pg, pdf_text):
 
 
 def _max_headings(value, pg, pdf_text):
+    """The page has at most that many headings."""
     n = len(pg.find_all(*HEADINGS))
     if n > int(value):
         _fail(f"{n} headings, at most {value} expected")
@@ -376,6 +386,7 @@ def _max_blocks(value, pg, pdf_text):
 
 
 def _count(tag: str, label: str):
+    """A check that the page has exactly that many `tag` elements (tables, ins, del)."""
     def check(value, pg, pdf_text):
         n = len(pg.find_all(tag))
         if n != int(value):
@@ -525,6 +536,7 @@ def _max_table_cols(value, pg, pdf_text):
 
 
 def _list_items(spec, pg, pdf_text):
+    """A ul (an ol with "ordered") holds the items in order, by exact item text."""
     items = [norm(s) for s in spec["items"]]
     want = spec.get("ordered")
     for lst in pg.find_all("ul", "ol"):
@@ -537,6 +549,7 @@ def _list_items(spec, pg, pdf_text):
 
 
 def _nested_list(spec, pg, pdf_text):
+    """The list item that starts with `parent` has a nested list holding `items` in order."""
     parent, items = norm(spec["parent"]), [norm(s) for s in spec["items"]]
     for li in pg.find_all("li"):
         own = text_of(li, skip=lambda c: c.tag in ("ul", "ol"))
@@ -557,6 +570,7 @@ def _is_subsequence(want: list[str], have: list[str]) -> bool:
 
 
 def _figures(value, pg, pdf_text):
+    """The page has exactly that many figures."""
     _count("figure", "figures")(value, pg, pdf_text)
 
 
@@ -574,6 +588,7 @@ def _fragment(href: str) -> str:
 
 
 def _footnotes(value, pg, pdf_text):
+    """The page has this many doc-footnote asides."""
     n = len([a for a in pg.find_all("aside") if a.attrs.get("role") == "doc-footnote"])
     if n != int(value):
         _fail(f"{n} footnotes (role=doc-footnote) on the page, expected {value}")
