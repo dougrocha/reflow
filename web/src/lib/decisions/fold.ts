@@ -2,7 +2,7 @@ import type {
   DecisionRecord, Fold, InvalidRecord, Parsed, Reattach, Snapshot, UnsupportedRecord,
 } from "./types";
 
-// The fold of docs/review-decisions.md, the same function as `decisions.fold` in the converter
+// The fold, the same function as `decisions.fold` in the converter
 // (src/reflow/analyze/decisions.py). The shared fixtures in tests/fixtures/decisions keep the two
 // the same. Read this and that side by side: a change to one is a change to the other.
 

@@ -1,6 +1,5 @@
 """Applying the decision store to a model: where each decision matches, what it changes, and the
-ledger of what the pass did (docs/review-decisions.md). The store's wire format and its
-fold are analyze.decisions."""
+ledger of what the pass did. The store's wire format and its fold are analyze.decisions."""
 
 from __future__ import annotations
 
@@ -374,7 +373,7 @@ def _conflicts(found: list[tuple[TextDecision | AltText, Match]]) -> set[str]:
 
 
 def apply(target: Any, snapshot: Snapshot) -> dict[str, int]:
-    """Read a reviewer's decisions into the model (docs/review-decisions.md, "Applying"). `target`
+    """Read a reviewer's decisions into the model. `target`
     is a Run or a Document that confidence.apply has scored. In order: revert what an earlier pass
     left; check the PDF identity and match every active decision against the unchanged model;
     orphan the conflicting ones; settle the dismissals; write the ledger and the orphans' facts.

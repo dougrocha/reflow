@@ -43,7 +43,7 @@
 //                  the page-check harness's stage cache in the main checkout, and add to it
 //                  (reflow.stagecache, reflow.saved). Off by default.
 //   --rerender     apply the slug's recorded decisions to its built document without converting it
-//                  again (`reflow rerender`, docs/review-decisions.md), as a job of kind "rerender".
+//                  again (`reflow rerender`, reflow.saved), as a job of kind "rerender".
 //                  The source audit is carried over. When the saved model cannot be proved (none
 //                  saved, or the converter, tools, options, OCR data or sample PDF changed), a full
 //                  build runs.
@@ -451,7 +451,7 @@ async function convert() {
     const j = jobs[0];
     const own = docOptions(j.doc, options);
     if (!existsSync(join(j.out, "build.json"))) {
-      // A conversion from before builds recorded their model (docs/review-decisions.md).
+      // A conversion from before builds recorded their model (reflow.saved).
       await say(j, "No saved model; running a full build");
     } else if (optionsMoved(j)) {
       await say(j, "The options changed since the build; running a full build");
