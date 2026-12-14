@@ -30,6 +30,7 @@ def test_the_rules_point_at_real_files_checks_and_check_kinds():
               if not (ROOT / "tests/pages" / f"{n}.py").exists()]
     stale += [(a.label, p) for a in affected.AREAS for p in a.files if not (ROOT / p).exists()]
     stale += [(a.label, c) for a in affected.AREAS for c in a.checks if c not in affected.CHECKS]
+    stale += [("verify-parallel coverage", p) for p in affected.COVERAGE if not (ROOT / p).exists()]
     # The Markdown rule names files that must not be there, so it may match nothing.
     stale += [(a.label, g) for a in affected.AREAS for g in a.globs
               if g not in affected.MARKDOWN and not any(ROOT.glob(g))]

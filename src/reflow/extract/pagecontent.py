@@ -273,6 +273,10 @@ class PageReader:
             # of one kind sees; otherwise the pages, sorted (they key the saved read).
             kinds = True if len(asked) == len(missing) else tuple(sorted(asked))
             self._pages.update(self._load_or_read(missing, kinds or False))
+            # Tried only once the read returned: a parse that raises leaves its pages untried, so
+            # the evidence pass parses them again and raises as --jobs 1 does, where marking them
+            # first let a pooled run publish without their links and tags. A failing page is
+            # parsed twice (verify/parallel-conversion, Break=triedFirst).
             self._tried.update((n, n in wordy) for n in missing)
         return {n: self._pages[n] for n in wanted if n in self._pages}
 
