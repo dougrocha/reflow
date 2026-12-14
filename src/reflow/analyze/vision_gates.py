@@ -7,8 +7,8 @@ ways from the page's own evidence. A check rejects a dispute; it never makes one
 nothing in the document.
 
 Only the checks in ON filter the disputes. A check is on only where it rejects none of the
-headings and row headers the page specs require: tests/pages/vision_gates.py scores each one,
-and the counts are in docs/research/vision-gates.md. RUNS_ON and NO_WITNESS are off: they reject
+headings and row headers the page specs require: tests/pages/vision_gates.py scores each one
+and prints the counts. RUNS_ON and NO_WITNESS are off: they reject
 required headings (an address before a directory name ends with no stop; a section title on a
 scan is set like the body text). DATA_COLUMN rejects no required row header, but the pass asks
 no row-header question yet, so it has no dispute to filter.
@@ -35,7 +35,7 @@ class Gate(StrEnum):
 
 
 # The checks that filter disputes: those with no false rejection on the specs' required headings
-# (docs/research/vision-gates.md).
+# (tests/pages/vision_gates.py).
 ON: frozenset[Gate] = frozenset({Gate.CONTINUATION, Gate.FORM_ID})
 
 # A paragraph of at least this many words that ends with no stop is a sentence the next block
