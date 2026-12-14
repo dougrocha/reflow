@@ -107,6 +107,7 @@ corpus budget) fail under their load. Merge a PR only when
 | structure-assist eval | `.venv/bin/python scripts/eval_structure_assist.py` | 4 s | compare the accuracy it prints with main's |
 | scan-field eval | `.venv/bin/python scripts/eval_scan_fields.py` | 2 min | compare the accuracy it prints with main's |
 | robustness suite | `.venv/bin/python -m pytest -o pythonpath=src -q -m pages --robustness tests/robustness` | 5 min 4 s | converts every damaged copy whole; writes scorecard.md and run.json |
+| only README.md is Markdown | `.venv/bin/python scripts/affected --markdown` | under 1 s | lists every .md or .mdx file git tracks or would add, other than README.md at the root |
 | captures | `cd web && bun run capture` | 21 s | needs this worktree's dev server (`scripts/dev start`) and its five documents current (see Testing). `docs:build --stale --stage-cache` of the five took 9 s |
 | unit tests, one file | `.venv/bin/python -m pytest -o pythonpath=src -q <file>` | test_affected.py 2 s, test_checks.py 2 s, test_check.py under 1 s, test_corpus_runs.py 2 s, test_scan_eval.py under 1 s, test_build_process.py 1 s, test_long_run.py 2 s, test_nightly.py 9 s, test_direct_eval.py under 1 s, test_gate.py under 1 s, test_heldout.py under 1 s, test_verify_boundary.py 1 s, test_verify_candidate.py under 1 s, test_verify_cli.py 1 s, test_verify_core.py under 1 s, test_verify_real.py 6 s, test_score_heldout.py under 1 s | |
 | page checks, one file | `.venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick <file>` | test_calendar_page.py 2 s, test_calibration.py 4 s, test_docling_order.py 9 s, test_mark_layer.py 3 s, test_page_scan_calibration.py 4 s, test_pages.py 8 s, test_stage_equivalence.py 33 s | warm |
@@ -114,9 +115,10 @@ corpus budget) fail under their load. Merge a PR only when
 
 | Area | Files | Checks |
 | --- | --- | --- |
+| Markdown, which only README.md may be | `**/*.md`, `**/*.mdx` | only README.md is Markdown |
 | This script and its table | `scripts/affected`, `CONTRIBUTING.md` | `tests/test_affected.py`, `tests/test_gate.py` |
 | verify-parallel checks | `verify/parallel-conversion/**`, `mise.toml`, `mise.lock` | verify-parallel |
-| Prose | `**/*.md`, `docs/**`, `.gitignore` | none |
+| Prose | `docs/**`, `.gitignore` | none |
 | Label assist (opt-in) | `src/reflow/analyze/label_assist.py` | unit tests, label-assist eval, structure-assist eval, scan-field eval |
 | Structure assist (opt-in) | `src/reflow/analyze/structure_assist.py` | unit tests, structure-assist eval |
 | Scan fields (opt-in) | `src/reflow/analyze/scan_fields.py`, `src/reflow/analyze/scan_rules.py` | unit tests, scan-field eval |

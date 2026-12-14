@@ -40,9 +40,11 @@ def test_with_no_suite_named_it_runs_what_the_change_needs(change, capsys):
     change["src/reflow/analyze/notes.py"] = "M"
     assert {"unit tests", "page checks, quick", "ruff and mypy"} <= set(picked(capsys))
     change.clear()
-    change["docs/assist.md"] = "M"
+    change[".gitignore"] = "M"
     assert check.main([]) == 0
     assert "no check needed" in capsys.readouterr().out
+    change["docs/notes.md"] = "A"
+    assert picked(capsys) == ["only README.md is Markdown"]
 
 
 def test_named_suites_and_all(change, capsys):
