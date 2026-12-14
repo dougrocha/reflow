@@ -72,14 +72,11 @@ export function behind(rendered: Generations, published: Generations): string[] 
   return Object.keys(rendered).filter((slug) => (rendered[slug] || 0) !== (published[slug] ?? 0));
 }
 
-/** The query value of a poll that reports stuck documents: `fw9:154,resnet:0`. */
-export function behindParam(reported: Generations): string {
-  return Object.entries(reported).map(([slug, generation]) => `${slug}:${generation}`).join(",");
-}
-
-/** The path of a poll (a POST): `/api/builds/poll`, with the report of a page that is stuck when it has one. */
+/** The path of a poll (a POST): `/api/builds/poll`, with the report of a page that is stuck when it has one.
+ *  The report is `behind=fw9:154,resnet:0`. */
 export function pollPath(reported: Generations): string {
-  return Object.keys(reported).length ? `/api/builds/poll?behind=${encodeURIComponent(behindParam(reported))}` : "/api/builds/poll";
+  const behind = Object.entries(reported).map(([slug, generation]) => `${slug}:${generation}`).join(",");
+  return behind ? `/api/builds/poll?behind=${encodeURIComponent(behind)}` : "/api/builds/poll";
 }
 
 /** What a poll's `behind` query value says, for the slugs `known` accepts. Anything that is not a
@@ -184,9 +181,6 @@ type StatusView = {
   /** The one-line status, e.g. "Building: Rendering page images". */
   text: string;
   progress: ProgressView | null;
-  /** The job behind it, if any. */
-  job: JobRecord | null;
-  builtAt: number | null;
 };
 
 export function progressOf(job: JobRecord): ProgressView | null {
@@ -237,7 +231,7 @@ const STOPPED: Record<string, string> = { cancelled: "cancelled", interrupted: "
 export function statusView(data: BuildsData, slug: string, now: number): StatusView {
   const builtAt = data.built[slug] ?? null;
   const job = latestJob(data, slug);
-  const base = { job, builtAt, progress: null as ProgressView | null };
+  const base = { progress: null as ProgressView | null };
   if (job?.state === "queued") {
     const place = queuePosition(data, job);
     return { ...base, tone: "queued", text: place && place > 1 ? `Queued, number ${place}` : "Queued, next" };

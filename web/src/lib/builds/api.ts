@@ -107,7 +107,7 @@ export function cancelBuild(req: Request, id: string): Promise<Response> {
     const job = await jobOr404(b, id);
     if (job instanceof Response) return job;
     if (isFinished(job)) return fail(409, "That build has already finished.");
-    const { job: after } = await b.runner.cancel(id);
+    const { job: after } = await b.store.cancel(id);
     await b.runner.pump();
     return json({ job: after ?? job });
   });

@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { transaction } from "../builds/lock";
 import { parseSnapshot } from "./parse";
+import type { Conflict } from "./snapshot";
 import { stamp } from "./validate";
 import { dataRoot, decisionsDir, storePath } from "../paths";
 import { MAX_LINE, NO_HEADER, toWire, VERSION, type Snapshot, type StoreRecord } from "./types";
@@ -11,10 +12,8 @@ import { MAX_LINE, NO_HEADER, toWire, VERSION, type Snapshot, type StoreRecord }
 // protocol as tests/decisions_kit.py, in TypeScript. Both lock `<data root>/.decisions/coordination.lock`
 // (a kernel flock through the build-process helper), not the build lock.
 
-/** A reason to answer a request with, from a `decide` callback that refuses. */
-export type Refused = { refused: string; status: 404 | 409 };
-
-export const isRefused = (x: StoreRecord | StoreRecord[] | Refused): x is Refused => !Array.isArray(x) && "refused" in x;
+/** Whether a `decide` callback refused, with the answer to give. */
+export const isRefused = (x: StoreRecord | StoreRecord[] | Conflict): x is Conflict => !Array.isArray(x) && "ok" in x;
 
 const { O_APPEND, O_CREAT, O_EXCL, O_NOFOLLOW, O_RDONLY, O_WRONLY } = constants;
 
@@ -92,9 +91,9 @@ async function ensureHeader(path: string, slug: string): Promise<void> {
  */
 export async function append(
   slug: string,
-  next: StoreRecord | StoreRecord[] | ((current: Snapshot) => StoreRecord | StoreRecord[] | Refused),
+  next: StoreRecord | StoreRecord[] | ((current: Snapshot) => StoreRecord | StoreRecord[] | Conflict),
   root: string = dataRoot(),
-): Promise<StoreRecord[] | Refused> {
+): Promise<StoreRecord[] | Conflict> {
   const path = storePath(root, slug);
   return transaction(decisionsDir(root), async () => {
     const before = parseSnapshot(await readBytes(path));
