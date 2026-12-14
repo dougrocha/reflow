@@ -3,7 +3,7 @@ import { isRecord } from "./guards";
 
 // What the API routes share: the answers, the same-site check and the capped body read. A browser
 // must say the request is from this site; a request with no Sec-Fetch-Site (curl, a script) is
-// let through, which is not authentication, which is why the gate exists (docs/builds.md).
+// let through, which is not authentication, which is why the gate exists (lib/builds/gate.ts).
 
 export const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -52,8 +52,8 @@ export function crossSite(req: Request): string | null {
 // docs/review-decisions.md, "Recording decisions from the web"). They stop a web page: a cross-site
 // page, a DNS-rebinding page, a page on another origin of the same machine. They do NOT stop a
 // program that can reach the port and sends `Host: localhost` with a matching `Origin`: a route
-// cannot see who connected. So the server is started on 127.0.0.1 (web/package.json,
-// docs/builds.md), and the docs never say that writes are limited to local processes.
+// cannot see who connected. So the server is started on 127.0.0.1 (web/package.json),
+// and nothing here says that writes are limited to local processes.
 
 const LOOPBACK = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/i;
 

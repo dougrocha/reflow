@@ -8,7 +8,14 @@ import { JOB_KINDS, JOB_STATES, type JobRecord, type JobState, type Who } from "
 
 // The build record: one JSON file per job under <builds dir>/jobs/, each written atomically
 // (a temp file, then rename), so a reader sees the old file or the new one and never half of one.
-// See docs/builds.md.
+// <data root>/.builds/ holds
+//   jobs/<id>.json        one file per job (JobRecord); jobs/<id>.cancel while a cancel is asked
+//   claims/<slug>.json    the job that owns the document, so one build of a document runs at a time
+//   publications.json     each document's publication generation, and a write in progress
+//   coordination.lock     the flock every server and CLI writer takes (store.ts); never delete it
+//                         while writers are active
+// No file keeps the queue order: it is the queued jobs by enqueuedAt, then id. It is trusted local
+// storage on one host: never writable by untrusted users, never shared between machines.
 
 const TERMINAL: readonly JobState[] = ["done", "failed", "cancelled", "interrupted"];
 export const isFinished = (job: Pick<JobRecord, "state">): boolean => TERMINAL.includes(job.state);

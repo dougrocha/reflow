@@ -3,7 +3,7 @@ import type { JobRecord } from "./view";
 
 // The scheduling decision, as a function of plain data. BuildStore.dispatch reads the active jobs,
 // the claim of each queued page job's document and the cancel markers, calls schedule(), and
-// applies the answer; this file touches no file and no process. See docs/builds.md.
+// applies the answer; this file touches no file and no process.
 
 export type ScheduleInput = {
   /** The job records; finished ones are ignored. */

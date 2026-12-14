@@ -4,7 +4,7 @@ import { nextVersions, pinProblem, readVerified, recheckProblem } from "../../..
 
 // The re-mark (system.ts) depends on how Next compares a mark with an entry's save time, which no unit
 // test can see. The crossing check (web/scripts/crossing/crossing-mark.ts) sees it, on the production
-// server; this test fails until it has passed on the installed Next (docs/builds.md, Known limits).
+// server; this test fails until it has passed on the installed Next (`bun run check:crossing -- --record`).
 const web = join(import.meta.dir, "../../..");
 
 test("the crossing check has passed on the Next that web/package.json declares and node_modules holds", () => {

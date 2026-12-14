@@ -6,7 +6,7 @@ import { useBuilds } from "./context";
 
 // The build controls the document pages show. Pages import them from here: their code (buttons,
 // icons, status) is fetched only once the page has learnt that builds are on, so with builds off a
-// page loads none of it (docs/builds.md, The gate). Each renders nothing while builds are off, and
+// page loads none of it (lib/builds/gate.ts). Each renders nothing while builds are off, and
 // nothing until its code has arrived.
 
 function whenOn<P extends object>(Control: ComponentType<P>) {

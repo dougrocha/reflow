@@ -10,6 +10,12 @@ import type { Generations } from "./view";
 // The server's one set of build objects, made from the environment on first use and kept on
 // globalThis: the route handlers and instrumentation.ts are bundled separately (and dev reloads
 // modules), and each would otherwise start a runner of its own.
+//
+// Pages catch up with a publication only through the poll, so: a document heals only while a page
+// that shows it is open and polling; each server keeps its own marks (two on one data root each
+// mark every publication); with builds off nothing marks reads stale and they follow the default
+// cache life; a page shown from the client cache shows what was cached until its refresh; and a
+// shared HTTP cache in front of the server is never purged, so builds are for a server without one.
 
 export type Builds = {
   store: BuildStore;
@@ -27,7 +33,7 @@ export type Builds = {
    *  so call it last. Then the next request for the data is served the stale entry while Next reads
    *  it again. Returns what each document has published (its generation, when
    *  above 0): not a claim about this server's cache. A page knows what it shows from the
-   *  generation rendered with its data (docs/builds.md, After a build).
+   *  generation rendered with its data (RenderedFrom).
    *
    *  `behind` is what pages that are still behind say they rendered (a page that has been behind for
    *  several poll answers says so with its poll): slug -> generation. Next compares a mark with the
@@ -62,7 +68,7 @@ export function concurrencyFrom(env: Record<string, string | undefined>): number
 // Stale-while-revalidate ("max", the profile Next recommends), not { expire: 0 }. With an expired
 // entry, the first RSC request for a prerendered page (a page's router.refresh()) is answered 404
 // with an empty body under Cache Components, and the browser then reloads the whole page: focus,
-// scroll and what the reader had open are lost (docs/builds.md, Why the poll marks entries stale). A stale answer is
+// scroll and what the reader had open are lost. A stale answer is
 // safe: it carries its old generation, and the page asks again at its next poll.
 async function revalidateDoc(slug: string): Promise<void> {
   const revalidateTag = await tagger();

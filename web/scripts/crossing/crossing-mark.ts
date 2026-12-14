@@ -1,5 +1,5 @@
-// The crossing check: a publication overtakes a render, on the production server (docs/builds.md,
-// "A stuck page reports itself"). Run it after every Next upgrade:
+// The crossing check: a publication overtakes a render, on the production server (the re-mark
+// of src/lib/builds/system.ts). Run it after every Next upgrade:
 //
 //   bun run check:crossing [-- --record] [--control] [--port N] [--out DIR] [--keep]
 //
@@ -184,7 +184,7 @@ async function run(): Promise<void> {
   }
   log({ step: "plain loads, plain polls", loads: plain });
   if (!check(results, "P6", "premise", plain.every((l) => l === `${gA}:${tA}`), `the crossing happened: four plain loads stay on A (${gA}:${tA})`, print)) {
-    print("the crossing did not happen: Next may now compare marks with read time; see docs/builds.md, 'A stuck page reports itself', before retiring the re-mark");
+    print("the crossing did not happen: Next may now compare marks with read time; see the re-mark in src/lib/builds/system.ts before retiring it");
   }
 
   // A tab: the product's own client, polling and refreshing, reporting when it is stuck.
