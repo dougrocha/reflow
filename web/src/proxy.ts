@@ -17,7 +17,12 @@ import { LOADER_PATH } from "@/embed/loader-rules";
 //    sampleDoc (a map built once): no file is read per request. /view and /inspect also
 //    take a variant's key (<slug>~<pipeline>, src/pipelines.ts), which is parsed, not read.
 //
-//  - /embed/<id> is the one page another site may frame (docs/embed.md). Its headers are set here,
+//  - /embed/<id> is the one page another site may frame (src/embed/loader.ts opens it). On one
+//    origin the code cannot keep a framed viewer away from the routes that change state, so a
+//    deployment that frames it on other sites serves /embed, /docs, /pdfs, /v1/resolve,
+//    /api/source, /_next and /embed/loader.js from a viewer origin that routes nothing else (no
+//    /api/builds, /api/decisions, /api/ask, /builds or /review), sets no cookies there, keeps the
+//    no-store of /embed in any CDN, and leaves Ask off in the embed. Its headers are set here,
 //    per request, because frame-ancestors depends on the query and the resolver's index
 //    (@/lib/resolver/embed); next.config.ts leaves this path out of its own security headers. Only
 //    a catalogue document's slug is an id (no variant, no path); anything else is a 404 that no

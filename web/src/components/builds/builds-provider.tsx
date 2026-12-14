@@ -55,7 +55,7 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
 
   // Asked once, after hydration. A probe that fails leaves builds off for this page load. The
   // embeddable viewer (/embed/<id>, which other sites frame) never asks, so it makes no request to
-  // the builds API at all (docs/embed.md).
+  // the builds API at all.
   useEffect(() => {
     if (path.current.startsWith("/embed/")) return;
     const controller = new AbortController();

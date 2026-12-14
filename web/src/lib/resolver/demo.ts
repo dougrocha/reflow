@@ -5,7 +5,7 @@ import { normalizeSourceUrl } from "./url";
 // The built-in demo site: a customer page on an origin of its own that tries the loader against
 // this server. It is a route of this server (src/app/demo-site, served by src/demo-site/server.ts)
 // at DEMO_BASE, reached at REFLOW_DEMO_ORIGIN, which scripts/dev sets to another origin than the
-// app's (http://127.0.0.1:<port> beside http://localhost:<port>). docs/embed.md, "Trying it".
+// app's (http://127.0.0.1:<port> beside http://localhost:<port>). The app's /demo links to it.
 //
 // It is a site of the resolver's index like any other, made in code instead of read from a file,
 // so the demo runs the real resolver, framing and CORS rules. Its one origin comes from the
