@@ -71,9 +71,6 @@ type Props = {
    * answer (askReady); without it, or without a manifest version, the sidebar has no Ask section.
    */
   askUrl?: string;
-  /** A page asked for from outside after the first load (the embed's parent, src/embed): each new
-   *  `n` is one jump, as if the reader had typed the page. */
-  pageRequest?: { page: number; n: number };
   /** The host page's own chrome, drawn in the viewer's top row around its toolbar: `barStart`
    *  before it (a back link and the title), `barEnd` after it (links to other screens). With
    *  either, the row is one bar on wide screens and the toolbar wraps under it below `xl`; the
@@ -128,7 +125,7 @@ export function opensWithTitle(manifest: Pick<Manifest, "toc" | "titleOnPage">, 
   return !!first && first.page === 1 && same(first.text) === same(title);
 }
 
-export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl, askUrl, pageRequest, barStart, barEnd }: Props) {
+export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl, askUrl, barStart, barEnd }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
@@ -627,14 +624,6 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     initialDone.current = true;
     goTo(initialPage).finally(() => { holdLoader.current = false; });
   }, [manifest, initialPage, goTo]);
-
-  // Jump to each page asked for from outside, once the manifest is in.
-  const requestDone = useRef(0);
-  useEffect(() => {
-    if (!manifest || !pageRequest || pageRequest.n === requestDone.current) return;
-    requestDone.current = pageRequest.n;
-    void goTo(pageRequest.page);
-  }, [manifest, pageRequest, goTo]);
 
   const onLoadAll = async () => {
     setLoadingAll(true);
