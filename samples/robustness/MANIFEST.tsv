@@ -1,4 +1,34 @@
-# Real badly made PDFs for the robustness harness (tests/robustness/real.py). See README.md.
+# Real badly made PDFs for the robustness harness (tests/robustness/real.py), one row per file,
+# grouped by the tool that made them. They were picked because they are bad: their counts never
+# say how common a quirk is. tests/test_robustness_manifest.py checks the rows.
+#
+# Columns: id; path from the repository root; sha256 (a file with another hash is refused);
+# producer and creator as the PDF states them; family (family_of in tests/robustness/real.py);
+# source_url (`-` only for a file already in a gitignored sample folder with no URL on record,
+# ZIP#member for one member of a remote zip); retrieved; license, or why there is none to rely on;
+# redistribute (yes when the licence lets us commit the file); language (BCP 47, mul for several);
+# pages; quirk, checked by hand against the rendered page; damage_id, its synthetic twin in
+# tests/robustness/kinds.py, empty only when no kind makes its quirk; transcript, a plain UTF-8
+# hand transcript in transcripts/ with a form feed between pages, which makes the row scored.
+#
+# files/ is committed and holds only small files whose licence allows it. fetched/ is gitignored:
+# scripts/fetch_robustness_corpus.py downloads the other rows into the main checkout's fetched/.
+#
+# Sources and licences:
+# - veraPDF corpus (verapdf-*, committed in files/): PDF/UA-1 "fail" test files from
+#   https://github.com/veraPDF/veraPDF-corpus (branch staging), (c) the veraPDF consortium,
+#   licensed under Creative Commons Attribution 4.0 International
+#   (https://creativecommons.org/licenses/by/4.0/). The files are unchanged.
+# - pdf.js test corpus (pdfjs-*, fetched): the text tests of
+#   https://github.com/mozilla/pdf.js/blob/master/test/test_manifest.json. The PDFs came from bug
+#   reports and carry no licence of their own, so they are not committed.
+# - SafeDocs CC-MAIN-2021-31-PDF-UNTRUNCATED (safedocs-*, fetched):
+#   https://digitalcorpora.org/corpora/file-corpora/cc-main-2021-31-pdf-untruncated/, picked from
+#   its Tika metadata. The license column names each file's original URL; their copyright is the
+#   publisher's, so they are not committed. Common Crawl's terms apply:
+#   https://commoncrawl.org/terms-of-use.
+# - Samples already in the repository: committed public-domain files in samples/ and
+#   samples/corpus/ (samples/SOURCES.tsv), and samples/azblue/site/, which is not redistributed.
 id	path	sha256	producer	creator	family	source_url	retrieved	license	redistribute	language	pages	quirk	damage_id	transcript
 azblue-hca-nondiscrim-multilang	samples/azblue/site/hca-nondiscrim-multilang.pdf	5333915ada20e1c2b8705b451863aa12a332a55f614dbd266ffb0bf43753ac0e	Adobe PDF Library 17.0	Adobe InDesign 18.1 (Macintosh)	Adobe PDF Library	-	2026-10-18	AZ Blue (azblue.com) notice; no licence to redistribute	no	mul	4	p3 Navajo tagline in a legacy Navajo font reads 'Bilag1ana bizaad doo bee y1n7[ti’' for 'Bilagáana bizaad doo bee yáníłti’' (1=á, 7=í, [=ł); Hindi, Gujarati and Khmer lose vowel signs (#124)	tounicode-shifted	
 apl-cdc-hepb-arabic	samples/corpus/cdc-hepb-arabic.pdf	5a15d215285cbe09db5b03e49a0c34ce844fd4390ed1cd952e8e703068dbd1a3	Adobe PDF Library 15.0	Adobe InDesign CC 2015 (Macintosh)	Adobe PDF Library	https://stacks.cdc.gov/view/cdc/82549/cdc_82549_DS1.pdf	2026-10-07	US government work, public domain (CDC STACKS)	yes	ar	2	Arabic text layer: page 1 reads 25 U+FFFD and lam-alef ligatures out of order ('االلتهاب' for 'الالتهاب'); lines come out shuffled	tounicode-pua	
