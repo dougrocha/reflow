@@ -1,9 +1,9 @@
 import { docsRoot } from "@/lib/paths";
 import { readManifest } from "@/lib/published";
 import { normalizeManifest } from "@/reflow/core";
-import { embedUrl } from "@/lib/urls";
-import { MAX_URL_CHARS, normalizeSourceUrl } from "./url";
-import { SITE_KEY, type ResolverStore } from "./index";
+import { MAX_URL_CHARS, SITE_KEY, viewerUrl } from "@/embed/loader-rules";
+import { normalizeSourceUrl } from "./url";
+import type { ResolverStore } from "./index";
 import { publicOrigin } from "./origin";
 
 // GET /v1/resolve?site=<key>&url=<pdf url>: does this PDF link of this site have a conversion that
@@ -33,8 +33,6 @@ export type ResolverDeps = {
   store: ResolverStore;
   /** Whether a registered document has a published conversion. */
   isReady: (id: string) => Promise<boolean>;
-  /** The environment publicOrigin reads (REFLOW_PUBLIC_ORIGIN); the process's by default. */
-  env?: Record<string, string | undefined>;
 };
 
 /** Whether `public/docs/<id>/manifest.json` is a manifest the viewer can read. */
@@ -75,6 +73,5 @@ export async function resolveRequest(req: Request, deps: ResolverDeps): Promise<
   if (origin !== null) headers.set("Access-Control-Allow-Origin", origin);
   const id = site.documents.get(source);
   if (id === undefined || !(await deps.isReady(id))) return Response.json({ status: "unknown" }, { headers });
-  const viewer = new URL(embedUrl(id, site.key), publicOrigin(req, deps.env)).href;
-  return Response.json({ status: "ready", viewer }, { headers });
+  return Response.json({ status: "ready", viewer: viewerUrl(publicOrigin(req), id, site.key) }, { headers });
 }

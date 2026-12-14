@@ -3,8 +3,7 @@
 // different resources equal: it keeps the path and the query exactly as written (a `/download?id=3`
 // link is a different document from `?id=4`), and a link it cannot read is not a link at all.
 
-/** The longest URL the resolver looks at; a longer one is refused before it is parsed. */
-export const MAX_URL_CHARS = 2048;
+import { MAX_URL_CHARS } from "@/embed/loader-rules";
 
 /** The URL in its normal form, or null when it is not an absolute http or https URL, has
  *  credentials, or is too long. Scheme and host are lower case (URL does that), the default port,

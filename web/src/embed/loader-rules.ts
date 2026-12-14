@@ -7,10 +7,11 @@
  *  /embed/<id> pages. */
 export const LOADER_PATH = "/embed/loader.js";
 
-/** A site key as the resolver's index writes it (src/lib/resolver/index.ts). */
+/** A site key as the resolver's index writes it. The resolver (src/lib/resolver) checks with this too. */
 export const SITE_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** The longest link the loader sends to the resolver, which answers a longer one with a 400. */
+/** The longest link the loader sends to the resolver, and the longest the resolver looks at: it
+ *  refuses a longer one with a 400, before parsing it. */
 export const MAX_URL_CHARS = 2048;
 
 /** A document id as a /embed/<id> path has it: a catalogue slug. Never a path or a dot segment. */
