@@ -7,6 +7,7 @@ commands that covers it, with how long each takes on this machine.
     scripts/affected REV             # one commit, REV^1..REV (for a merge: what its PR changed)
     scripts/affected --table         # the table in CONTRIBUTING.md, generated from AREAS below
     scripts/affected --write-table   # write that table into CONTRIBUTING.md
+    scripts/affected --markdown      # fail when git tracks Markdown other than README.md
 
 This file is the source of truth. CONTRIBUTING.md holds the table that `--table` prints, and
 tests/test_affected.py fails when they differ. The verify-parallel files come from the coverage
@@ -85,6 +86,9 @@ CHECKS = {
                        "compare the accuracy it prints with main's"),
     "robustness": Check("robustness suite", f"{PY} -m pages --robustness tests/robustness", 304,
                         "converts every damaged copy whole; writes scorecard.md and run.json"),
+    "markdown": Check("only README.md is Markdown", "{py} scripts/affected --markdown", 0.1,
+                      "lists every .md or .mdx file git tracks or would add, other than README.md "
+                      "at the root"),
     "capture": Check("captures", "cd web && bun run capture", 21,
                      "needs this worktree's dev server (`scripts/dev start`) and its five documents current (see Testing). "
                      "`docs:build --stale --stage-cache` of the five took 9 s"),
@@ -138,15 +142,21 @@ class Area:
     how: str = ""                    # a rule that reads the change: see plan()
 
 
+# Markdown beside the code goes stale, and nothing checks it: what a document would say lives in
+# the code it explains, in a command's --help, on the site's pages, or in a GitHub issue. README.md
+# at the root is the one exception. The rule comes first, so a Markdown file anywhere runs the check.
+MARKDOWN = ("**/*.md", "**/*.mdx")
+
 # The first match wins. The opt-in passes are off in the page-check harness (run.Options
 # defaults: the heuristic engine, no assist, no alt-text model), so page checks would convert
 # what main converts.
 AREAS = [
+    Area("Markdown, which only README.md may be", MARKDOWN, ("markdown",)),
     Area("This script and its table", ("scripts/affected", "CONTRIBUTING.md"),
          files=("tests/test_affected.py", "tests/test_gate.py")),
     Area("verify-parallel checks", ("verify/parallel-conversion/**", "mise.toml", "mise.lock"),
          ("parallel",)),
-    Area("Prose", ("**/*.md", "docs/**", ".gitignore")),
+    Area("Prose", ("docs/**", ".gitignore")),
     Area("Label assist (opt-in)", ("src/reflow/analyze/label_assist.py",),
          ("unit", "eval-label", "eval-structure", "eval-scan")),
     Area("Structure assist (opt-in)", ("src/reflow/analyze/structure_assist.py",),
@@ -710,6 +720,14 @@ def report(ch: Change, p: Plan, py: str) -> str:
     return "\n".join(out)
 
 
+def stray_markdown() -> list[str]:
+    """The Markdown files git tracks, or would add, other than README.md at the root. A file
+    deleted from the working tree but not yet from git is not counted."""
+    listed = git("ls-files", "--cached", "--others", "--exclude-standard", "--",
+                 "*.md", "*.mdx", ":!README.md")
+    return sorted({p for p in listed.splitlines() if (REPO / p).exists()})
+
+
 def table() -> str:
     """The two tables in CONTRIBUTING.md: the checks with their commands and times, and the areas."""
     py = ".venv/bin/python"
@@ -766,6 +784,13 @@ def main(argv: list[str]) -> int:
         print(table())
     elif argv[:1] == ["--write-table"]:
         write_table()
+    elif argv[:1] == ["--markdown"]:
+        stray = stray_markdown()
+        if stray:
+            print("Markdown other than README.md (move what it says into the code, a --help, the "
+                  "site's pages or a GitHub issue, then remove it):", *stray, sep="\n  ")
+            return 1
+        print("no Markdown but README.md")
     else:
         ch = Change.of(argv)
         print(report(ch, plan(ch), python()))

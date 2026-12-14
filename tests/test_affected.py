@@ -43,9 +43,38 @@ def test_the_rules_point_at_real_files_checks_and_check_kinds():
               if not (ROOT / "tests/pages" / f"{n}.py").exists()]
     stale += [(a.label, p) for a in affected.AREAS for p in a.files if not (ROOT / p).exists()]
     stale += [(a.label, c) for a in affected.AREAS for c in a.checks if c not in affected.CHECKS]
+    # The Markdown rule names files that must not be there, so it may match nothing.
     stale += [(a.label, g) for a in affected.AREAS for g in a.globs
-              if not any(ROOT.glob(g))]
+              if g not in affected.MARKDOWN and not any(ROOT.glob(g))]
     assert stale == []
+
+
+def test_the_markdown_check_fails_on_markdown_other_than_the_root_readme(monkeypatch, tmp_path):
+    import subprocess
+
+    def run(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    run("init", "-q")
+    (tmp_path / "README.md").write_text("reflow\n")
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web/README.md").write_text("the site\n")
+    (tmp_path / "notes.mdx").write_text("draft\n")
+    (tmp_path / "gone.md").write_text("old\n")
+    run("add", "README.md", "web/README.md", "gone.md")
+    (tmp_path / "gone.md").unlink()   # deleted, not yet committed
+    monkeypatch.setattr(affected, "REPO", tmp_path)
+    assert affected.stray_markdown() == ["notes.mdx", "web/README.md"]
+    assert affected.main(["--markdown"]) == 1
+    (tmp_path / "notes.mdx").unlink()
+    run("rm", "-q", "--cached", "web/README.md")
+    (tmp_path / "web/README.md").unlink()
+    assert affected.stray_markdown() == []
+    assert affected.main(["--markdown"]) == 0
+    # Any Markdown file, wherever it is, runs the check.
+    for path in ("README.md", "tests/pages/README.md", "verify/parallel-conversion/notes.md",
+                 "web/src/app/page.mdx"):
+        assert affected.area_of(path).checks == ("markdown",), path
 
 
 def test_a_file_with_tests_of_its_own_runs_them():
