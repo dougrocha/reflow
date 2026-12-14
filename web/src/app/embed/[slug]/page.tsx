@@ -1,10 +1,12 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { preload } from "react-dom";
 import { EmbedViewer } from "@/components/EmbedViewer";
 import { sampleDoc, slugParams } from "@/docs";
 import { readDocument, shownTitle } from "@/lib/docs-data";
 import { parsePage } from "@/lib/pages";
 import { docBase } from "@/lib/urls";
+import { firstLoadUrls } from "@/reflow/core";
 
 // /embed/<id>: the viewer that another site frames, opened by the loader from the
 // resolver's answer (/v1/resolve), and the same document's shareable hosted page when it is not
@@ -42,6 +44,9 @@ async function Embed({ params, searchParams }: {
   if (!doc) notFound();
   const data = await readDocument(slug);
   if (!data.pages) notFound();
+  // Start the viewer's first fetches with the HTML, not after hydration (see firstLoadUrls).
+  const first = parsePage(page);
+  for (const url of firstLoadUrls(docBase(slug), data.images.version, !first || first === 1)) preload(url, { as: "fetch", crossOrigin: "anonymous" });
   return <EmbedViewer key={data.images.version ?? "unversioned"} slug={slug} title={shownTitle(data, doc)} base={docBase(slug)}
                       initialPage={parsePage(page) ?? undefined} />;
 }

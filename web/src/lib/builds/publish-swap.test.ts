@@ -17,45 +17,58 @@ function doc(dir: string, v: string) {
 }
 const version = (dir: string) => JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")).v;
 
-// A reader in another process reads the manifest in a loop and counts the reads that found none.
+// A reader in another process reads the manifest in a loop, writes "+" each time it finds a new
+// version, and counts the reads that found none.
 const READER = `
 const [file, stop] = process.argv.slice(1);
 const fs = require("node:fs");
-let reads = 0, misses = 0;
-fs.writeSync(1, "ready\\n");
+let misses = 0, last;
 while (!fs.existsSync(stop)) {
-  reads++;
-  try { JSON.parse(fs.readFileSync(file, "utf8")); } catch { misses++; }
+  try {
+    const { v } = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (v !== last) fs.writeSync(1, "+");
+    last = v;
+  } catch { misses++; }
 }
-fs.writeSync(1, JSON.stringify({ reads, misses }) + "\\n");
+fs.writeSync(1, " " + misses);
 `;
+
+/** How many publications the reader must see land before the test stops publishing. */
+const SEEN = 50;
 
 async function publishUnderReader(atomic: boolean) {
   const to = join(root, "docs", "fw9");
   doc(to, "v0");
   const stop = join(root, "stop");
   const reader = Bun.spawn(["bun", "-e", READER, join(to, "manifest.json"), stop], { stdout: "pipe" });
-  const out = reader.stdout.getReader();
-  await out.read(); // "ready"
-  for (let i = 1; i <= 200; i++) {
-    doc(`${to}.new`, `v${i}`);
-    await swapIn(`${to}.new`, to, { atomic });
-  }
-  writeFileSync(stop, "");
   let text = "";
-  for (let r = await out.read(); !r.done; r = await out.read()) text += new TextDecoder().decode(r.value);
-  await reader.exited;
-  return { to, ...(JSON.parse(text.trim().split("\n").pop()!) as { reads: number; misses: number }) };
+  const drained = (async () => {
+    for await (const chunk of reader.stdout) text += new TextDecoder().decode(chunk);
+  })();
+  try {
+    // Publish until the reader has watched enough of it happen, however late the machine lets it run.
+    let last = 0;
+    while (last < 200 || (text.length < SEEN && reader.exitCode === null)) {
+      doc(`${to}.new`, `v${++last}`);
+      await swapIn(`${to}.new`, to, { atomic });
+    }
+    writeFileSync(stop, "");
+    await drained;
+    const [seen, misses] = text.split(" ");
+    return { to, last, seen: seen.length, misses: Number(misses) };
+  } finally {
+    reader.kill(); // it has exited already, unless the publishing threw
+  }
 }
 
 test.if(process.platform === "linux")("a publish over a document never leaves a reader without it", async () => {
-  const { to, reads, misses } = await publishUnderReader(true);
-  expect(reads).toBeGreaterThan(0);
+  const { to, last, seen, misses } = await publishUnderReader(true);
+  expect(seen).toBeGreaterThanOrEqual(SEEN);
   expect(misses).toBe(0);
-  expect(version(to)).toBe("v200");
+  expect(version(to)).toBe(`v${last}`);
   expect(existsSync(`${to}.new`)).toBe(false);
   expect(existsSync(`${to}.old`)).toBe(false);
-}, 60_000);
+}, 120_000);
 
 test("a fallback swap killed between its renames is undone by the next publish's recover", async () => {
   const to = join(root, "docs", "fw9");

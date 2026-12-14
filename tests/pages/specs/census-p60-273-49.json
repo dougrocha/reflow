@@ -1,0 +1,10 @@
+{
+  "doc": "census-p60-273",
+  "page": 49,
+  "description": "Census P60-273, Table A-4b (selected measures of household income dispersion), a landscape ruled table whose narrow header cells hyphenate words over their lines: 'inequal-' over 'ity', 'loga-' over 'rithmic', 'devia-' over 'tion', 'per-' over 'cent'.",
+  "assertions": [
+    {"why": "The header cells' words broken over a line end are joined, by the rule running text uses.",
+     "table": {"cells": ["Gini index of income inequality", "Mean logarithmic deviation of income", "Top 5 percent"]}},
+    {"no_text": ["inequal- ity", "loga- rithmic", "devia- tion", "per- cent"]}
+  ]
+}

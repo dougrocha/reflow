@@ -18,5 +18,6 @@ describe("the same-site rule", () => {
     expect(crossSite(get({}))).toBeNull();
     expect(crossSite(get({ origin: "http://evil.test" }))).toBe("Cross-origin requests are refused.");
     expect(crossSite(get({ "sec-fetch-site": "cross-site" }))).toBe("Cross-site requests are refused.");
+    expect(crossSite(get({ origin: "not a url" }))).toBe("Cross-origin requests are refused.");
   });
 });

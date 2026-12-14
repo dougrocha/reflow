@@ -30,7 +30,7 @@ export function FindBar({ value, onChange, find, open, onOpenChange, inputRef }:
       : `${find.rank} of ${find.total.toLocaleString("en-US")}${find.searching ? "+" : ""}`;
   return (
     <>
-      <Button type="button" variant="outline" size="icon-lg" className="sm:hidden"
+      <Button type="button" variant="outline" size="icon" className="sm:hidden"
               aria-label="Find in document" aria-expanded={open} aria-controls={id}
               onClick={() => onOpenChange(!open)}>
         <Search aria-hidden="true" />
@@ -48,13 +48,18 @@ export function FindBar({ value, onChange, find, open, onOpenChange, inputRef }:
                  else if (e.key === "Escape" && value) { e.preventDefault(); e.stopPropagation(); onChange(""); }
                }}
                className={`${INPUT_CLASS} flex-1 sm:w-48 sm:flex-none`} />
-        <span className="min-w-[4.5rem] whitespace-nowrap type-small text-muted-foreground tabular-nums">{count}</span>
-        <Button type="button" variant="outline" size="icon" disabled={find.total === 0} onClick={find.prev}>
-          <ChevronUp aria-hidden="true" /><span className="sr-only">Previous match</span>
-        </Button>
-        <Button type="button" variant="outline" size="icon" disabled={find.total === 0} onClick={find.next}>
-          <ChevronDown aria-hidden="true" /><span className="sr-only">Next match</span>
-        </Button>
+        {/* The count and the steps show only while there is something to find. */}
+        {value.trim() ? (
+          <>
+            <span className="min-w-[4.5rem] whitespace-nowrap type-small text-muted-foreground tabular-nums">{count}</span>
+            <Button type="button" variant="outline" size="icon" disabled={find.total === 0} onClick={find.prev}>
+              <ChevronUp aria-hidden="true" /><span className="sr-only">Previous match</span>
+            </Button>
+            <Button type="button" variant="outline" size="icon" disabled={find.total === 0} onClick={find.next}>
+              <ChevronDown aria-hidden="true" /><span className="sr-only">Next match</span>
+            </Button>
+          </>
+        ) : null}
         {find.failed > 0 && find.query ? <span className="type-small text-destructive">Some pages could not be searched.</span> : null}
       </form>
     </>

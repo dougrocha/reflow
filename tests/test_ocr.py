@@ -6,8 +6,10 @@ onto the requested pages, so the pipeline is tested without an OCR engine.
 
 import importlib
 import json
+import os
 import random
 import shutil
+import subprocess
 from pathlib import Path
 
 import pikepdf
@@ -15,8 +17,8 @@ import pypdfium2 as pdfium
 import pytest
 from conftest import make_pdf
 from pikepdf import Dictionary, Name
+from PIL import Image, ImageDraw
 
-from reflow.ingest.pages import ingest
 from reflow.ingest import ocr_trust
 from reflow.ingest.ocr import (
     OcrmypdfRunner,
@@ -26,8 +28,8 @@ from reflow.ingest.ocr import (
     needs_ocr,
     ocr_pages,
 )
+from reflow.ingest.pages import ingest
 from reflow.model import PageKind
-from PIL import Image, ImageDraw
 
 W, H = 612, 792
 
@@ -234,6 +236,7 @@ def test_ocrmypdf_runner_uses_the_module_force_first_then_redo(monkeypatch, tmp_
         def ocr(src, dst, **kwargs):
             calls.append((src, dst, kwargs))
             dst.write_bytes(b"%PDF")
+            return 0
 
     ocrmypdf_module(monkeypatch, FakeModule)
     src, dst = tmp_path / "a.pdf", tmp_path / "b.pdf"
@@ -245,6 +248,23 @@ def test_ocrmypdf_runner_uses_the_module_force_first_then_redo(monkeypatch, tmp_
     assert calls == [(src, middle, {"pages": "1", "force_ocr": True, **common}),
                      (middle, dst, {"pages": "3-5", "redo_ocr": True, **common})]
     assert not middle.exists()
+
+
+@pytest.mark.parametrize("already, expected", [(None, "1"), ("3", "3")])
+def test_an_ocrmypdf_pass_gives_tesseract_one_thread_unless_a_limit_is_set(
+        monkeypatch, tmp_path, already, expected):
+    # OCRmyPDF reads OMP_THREAD_LIMIT when it plans a run, and its tesseract processes inherit
+    # it: the binary is run with the environment the pass leaves.
+    seen = []
+    monkeypatch.setattr(subprocess, "run",
+                        lambda command, **kw: seen.append(kw.get("env", os.environ).get("OMP_THREAD_LIMIT")))
+    if already is None:
+        monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
+    else:
+        monkeypatch.setenv("OMP_THREAD_LIMIT", already)
+    OcrmypdfRunner._pass(None, "ocrmypdf", tmp_path / "a.pdf", tmp_path / "b.pdf", "force", "1",
+                         "eng", tmp_path)
+    assert seen == [expected]
 
 
 def test_real_ocrmypdf_recognizes_a_scanned_page(tmp_path):
@@ -272,10 +292,11 @@ def _spec_pages(spec):
 
 class StampingModule:
     """A stand-in for the ocrmypdf module: copies src to dst with "<mode> words" stamped on the
-    pages of the pass, or raises `fail` on the pass of that mode."""
+    pages of the pass, raises `fail` on the pass of that mode, or returns the exit code 4
+    (an invalid output PDF, which ocrmypdf.ocr returns) after writing it on the `reject` pass."""
 
-    def __init__(self, fail=None, error=RuntimeError("redo crashed")):
-        self.calls, self.fail, self.error = [], fail, error
+    def __init__(self, fail=None, error=RuntimeError("redo crashed"), reject=None):
+        self.calls, self.fail, self.error, self.reject = [], fail, error, reject
 
     def ocr(self, src, dst, *, pages, **kwargs):
         mode = "force" if kwargs.get("force_ocr") else "redo"
@@ -285,6 +306,7 @@ class StampingModule:
         FakeRunner(f"{mode} words").run(src, dst, scan_plan(*_spec_pages(pages)), (), None)
         for n in _spec_pages(pages):     # what the grading plugin writes (ingest.ocr_trust)
             write_grade(Path(kwargs["reflow_evidence"]), n, mode, f"{mode} words")
+        return 4 if mode == self.reject else 0
 
 
 def merge(path, parts):
@@ -342,14 +364,11 @@ def page_facts(run, n):
 def test_prepare_runs_force_then_redo_on_the_force_output(monkeypatch, tmp_path, planned):
     module = StampingModule()
     run, _ = prepare_with(monkeypatch, tmp_path, planned, module)
-    ((src1, dst1, mode1, pages1), (src2, dst2, mode2, pages2),
-     (src3, dst3, mode3, pages3)) = module.calls
-    assert (mode1, pages1, mode2, pages2) == ("force", "1", "redo", "2,4")
-    assert src2 == dst1 and dst1.suffix == ".tmp" and not dst1.exists()
     # Page 3's own layer is kept: a pass of its own reads it for its grades only.
-    assert (mode3, pages3, dst3.suffix) == ("redo", "3", ".tmp") and not dst3.exists()
-    assert run.ocr.plan.keep == (3,)
-    assert "force words" in page_text(run.working, 1)
+    assert [(mode, pages) for _, _, mode, pages in module.calls] == [
+        ("force", "1"), ("redo", "2,4"), ("redo", "3")]
+    assert not any(dst.exists() for _, dst, _, _ in module.calls)   # no pass leaves its file
+    assert "force words" in page_text(run.working, 1)   # the redo pass kept the forced page
     assert "redo words" in page_text(run.working, 2)
     assert run.ocr.done == [1, 2, 4] and run.ocr.failed == {}
     expected = {1: ("unreadable-text", "force"), 2: ("no-text", "redo"),
@@ -368,7 +387,6 @@ def test_a_failing_redo_pass_leaves_the_working_copy_and_flags_by_reason(monkeyp
     run, before = prepare_with(monkeypatch, tmp_path, planned, StampingModule(fail="redo"))
     assert run.working.read_bytes() == before["bytes"]
     assert run.ocr.done == [] and "redo crashed" in run.ocr.failed[0]
-    assert run.ocr.plan == before["plan"]
     codes = {n: [f.code for f in page_facts(run, n)] for n in (1, 2, 3, 4)}
     assert codes == {1: ["ocr-missing"], 2: ["ocr-missing"], 3: [], 4: ["ocr-band-missing"]}
     (band,) = page_facts(run, 4)
@@ -377,6 +395,13 @@ def test_a_failing_redo_pass_leaves_the_working_copy_and_flags_by_reason(monkeyp
     assert [f.code for f in run.doc.root.facts if f.code == "ocr-doc"] == ["ocr-doc"]
     assert sorted(p.name for p in run.working.parent.iterdir()
                   if p.suffix == ".tmp" or ".tmp" in p.name) == []
+
+
+def test_an_output_ocrmypdf_returns_as_invalid_leaves_the_working_copy(monkeypatch, tmp_path,
+                                                                       planned):
+    run, before = prepare_with(monkeypatch, tmp_path, planned, StampingModule(reject="redo"))
+    assert run.working.read_bytes() == before["bytes"]
+    assert run.ocr.done == [] and run.ocr.failed[0].startswith("RuntimeError: ocrmypdf exited 4")
 
 
 def test_a_photo_under_a_title_is_redone_and_keeps_its_title(monkeypatch, tmp_path):

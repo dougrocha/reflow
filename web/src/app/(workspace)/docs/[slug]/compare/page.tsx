@@ -26,7 +26,7 @@ export async function generateMetadata(props: PageProps<"/docs/[slug]/compare">)
 
 export default function ComparePage(props: PageProps<"/docs/[slug]/compare">) {
   return (
-    <Suspense fallback={<WorkspaceSkeleton variant="inspect" />}>
+    <Suspense fallback={<WorkspaceSkeleton variant="compare" />}>
       <Compare params={props.params} searchParams={props.searchParams} />
     </Suspense>
   );
@@ -91,9 +91,6 @@ async function Compare({ params, searchParams }: {
         image={pageImageSet(base, pageImagePath(page), original.images.widths, original.images.version)}
         pageSize={originalPage.sidecar ? [originalPage.sidecar.width, originalPage.sidecar.height] : null}
         pdfLines={(originalPage.trace?.lines ?? []).filter((l) => !l.artifact).map((l) => l.text)}
-        // The plain page image is the smallest width.
-        thumbs={Array.from({ length: pageCount }, (_, i) =>
-          pageImageSet(base, pageImagePath(i + 1), undefined, original.images.version).src)}
         columns={columns}
         built={built.map(({ name, label }) => ({ name, label }))}
       />

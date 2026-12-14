@@ -30,6 +30,9 @@ MARGIN = 0.1
 REPEAT_SHARE = 0.25
 CHAPTER_SHARE = 0.5
 MIN_REPEATS = 3
+# A running head printed at more than one height counts at each height that repeats on this many
+# pages (_placements).
+PLACED_PAGES = 10
 
 
 # ...and sits at the same height: this share of its appearances lie within POSITION_TOLERANCE
@@ -227,6 +230,33 @@ def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: i
         if in_place < POSITION_SHARE * len(group):
             return False
     return True
+
+
+def _placements(occurrences: list[tuple[PageContent, Line]], page_count: int,
+                body: float | None) -> list[list[tuple[PageContent, Line]]]:
+    """The appearances of a margin line that repeat as furniture (see _repeats_in_place): all of
+    them, or else its appearances that would read as a heading (bold, at body size or larger, in
+    the page's top half) at each height where they repeat on their own on PLACED_PAGES pages or
+    more. A report prints its running head at the top of its statements and notes, and lower
+    down, smaller, through its statistical section: no height holds POSITION_SHARE of the whole.
+    A footer, or a short document's repeated table heading, is not split so."""
+    if _repeats_in_place(occurrences, page_count):
+        return [occurrences]
+    if body is None:
+        return []
+    heads = [(page, line) for page, line in occurrences if line.bold
+             and line.size >= body - BODY_SIZE_SLACK and line.top < page.height / 2]
+    tol = (SCAN_POSITION_TOLERANCE if all(line.ocr for _, line in heads)
+           else POSITION_TOLERANCE)
+    clusters: list[list[tuple[PageContent, Line]]] = []
+    for page, line in sorted(heads, key=lambda o: (o[1].rotated, o[1].top)):
+        last = clusters[-1][0][1] if clusters else None
+        if last is not None and last.rotated == line.rotated and line.top - last.top <= tol:
+            clusters[-1].append((page, line))
+        else:
+            clusters.append([(page, line)])
+    return [c for c in clusters if len({page.number for page, _ in c}) >= PLACED_PAGES
+            and _repeats_in_place(c, page_count)]
 
 
 def _is_text_block(page: PageContent, line: Line, repeated: Collection[int] = ()) -> bool:
@@ -450,9 +480,9 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
 
     running: dict[int, str] = {}  # id(line) → reason, for repeating margin lines
     repeated: set[int] = set()  # the bold running lines past their first appearance
-    for occurrences in margin.values():
-        if not _repeats_in_place(occurrences, len(pages)):
-            continue
+    placed = [run for occurrences in margin.values()
+              for run in _placements(occurrences, len(pages), body)]
+    for occurrences in placed:
         first = min(page.number for page, _ in occurrences)
         repeats = len({page.number for page, _ in occurrences})
         document_wide = repeats >= REPEAT_SHARE * len(pages)

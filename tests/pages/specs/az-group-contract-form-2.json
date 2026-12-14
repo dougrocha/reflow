@@ -3,6 +3,7 @@
   "page": 2,
   "description": "Group contract form, page 2: the instruction 'Read, sign, and date...' is a sentence set a little large, not a Contents entry.",
   "assertions": [
+    {"contains": ["Read, sign, and date the Release and Attestation on the next page. *"]},
     {"not_heading": ["Read, sign, and date the Release and Attestation on the next page. *"]},
     {"toc_on_page": []}
   ]

@@ -262,14 +262,16 @@ def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
     With runner None, or OcrUnavailable, nothing is written and `done` is empty.
 
     OCRmyPDF reports no per-page failures, so a run is all-or-nothing: on any other error
-    nothing is written, `done` is empty and the message is in `failed[0]`.
+    before the replace, nothing is written, `done` is empty and the message is in `failed[0]`.
 
     A runner that grades words (`grades`, ocr_trust) must leave exactly one evidence file per plan
     page, of the page's mode, in the conversion's own temp directory. Anything missing, corrupt,
     extra or of the wrong mode fails the run likewise, and `failed[0]` names the page. Only then
     is the PDF replaced and the sidecar written beside it (ocr_trust.write_sidecar), PDF first:
     the sidecar records that PDF's hash, so a crash between the two leaves a stale sidecar, never
-    a wrong one. The temp directory is removed either way.
+    a wrong one. If writing the sidecar fails, the PDF is already replaced: `done` stays, since
+    the pages did change, `graded` is False and the message is in `failed[0]`. The temp
+    directory is removed either way.
 
     The plan's `keep` pages keep their own OCR layer and are not replaced: the runner reads
     them only for their evidence, and their grades become the layer's (`_kept`, mode "keep"), so
@@ -457,16 +459,24 @@ class OcrmypdfRunner:
     @staticmethod
     def _pass(module, binary: str | None, src: Path, dst: Path, mode: str, spec: str,
               language: str, evidence: Path, drop: bool = True) -> None:
+        # One OpenMP thread for each page's tesseract, unless the caller set a limit. OCRmyPDF
+        # gives a short document's up to three, and reads the limit from the environment. With
+        # several conversions at once (convert-many, the page checks) the threads spin on busy
+        # CPUs: eight one-page scans took 168 s, and 11 s with one thread, for the same output.
+        os.environ.setdefault(TESSERACT_THREADS, "1")
         if module is not None:
             try:
-                module.ocr(src, dst, pages=spec, **{f"{mode}_ocr": True}, pdf_renderer="fpdf2",
-                           output_type="pdf", language=language, progress_bar=False,
-                           plugins=[OcrmypdfRunner.PLUGIN], reflow_evidence=str(evidence),
-                           reflow_drop="on" if drop else "off")
+                code = module.ocr(src, dst, pages=spec, **{f"{mode}_ocr": True},
+                                  pdf_renderer="fpdf2", output_type="pdf", language=language,
+                                  progress_bar=False, plugins=[OcrmypdfRunner.PLUGIN],
+                                  reflow_evidence=str(evidence),
+                                  reflow_drop="on" if drop else "off")
             except Exception as error:
                 if type(error).__name__ == "MissingDependencyError":  # no tesseract
                     raise OcrUnavailable(str(error)) from error
                 raise
+            if code:   # not ExitCode.ok (0): it returns, not raises, an invalid output file
+                raise RuntimeError(f"ocrmypdf exited {int(code)}: {getattr(code, 'name', code)}")
             return
         command = [binary, "--pages", spec, f"--{mode}-ocr", "--pdf-renderer", "fpdf2",
                    "--output-type", "pdf", "-l", language, "--plugin", str(OcrmypdfRunner.PLUGIN),
@@ -478,6 +488,9 @@ class OcrmypdfRunner:
             tail = (error.stderr or "").strip().splitlines()[-3:]
             raise RuntimeError(f"ocrmypdf exited {error.returncode}: {' | '.join(tail)}") \
                 from error
+
+
+TESSERACT_THREADS = "OMP_THREAD_LIMIT"  # the variable tesseract's OpenMP threads are capped by
 
 
 def ocr_environment(langs: tuple[str, ...]) -> str | None:

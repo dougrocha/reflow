@@ -53,7 +53,7 @@ Haiku with each variant. glm-ocr has its own task prompt and ignores the variant
 ## The model's markup is never published
 
 `src/reflow/analyze/direct_html.py` parses the answer and builds reflow nodes from the allowed
-elements only, so the result is a normal reflow document: the transcript, the variant tab, Compare,
+elements only, so the result is a normal reflow document: the transcript, the variant menu, Compare,
 the inspector and the page checks all read it. Markdown goes through markdown-it first.
 
 - An element outside the set is opened and its text kept (`div`, `span`, `thead` silently; an

@@ -581,14 +581,17 @@ def test_running_text_beside_a_table_is_not_its_label_column():
     paragraph = ["We select two adjacent scales from the pyramid following",
                  "the feature maps of these two scales are merged by maxout as in",
                  "by over two points in the table"]
-    lines = [_text(50, 100.0 + 10 * i, t) for i, t in enumerate(paragraph)]
-    lines += [_text(340, 100.0 + 10 * i, t, size=6.5) for i, t in enumerate(
+    beside = [_text(340, 90.0, "method", size=6.5), _text(0, 90.0, "top-1", right=480.0),
+              _text(0, 90.0, "top-5", right=520.0)]
+    beside += [_text(340, 100.0 + 10 * i, t, size=6.5) for i, t in enumerate(
         ["GoogLeNet (ILSVRC'14)", "our single model (ILSVRC'15)", "our ensemble (ILSVRC'15)"])]
-    lines += [_text(0, 100.0 + 10 * i, v, right=r) for i, vs in enumerate(
+    beside += [_text(0, 100.0 + 10 * i, v, right=r) for i, vs in enumerate(
         [("43.9", "58.8"), ("60.5", "58.8"), ("63.6", "62.1")]) for v, r in zip(vs, (480.0, 520.0))]
-    for table in aligned_tables(1, lines, PAGE_WIDTH):
-        assert not any(cell and "We select two adjacent scales" in cell
-                       for row in table.rows for cell in row)
+    [alone] = aligned_tables(1, beside, PAGE_WIDTH)   # without the paragraph it is a table
+    assert len(alone.rows) == 4 and all(len(row) == 3 for row in alone.rows)
+    lines = [_text(50, 100.0 + 10 * i, t) for i, t in enumerate(paragraph)] + beside
+    # With it, no table at all: none takes the sentences as its labels.
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
 
 
 def test_numbered_list_items_in_a_label_column_are_entries_not_running_text():
@@ -711,8 +714,10 @@ def test_scanned_words_in_columns_are_a_table_without_rules_under_one_header():
 def test_a_cell_far_from_every_row_is_never_filed_in_one():
     lines = [replace(l, bbox=(l.x0, l.top + 40, l.x1, l.bottom + 40)) if l.text == "second" else l
              for l in _scanned_units()]
-    tables = aligned_tables(1, lines, PAGE_WIDTH)
-    assert all("second" not in (cell or "") for t in tables for row in t.rows for cell in row)
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert len(table.rows) == 6
+    assert table.rows[3] == ["Time", "t", "", "s", "hour", "hr"]   # its own cell stays empty
+    assert not any("second" in (cell or "") for row in table.rows for cell in row)
 
 
 def test_zapf_dingbats_letters_read_as_the_marks_they_draw():

@@ -57,6 +57,13 @@ def test_page_markers_place_the_text_after_them():
     assert controls == {2: 1}
 
 
+def test_a_page_attribute_that_is_not_a_plain_number_is_not_a_page_marker():
+    markup = '<div data-page="1"><p>On one.</p></div><div data-page="²"><p>Still one.</p></div>'
+    pieces, _, paged, _ = read(markup)
+    assert paged
+    assert [(p.page, p.text.strip()) for p in pieces] == [(1, "On one."), (1, "Still one.")]
+
+
 def test_superscripts_and_inline_markup_split_words_the_way_poppler_does():
     assert kit.html("<p>on the owner<sup>1</sup> and <b>bold</b>face</p>").pieces[0].text.split() \
         == ["on", "the", "owner", "1", "and", "boldface"]

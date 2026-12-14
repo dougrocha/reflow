@@ -12,6 +12,16 @@ export const fail = (status: number, error: string): Response => json({ error },
 /** Empty, like a route that does not exist. */
 export const notFound = (): Response => new Response(null, { status: 404, headers: NO_STORE });
 
+/** Whether the request's `If-None-Match` names `etag`, so the answer is a 304. The header is a
+ *  list or `*`, and its comparison is the weak one (RFC 9110, 13.1.2): `W/"x"` names `"x"`, which
+ *  is what a cache or proxy that weakened our tag sends back. */
+export function noneMatch(req: Request, etag: string): boolean {
+  const header = req.headers.get("if-none-match")?.trim();
+  if (!header) return false;
+  const opaque = (tag: string) => tag.trim().replace(/^W\//, "");
+  return header === "*" || header.split(",").some((tag) => opaque(tag) === opaque(etag));
+}
+
 /** Whether an `Origin` header names `host`, a `Host` header (compared without case). One reading
  *  of "the same site" for every route's check. */
 function originIsHost(origin: string, host: string): boolean {

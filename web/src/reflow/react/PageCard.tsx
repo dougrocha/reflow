@@ -38,25 +38,46 @@ const TRANSCRIPT_MODEL = { linePx: 28, wrapPx: 213, blockPx: 11, restPx: -310, m
 const SKELETON_WIDTHS = [100, 96, 91, 100, 58, 100, 94, 88, 100, 72];
 const SKELETON_MAX_LINES = 10;
 
-/** Estimated height of a page card in px, page label included. */
-function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: number): number {
+// The scroller's width reaches the estimates as two CSS variables on the scroller (cardSizeVars),
+// not as a prop: a resize then restyles the cards without rendering any of them again.
+const WRAP_VAR = "--reflow-wrap"; // wrapPx ÷ the transcript column's width: a plain number
+const PAGE_WIDTH_VAR = "--reflow-page-w"; // the width of an original page, in px
+
+/** The variables the cards' estimates read, for a scroller whose content box is `width` px wide. */
+export function cardSizeVars(width: number): Record<string, string> {
+  const column = Math.min(TRANSCRIPT_MAX_PX, width || TRANSCRIPT_MAX_PX);
+  return {
+    [WRAP_VAR]: String(Number((TRANSCRIPT_MODEL.wrapPx / column).toFixed(5))),
+    [PAGE_WIDTH_VAR]: `${Math.min(ORIGINAL_MAX_PX, width || ORIGINAL_MAX_PX)}px`,
+  };
+}
+
+/** Estimated height of a page card, page label included, as a CSS length. Before the scroller is
+ *  measured the variables are unset, and the fallbacks are the widest column and page. */
+function estimateCardHeight(page: ManifestPage, mode: ViewMode): string {
   if (mode === "original") {
     // The image has the page's own aspect ratio, so this is exact once the card is laid out.
-    const width = Math.min(ORIGINAL_MAX_PX, contentWidth || ORIGINAL_MAX_PX);
-    return Math.round(labelPx(mode) + width * (page.height / page.width));
+    return `calc(${labelPx(mode)}px + var(${PAGE_WIDTH_VAR}, ${ORIGINAL_MAX_PX}px) * ${Number((page.height / page.width).toFixed(5))})`;
   }
   const m = TRANSCRIPT_MODEL;
-  const column = Math.min(TRANSCRIPT_MAX_PX, contentWidth || TRANSCRIPT_MAX_PX);
   const { chars, blocks, lines } = page.text;
-  const px = m.linePx * lines + (m.wrapPx * chars) / column + m.blockPx * blocks + m.restPx;
-  return Math.max(m.minPx, Math.round(px));
+  const fixed = m.linePx * lines + m.blockPx * blocks + m.restPx;
+  const wrap = Number((m.wrapPx / TRANSCRIPT_MAX_PX).toFixed(5));
+  return `max(${m.minPx}px, calc(${fixed}px + var(${WRAP_VAR}, ${wrap}) * ${chars}px))`;
+}
+
+/** The skeleton's line count: from the estimate at the widest column (lines are only a hint). */
+function skeletonLines(page: ManifestPage): number {
+  const m = TRANSCRIPT_MODEL;
+  const { chars, blocks, lines } = page.text;
+  const px = Math.max(m.minPx, m.linePx * lines + (m.wrapPx * chars) / TRANSCRIPT_MAX_PX + m.blockPx * blocks + m.restPx);
+  return Math.max(3, Math.min(SKELETON_MAX_LINES, Math.floor((px - labelPx("transcript") - 32) / 28)));
 }
 /**
  * A few grey lines, in the box a page's transcript will take. The pulse is motion, so it
  * runs only when the user has not asked for reduced motion.
  */
-function PageSkeleton({ height, label }: { height: number; label: string }) {
-  const lines = Math.max(3, Math.min(SKELETON_MAX_LINES, Math.floor((height - 32) / 28)));
+function PageSkeleton({ height, lines, label }: { height: string; lines: number; label: string }) {
   return (
     <div aria-busy="true" className="overflow-hidden" style={{ height }}>
       <span className="sr-only">Loading page {label}…</span>
@@ -77,7 +98,7 @@ const SHOW_SOURCE_ICON = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/
  * A transcript section that did not load: the card keeps its place, says so, and offers a retry.
  * Only the section's first page is an alert, so a screen reader announces the failure once.
  */
-function PageError({ height, label, first, onRetry }: { height: number; label: string; first: boolean; onRetry: () => void }) {
+function PageError({ height, label, first, onRetry }: { height: string; label: string; first: boolean; onRetry: () => void }) {
   return (
     <div role={first ? "alert" : undefined}
          className="flex flex-col items-start justify-center gap-3 overflow-hidden"
@@ -91,7 +112,7 @@ function PageError({ height, label, first, onRetry }: { height: number; label: s
   );
 }
 
-export const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, shown, typed, onBack, onBackToAnswer, onStep }: {
+export const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, chunkState, chunkHref, chunkFirst, priority = false, onRetry, canShowSource, onShowSource, onGoToPage, shown, typed, onBack, onBackToAnswer, onStep }: {
   page: ManifestPage; base: string;
   /** The manifest's digest of the output: page image URLs carry it (see core.resolve). */
   version: string | undefined;
@@ -101,12 +122,14 @@ export const PageCard = memo(function PageCard({ page, base, version, imageWidth
   /** The document's language and direction: the transcript is in it, the app chrome is not. */
   lang: string; dir: "ltr" | "rtl";
   html: string | undefined; count: number;
-  contentWidth: number;
   /** The load state of the chunk holding this page, and its href (for a retry). */
   chunkState: ChunkState | undefined;
   chunkHref: string | undefined;
   /** True on the first page of its chunk: only that page's error box is an alert. */
   chunkFirst: boolean;
+  /** The page the viewer opens on: its image, the first thing seen in the original pages, is
+   *  fetched at once and first, not lazily. */
+  priority?: boolean;
   onRetry: (href: string) => void;
   canShowSource: boolean;
   onShowSource: (page: number, nodeId: string, text: string) => void;
@@ -123,7 +146,8 @@ export const PageCard = memo(function PageCard({ page, base, version, imageWidth
   onStep: (delta: number) => void;
 }) {
   const ratio = `${page.width} / ${page.height}`;
-  const estimate = estimateCardHeight(page, mode, contentWidth);
+  const estimate = estimateCardHeight(page, mode);
+  const bodyHeight = `calc(${estimate} - ${labelPx(mode)}px)`;
   const label = pageText(page.number, page.label);
   const body = useRef<HTMLDivElement>(null);
   const showButtons = canShowSource && !!page.image;
@@ -209,7 +233,7 @@ export const PageCard = memo(function PageCard({ page, base, version, imageWidth
   return (
     <div className={`mx-auto w-full shrink-0 [content-visibility:auto] [overflow-clip-margin:12px] ${mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]"}`}
          data-page={page.number}
-         style={{ containIntrinsicSize: `auto ${estimate}px` }}>
+         style={{ containIntrinsicSize: `auto ${estimate}` }}>
       {/* Over an image, a caption; in the transcript, a thin rule that marks where the page begins. */}
       <p className={`flex scroll-mt-4 items-center gap-3 type-small text-muted-foreground ${mode === "original" ? "mb-2 justify-center" : "mb-6 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"}`}
          data-page-label>
@@ -255,8 +279,8 @@ export const PageCard = memo(function PageCard({ page, base, version, imageWidth
               <img className={`block h-auto w-full bg-white ${CARD}`} {...pageImageSet(base, page.image, imageWidths, version)}
                    sizes={PAGE_IMAGE_SIZES}
                    style={{ aspectRatio: ratio }}
-                   width={page.width} height={page.height} loading="lazy" decoding="async"
-                   alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
+                   width={page.width} height={page.height} loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} decoding="async"
+                   alt={`Original page ${label}. Switch to the accessible transcript view to read its text.`} />
               {shown?.items.map((it, i) => it.page === page.number && it.region ? (
                 // Decoration: the section's text is in the transcript, so nothing here is read out.
                 // A dark line with a white halo reads on any page, and the tint adds a second cue.
@@ -269,10 +293,10 @@ export const PageCard = memo(function PageCard({ page, base, version, imageWidth
         </>
       ) : html === undefined ? (
         chunkState === "failed" && chunkHref ? (
-          <PageError height={estimate - labelPx(mode)} label={label} first={chunkFirst}
+          <PageError height={bodyHeight} label={label} first={chunkFirst}
                      onRetry={() => onRetry(chunkHref)} />
         ) : (
-          <PageSkeleton height={estimate - labelPx(mode)} label={label} />
+          <PageSkeleton height={bodyHeight} lines={skeletonLines(page)} label={label} />
         )
       ) : html.trim() ? (
         // Click delegation only: the injected buttons are the focusable controls.

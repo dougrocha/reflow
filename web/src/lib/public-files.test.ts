@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import * as fsPromises from "node:fs/promises";
+import { mkdir, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resolvePublicFile, servePublicFile } from "./public-files";
 import { removeDir, tempDir } from "./builds/testkit";
@@ -96,4 +97,31 @@ describe("it serves only the public files of a known document", () => {
     expect(await resolvePublicFile(root, "docs", ["fw9", "link.json"], SLUGS)).toBeNull();
   });
 
+});
+
+describe("a file that changes while it is served", () => {
+  test("a document republished between the lookup and the read is a 404, like a missing file", async () => {
+    const real = { ...fsPromises };
+    // The file is there when the lookup stats it and gone when the response opens it.
+    mock.module("node:fs/promises", () => ({
+      ...real,
+      open: async (path: string, ...rest: unknown[]) => {
+        if (String(path).endsWith("manifest.json")) throw Object.assign(new Error("gone"), { code: "ENOENT" });
+        return (real.open as (...a: unknown[]) => unknown)(path, ...rest);
+      },
+    }));
+    try {
+      expect((await get("docs", ["fw9", "manifest.json"])).status).toBe(404);
+    } finally {
+      mock.module("node:fs/promises", () => real);
+    }
+  });
+
+  test("a file replaced once the response has begun is sent whole, as it was", async () => {
+    const r = await get("docs", ["fw9", "manifest.json"]);
+    await writeFile(join(root, "docs/fw9/next.json"), '{"pageCount":7,"more":true}');
+    await rename(join(root, "docs/fw9/next.json"), join(root, "docs/fw9/manifest.json"));
+    expect(r.headers.get("content-length")).toBe("15");
+    expect(await r.text()).toBe('{"pageCount":6}');
+  });
 });

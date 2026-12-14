@@ -5,14 +5,16 @@
 //   hybrid   reciprocal rank fusion of the BM25 ranking and the embedding ranking
 //
 // Embeddings come from a local Ollama (`POST /api/embed`, OLLAMA_HOST) and are cached in
-// REFLOW_ASK_EMBED_CACHE (default ~/.cache/reflow/embeddings) as <model>/<slug>-<version>.f32
+// REFLOW_ASK_EMBED_CACHE (default ~/.cache/reflow/embeddings) as <model>/<slug>-<version>-<texts>.f32
 // (unit-length float32 rows in file order) and .json (what the rows were made from). The cache is
 // keyed by the conversion's version, so every worktree that has the same conversion shares it, and
 // it stays out of the conversion's folder, which a reconversion replaces whole and refuses to
-// replace when it holds files the conversion didn't write. Only passages.jsonl text is embedded,
+// replace when it holds files the conversion didn't write. <texts> is a digest of the passage
+// texts, which the version does not cover. Only passages.jsonl text is embedded,
 // so text drafted by `--assist local` stays out, as it stays out of passages.jsonl. Nothing leaves
 // the machine.
 
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -48,7 +50,8 @@ const EMBED_CTX = 2048;
 /** Depth of each ranking that reciprocal rank fusion reads, and its constant. */
 const FUSE_DEPTH = 100;
 const RRF_K = 60;
-/** Bumped when the text sent for a passage changes, so old caches are rebuilt. */
+/** Bumped when the same texts would get other vectors (the model's options, the task wording),
+ *  so old caches are rebuilt. A change to the texts themselves is seen by `textsDigest`. */
 const RECIPE = 1;
 const QUERY_TIMEOUT_MS = 30_000;
 
@@ -111,10 +114,30 @@ type Vectors = { dim: number; count: number; data: Float32Array };
 
 type Meta = { recipe: number; model: string; v: string; count: number; dim: number };
 
+const digests = new WeakMap<readonly Passage[], string>();
+
+/** A digest of the texts the rows of `corpus` are made of, in file order. The conversion's version
+ *  does not cover them: it digests the pages (reflow.output.stamp_version), and passages.jsonl is
+ *  written after it, so a converter that words a passage differently can publish the same version
+ *  and the same count. */
+function textsDigest(corpus: Pick<Corpus, "passages">): string {
+  let digest = digests.get(corpus.passages);
+  if (!digest) {
+    const h = createHash("sha256");
+    for (const p of corpus.passages) h.update(passageText(p)).update("\0");
+    digest = h.digest("hex").slice(0, 16);
+    digests.set(corpus.passages, digest);
+  }
+  return digest;
+}
+
 const safe = (model: string) => model.replace(/[^A-Za-z0-9._-]+/g, "_");
 
-export function cachePaths(corpus: Pick<Corpus, "slug" | "version">, model: string, dir: string): { vec: string; meta: string } {
-  const base = join(dir, safe(model), `${docSlug(corpus.slug)}-${safe(corpus.version)}`);
+/** The cache's two files. Their name holds the texts' digest, so rows made of other texts are
+ *  other files: two checkouts whose converters word a passage differently each keep their own,
+ *  and neither can read the other's rows under its own name. */
+export function cachePaths(corpus: Pick<Corpus, "slug" | "version" | "passages">, model: string, dir: string): { vec: string; meta: string } {
+  const base = join(dir, safe(model), `${docSlug(corpus.slug)}-${safe(corpus.version)}-${textsDigest(corpus)}`);
   return { vec: `${base}.f32`, meta: `${base}.json` };
 }
 
@@ -136,7 +159,7 @@ export async function embedCorpus(corpus: Corpus, embed: Embedder, onBatch?: (do
 }
 
 /** The cached vectors of `corpus` for `model`, or null when absent or made from another version,
- *  model, passage count or recipe. */
+ *  model, recipe, passage count or passage texts (those are another file: `cachePaths`). */
 export async function readVectors(corpus: Corpus, model: string, dir: string): Promise<Vectors | null> {
   const { vec, meta } = cachePaths(corpus, model, dir);
   try {
@@ -228,7 +251,9 @@ export function embeddingRetriever(config: RetrieverConfig, opts: EmbeddingRetri
         if (cached) return cached;
         const t0 = Date.now();
         const made = await embedCorpus(corpus, embed);
-        await writeVectors(corpus, config.model, made, dir);
+        // The cache is a convenience: a disk that is full or read-only costs the next process an
+        // embedding run, not this one its vectors.
+        await writeVectors(corpus, config.model, made, dir).catch((err: Error) => log(`${corpus.slug}: could not write the vector cache (${err.message})`));
         log(`${corpus.slug}: embedded ${made.count} passages with ${config.model} in ${Date.now() - t0} ms`);
         return made;
       })();

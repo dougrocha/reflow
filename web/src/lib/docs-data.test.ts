@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,6 +14,9 @@ import { removeDir, tempDir } from "./builds/testkit";
 // read finish, answering with the generation as it is at that moment: the newest a read in progress
 // could see. A reader that read the files before the generation, or alongside it, would pair the
 // old files with the new generation, and these tests would fail.
+
+// mkfifo is a process, which can take seconds to start on a busy machine.
+setDefaultTimeout(30_000);
 
 const cache = await import("next/cache");
 mock.module("next/cache", () => ({ ...cache, cacheTag: () => {} }));
@@ -66,10 +69,17 @@ async function readAcrossPublication<T>(read: () => Promise<T>, next: number): P
   await rm(record(), { force: true });
   execFileSync("mkfifo", [record()]);
   const result = read();
+  const opening = open(record(), "w"); // resolves once the reader has the FIFO open
+  // A read that settles first never opened it: nothing else would let it finish.
   const writer = await Promise.race([
-    open(record(), "w"), // resolves once the reader has the FIFO open
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the read never opened publications.json")), 5_000)),
-  ]);
+    opening,
+    result.then(() => { throw new Error("the read never opened publications.json"); }),
+  ]).catch(async (error) => {
+    const release = await open(record(), "r+"); // lets the pending open finish, so nothing stays blocked
+    await (await opening).close();
+    await release.close();
+    throw error;
+  });
   let generation = next - 1;
   await publish(next, async (n) => void (generation = n));
   await writer.write(generationJson(generation));
@@ -84,13 +94,17 @@ beforeAll(async () => {
   dir = await tempDir();
   process.env.REFLOW_DATA_ROOT = join(dir, "data");
   await mkdir(join(dir, "data", ".builds"), { recursive: true });
-  await writeFiles(1);
-  await setGeneration(1);
   // DOCS_ROOT is public/docs under the working folder, read once when the module loads: a copy of
   // the module of its own, loaded from the temporary folder.
   process.chdir(dir);
   data = await import(`${new URL("./docs-data.ts", import.meta.url).pathname}?stamped`);
   process.chdir(SAVED_CWD);
+});
+
+// Each test starts at publication 1.
+beforeEach(async () => {
+  await writeFiles(1);
+  await setGeneration(1);
 });
 
 afterAll(async () => {
@@ -121,6 +135,17 @@ describe("a stamped read", () => {
         .toEqual({ pages: n, title: `Title ${n}`, version: `v${n}`, review: n, audit: `a${n}` });
       expect(doc.generation).toBeLessThanOrEqual(n);
     }
+  });
+
+  test("reads that start together share one read of the generation, and each still reads its files after it", async () => {
+    // The FIFO answers one reader: a second read of publications.json of its own would get nothing
+    // (generation 0) or wait for a writer that never comes.
+    const [doc, page] = await readAcrossPublication(() => Promise.all([data.readDocument("fw9"), data.readPage("fw9", 1)]), 5);
+    expect(doc).toMatchObject({ generation: 5, pages: 5, title: "Title 5" });
+    expect(page).toMatchObject({ generation: 5, sidecar: { width: 5 }, trace: { publication: 5 } });
+    // Nothing is kept once the shared read settles: the next read sees a later generation.
+    await setGeneration(6);
+    expect((await data.readDocument("fw9")).generation).toBe(6);
   });
 
 });

@@ -119,7 +119,7 @@ def orchestrate(args: list[str]) -> None:
     print(f"\nmedian (range) over {runs} runs, seconds")
     for label, rows in results.items():
         if rows:
-            def passes(key):
+            def passes(key, rows=rows):
                 return [r["passes"].get(key, 0.0) for r in rows]
             print(f"{label:8s} wall {median_range([r['wall'] for r in rows])}"
                   f" | extract {median_range([r['steps']['extract'] for r in rows])}"

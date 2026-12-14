@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCorpus } from "./corpus";
@@ -63,7 +63,9 @@ describe("embeddingRetriever", () => {
     await retrieve(corpus, "bypass", 3);
     expect(calls.inputs).toBe(corpus.passageCount + 2);
 
-    expect(cachePaths(corpus, "fake:1", dir).vec).toBe(join(dir, "fake_1", `resnet-${corpus.version}.f32`));
+    const { vec } = cachePaths(corpus, "fake:1", dir);
+    expect(vec.startsWith(join(dir, "fake_1", `resnet-${corpus.version}-`))).toBe(true);
+    expect(vec).toMatch(/-[0-9a-f]{16}\.f32$/);
     const cached = await readVectors(corpus, "fake:1", dir);
     expect(cached?.count).toBe(corpus.passageCount);
     // A new process (a fresh retriever) reads the cache instead of embedding again.
@@ -76,6 +78,27 @@ describe("embeddingRetriever", () => {
     expect(await readVectors(reconverted, "fake:1", dir)).toBeNull();
   });
 
+  test("a conversion that words a passage differently under the same version is embedded again", async () => {
+    const calls = { inputs: 0 };
+    const config = cfg("embed", "fake:1");
+    await embeddingRetriever(config, { embed: fakeEmbedder(calls) })(corpus, "bypass", 3);
+    expect(await readVectors(corpus, "fake:1", dir)).not.toBeNull();
+    // The version digests the pages, not passages.jsonl: the converter stopped publishing a
+    // character in a passage, and the version and the passage count stayed.
+    const first = corpus.passages[0].text;
+    const reworded = parseCorpus("resnet", hand.replace(JSON.stringify(first).slice(1, -1), JSON.stringify(first.slice(1)).slice(1, -1)));
+    expect([reworded.version, reworded.passageCount]).toEqual([corpus.version, corpus.passageCount]);
+    expect(reworded.passages[0].text).not.toBe(first);
+    expect(cachePaths(reworded, "fake:1", dir).vec).not.toBe(cachePaths(corpus, "fake:1", dir).vec);
+    expect(await readVectors(reworded, "fake:1", dir)).toBeNull();
+    const again = { inputs: 0 };
+    await embeddingRetriever(config, { embed: fakeEmbedder(again) })(reworded, "bypass", 3);
+    expect(again.inputs).toBe(reworded.passageCount + 1);
+    // Each wording has its own files: a checkout with the other converter still finds its own.
+    expect(await readVectors(reworded, "fake:1", dir)).not.toBeNull();
+    expect(await readVectors(corpus, "fake:1", dir)).not.toBeNull();
+  });
+
   test("a failed embedding call falls back to BM25 and is logged", async () => {
     const log: string[] = [];
     const broken: Embedder = async () => {
@@ -84,5 +107,20 @@ describe("embeddingRetriever", () => {
     const retrieve = embeddingRetriever(cfg("embed", "fake:3"), { embed: broken, log: (l) => log.push(l) });
     expect(await retrieve(corpus, "residual shortcut", 8)).toEqual(corpus.retrieve("residual shortcut", 8));
     expect(log.join()).toContain("ollama pull fake:3");
+  });
+});
+
+describe("a cache that cannot be written", () => {
+  test("the vectors are still used, and kept for the next question", async () => {
+    const blocker = join(dir, "not-a-folder");
+    writeFileSync(blocker, "");
+    const calls = { inputs: 0 };
+    const log: string[] = [];
+    const retrieve = embeddingRetriever({ ...cfg("embed", "fake:4"), cacheDir: join(blocker, "cache") }, { embed: fakeEmbedder(calls), log: (l) => log.push(l) });
+    const hits = await retrieve(corpus, "bypass", 3);
+    expect(hits[0].passage.text).toMatch(TOPICS[0]); // a BM25 fallback finds nothing for this word
+    await retrieve(corpus, "bypass", 3);
+    expect(calls.inputs).toBe(corpus.passageCount + 2); // the passages were embedded once, the question twice
+    expect(log.join("\n")).toContain("could not write");
   });
 });

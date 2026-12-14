@@ -308,7 +308,7 @@ def _dashed(bw: Image, solid: list[_Rule], short: list[_Rule], pad: float = 0.0
     return [r for r in solid if not covered(r)] + joined, joined
 
 
-def _dotted(gray: Image, bw: Image) -> list[_Rule]:
+def _dotted(gray: Image) -> list[_Rule]:
     """The dotted rules: rows of specks that are only a little darker than the paper around
     them, too pale for DARK on a scan of grey paper. A speck is a pixel FAINT_DELTA under the
     local mean; the rows are chained like dashes, with the paper's grain and the page's text
@@ -363,7 +363,7 @@ class _Page:
         self.bw = image.point(lambda v: 0 if v < DARK else 255)
         self.width = image.width / SCALE
         solid, self.dashed = _dashed(self.bw, _rules(self.bw), _rules(self.bw, MIN_DASH))
-        self.dotted = [d for d in _dotted(image, self.bw) if not any(
+        self.dotted = [d for d in _dotted(image) if not any(
             abs(d.at - r.at) <= 1.5 and min(d.hi, r.hi) - max(d.lo, r.lo) >= 0.5 * (d.hi - d.lo)
             for r in solid)]
         # A dotted rule is a line to write on, never a wall: boxes and cells are built from the
@@ -387,6 +387,8 @@ class _Page:
 
     def ink(self, box: BBox) -> float:
         x0, y0, x1, y1 = _px(box)
+        # Only the part on the page: past the edge, crop fills with black, which reads as ink.
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, self.bw.width), min(y1, self.bw.height)
         if x1 <= x0 or y1 <= y0:
             return 0.0
         return self.bw.crop((x0, y0, x1, y1)).histogram()[0] / ((x1 - x0) * (y1 - y0))
@@ -762,6 +764,11 @@ def _circles(page: _Page, number: int) -> list[Candidate]:
         thin = 0.45 if min(w, h) < SMALL_CIRCLE * SCALE else 0.75
         if not (lo <= w <= hi and lo <= h <= hi) or abs(w - h) > 0.2 * max(w, h) \
                 or not 0.12 <= b.ink / (w * h) <= thin:
+            continue
+        # The sides' limits above are whole pixels, and rounding lets a ring under CIRCLE_D
+        # through: a plot symbol in a chart's legend, 9 px or 4.3 pt. The diameter is held to
+        # the limit in points.
+        if (w + h) / 2 < CIRCLE_D[0] * SCALE:
             continue
         cx, cy = (b.x0 + b.x1) / 2 / SCALE, (b.y0 + b.y1) / 2 / SCALE
         r = (w + h) / 4 / SCALE

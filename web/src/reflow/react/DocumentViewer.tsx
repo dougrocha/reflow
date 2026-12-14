@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { BookOpenText, FileText, Keyboard, ListTree, X } from "lucide-react";
 import { chunkFor, resolve, type Manifest } from "../core";
@@ -24,7 +24,8 @@ import { trackReadingPage } from "./page-at-line";
 import { record, type TypedValues } from "./form-values";
 import { Sidebar, sidebarLabel } from "./ViewerSidebar";
 import { PageJump } from "./PageJump";
-import { PageCard, type ShownSources, type SourceItem } from "./PageCard";
+import { DOWNLOAD_TRIGGER, DownloadTriggerContent, type DownloadActions } from "./download-trigger";
+import { cardSizeVars, PageCard, type ShownSources, type SourceItem } from "./PageCard";
 
 // React.lazy, not next/dynamic: Next's loadable wrapper would be part of the first load.
 const ErrorState = lazy(() => import("@/components/app/error-state").then((m) => ({ default: m.ErrorState })));
@@ -37,6 +38,9 @@ const ErrorState = lazy(() => import("@/components/app/error-state").then((m) =>
 const ContentsSheet = lazy(() => import("./ContentsSheet").then((m) => ({ default: m.ContentsSheet })));
 const ShortcutsDialog = lazy(() => import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })));
 const FindBar = lazy(() => import("./FindBar").then((m) => ({ default: m.FindBar })));
+// The Download and print menu: Base UI's menu, which the embed's first load does not carry. It joins
+// once the viewer has hydrated; until then a button that looks the same holds its place.
+const DownloadMenu = lazy(() => import("./DownloadMenu").then((m) => ({ default: m.DownloadMenu })));
 // "Ask this document": the question state, the form and the answer panel, in one lazily loaded
 // piece. It loads when the Ask section is first opened (or was open when the page was reloaded),
 // so a viewer that never asks carries none of it.
@@ -70,6 +74,12 @@ type Props = {
   /** A page asked for from outside after the first load (the embed's parent, src/embed): each new
    *  `n` is one jump, as if the reader had typed the page. */
   pageRequest?: { page: number; n: number };
+  /** The host page's own chrome, drawn in the viewer's top row around its toolbar: `barStart`
+   *  before it (a back link and the title), `barEnd` after it (links to other screens). With
+   *  either, the row is one bar on wide screens and the toolbar wraps under it below `xl`; the
+   *  title is then not repeated above page 1. */
+  barStart?: ReactNode;
+  barEnd?: ReactNode;
 };
 
 /** An answer's passage to mark in the transcript. `n` makes each request new. */
@@ -118,7 +128,7 @@ export function opensWithTitle(manifest: Pick<Manifest, "toc" | "titleOnPage">, 
   return !!first && first.page === 1 && same(first.text) === same(title);
 }
 
-export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl, askUrl, pageRequest }: Props) {
+export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl, askUrl, pageRequest, barStart, barEnd }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
@@ -203,8 +213,6 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const pageInputRef = useRef<HTMLInputElement>(null);
   const pickedFromSheet = useRef(false);
   const initialDone = useRef(false);
-  // The width of the scroller's content: page cards estimate their height from it.
-  const [contentWidth, setContentWidth] = useState(0);
   // The page at the reading line, readable in a layout effect before the observers catch up.
   const currentRef = useRef(current);
   // A page the view was just moved to: it stays the current page until the reader scrolls, so
@@ -228,7 +236,11 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   useEffect(() => {
     const root = scroller.current;
     if (!root) return;
-    const sizer = new ResizeObserver(([entry]) => setContentWidth(Math.round(entry.contentRect.width)));
+    // The width of the scroller's content, which page cards estimate their height from: written as
+    // CSS variables (cardSizeVars), so a resize renders no card again.
+    const sizer = new ResizeObserver(([entry]) => {
+      for (const [name, value] of Object.entries(cardSizeVars(Math.round(entry.contentRect.width)))) root.style.setProperty(name, value);
+    });
     sizer.observe(root);
     return () => sizer.disconnect();
   }, []);
@@ -368,7 +380,13 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
 
   // "Show on page": switch to the original pages at the heading's page, with the section's
   // region outlined on the page image. Layout comes from pageSourceUrl, one page at a time.
+  // Read through a ref, so showSource stays the same function whatever the embedder passes (an
+  // inline arrow is a new function on every render): the page cards it reaches stay memoized.
+  const sourceUrl = useRef(pageSourceUrl);
+  useLayoutEffect(() => { sourceUrl.current = pageSourceUrl; });
+  const canShowSource = !!pageSourceUrl;
   const showSource = useCallback(async (page: number, nodeId: string, text: string) => {
+    const pageSourceUrl = sourceUrl.current;
     if (!pageSourceUrl) return;
     say(`Finding ${text} on page ${page}…`);
     let region: SourceRegion | null = null;
@@ -392,7 +410,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
         : `Showing page ${page}. The outline for ${text} is not available.`,
     };
     setMode("original");
-  }, [pageSourceUrl, say, setMode]);
+  }, [say, setMode]);
 
   const backToTranscript = useCallback(() => {
     intent.current = { focusHeading: true };
@@ -839,6 +857,31 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     return () => window.removeEventListener("keydown", onKey);
   }, [manifest, helpOpen, contentsOpen, mode, current, outline, goTo, say, setMode, openContents, openHelp, askEnabled, returnToAnswer, revealAsk, sections.toc, setSection]);
 
+  // The page the viewer opens on (initialPage, clamped as goTo will): its image is fetched first.
+  const firstPage = manifest ? clampPage(initialPage ?? 1, manifest.pageCount) : 1;
+  // The page cards, built only when something they show changes: the page at the reading line
+  // (`current`) is not among them, so crossing a page re-renders the toolbar, not 2,616 cards.
+  const cards = useMemo(() => manifest?.pages.map((p) => {
+    const chunk = chunkFor(manifest, p.number);
+    return (
+      <PageCard key={p.number} page={p} base={base} version={manifest.version} imageWidths={manifest.imageWidths} mode={mode}
+                lang={manifest.lang} dir={manifest.dir}
+                html={pages[p.number]} count={manifest.pageCount}
+                chunkState={chunk ? chunkStates[chunk.href] : undefined}
+                chunkHref={chunk?.href}
+                chunkFirst={chunk?.first === p.number}
+                priority={p.number === firstPage}
+                onRetry={retryChunkAt}
+                canShowSource={canShowSource}
+                onShowSource={showSource}
+                onGoToPage={goTo}
+                shown={shown?.items.some((it) => it.page === p.number) ? shown : null}
+                typed={typed} onBack={backToTranscript}
+                onBackToAnswer={returnToAnswer} onStep={stepEvidence} />
+    );
+  }), [manifest, base, mode, pages, chunkStates, firstPage, retryChunkAt, canShowSource, showSource, goTo, shown, typed,
+       backToTranscript, returnToAnswer, stepEvidence]);
+
   if (error) {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
@@ -864,93 +907,114 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
 
   const original = manifest?.original ? resolve(base, manifest.original) : null;
   const allLoaded = manifest ? manifest.pages.every((p) => p.number in pages) : false;
-  const contentsProps = {
-    pageCount: manifest?.pageCount ?? null,
+  const outlineProps = {
     outline,
     tocComplete: manifest?.tocComplete ?? true,
     lang: manifest?.lang,
     dir: manifest?.dir,
     ltrLang: manifest?.ltrLang,
+  };
+  const downloads: DownloadActions = {
+    pageCount: manifest?.pageCount ?? null,
     original,
     allLoaded,
     loadingAll,
     onLoadAll,
-    mode,
     downloading,
     onDownloadTranscript: downloadTranscript,
     printing,
     onPrintTranscript: printTranscript,
     fillable: !!manifest?.fillable && !!manifest.original,
     fillingPdf,
-    fillMessage,
     onFillPdf: fillOriginal,
   };
+  const busy = downloading || printing || !!fillingPdf || loadingAll;
+  // The Download and print menu, or the button that holds its place until its code is in.
+  const standIn = (
+    <Button type="button" variant="outline" className={DOWNLOAD_TRIGGER} aria-haspopup="menu" aria-expanded={false}>
+      <DownloadTriggerContent busy={busy} />
+    </Button>
+  );
+  const downloadMenu = hydrated ? <Suspense fallback={standIn}><DownloadMenu {...downloads} /></Suspense> : standIn;
+  const helpButton = (className: string) => (
+    <Button type="button" variant="outline" size="icon" className={className}
+            aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K" aria-haspopup="dialog"
+            onClick={openHelp}>
+      <Keyboard aria-hidden="true" />
+    </Button>
+  );
 
   // Names the column and the sheet (and the toolbar button that opens it).
   const sidebarName = sidebarLabel(askEnabled);
 
+  // The top row: the host's chrome around the toolbar (the workspace's title and links), or in a
+  // dialog its title and Close. One 48 px bar from xl up; below, the toolbar wraps under the rest.
+  const lead = barStart ?? (onClose ? (
+    <h2 id={headingId} lang={manifest?.lang} dir={manifest?.dir} className="min-w-0 truncate type-label font-semibold">{manifest?.title ?? "Loading…"}</h2>
+  ) : null);
+  const trail = barEnd ?? (onClose ? (
+    <Button type="button" variant="outline" onClick={onClose}>
+      <X aria-hidden="true" />
+      Close<span className="sr-only"> document viewer</span>
+    </Button>
+  ) : null);
+  const framed = !!(lead || trail);
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-background text-foreground">
-      {onClose ? (
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-          <h2 id={headingId} lang={manifest?.lang} dir={manifest?.dir} className="min-w-0 flex-1 truncate type-label font-semibold">{manifest?.title ?? "Loading…"}</h2>
-          <Button type="button" variant="outline" onClick={onClose}>
-            <X aria-hidden="true" />
-            Close<span className="sr-only"> document viewer</span>
+      <div className={`flex shrink-0 flex-wrap items-center border-b bg-background ${framed ? "xl:flex-nowrap" : ""}`}>
+        {lead ? <div className="order-1 flex h-12 min-w-0 flex-1 items-center gap-2 pl-2 sm:pl-3 xl:max-w-[min(26rem,28%)] xl:flex-initial">{lead}</div> : null}
+        <div role="toolbar" aria-label="Document view"
+             className={`flex min-h-11 flex-wrap items-center gap-2 px-2 py-1.5 sm:px-3 ${framed ? "order-3 basis-full border-t xl:order-2 xl:min-h-12 xl:min-w-0 xl:basis-0 xl:flex-1 xl:border-t-0" : "flex-1"}`}>
+          {/* A plain button, not a SheetTrigger: the sheet's code is not here until it opens. */}
+          <Button ref={contentsTrigger} variant="outline" size="icon" aria-label={sidebarName} className="lg:hidden"
+                  aria-haspopup="dialog" aria-expanded={contentsOpen}
+                  onClick={() => { pickedFromSheet.current = false; openContents(); }}>
+            <ListTree aria-hidden="true" />
           </Button>
+          <ViewModeToggle<ViewMode>
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "transcript", label: "Accessible transcript", shortLabel: "Transcript", icon: <BookOpenText aria-hidden="true" /> },
+              { value: "original", label: "Original pages", shortLabel: "Pages", icon: <FileText aria-hidden="true" /> },
+            ]}
+          />
+          <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} inputRef={pageInputRef} />
+          {hydrated ? (
+            <Suspense fallback={FIND_PLACEHOLDER}>
+              <FindBar value={findQuery} find={barFind}
+                       onChange={(v) => { if (v.trim()) findInTranscript(); setFindQuery(v); }}
+                       open={findOpen} onOpenChange={setFindOpen} inputRef={findInputRef} />
+            </Suspense>
+          ) : FIND_PLACEHOLDER}
+          {/* On a phone the shortcuts button is in the sheet's head instead: the row has no room. */}
+          {helpButton("ml-auto max-sm:hidden")}
         </div>
-      ) : null}
-
-      <div role="toolbar" aria-label="Document view"
-           className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b bg-background px-2 py-1 sm:px-3">
-        {/* A plain button, not a SheetTrigger: the sheet's code is not here until it opens. */}
-        <Button ref={contentsTrigger} variant="outline" size="icon-lg" aria-label={sidebarName} className="lg:hidden"
-                aria-haspopup="dialog" aria-expanded={contentsOpen}
-                onClick={() => { pickedFromSheet.current = false; openContents(); }}>
-          <ListTree aria-hidden="true" />
-        </Button>
-        {contentsMounted ? (
-          <Suspense fallback={null}>
-          <ContentsSheet
-            open={contentsOpen}
-            onOpenChange={(open) => { if (open) pickedFromSheet.current = false; setContentsOpen(open); }}
-            // After a pick, goTo has moved focus to the page label; otherwise back to the button.
-            finalFocus={() => (pickedFromSheet.current ? false : contentsTrigger.current)}
-            title={sidebarName}
-          >
-            <Sidebar where="sheet" id={fallbackId} contents={contentsProps} onPick={pickFromSheet}
-                     sections={sections} setSection={setSection} askEnabled={askEnabled} onAskOpen={() => setAskSeen(true)}
-                     askHeader={sheetAskHeader} askHost={setSheetAskHost} />
-          </ContentsSheet>
-          </Suspense>
-        ) : null}
-        <ViewModeToggle<ViewMode>
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: "transcript", label: "Accessible transcript", shortLabel: "Transcript", icon: <BookOpenText aria-hidden="true" /> },
-            { value: "original", label: "Original pages", shortLabel: "Pages", icon: <FileText aria-hidden="true" /> },
-          ]}
-        />
-        <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} inputRef={pageInputRef} />
-        {hydrated ? (
-          <Suspense fallback={FIND_PLACEHOLDER}>
-            <FindBar value={findQuery} find={barFind}
-                     onChange={(v) => { if (v.trim()) findInTranscript(); setFindQuery(v); }}
-                     open={findOpen} onOpenChange={setFindOpen} inputRef={findInputRef} />
-          </Suspense>
-        ) : FIND_PLACEHOLDER}
-        <Button type="button" variant="outline" size="icon-lg" className="ml-auto"
-                aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K" aria-haspopup="dialog"
-                onClick={openHelp}>
-          <Keyboard aria-hidden="true" />
-        </Button>
+        {trail ? <div className="order-2 flex h-12 shrink-0 items-center gap-1.5 pr-2 sm:pr-3 xl:order-3 xl:border-l xl:pl-3">{trail}</div> : null}
       </div>
+      {contentsMounted ? (
+        <Suspense fallback={null}>
+        <ContentsSheet
+          open={contentsOpen}
+          onOpenChange={(open) => { if (open) pickedFromSheet.current = false; setContentsOpen(open); }}
+          // After a pick, goTo has moved focus to the page label; otherwise back to the button.
+          finalFocus={() => (pickedFromSheet.current ? false : contentsTrigger.current)}
+          title={sidebarName}
+        >
+          <Sidebar where="sheet" id={fallbackId} contents={outlineProps} onPick={pickFromSheet}
+                   head={<>{downloadMenu}{helpButton("shrink-0 sm:hidden")}</>} note={fillMessage}
+                   sections={sections} setSection={setSection} askEnabled={askEnabled} onAskOpen={() => setAskSeen(true)}
+                   askHeader={sheetAskHeader} askHost={setSheetAskHost} />
+        </ContentsSheet>
+        </Suspense>
+      ) : null}
       {helpMounted ? <Suspense fallback={null}><ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} /></Suspense> : null}
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside ref={asideRef} aria-label={sidebarName} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card lg:flex">
-          <Sidebar where="column" id={fallbackId} contents={contentsProps} onPick={(page, id, text) => goTo(page, id, text)}
+          <Sidebar where="column" id={fallbackId} contents={outlineProps} onPick={(page, id, text) => goTo(page, id, text)}
+                   head={downloadMenu} note={fillMessage}
                    sections={sections} setSection={setSection} askEnabled={askEnabled} onAskOpen={() => setAskSeen(true)}
                    askHeader={columnAskHeader} askHost={setColumnAskHost} />
         </aside>
@@ -963,31 +1027,15 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
              className={`relative flex min-h-0 flex-col overflow-y-auto pt-4 pb-16 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:px-8 ${mode === "original" ? "gap-6 bg-muted/40 px-2 sm:px-4" : "gap-10 px-4 sm:px-6"}`}>
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {/* The title, set large at the head of the transcript as the standalone HTML sets
-              its h1. The page's h1 is the header's, so this copy is hidden from screen readers. */}
-          {manifest && mode !== "original" && !manifest.titleFromFileName && pages[1] !== undefined && !opensWithTitle(manifest, documentTitle || manifest.title) ? (
+              its h1, when no bar above shows it (the hosted embed). The page's h1 is elsewhere, so
+              this copy is hidden from screen readers. */}
+          {manifest && !lead && mode !== "original" && !manifest.titleFromFileName && pages[1] !== undefined && !opensWithTitle(manifest, documentTitle || manifest.title) ? (
             <p aria-hidden="true" lang={manifest.lang} dir={manifest.dir} data-doc-title
                className="mx-auto -mb-4 w-full max-w-[48rem] text-[1.5rem] leading-tight sm:text-[1.875rem] font-bold text-balance">
               {documentTitle || manifest.title}
             </p>
           ) : null}
-          {manifest?.pages.map((p) => {
-            const chunk = chunkFor(manifest, p.number);
-            return (
-              <PageCard key={p.number} page={p} base={base} version={manifest.version} imageWidths={manifest.imageWidths} mode={mode}
-                        lang={manifest.lang} dir={manifest.dir}
-                        html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
-                        chunkState={chunk ? chunkStates[chunk.href] : undefined}
-                        chunkHref={chunk?.href}
-                        chunkFirst={chunk?.first === p.number}
-                        onRetry={retryChunkAt}
-                        canShowSource={!!pageSourceUrl}
-                        onShowSource={showSource}
-                        onGoToPage={goTo}
-                        shown={shown?.items.some((it) => it.page === p.number) ? shown : null}
-                        typed={typed} onBack={backToTranscript}
-                        onBackToAnswer={returnToAnswer} onStep={stepEvidence} />
-            );
-          })}
+          {cards}
         </div>
       </div>
 

@@ -57,8 +57,9 @@ def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypat
     import corpus as corpus_module
 
     monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
+    monkeypatch.delenv(corpus_module.RUN_ID, raising=False)   # each Corpus is a run of its own
     calls = []
-    _counting_convert_many(monkeypatch, calls, failed={1: "timeout"})
+    _counting_convert_many(monkeypatch, calls, failed={1: "TimeoutExpired: timed out after 300 s"})
     c = corpus_module.Corpus(quick=False)
     c.prepare(["scan"])
 
@@ -71,6 +72,41 @@ def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypat
     corpus_module.Corpus(quick=False).prepare(["scan"])
     corpus_module.Corpus(quick=False).prepare(["scan"])
     assert len(calls) == 3   # a clean conversion is cached
+
+
+def test_prepare_caches_a_conversion_whose_ocr_fails_the_same_way_on_every_run(
+        tmp_path, monkeypatch, capsys):
+    """ocrmypdf rejecting the document itself is no timeout: converting again would fail again."""
+    import corpus as corpus_module
+
+    monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
+    calls = []
+    _counting_convert_many(monkeypatch, calls, failed={0: (
+        "RuntimeError: ocrmypdf exited 4: ERROR: stream 163 0 R (/FlateDecode) could not be "
+        "decoded | Output file: The generated PDF is INVALID")})
+    c = corpus_module.Corpus(quick=False)
+    c.prepare(["scan"])
+    assert "the conversion is cached" in capsys.readouterr().err
+    assert (c.doc("scan").out_dir / "marker").read_text() == "converted"
+    corpus_module.Corpus(quick=False).prepare(["scan"])
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("failure, transient", [
+    ("RuntimeError: ocrmypdf exited 4: The generated PDF is INVALID", False),
+    ("RuntimeError: ocrmypdf exited 8: the PDF is encrypted", False),
+    # The machine's, or unknown: never cached.
+    ("OSError: [Errno 24] Too many open files", True),
+    ("RuntimeError: ocrmypdf exited 15: an unexpected error", True),
+    ("RuntimeError: ocrmypdf exited 4: timed out | The generated PDF is INVALID", True),
+    ("RuntimeError: ocrmypdf exited 137: ", True),
+    ("ValueError: something no rule names", True),
+])
+def test_only_a_failure_ocrmypdf_pins_on_the_document_is_cached(failure, transient):
+    import corpus as corpus_module
+
+    summary = SimpleNamespace(ocr=SimpleNamespace(failed={0: failure}))
+    assert corpus_module.ocr_failure_is_transient(summary) is transient
 
 
 LINKS_HTML = ('<p>See <a href="chunks/0001.html#p8">chapter 1,</a> and <a '
@@ -398,3 +434,79 @@ def test_col_headers_wants_th_col_cells_in_the_first_row_of_the_thead():
         _table({**spec, "col_headers": ["Prime"]}, f"<table>{_HEADED}</table>")
     with pytest.raises(CheckFailed, match="as th.scope=col."):
         _table({**spec, "col_headers": ["Directory for:", "Absent"]}, f"<table>{_HEADED}</table>")
+
+
+# --- checks with nothing to check ---------------------------------------------------------
+
+
+def test_separate_blocks_needs_both_texts_on_the_page():
+    pairs = [["Ambulance", "Dialysis"]]
+    _run("separate_blocks", pairs, "<ul><li>Ambulance 4</li><li>Dialysis 9</li></ul>")
+    with pytest.raises(CheckFailed, match="share one block"):
+        _run("separate_blocks", pairs, "<p>Ambulance 4 Dialysis 9</p>")
+    for lost in ("", "<p>Ambulance 4</p>", "<p>Dialysis 9</p>"):
+        with pytest.raises(CheckFailed, match="text not on page"):
+            _run("separate_blocks", pairs, lost)
+
+
+def test_fieldsets_named_fails_a_page_that_lost_its_fieldsets():
+    with pytest.raises(CheckFailed, match="no fieldset"):
+        _run("fieldsets_named", True, "<h3>PROPERTY TYPE</h3><p>Pick one</p>")
+
+
+def test_unread_over_text_fails_when_the_printed_text_is_in_no_block(tmp_path):
+    title = {"role": "h1", "page": 1, "bbox": [50, 150, 400, 170], "text": "NATIONAL ADVISORY"}
+    doc = _converted(tmp_path, nodes=[title])
+    _doc_check("unread_over_text", ["NATIONAL ADVISORY"], doc)   # and no crop at all is fine
+    with pytest.raises(CheckFailed, match="no block of the page holds 'SCOTT'"):
+        _doc_check("unread_over_text", ["NATIONAL ADVISORY", "SCOTT"], doc)
+
+
+def test_unread_over_text_holds_a_cell_with_no_box_against_its_table(tmp_path):
+    cell = {"role": "th", "page": 1, "text": "Metric"}
+    table = {"role": "table", "page": 1, "bbox": [50, 100, 400, 300],
+             "children": [{"role": "tr", "page": 1, "children": [cell]}]}
+    crop = {"role": "figure", "page": 1, "bbox": [60, 120, 90, 140], "attrs": {"unread": True}}
+    _doc_check("unread_over_text", ["Metric"], _converted(tmp_path / "clear", nodes=[table]))
+    with pytest.raises(CheckFailed, match="lies over the block holding 'Metric'"):
+        _doc_check("unread_over_text", ["Metric"], _converted(tmp_path / "over", nodes=[table, crop]))
+
+
+# --- loading specs ------------------------------------------------------------------------
+
+
+def _load_one(tmp_path, monkeypatch, *assertions):
+    import specs
+
+    monkeypatch.setattr(specs, "SPEC_DIR", tmp_path)
+    (tmp_path / "bad-1.json").write_text(json.dumps(
+        {"doc": "fw9", "page": 1, "assertions": list(assertions)}))
+    (spec,) = specs.load_specs()
+    return spec
+
+
+def test_load_specs_reads_one_check_and_its_notes(tmp_path, monkeypatch):
+    spec = _load_one(tmp_path, monkeypatch, {"why": "w", "contains": ["a"], "xfail": "x"},
+                     {"review_has": ["unread-text"]}, {"doc_lang": "en"}, {"toc_on_page": []})
+    assert [a.check for a in spec.assertions] == ["contains", "review_has", "doc_lang",
+                                                  "toc_on_page"]
+    assert (spec.assertions[0].why, spec.assertions[0].xfail) == ("w", "x")
+
+
+@pytest.mark.parametrize("entry, why", [
+    ({"alt_has": ["a"], "review_has": ["unread-text"]}, "one check and notes"),  # the 2nd never ran
+    ({"figures": 1, "note": "the logo"}, "one check and notes"),
+    ({"why": "nothing is checked"}, "one check and notes"),
+    ({"contain": ["a"]}, "unknown check 'contain'"),
+    ({"contains": []}, "none of them empty"),
+    ({"contains": "a"}, "takes a list of texts"),
+    ({"contains_in_order": ["a", " "]}, "none of them empty"),
+    ({"in_figure": [""]}, "none of them empty"),
+])
+def test_load_specs_refuses_an_entry_that_would_not_check_what_it_says(tmp_path, monkeypatch,
+                                                                       entry, why):
+    with pytest.raises(ValueError) as refused:
+        _load_one(tmp_path, monkeypatch, {"tables": 0}, entry)
+    message = str(refused.value)
+    assert message.startswith("bad-1.json: ") and why in message
+    assert message.endswith(json.dumps(entry))

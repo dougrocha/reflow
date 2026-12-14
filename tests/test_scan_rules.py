@@ -124,6 +124,11 @@ def test_an_ssn_comb_is_three_runs_with_their_box_counts():
     assert all(c.certain for c in combs)
 
 
+def test_the_ink_of_a_box_over_the_page_edge_counts_only_the_part_on_the_page():
+    page = sr._Page(Page().image, [])
+    assert page.ink((100, -10, 200, 20)) == 0.0   # white page, half of the box above it
+
+
 def test_a_ruled_cell_offers_the_blank_strip_under_its_caption():
     page = Page()
     page.hline(57, 576, 96)
@@ -293,6 +298,21 @@ def test_a_filled_dot_a_letter_o_and_a_big_ring_are_no_circles():
     page.circle(76, 243.5, d=26.0)               # a ring far bigger than a checkbox
     page.text("Big ring", 100, 240)
     assert only(page.propose(), Shape.CIRCLE) == []
+
+@pytest.mark.parametrize(("px", "certain"), [(9, []), (10, [True, True])])
+def test_a_ring_under_the_smallest_circle_across_is_no_circle(px, certain):
+    """A chart legend's plot symbols: rings that stand clear of the words that name them. A ring
+    9 px across is 4.3 pt, under CIRCLE_D, though that limit rounds to 9 px. The rings are drawn
+    large and scaled down, for the soft edge a scan gives them."""
+    page = Page()
+    ring = Image.new("L", (px * 8, px * 8), 255)
+    ImageDraw.Draw(ring).ellipse([0, 0, px * 8 - 1, px * 8 - 1], outline=0, width=9)
+    ring = ring.resize((px, px), Image.Resampling.BOX)
+    for y in (190, 220):   # two rows: a lone candidate is doubted for being alone
+        page.image.paste(ring, (round(112 * S) - px // 2, round((y + 3.5) * S) - px // 2))
+        page.text("Calculated with theory", 119, y)
+    assert [c.certain for c in only(page.propose(), Shape.CIRCLE)] == certain
+
 
 def _prose(*args, **kwargs):
     page = prose_page(*args, **kwargs)

@@ -20,6 +20,7 @@ import atexit
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from collections.abc import Iterable
@@ -219,6 +220,39 @@ def ocr_failed(summary) -> bool:
     return summary.ocr.runner != "none" and bool(summary.ocr.failed)
 
 
+# What an OCR failure says when it is the document's own: OCRmyPDF's exit code for an output it
+# could not make valid (4), for a file that already has text (6), for an encrypted file (8) and
+# for a PDF/A it could not write (10). reflow.ingest.ocr records a failure as "<exception type>:
+# <message>", here "RuntimeError: ocrmypdf exited 4: ...".
+DOCUMENT_OCR = re.compile(r"\bocrmypdf exited (?:4|6|8|10)\b")
+# What it says when the machine stopped the run instead: a timeout, a process killed by a signal
+# (subprocess gives -N, a shell or ocrmypdf 128+N), or memory, disk or file handles running out.
+TRANSIENT_OCR = re.compile(
+    r"timeout|timed out|MemoryError|out of memory|cannot allocate memory|no space left"
+    r"|too many open files|BrokenProcessPool|terminated abruptly|\bkilled\b|signal"
+    r"|exited (-\d+|129|1[3-5]\d)\b",
+    re.IGNORECASE)
+
+
+def ocr_failure_is_transient(summary) -> bool:
+    """Whether a conversion whose OCR failed (`ocr_failed`) may convert cleanly next time, and so
+    must not be cached.
+
+    The rule: a failure is the document's only when every page's failure text names one of
+    OCRmyPDF's exit codes for the file itself (DOCUMENT_OCR) and none says the machine stopped the
+    run (TRANSIENT_OCR). The same PDF fed to the same code and OCR engine then fails the same way
+    on every run, as ocrmypdf does on a stream it cannot decode ("ocrmypdf exited 4: ... The
+    generated PDF is INVALID"). Such a conversion is cached like a clean one, under the same key
+    (code, packages, PDF, OCR availability), so a change to any of those converts it again. Not
+    caching it would cost a whole conversion on every run, in every worker, and prove nothing new.
+
+    Every other failure is taken for the machine's, whatever it says ("OSError: [Errno 24] Too
+    many open files"): an unknown failure cached as the document's would satisfy later runs with
+    a conversion that lost its OCR."""
+    failures = [str(text) for text in summary.ocr.failed.values()]
+    return not all(DOCUMENT_OCR.search(t) and not TRANSIENT_OCR.search(t) for t in failures)
+
+
 def publish(tmp: Path, out: Path, *, replace: bool = False) -> None:
     """Move a finished conversion into the shared cache without a window in which `out` holds
     partial content. An existing complete entry is kept (another worktree published first)
@@ -322,11 +356,29 @@ class DocOutput:
             page.close()
 
 
+# The page-check session this process belongs to (tests/conftest.py sets it for a session and
+# its xdist workers). What a run converts but must not cache, a conversion that failed or whose
+# OCR timed out, is kept beside its cache entry under the run's id, so every worker of the
+# session reads it instead of converting it again, and `discard_run` removes it at the end.
+RUN_ID = "REFLOW_PAGE_CHECKS_RUN"
+# "<folder>:<slots>": the budget to convert on instead of the machine's (tests/conftest.py lends
+# a page-check session's slots to its xdist workers this way).
+LENT_SLOTS = "REFLOW_PAGE_CHECKS_LEASE"
+
+
+def _lease():
+    if lent := os.environ.get(LENT_SLOTS):
+        folder, slots = lent.rsplit(":", 1)
+        return budget.lease(Path(folder), int(slots))
+    return budget.lease()
+
+
 class Corpus:
     """Converts documents (all the ones a run needs at once, in `prepare`) and keeps the
     results for the session. In quick mode `prepare` also takes the pages each document needs.
     Every cached conversion it reads stays pinned (a shared lock) until the process ends, so no
-    other run's eviction removes it mid-session."""
+    other run's eviction removes it mid-session. Outside a page-check session (RUN_ID unset)
+    each Corpus is a run of its own."""
 
     def __init__(self, quick: bool | None = None) -> None:
         self.quick = quick_mode() if quick is None else quick
@@ -335,6 +387,9 @@ class Corpus:
         self._pages: dict[str, tuple[int, ...]] = {}  # quick mode: the excerpt's source pages
         self._unpublished: dict[str, Path] = {}  # conversions kept for this run only, not cached
         self._pins: dict[str, cachedir.Lock | None] = {}  # held shared while this run reads them
+        self._keys: dict[tuple[str, tuple[int, ...] | None], str] = {}
+        self._session = os.environ.get(RUN_ID)
+        self._run = self._session or os.urandom(8).hex()
 
     def doc(self, slug: str) -> DocOutput:
         if slug not in self._docs:
@@ -344,29 +399,64 @@ class Corpus:
                     pytest.skip(reason)
                 raise FileNotFoundError(reason)
             for _ in range(3):   # an entry evicted between its conversion and its pin: again
-                if slug in self._errors or slug in self._unpublished or self._pin(slug):
+                if self._failed(slug) or self._private(slug) or self._pin(slug):
                     break
                 self.prepare([slug])
             if slug in self._errors:
                 raise RuntimeError(f"{slug}: conversion failed") from self._errors[slug]
-            if slug not in self._unpublished and slug not in self._pins:
+            if self._private(slug) is None and slug not in self._pins:
                 raise RuntimeError(f"{slug}: its cached conversion was removed three times")
             pages = self._pages.get(slug)
             page_map = {p: i for i, p in enumerate(pages, 1)} if pages else None
             out = self._out(slug)
-            if slug not in self._unpublished:
+            if self._private(slug) is None:
                 os.utime(out)  # most recently used: kept when older entries are pruned
             self._docs[slug] = DocOutput(slug, out, page_map)
         return self._docs[slug]
 
     def _key(self, slug: str) -> str:
-        h = hashlib.sha256(code_hash().encode())
-        h.update(tool_key().encode())
-        h.update(source(slug).read_bytes())
-        h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
-        if pages := self._pages.get(slug):
-            h.update(b"pages:" + ",".join(map(str, pages)).encode())
-        return h.hexdigest()[:16]
+        memo = (slug, self._pages.get(slug))
+        if memo not in self._keys:
+            h = hashlib.sha256(code_hash().encode())
+            h.update(tool_key().encode())
+            h.update(source(slug).read_bytes())
+            h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
+            if pages := self._pages.get(slug):
+                h.update(b"pages:" + ",".join(map(str, pages)).encode())
+            self._keys[memo] = h.hexdigest()[:16]
+        return self._keys[memo]
+
+    def _run_path(self, slug: str, what: str = "") -> Path:
+        """Where this process keeps what it converted for this run only: `what` "" for the
+        output, "-failed" for the traceback of a conversion that failed. The name is a cachedir
+        temp name (".<key>.unpublished-<pid>..."), so a killed run's are swept as debris."""
+        out = self._path(slug)
+        return out.with_name(f".{out.name}.unpublished-{os.getpid()}-run{self._run}{what}")
+
+    def _run_paths(self, slug: str, what: str = "") -> list[Path]:
+        """What any process of this page-check session kept for this run only (`_run_path`)."""
+        if self._session is None:
+            return []
+        out = self._path(slug)
+        return sorted(out.parent.glob(f".{out.name}.unpublished-*-run{self._run}{what}"))
+
+    def _private(self, slug: str) -> Path | None:
+        """The conversion this run reads although it is not cached (its OCR timed out), made by
+        this process or another of its session; None when there is none."""
+        if slug not in self._unpublished:
+            for path in self._run_paths(slug):
+                if (path / MANIFEST_JSON).exists():
+                    self._unpublished[slug] = path
+        return self._unpublished.get(slug)
+
+    def _failed(self, slug: str) -> bool:
+        """Whether the document's conversion failed in this run (this process or another of its
+        session): its tests raise that failure, and no worker converts it again."""
+        if slug not in self._errors:
+            for path in self._run_paths(slug, "-failed"):
+                self._errors[slug] = RuntimeError(
+                    f"converted in another process of this session:\n{path.read_text()}")
+        return slug in self._errors
 
     def _path(self, slug: str) -> Path:
         return (QUICK_CACHE_ROOT if self._pages.get(slug) else CACHE_ROOT) / slug / self._key(slug)
@@ -374,7 +464,7 @@ class Corpus:
     def _out(self, slug: str) -> Path:
         """Where this run reads the document's conversion from: the cache, or the private copy
         of one that was not published."""
-        return self._unpublished.get(slug) or self._path(slug)
+        return self._private(slug) or self._path(slug)
 
     def _cached(self, slug: str) -> bool:
         return (self._out(slug) / MANIFEST_JSON).exists()
@@ -408,7 +498,7 @@ class Corpus:
             else:
                 if held is None:
                     continue
-            if not fresh and self._cached(slug):
+            if not fresh and (self._cached(slug) or self._failed(slug)):
                 done.add(slug)
                 if held is not None:
                     held.release()
@@ -468,7 +558,7 @@ class Corpus:
                 if (held := self._pins.pop(slug, None)) is not None:
                     held.release()
                 self._docs.pop(slug, None)
-        todo = [s for s in slugs if s not in self._errors and (fresh or not self._cached(s))]
+        todo = [s for s in slugs if not self._failed(s) and (fresh or not self._cached(s))]
         while todo:
             claimed, done = self._claim(todo, fresh, wait=False)
             if not claimed and not done:   # every key is being converted elsewhere: wait
@@ -503,7 +593,7 @@ class Corpus:
                 src_dir.mkdir()
                 sources[slug] = self._write_excerpt(slug, excerpt, src_dir / sources[slug].name)
         # Within the machine's worker budget, shared with every other conversion running now.
-        with budget.lease() as lease:
+        with _lease() as lease:
             results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
                                    jobs=jobs or min(4, budget.cpu_slots()),
                                    max_docs=max_docs or max(2, (os.cpu_count() or 1) // 2),
@@ -515,24 +605,71 @@ class Corpus:
             if not result.ok:
                 self._errors[slug] = result.error
                 shutil.rmtree(tmps[slug], ignore_errors=True)
+                if self._session is not None:   # the other workers raise it, not convert again
+                    self._run_path(slug, "-failed").write_text(
+                        result.traceback_text or repr(result.error), encoding="utf-8")
                 continue
             key = self._key(slug)
             slug_dir = self._path(slug).parent
             out = slug_dir / key
             if result.summary.model not in REUSED:   # a reused model's seconds are a render's
                 _write_timing(tmps[slug], result.summary)
+            transient = False
             if ocr_failed(result.summary):
-                # Tests read this run's output, but a conversion that lost pages to an OCR
-                # failure (a timeout under load) must not satisfy later runs.
                 failed = result.summary.ocr.failed
-                print(f"warning: {slug}: OCR failed on pages {sorted(failed)}; the conversion "
-                      f"is not cached ({'; '.join(map(str, failed.values()))})", file=sys.stderr)
-                private = cachedir.temp_path(out, "unpublished")
+                transient = ocr_failure_is_transient(result.summary)
+                print(f"warning: {slug}: OCR failed on pages {sorted(failed)}; "
+                      + ("the conversion is not cached" if transient else
+                         "the failure is the document's, so the conversion is cached")
+                      + f" ({'; '.join(map(str, failed.values()))})", file=sys.stderr)
+            if transient:
+                # Tests read this run's output, but a conversion that lost pages to a timeout
+                # under load must not satisfy later runs.
+                private = self._run_path(slug)
                 tmps[slug].rename(private)
-                atexit.register(shutil.rmtree, private, ignore_errors=True)
+                if self._session is None:   # else the session's `discard_run`, at its end
+                    atexit.register(shutil.rmtree, private, ignore_errors=True)
                 self._unpublished[slug] = private
                 continue
             publish(tmps[slug], out, replace=fresh)
+
+
+def pages_of(need: dict[str, set[int] | None]) -> dict[str, set[int]]:
+    """`prepare`'s `pages` for a need (slug → the pages its tests read, None for the whole
+    document): a document left out of it is converted whole."""
+    return {slug: pages for slug, pages in need.items() if pages is not None}
+
+
+def prime(needs: list[dict[str, set[int] | None]]) -> None:
+    """Convert what every need asks for (each one module's, as its fixture passes it to
+    `prepare`) in one `prepare`, so on one pool: a cold page-check run converts its documents
+    together instead of one module's fixture at a time. A need for another quick excerpt of a
+    document already asked for (other pages) gets a `prepare` of its own after it."""
+    probe = Corpus()
+    rounds: list[dict[str, set[int] | None]] = []
+    excerpts: list[dict[str, tuple[int, ...] | None]] = []
+    for need in needs:
+        for slug, pages in need.items():
+            if absent_reason(slug) is not None:
+                continue
+            excerpt = (probe._excerpt_pages(slug, pages)
+                       if probe.quick and pages is not None else None)
+            for want, have in zip(rounds, excerpts, strict=True):
+                if have.setdefault(slug, excerpt) == excerpt:
+                    want[slug] = (want.get(slug) or set()) | pages if pages is not None else None
+                    break
+            else:
+                rounds.append({slug: pages})
+                excerpts.append({slug: excerpt})
+    for want in rounds:
+        Corpus().prepare(want, pages=pages_of(want))
+
+
+def discard_run(run: str) -> None:
+    """Remove what the page-check session `run` kept for itself only (Corpus._run_path)."""
+    for root in (CACHE_ROOT, QUICK_CACHE_ROOT):
+        for path in root.glob(f"*/.*.unpublished-*-run{run}*"):
+            cachedir.remove(path)
 
 
 def prune(dry_run: bool | None = None) -> list[cachedir.Report]:

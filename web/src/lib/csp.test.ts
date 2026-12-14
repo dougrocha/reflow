@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 // Next's own matcher for a rule's `source`, so the test reads the rules as the server does.
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import nextConfig from "../../next.config";
-import { RAW_SANDBOX } from "./csp";
+import { appCsp, embedCsp, RAW_SANDBOX, rawFileCsp } from "./csp";
 
 // Which headers next.config.ts gives a path (rules with a `has` or `missing` condition, the caching
 // ones, are left out). Every matching rule applies in order, and a later one wins for the same key.
@@ -35,5 +35,31 @@ describe("next.config.ts's security headers", () => {
     for (const path of ["/docs/fw9/original.pdf", "/docs/fw9/manifest.json", "/pdfs/fw9.pdf"]) {
       expect((await headersFor(path))["Content-Security-Policy"]).not.toContain("sandbox");
     }
+  });
+});
+
+/** A policy as directive name -> its sources. */
+const directives = (policy: string): Map<string, string> =>
+  new Map(policy.split("; ").map((d) => [d.split(" ")[0], d.split(" ").slice(1).join(" ")]));
+
+describe("what holds if untrusted markup gets past the sanitizer", () => {
+  const policies: [string, string][] = [
+    ["the app's pages", appCsp(false)],
+    ["the embedded viewer", embedCsp("https://customer.example", false)],
+    ["a document's own files", rawFileCsp(false)],
+  ];
+  for (const [name, policy] of policies) {
+    test(`${name}: no handler attribute runs, no plugin loads, and base and forms stay on this origin`, () => {
+      const d = directives(policy);
+      expect(d.get("script-src-attr")).toBe("'none'");
+      expect(d.get("object-src")).toBe("'none'");
+      expect(d.get("base-uri")).toBe("'self'");
+      expect(d.get("form-action")).toBe("'self'");
+    });
+  }
+
+  test("production allows no eval; the dev server does, for React's tools", () => {
+    expect(directives(appCsp(false)).get("script-src")).toBe("'self' 'unsafe-inline'");
+    expect(directives(appCsp(true)).get("script-src")).toBe("'self' 'unsafe-inline' 'unsafe-eval'");
   });
 });

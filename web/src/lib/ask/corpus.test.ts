@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CorpusIO, corpusLoader, parseCorpus, tokenize } from "./corpus";
 
@@ -88,7 +88,7 @@ describe("retrieve", () => {
     expect(top).toContain("8:95f0f97b9c2b");
   });
 
-  test.skipIf(!existsSync(join(FIXTURES, "resnet-passages.jsonl")))("the converter's fixture parses, and each passage a query finds is found again by its own words", () => {
+  test("the converter's fixture parses, and each passage a query finds is found again by its own words", () => {
     const c = parseCorpus("resnet", readFileSync(join(FIXTURES, "resnet-passages.jsonl"), "utf8"));
     expect(c.passageCount).toBeGreaterThan(0);
     const sample = [...new Set(c.retrieve("residual learning", 8))];
@@ -142,12 +142,12 @@ describe("corpusLoader", () => {
     const { io, put, calls } = fakeIO();
     put("resnet", hand, 1);
     const load = corpusLoader(io);
-    const a = await load("resnet");
-    put("resnet", hand, 2);
+    expect((await load("resnet"))?.version).toBe("hand0001");
+    put("resnet", hand.replace("hand0001", "hand0002"), 2); // the same size: only the mtime tells
     const b = await load("resnet");
-    expect(b).not.toBe(a);
-    expect(calls.read).toBe(2);
+    expect(b?.version).toBe("hand0002");
     expect(await load("resnet")).toBe(b);
+    expect(calls.read).toBe(2); // unchanged files are not read again
   });
 });
 

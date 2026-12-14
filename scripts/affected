@@ -30,6 +30,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -40,9 +41,10 @@ sys.path.insert(0, str(REPO / "scripts"))   # checkout.py
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "tests/pages"))
 
-from reflow import stagecache   # noqa: E402  (standard library, reflow.cachedir and reflow.names only)
-from checkout import main_checkout   # noqa: E402
-from checks import assertion_kind   # noqa: E402  (tests/pages/checks.py: the standard library only)
+from checkout import main_checkout  # noqa: E402
+from checks import assertion_kind  # noqa: E402  (tests/pages/checks.py: the standard library only)
+
+from reflow import stagecache  # noqa: E402  (standard library, reflow.cachedir and reflow.names only)
 
 COVERAGE_README = "verify/parallel-conversion/README.md"
 CHECKS_PY = "tests/pages/checks.py"
@@ -55,20 +57,22 @@ TABLE_END = "<!-- end of generated table -->"
 class Check:
     name: str
     command: str      # `{py}` is the main checkout's venv python
-    seconds: float    # measured on this machine on 2026-11-02, under other jobs' load (2 to 7)
+    seconds: float    # measured on this machine under other jobs' load; see CONTRIBUTING.md
     note: str = ""
 
 
 PY = "{py} -m pytest -o pythonpath=src -q"
 CHECKS = {
-    "unit": Check("unit tests", PY, 27,
-                  "on xdist workers from the worker budget (14 here; measured 2026-12-09, load 8); "
-                  "1 min 46 s serial, when the budget has no 2 slots free"),
-    "pages": Check("page checks, quick", f"{PY} -m pages --quick", 58),
+    "unit": Check("unit tests", PY, 19,
+                  "on xdist workers from the worker budget (14 here; measured 2026-12-12, load 3); "
+                  "1 min 4 s serial, when the budget has no 2 slots free"),
+    "pages": Check("page checks, quick", f"{PY} -m pages --quick", 56,
+                   "on xdist workers from the worker budget (14 here; measured 2026-12-12, "
+                   "load 6 to 11)"),
     "web": Check("web typecheck and lint", "cd web && bun run typecheck && bun run lint", 4.4),
     "web-test": Check("web unit tests", "cd web && bun test src", 46,
                       "measured 2026-12-09, load 13"),
-    "crossing-test": Check("crossing tests", "cd web && bun test scripts/crossing", 1),
+    "script-test": Check("web script tests", "cd web && bun test scripts", 3),
     "parallel": Check("verify-parallel", "mise run verify-parallel", 26),
     "lint": Check("ruff and mypy", "{py} scripts/lint", 27,
                   "fails on a problem lint-baseline.json does not count; under 1 s once mypy's "
@@ -85,20 +89,24 @@ CHECKS = {
                      "needs this worktree's dev server (`scripts/dev start`) and its five documents current (see Testing). "
                      "`docs:build --stale --stage-cache` of the five took 9 s"),
 }
-# The quick suite by what the stage cache still holds: "warm" (a change to analysis or
-# rendering), "extract" (extraction and page reads run again, OCR is reused) and "cold" (every
-# PDF read again, OCR included).
-PAGES_SECONDS = {"warm": 58, "extract": 92, "cold": 151}
-READING = {"warm": "the stage cache keeps every PDF reading",
+# The quick suite by what the caches still hold: "cached" (no converter code changed, so every
+# conversion is cached), "warm" (a change to analysis or rendering: every document is converted
+# again, and the stage cache keeps its reading), "extract" (extraction and page reads run again,
+# OCR is reused) and "cold" (every PDF read again, OCR included). Measured on 14 xdist workers.
+PAGES_SECONDS = {"cached": 56, "warm": 84, "extract": 262, "cold": 326}
+READING = {"cached": "the conversion cache holds every document, so nothing is converted",
+           "warm": "every document is converted again; the stage cache keeps every PDF reading",
            "extract": "extraction and the page reads run again; OCR is reused",
            "cold": "every PDF is read again, OCR included"}
-# One test file or a -k selection, measured where it is listed.
-FILE_SECONDS = {"tests/pages/test_calendar_page.py": 0.5, "tests/pages/test_calibration.py": 6.1,
-                "tests/pages/test_docling_order.py": 9.3, "tests/pages/test_mark_layer.py": 12.1,
-                "tests/pages/test_page_scan_calibration.py": 6.4, "tests/pages/test_pages.py": 31,
+# One test file or a -k selection, measured where it is listed. The page-check files run
+# on xdist workers, with the conversions cached (2026-12-12, load 6 to 10).
+FILE_SECONDS = {"tests/pages/test_calendar_page.py": 2.1, "tests/pages/test_calibration.py": 3.5,
+                "tests/pages/test_docling_order.py": 9.3, "tests/pages/test_mark_layer.py": 3.3,
+                "tests/pages/test_page_scan_calibration.py": 4.0, "tests/pages/test_pages.py": 8.0,
                 "tests/test_affected.py": 1.8, "tests/pages/test_checks.py": 2.0,
+                "tests/test_check.py": 0.4, "tests/pages/test_corpus_runs.py": 2.5,
                 "tests/test_scan_eval.py": 0.7, "tests/test_build_process.py": 1.3,
-                "tests/test_long_run.py": 2.5, "tests/pages/test_stage_equivalence.py": 59,
+                "tests/test_long_run.py": 2.5, "tests/pages/test_stage_equivalence.py": 33,
                 "tests/test_nightly.py": 9,
                 "tests/test_direct_eval.py": 0.3, "tests/test_gate.py": 0.4,
                 "tests/test_heldout.py": 0.2, "tests/verify/test_verify_boundary.py": 1.0,
@@ -109,8 +117,8 @@ FILE_SECONDS = {"tests/pages/test_calendar_page.py": 0.5, "tests/pages/test_cali
 QUICK_SKIPS = {"tests/pages/test_link_retention.py": "quick mode skips it; the full suite on main runs it",
                "tests/pages/test_calibration.py": "quick mode runs only its queue check; the full "
                                                   "suite on main runs the rest"}
-# A -k run on a few spec pages, with the stage cache warm.
-K_SECONDS = {"fw9-1": 3.1, "p17-138 (an excerpt of a long document)": 19.1}
+# A -k run on a few spec pages, on xdist workers, with the conversions cached (2026-12-12).
+K_SECONDS = {"fw9-1": 6.1, "p17-138 (an excerpt of a long document)": 5.7}
 UNIT_FILE = f"{PY} {{path}}"
 PAGE_FILE = f"{PY} -m pages --quick {{path}}"
 PAGES_K = f'{PY} -m pages --quick -k "{{k}}"'
@@ -168,7 +176,9 @@ AREAS = [
     # stage publishes what an uncached conversion does.
     Area("Stage cache", ("src/reflow/stagecache.py", "tests/stage_equivalence.py"), ("unit",),
          ("tests/pages/test_stage_equivalence.py",)),
-    Area("Viewer CSS and JS", ("src/reflow/viewer/**",), ("capture",)),
+    # The site ships the transcript stylesheet too, and its sanitizer keeps the classes it styles.
+    Area("Viewer CSS and JS", ("src/reflow/viewer/**",), ("capture", "web-test"),
+         ("tests/test_transcript_layout.py",)),
     Area("Converter", ("src/reflow/**",), ("unit", "pages"), how="converter"),
     Area("A page spec", (f"{SPEC_DIR}/*.json",), how="spec"),
     Area("A page-check function", (CHECKS_PY,), files=("tests/pages/test_checks.py",),
@@ -201,17 +211,23 @@ AREAS = [
                                                         "tests/test_nightly.py",
                                                         "tests/test_gate.py")),
     Area("Local gate", ("scripts/gate",), files=("tests/test_gate.py",)),
+    Area("The check runner", ("scripts/check",), files=("tests/test_check.py",)),
     Area("Nightly runner", ("scripts/nightly",), files=("tests/test_nightly.py",)),
     Area("Systemd units", ("ops/**",)),
     Area("Web build helper", ("web/scripts/build-process.py",),
          files=("tests/test_build_process.py",)),
     Area("Published-format schema and its contract", ("schema/**",), ("unit", "web", "web-test")),
-    Area("Crossing scripts", ("web/scripts/crossing/**",), ("web", "crossing-test")),
+    Area("Crossing scripts", ("web/scripts/crossing/**",), ("web", "script-test")),
+    # The scripts' own tests sit beside them, outside `bun test src`.
+    Area("Web scripts", ("web/scripts/**",), ("web", "web-test", "script-test")),
     Area("Web app and scripts", ("web/**",), ("web", "web-test")),
     Area("Python dependencies", ("pyproject.toml", "uv.lock", ".python-version"), ("unit", "pages"),
          how="cold"),
-    Area("Checkout lookup, for the scripts and tests", ("scripts/checkout.py",),
-         files=("tests/test_checkout.py",)),
+    # The test helpers and the page-check harness find the samples and the caches through it.
+    Area("Checkout lookup, for the scripts and tests", ("scripts/checkout.py",), ("unit", "pages")),
+    Area("Benchmark helpers", ("scripts/benchlib.py",), files=("tests/test_benchlib.py",)),
+    Area("Held-out selection", ("scripts/select_heldout.py",),
+         files=("tests/test_select_heldout.py",)),
     Area("Benchmarks and other scripts", ("scripts/**",)),
     Area("A sample PDF", ("samples/**",), how="sample"),
 ]
@@ -248,7 +264,7 @@ FEATURES = [
             ("figures", "min_figures", "in_figure", "unread_figures", "max_figure_share",
              "figure_order"), seconds=39.5),
     Feature("the review queue", ("src/reflow/analyze/review.py", "src/reflow/analyze/confidence.py"),
-            ("review_has", "review_lacks", "max_review_items", "signature_items", "title_suspect"), seconds=40.4),
+            ("review_has", "review_lacks", "signature_items", "title_suspect"), seconds=40.4),
     Feature("the title", ("src/reflow/analyze/title.py",), ("doc_title", "title_suspect"), seconds=41.3),
     Feature("tables", (*(f"src/reflow/extract/tables/{m}.py" for m in ("__init__", "cells", "ruled")),
                        *(f"src/reflow/analyze/tables/{m}.py" for m in
@@ -265,6 +281,12 @@ FEATURES = [
     Feature("the page scan", ("src/reflow/extract/scan.py",), files=("test_page_scan_calibration",),
             ocr=True, seconds=48.4),
 ]
+
+
+def python() -> str:
+    """The main checkout's venv python, as a word of a shell command: every check command is run
+    with `bash -c`, and a checkout may sit in a folder whose name has a space."""
+    return shlex.quote(str(main_checkout(REPO) / ".venv/bin/python"))
 
 
 # ---- git ----------------------------------------------------------------------------------------
@@ -423,7 +445,7 @@ def check_kinds(ch: Change) -> set[str] | None:
         value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
         if not isinstance(value, ast.Dict):
             continue
-        for k, v in zip(value.keys, value.values):
+        for k, v in zip(value.keys, value.values, strict=True):
             fn = v.func if isinstance(v, ast.Call) else v   # "tables": _count("table", ...)
             if isinstance(k, ast.Constant) and isinstance(fn, ast.Name) and fn.id in funcs:
                 registry[k.value] = fn.id
@@ -505,13 +527,16 @@ class Plan:
     unknown: list[str] = field(default_factory=list)
 
 
-# Files that ruff and mypy read (scripts/lint), whatever their row: the Python under src/ and
-# tests/, and what decides the tools' settings and the packages they type-check against.
+# Files that ruff and mypy read (scripts/lint), whatever their row: the Python under src/,
+# tests/ and scripts/ (there, also the scripts with no .py in their name), and what decides the
+# tools' settings and the packages they type-check against.
 LINTED = ("pyproject.toml", "uv.lock")
 
 
 def is_linted(path: str) -> bool:
-    return path in LINTED or (path.endswith(".py") and path.startswith(("src/", "tests/")))
+    if path in LINTED or (path.endswith(".py") and path.startswith(("src/", "tests/", "scripts/"))):
+        return True
+    return path.startswith("scripts/") and "." not in path.rsplit("/", 1)[-1]
 
 
 def plan(ch: Change) -> Plan:
@@ -586,6 +611,8 @@ def plan(ch: Change) -> Plan:
 
     if p.converter and p.regime != "cold":
         p.regime = reading(sorted(p.converter))
+    elif p.regime == "warm":
+        p.regime = "cached"
     # A larger check covers a smaller one: the unit suite covers one unit file, and the quick
     # suite covers a -k selection and a page-check file.
     if "unit" in p.checks:
@@ -687,7 +714,8 @@ def table() -> str:
     """The two tables in CONTRIBUTING.md: the checks with their commands and times, and the areas."""
     py = ".venv/bin/python"
     pages = ", ".join(f"{duration(PAGES_SECONDS[r])} {w}" for r, w in
-                      (("warm", "warm"), ("extract", "re-extracting"), ("cold", "cold")))
+                      (("cached", "with nothing to convert"), ("warm", "warm"),
+                       ("extract", "re-extracting"), ("cold", "cold")))
     def times(seconds: dict[str, float]) -> str:
         return ", ".join(f"{Path(k).name} {duration(s)}" for k, s in seconds.items())
 
@@ -740,7 +768,7 @@ def main(argv: list[str]) -> int:
         write_table()
     else:
         ch = Change.of(argv)
-        print(report(ch, plan(ch), str(main_checkout(REPO) / ".venv/bin/python")))
+        print(report(ch, plan(ch), python()))
     return 0
 
 

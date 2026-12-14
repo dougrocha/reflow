@@ -1,20 +1,25 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { AskResult } from "@/lib/ask-contract";
 
-// The route is a shell over @/lib/ask. Only the barrel is faked, so no other test file is affected.
-let next: AskResult = { kind: "none", why: "no-match", model: null };
+// The route is a shell over @/lib/ask, so only the barrel's `ask` is faked. bun runs every file in
+// one process and a module mock outlives its file: every other export stays the real one, and the
+// real barrel goes back afterwards.
+const NO_MATCH: AskResult = { kind: "none", why: "no-match", model: null };
+let next: AskResult = NO_MATCH;
 const seen: { slug: string; body: unknown }[] = [];
-// oxlint-disable-next-line no-restricted-imports -- the test needs the real module behind the mocked barrel
-const real = await import("@/lib/ask/ask");
+const real = { ...(await import("@/lib/ask")) };
 mock.module("@/lib/ask", () => ({
+  ...real,
   ask: async (slug: string, body: unknown) => {
     seen.push({ slug, body });
     return slug === "nope" ? ({ kind: "error", why: "unknown-document" } as AskResult) : next;
   },
-  statusOf: real.statusOf,
-  cleanQuestion: real.cleanQuestion,
-  clientOf: real.clientOf,
 }));
+afterAll(() => void mock.module("@/lib/ask", () => real));
+beforeEach(() => {
+  next = NO_MATCH;
+  seen.length = 0;
+});
 const { POST } = await import("./route");
 
 const call = (slug: string, body: unknown, headers: Record<string, string> = {}, raw?: string) =>
@@ -30,7 +35,6 @@ const good = { question: "What is it?", version: "v1" };
 
 describe("POST /api/ask/[slug]", () => {
   test("a good request is answered with the result, no-store", async () => {
-    seen.length = 0;
     const res = await call("resnet", good);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -39,7 +43,6 @@ describe("POST /api/ask/[slug]", () => {
   });
 
   test("cross-site and same-site are refused before ask runs", async () => {
-    seen.length = 0;
     for (const site of ["cross-site", "same-site", "none"]) {
       const res = await call("resnet", good, { "sec-fetch-site": site });
       expect(res.status).toBe(400);

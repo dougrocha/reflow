@@ -1,5 +1,5 @@
-import { ContentSkeleton } from "@/components/app/content-skeleton";
+import { OverviewSkeleton } from "@/components/app/skeletons";
 
 export default function Loading() {
-  return <ContentSkeleton rows={4} />;
+  return <OverviewSkeleton />;
 }

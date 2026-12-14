@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import os
+import shutil
 import sys
 from contextlib import ExitStack
 
@@ -135,6 +136,24 @@ def make_scan_pdf(path: Path, pages: list[list[tuple]], visible: bool = False) -
     return path
 
 
+@pytest.fixture(scope="session")
+def resnet_plain(tmp_path_factory) -> Path:
+    """samples/resnet.pdf (12 pages, 7 figures) converted as `convert` does by default, without
+    page images: no stage cache, no decisions. Made once for the whole run, xdist workers
+    included (runonce), for the tests that read a real conversion of a born-digital paper. Read
+    it; copy it before changing it."""
+    from runonce import once, run_root
+    from testkit import NOT_COMMITTED, sample
+
+    from reflow.convert import convert
+
+    pdf = sample("resnet.pdf")
+    if not pdf.exists():
+        pytest.skip(f"samples/resnet.pdf {NOT_COMMITTED}")
+    return once(run_root(tmp_path_factory) / "resnet-plain",
+                lambda folder: convert(pdf, folder / "out", page_images=False)) / "out"
+
+
 @pytest.fixture
 def mixed_pdf(tmp_path):
     return make_pdf(tmp_path / "mixed.pdf", ["text", "scan", "scan+text", "empty"],
@@ -240,16 +259,38 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
 
 
 FAST_SUITE_WORKERS = pytest.StashKey[int]()
+PAGE_CHECK_WORKERS = pytest.StashKey[int]()
+# Where the page checks' conversions take their processes from while the session's xdist
+# workers hold the machine's slots: "<folder>:<slots>", a private budget (reflow.budget) of the
+# slots the session holds, which tests/pages/corpus.py leases instead of the machine's.
+LENT_SLOTS = "REFLOW_PAGE_CHECKS_LEASE"
+# One id for every process of a page-check session, so its workers share what they must not
+# cache (corpus.py: a conversion that failed, or whose OCR timed out) instead of each converting
+# it again.
+RUN_ID = "REFLOW_PAGE_CHECKS_RUN"
+
+
+def page_check_run(config: pytest.Config) -> bool:
+    """`-m pages`: the page checks, or with --robustness the robustness suite."""
+    return (config.option.markexpr or "").strip() == "pages"
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_cmdline_main(config: pytest.Config) -> None:
-    """The whole fast suite (no paths, no -m, no -n) runs on pytest-xdist workers, as many as
-    the machine's worker budget (reflow.budget) gives this run now, held until the session
-    ends. A narrower run, the page checks, or a budget share under 2 stays in one process."""
+    """The whole fast suite (no paths, no -m, no -n) and the page checks (`-m pages`, no -n,
+    with or without -k or paths) run on pytest-xdist workers, as many as the machine's worker
+    budget (reflow.budget) gives this run now, held until the session ends. A unit run of named
+    files or tests, the robustness suite, or a budget share under 2 stays in one process. A
+    page-check file can take minutes alone (test_stage_equivalence.py: 154 s serial), so it
+    pays the workers' start, about 3 s, where a unit file would not.
+
+    A page-check session lends the slots it holds to its own conversions (LENT_SLOTS): every
+    worker converts what the session needs before its first test (`pytest_collection_finish`),
+    one of them does the converting while the others wait, so the slots would idle otherwise."""
+    pages = page_check_run(config) and not config.getoption("--robustness")
     if (not config.pluginmanager.hasplugin("xdist") or config.option.numprocesses is not None
-            or config.args_source == pytest.Config.ArgsSource.ARGS
-            or config.option.markexpr != "not pages" or config.option.collectonly
+            or (config.args_source == pytest.Config.ArgsSource.ARGS and not pages)
+            or not (config.option.markexpr == "not pages" or pages) or config.option.collectonly
             or config.option.usepdb or os.environ.get("PYTEST_XDIST_WORKER")):
         return
     from reflow import budget
@@ -263,39 +304,117 @@ def pytest_cmdline_main(config: pytest.Config) -> None:
     if workers < 2:
         lease.give(workers)
         workers = 1
-    config.stash[FAST_SUITE_WORKERS] = workers
+    config.stash[PAGE_CHECK_WORKERS if pages else FAST_SUITE_WORKERS] = workers
     if workers > 1:   # set what xdist's own pytest_cmdline_main would for -n <workers>
         config.option.numprocesses, config.option.dist = workers, "load"
         config.option.tx = ["popen"] * workers
+        if pages:
+            import tempfile
+            lent = Path(tempfile.mkdtemp(prefix="reflow-page-check-slots-"))
+            held.callback(shutil.rmtree, lent, ignore_errors=True)
+            os.environ[LENT_SLOTS] = f"{lent}:{workers}"   # the workers inherit it
+            held.callback(os.environ.pop, LENT_SLOTS, None)
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Says how many workers the budget gave the fast suite, even under -q: a run that got
-    none is serial, and takes about five minutes."""
-    workers = session.config.stash.get(FAST_SUITE_WORKERS, None)
+    """Says how many workers the budget gave the fast suite or the page checks, even under -q:
+    a run that got none is serial, and takes minutes longer."""
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-    if workers is not None and reporter is not None:
-        reporter.write_line(f"fast suite: {workers} xdist workers from the worker budget"
-                            if workers > 1 else
-                            "fast suite: serial, the worker budget has no 2 slots free")
+    for key, name in ((FAST_SUITE_WORKERS, "fast suite"), (PAGE_CHECK_WORKERS, "page checks")):
+        workers = session.config.stash.get(key, None)
+        if workers is not None and reporter is not None:
+            reporter.write_line(f"{name}: {workers} xdist workers from the worker budget"
+                                if workers > 1 else
+                                f"{name}: serial, the worker budget has no 2 slots free")
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    # Tests run many OCR conversions at once (xdist workers, stage-equivalence children), and
+    # ocrmypdf gives each page's tesseract up to 3 OpenMP threads unless this is set. Contended,
+    # those threads spin: 8 scan-w4 conversions at once took 168 s and 31 CPU minutes with them,
+    # 11 s and 2 CPU minutes without, and published the same files. A value already set wins.
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     if config.getoption("--quick"):
         os.environ["REFLOW_PAGE_CHECKS_QUICK"] = "1"
+    if (page_check_run(config) and not config.option.collectonly
+            and not os.environ.get("PYTEST_XDIST_WORKER") and RUN_ID not in os.environ):
+        import secrets
+        os.environ[RUN_ID] = secrets.token_hex(8)   # before xdist starts the workers
+        config.add_cleanup(lambda: os.environ.pop(RUN_ID, None))
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """On xdist workers, the long tests start first, one per worker. xdist's load scheduling
+    hands each worker a run of consecutive tests (items/workers/4) and refills in runs, so long
+    tests that sit together in collection order queue on one worker, and one late in the order
+    starts last. A long test is one marked `slow`, or in a page-check run one outside
+    tests/pages (each converts a scanned page on its own). Each goes to the head of its own
+    run. Every worker computes the same order, as xdist requires."""
+    workers = int(getattr(config, "workerinput", {}).get("workercount", 0))
+    if workers < 2:
+        return
+    pages = Path(__file__).parent / "pages"
+    page_run = page_check_run(config)
+
+    def long(item: pytest.Item) -> bool:
+        return (item.get_closest_marker("slow") is not None
+                or (page_run and not item.path.is_relative_to(pages)))
+
+    slow = [item for item in items if long(item)]
+    rest = [item for item in items if not long(item)]
+    run = max(2, len(items) // workers // 4)
+    order = []
+    while slow or rest:
+        if slow and (len(order) % run == 0 or not rest):
+            order.append(slow.pop(0))
+        else:
+            order.append(rest.pop(0))
+    items[:] = order
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Before its first test, a page-check session converts every document its selected tests
+    read, in one `prepare` on one pool (corpus.prime), instead of one module's fixture at a time.
+    Each page-check module that reads conversions says which with `conversions(items)`, as its
+    fixture asks for them. On xdist workers each worker asks for the same: the first to take a
+    document's lock converts it, and the others wait and read the result."""
+    if session.config.option.collectonly:
+        return
+    modules = {}
+    for item in session.items:
+        module = getattr(item, "module", None)
+        if item.get_closest_marker("pages") and hasattr(module, "conversions"):
+            modules[module.__name__] = module
+    if modules:
+        import corpus
+        corpus.prime([m.conversions(session.items) for m in modules.values()])
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """A page-check session ends by evicting from the shared caches by size and age
-    (tests/pages/corpus.py `prune`), and says what it removed. A session that only collects
-    never prunes: the fast suite collects the page checks in nested sessions. Neither does a
-    session of the robustness suite alone, which reads the cache and must leave it untouched."""
-    corpus = sys.modules.get("corpus")
-    if corpus is None or session.config.option.collectonly \
-            or not any(item.get_closest_marker("pages") and "robustness" not in item.path.parts
-                       for item in session.items):
+    (tests/pages/corpus.py `prune`), and says what it removed: once per session, in the process
+    that started it, never in an xdist worker. A session that only collects never prunes: the
+    fast suite collects the page checks in nested sessions. Neither does a session of the
+    robustness suite alone, which reads the cache and must leave it untouched."""
+    config = session.config
+    if os.environ.get("PYTEST_XDIST_WORKER") or config.option.collectonly:
         return
-    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if config.pluginmanager.has_plugin("dsession"):   # xdist's workers collected, not this process
+        ran = page_check_run(config) and not config.getoption("--robustness")
+        if not ran:
+            return
+        sys.path.insert(0, str(Path(__file__).parent / "pages"))
+        import corpus
+    else:
+        corpus = sys.modules.get("corpus")
+        ran = corpus is not None and any(
+            item.get_closest_marker("pages") and "robustness" not in item.path.parts
+            for item in session.items)
+    if corpus is not None and (run := os.environ.get(RUN_ID)):
+        corpus.discard_run(run)
+    if not ran:
+        return
+    reporter = config.pluginmanager.get_plugin("terminalreporter")
     for report in corpus.prune():
         if reporter is not None:
             reporter.write_line(f"page-check cache: {report.summary()}")

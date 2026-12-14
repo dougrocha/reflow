@@ -32,7 +32,7 @@ def setup(tmp_path, monkeypatch):
     fake = SimpleNamespace(
         Change=SimpleNamespace(of=lambda _: SimpleNamespace(old="b" * 40)),
         plan=lambda ch: SimpleNamespace(unknown=state.unknown),
-        main_checkout=lambda _: Path(sys.prefix),
+        python=lambda: sys.executable,
         rows=lambda ch, p, py: [(1, name, cmd, "why") for name, cmd in state.commands])
     monkeypatch.setattr(gate, "load_affected", lambda: fake)
     return state

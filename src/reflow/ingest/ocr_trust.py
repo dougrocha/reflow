@@ -1235,7 +1235,7 @@ def _graft_in_page_order() -> None:
     OcrGrafter.finalize = ordered_finalize
 
 
-if importlib.util.find_spec("ocrmypdf") is not None:   # loaded by OCRmyPDF, not by the venv
+if importlib.util.find_spec("ocrmypdf") is not None:   # the plugin hooks need it; reflow imports the rest without it
     from ocrmypdf import hookimpl
     from ocrmypdf.builtin_plugins.tesseract_ocr import TesseractOcrEngine
 

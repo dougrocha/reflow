@@ -5,6 +5,7 @@ fold are analyze.decisions."""
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -22,6 +23,7 @@ from reflow.analyze.decisions import (
     Kind,
     Keep,
     ProposalVerdict,
+    Range,
     Snapshot,
     Stackable,
     TextDecision,
@@ -34,6 +36,7 @@ from reflow.analyze.decisions import (
 from reflow.ingest.font_map import FACT_MAP, LAYER_TEXT
 from reflow.model import (AI_DRAFTED, BBox, Document, Fact, Mark, Node, Role, Source, Span, is_ai_draft,
                           mark_order)
+from reflow.published import published, published_range
 from reflow.text_quality import squash
 
 
@@ -122,20 +125,52 @@ def match(doc: Document, decision: Correct | Keep | AltText) -> Match:
     node, tier = found
     if node.source != Source.OCR:
         return Orphan(Reason.NOT_OCR)
-    text, r = node.text or "", decision.range
-    needle = r.before + r.was + r.after
-    if (hits := _count(text, needle)) == 1:
-        if isinstance(decision, Correct) and _count(text, r.before + decision.now + r.after):
+    raw, r = node.text or "", decision.range
+    hits = 0
+    for form in _forms(r):
+        text, before, was, after = form(raw), form(r.before), form(r.was), form(r.after)
+        needle = before + was + after
+        hits = _count(text, needle)
+        if hits == 0:
+            continue
+        if hits > 1:
+            break
+        if isinstance(decision, Correct) and _count(text, before + form(decision.now) + after):
             return Orphan(Reason.AMBIGUOUS)
-        start = text.index(needle) + len(r.before)
-        end = start + len(r.was)
+        start = text.index(needle) + len(before)
+        found_at = (start, start + len(was))
         # Print only what the page says: a decision may change only a span reflow itself doubted.
-        if not any(m.kind == "doubt" and (m.start, m.end) == (start, end) for m in node.marks):
+        # The edit is made where that mark is in the node's own text.
+        flagged = next((m for m in node.marks if m.kind == "doubt"
+                        and _span(form, raw, m.start, m.end) == found_at), None)
+        if flagged is None:
             return Orphan(Reason.NOT_FLAGGED)
-        return Target(node, start, end, tier)
+        return Target(node, flagged.start, flagged.end, tier)
     if hits == 0:
         return _satisfied(nodes, decision) or Orphan(Reason.RANGE_MISSING)
     return Orphan(Reason.RANGE_MISSING)
+
+
+Form = Callable[[str], str]
+
+
+def _forms(r: Range) -> tuple[Form, ...]:
+    """How a record's words and a node's text are read to look the words up, in the order tried.
+
+    As published (reflow.published): what the review queue holds, so a record copied from it
+    finds its words in the published form of the text.
+
+    As written, and first, only for a record whose words hold a character publishing removes.
+    That record was made when the queue held the text as read, and the character can tell apart
+    two places that publishing makes alike. A record without one may be of either queue, so its
+    words are never looked up as written: they would be found at one place when they name two."""
+    words = r.before + r.was + r.after
+    return (published,) if published(words) == words else (str, published)
+
+
+def _span(form: Form, raw: str, start: int, end: int) -> tuple[int, int]:
+    """Where raw[start:end] is in form(raw)."""
+    return (start, end) if form is str else published_range(raw, start, end)
 
 
 def _find_node(nodes: list[Node], anchor: Anchor) -> tuple[Node, Tier] | Orphan:
@@ -164,15 +199,17 @@ def _satisfied(nodes: list[Node], decision: Correct | Keep) -> Satisfied | Orpha
     if not isinstance(decision, Correct):
         return None
     r, anchor = decision.range, decision.anchor
-    needle = r.before + decision.now + r.after
     near = [n for n in nodes if n.bbox and (_edges_close(n.bbox, anchor.bbox)
                                            or geometry.iou(n.bbox, anchor.bbox) >= MOVED_IOU)]
-    holding = [n for n in near if _count(n.text or "", needle)]
-    if not holding:
-        return None
-    if len(holding) > 1 or _count(holding[0].text or "", needle) > 1:
-        return Orphan(Reason.AMBIGUOUS)
-    return Satisfied(holding[0])
+    for form in _forms(r):
+        needle = form(r.before + decision.now + r.after)
+        holding = [n for n in near if _count(form(n.text or ""), needle)]
+        if not holding:
+            continue
+        if len(holding) > 1 or _count(form(holding[0].text or ""), needle) > 1:
+            return Orphan(Reason.AMBIGUOUS)
+        return Satisfied(holding[0])
+    return None
 
 
 def _match_figure(doc: Document, anchor: Anchor) -> FigureTarget | Orphan:

@@ -58,7 +58,7 @@ def test_an_unnamed_field_takes_the_chosen_caption_and_records_who_chose(tmp_pat
     assert fact.data["candidate"] == doc.root.children[0].id
     question, image, crop = provider.calls[0]
     assert [c.text for c in question.candidates] == ["First name"]   # the far one is not offered
-    assert image == b"png" and crop[0] < 100 <= 100 < crop[2]
+    assert image == b"png" and crop[0] < 100 < crop[2]
     # and it is a review warning, marked in the html
     items = queue(doc)
     item = next(i for i in items if i["id"] == f.id)

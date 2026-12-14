@@ -15,7 +15,7 @@ from reflow.extract.forms import Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
-from reflow.model import Role
+from reflow.model import Node, Role
 
 
 def _converted(pdf, tmp_path):
@@ -486,6 +486,23 @@ def test_a_row_label_reaching_down_from_the_header_rows_ends_them():
     assert node.attrs["header_rows"] == 0
     assert node.children[0].children[0].role == Role.TD
     assert node.children[0].children[0].attrs["rowspan"] == 2
+
+
+def test_a_control_in_a_merged_cell_stays_in_its_row_under_a_caption():
+    # A control whose cell is not a cell of the rows goes in its row's first cell. With a
+    # caption before the rows, it went in the row above (and was lost from the first row).
+    from reflow.analyze.table_nodes import table_node
+
+    def control(name):
+        return Node(Role.FIELD, page=1, text=name)
+
+    table = TableData(1, (0, 0, 400, 40), [["Name", "Date"], ["Signed", ""]], method="ruled",
+                      header_rows=0, caption="Signatures")
+    node = table_node(table, {(0, 7): [control("first")], (1, 7): [control("second")]})
+    caption, first, second = node.children
+    assert caption.role == Role.CAPTION and not caption.children
+    assert [f.text for f in first.children[0].children] == ["first"]
+    assert [f.text for f in second.children[0].children] == ["second"]
 
 
 def _names(plan):

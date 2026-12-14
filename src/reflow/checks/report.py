@@ -6,6 +6,8 @@ veraPDF section when the audit ran veraPDF. The status is a word, never only a c
 
 from __future__ import annotations
 
+import re
+
 from markupsafe import Markup
 
 from reflow.checks.source import AuditReport
@@ -20,8 +22,13 @@ def _summary(report: AuditReport) -> str:
     return text
 
 
+_MD_SPECIAL = re.compile(r"[\\|\[\]<>`]|(?<=[A-Za-z]):(?=//)|(?<=[Ww][Ww][Ww])\.")
+
+
 def _md_cell(text: str) -> str:
-    return " ".join(text.split()).replace("\\", "\\\\").replace("|", "\\|")
+    """`text` on one line, with what could turn it into a link, an image or an HTML tag (also a
+    bare address, which a renderer may link) escaped, so it reads as the text it is."""
+    return _MD_SPECIAL.sub(lambda m: "\\" + m[0], " ".join(text.split()))
 
 
 def to_markdown(report: AuditReport) -> str:

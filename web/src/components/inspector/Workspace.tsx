@@ -10,11 +10,12 @@ import { usePersisted } from "@/lib/storage";
 import type { BuildInfo } from "@/lib/build-info";
 import type { VariantTab } from "@/lib/variants/view";
 
-import { styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@/lib/inspect";
-import { PagePanel, type Zoom } from "./PagePanel";
-import { TEXT_SCALES, TranscriptPanel } from "./TranscriptPanel";
+import { shownIssue, styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@/lib/inspect";
+import { PagePanel } from "./PagePanel";
+import { nextScale, TEXT_SCALES, TranscriptPanel } from "./TranscriptPanel";
 import { DetailsPanel } from "./DetailsPanel";
-import { Help, InspectorToolbar, MoreMenu } from "./TopBar";
+import { InspectorToolbar } from "./TopBar";
+import type { Zoom } from "./zoom";
 import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
 import { DEFAULT_LAYOUT, LAYOUT_KEY, migrateLayout, validLayout } from "./layout-state";
 import { DockLayout } from "./DockLayout";
@@ -68,9 +69,15 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const isDesktop = useMediaQuery(DESKTOP);
 
   // Layers: roles hidden on the page, and the text lines. Roles that are off by default start hidden.
-  const [hidden, setHidden] = useState<Set<string>>(
+  const defaultHidden = useCallback(
     () => new Set([...new Set(nodes.map((n) => n.role))].filter((r) => !styleFor(r).on)),
+    [nodes],
   );
+  const [hidden, setHidden] = useState<Set<string>>(defaultHidden);
+  const hiddenByDefault = useMemo(() => {
+    const off = defaultHidden();
+    return nodes.filter((n) => off.has(n.role)).length;
+  }, [nodes, defaultHidden]);
   const [showLines, setShowLines] = useState(false);
   const toggleRole = useCallback((role: string) => {
     setHidden((prev) => {
@@ -82,6 +89,8 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   }, []);
 
   const [zoom, setZoom] = useState<Zoom>({ fit: "width", percent: 100 });
+  // The zoom as the page panel measures it (a fit is a percentage of the fitted width too).
+  const [percent, setPercent] = useState(100);
   const [tab, setTab] = useState<PanelId>("page");
 
   // Selection follows the URL: a change of ?item= (a link, or the keyboard) replaces it. A click
@@ -126,17 +135,13 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const activeTab = shown.includes(tab) ? tab : shown[0];
 
   const selectedNode = nodes.find((n) => n.id === selected) ?? null;
-  // An item with no node (an orphaned decision) is selected by the URL alone, and only while no node is.
-  const pageIssue = (selected !== null
-    ? review.pageIssues.find((i) => i.nodeIds.includes(selected))
-    : review.pageIssues.find((i) => i.selected && i.nodeIds.length === 0)) ?? null;
+  const pageIssue = shownIssue(review.pageIssues, selected);
   const decide = useMemo(() => ({
     slug, rev, supersedes,
     // An orphaned decision is replaced by deciding on one of the page's other issues.
     redecide: review.pageIssues.filter((i) => i.item.role !== "decision" && (i.item.suggestions?.length || i.item.role === "figure"))
       .map((i) => ({ label: i.label, href: i.href })),
   }), [slug, rev, supersedes, review.pageIssues]);
-  const issue = pageIssue?.label ?? null;
   const issueSeverity = pageIssue ? (pageIssue.error ? "error" : "warning") : null;
   const suggestions = useMemo(() => pageIssue?.suggestions ?? [], [pageIssue]);
 
@@ -155,6 +160,25 @@ export function InspectorWorkspace(props: WorkspaceProps) {
     setResets((n) => n + 1);
   };
 
+  const roles = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const n of nodes) counts.set(n.role, (counts.get(n.role) ?? 0) + 1);
+    return [...counts].map(([role, count]) => ({ role, count, shown: !hidden.has(role) }));
+  }, [nodes, hidden]);
+  const smaller = nextScale(textScale, -1);
+  const larger = nextScale(textScale, 1);
+  const view = {
+    visible,
+    onTogglePanel: togglePanel,
+    onResetLayout: resetLayout,
+    roles,
+    onToggleRole: toggleRole,
+    lines: trace ? { count: trace.lines.length, shown: showLines } : null,
+    onToggleLines: () => setShowLines((v) => !v),
+    onSmallerText: smaller === null ? null : () => setTextScale(smaller),
+    onLargerText: larger === null ? null : () => setTextScale(larger),
+  };
+
   const renderPage = () => (
     <PagePanel
       title={title}
@@ -168,11 +192,12 @@ export function InspectorWorkspace(props: WorkspaceProps) {
       suggestions={suggestions}
       onSelect={select}
       hidden={hidden}
-      onToggleRole={toggleRole}
+      hiddenByDefault={hiddenByDefault}
+      onResetBoxes={() => setHidden(defaultHidden())}
       showLines={showLines}
-      onToggleLines={() => setShowLines((v) => !v)}
       zoom={zoom}
       setZoom={setZoom}
+      onPercent={setPercent}
     />
   );
 
@@ -187,7 +212,6 @@ export function InspectorWorkspace(props: WorkspaceProps) {
       selected={selected}
       onSelect={select}
       textScale={textScale}
-      onTextScale={setTextScale}
     />
   );
 
@@ -196,12 +220,8 @@ export function InspectorWorkspace(props: WorkspaceProps) {
       node={selectedNode}
       item={pageIssue?.item ?? null}
       decide={decide}
-      issue={issue}
-      issueSeverity={issueSeverity}
+      severity={issueSeverity}
       suggestions={suggestions}
-      collapsible={false}
-      collapsed={false}
-      onToggleCollapsed={() => {}}
     />
   );
 
@@ -227,19 +247,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
 
   return (
     <TooltipProvider>
-      <WorkspaceHeader slug={slug} title={title} current="inspect" viewHref={viewerHref} inspectHref={inspectUrl({ slug, page })} build={build} variants={variants} page={page}>
-        <Help />
-        <MoreMenu
-          className="md:hidden"
-          slug={slug}
-          page={page}
-          pageCount={pageCount}
-          pagesWithIssues={pagesWithIssues}
-          visible={visible}
-          onTogglePanel={togglePanel}
-          onResetLayout={resetLayout}
-        />
-      </WorkspaceHeader>
+      <WorkspaceHeader slug={slug} title={title} current="inspect" viewHref={viewerHref} inspectHref={inspectUrl({ slug, page })} build={build} variants={variants} page={page} />
       <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
         <InspectorToolbar
           slug={slug}
@@ -250,11 +258,12 @@ export function InspectorWorkspace(props: WorkspaceProps) {
           nextPageHref={nextPageHref}
           pagesWithIssues={pagesWithIssues}
           review={review}
-          visible={visible}
-          onTogglePanel={togglePanel}
-          onResetLayout={resetLayout}
+          zoom={{ zoom, percent, setZoom }}
+          view={view}
+          phone={!isDesktop}
         />
-        <div className="min-h-0 flex-1">{isDesktop ? desktopBody : phoneBody}</div>
+        {/* isolate: the dock's own z-indexes (its sashes) stay under the menus. */}
+        <div className="isolate min-h-0 flex-1">{isDesktop ? desktopBody : phoneBody}</div>
       </main>
     </TooltipProvider>
   );

@@ -71,8 +71,17 @@ export function domContent(page: Page): Promise<number | null> {
   });
 }
 
-/** One poll, as a tab makes it, without a report: what each document has published. */
-export const poll = async (base: string) => JSON.parse(await get(`${base}/api/builds`)).published as Record<string, number>;
+/** One poll, as a tab makes it (a POST from this origin), without a report: what each document has published. */
+export async function poll(base: string, ms = 10_000): Promise<Record<string, number>> {
+  const url = `${base}/api/builds/poll`;
+  try {
+    const answer = await fetch(url, { method: "POST", headers: { Origin: base }, signal: AbortSignal.timeout(ms) });
+    if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+    return (await answer.json()).published;
+  } catch (e) {
+    throw new HarnessError(`POST ${url} did not answer within ${ms / 1000} s: ${String(e)}`);
+  }
+}
 
 /** Loads the page until its stamp is the published generation (the poll marks the stale data each
  *  time). Whether it got there within `ms`. */
@@ -103,7 +112,7 @@ export function watch(page: Page) {
     const url = new URL(r.url());
     const h = r.request().headers();
     try {
-      if (url.pathname === "/api/builds" && r.request().method() === "GET") {
+      if (url.pathname === "/api/builds/poll" && r.request().method() === "POST") {
         w.polls.push({ t: at(), query: decodeURIComponent(url.search), published: (await r.json()).published });
       } else if (h.rsc === "1" && !h["next-router-prefetch"] && decodeURIComponent(h["next-router-state-tree"] ?? "").includes('"refetch"')) {
         const body = r.status() === 200 ? await r.text() : "";

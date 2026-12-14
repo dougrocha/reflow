@@ -30,7 +30,8 @@ DIRECT_MODEL = CLAUDE_HAIKU
 POLISH_MODEL = CLAUDE_HAIKU
 
 # Dollars per million tokens, in and out (Anthropic's list prices, 2026-10; prompts up to 100K
-# tokens). A model not here costs nothing: a local one.
+# tokens). A Claude model not here is refused (reflow.run.Options); any other model is a local
+# one and costs nothing.
 PRICES: dict[str, tuple[float, float]] = {
     CLAUDE_HAIKU: (0.10, 0.50),
     CLAUDE_SONNET: (2.00, 10.00),

@@ -23,8 +23,9 @@ from reflow.analyze.language import (
     page_languages,
     second_block_language,
 )
-from reflow.model import Document
+from reflow.model import Document, Role
 from reflow.names import ASSETS_DIR, CHUNKS_DIR, INDEX_HTML, MANIFEST_JSON, TOC_JSON
+from reflow.published import published, published_json
 from reflow.render.alt import figure_headings
 from reflow.render.casing import Casing
 from reflow.render.chunks import inline_count, make_chunks, resolve_links
@@ -38,6 +39,17 @@ TOC_DEPTH = 3
 
 
 TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
+
+
+def table_numbers(doc: Document) -> dict[int, tuple[int, int]]:
+    """Each table without a caption, by the node's identity (id()): (k, n), the k-th of the n
+    such tables on its page, in reading order."""
+    on_page: dict[int, list[int]] = {}
+    for n in doc.root.walk():
+        if n.role == Role.TABLE and not any(c.role == Role.CAPTION and c.text and c.text.strip()
+                                            for c in n.children):
+            on_page.setdefault(n.page or 0, []).append(id(n))
+    return {tid: (k, len(ids)) for ids in on_page.values() for k, tid in enumerate(ids, start=1)}
 
 
 def render_html(doc: Document, title: str, out_dir: Path, *,
@@ -59,7 +71,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                      second_lang=second_lang, doc_lang=lang, version=version,
                      page_langs=({} if rtl else page_languages(doc, lang)),
                      headings=figure_headings(doc),
-                     casing=Casing(n.text or "" for n in doc.root.walk()))
+                     casing=Casing(n.text or "" for n in doc.root.walk()),
+                     table_numbers=table_numbers(doc))
     chunks = make_chunks(doc, r, bool(page_widths))
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     inlined = inline_count(chunks)
@@ -78,16 +91,16 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
             **common, chunk=chunk, content=resolve_links(chunk.html, chunk_of_page),
             prev=chunks[i - 1] if i else None,
             next=chunks[i + 1] if i + 1 < len(chunks) else None)
-        (out_dir / chunk.href).write_text(page, encoding="utf-8")
+        (out_dir / chunk.href).write_text(published(page), encoding="utf-8")
 
     index = index_page(
         **common, chunks=chunks,
         inlined=[resolve_links(c.html, chunk_of_page) for c in chunks[:inlined]],
         toc=nest_toc(inline),
         toc_complete=shown)
-    (out_dir / INDEX_HTML).write_text(index, encoding="utf-8")
+    (out_dir / INDEX_HTML).write_text(published(index), encoding="utf-8")
     (out_dir / TOC_JSON).write_text(
-        json.dumps([{k: v for k, v in e.items() if k != "parent"} for e in toc],
+        json.dumps(published_json([{k: v for k, v in e.items() if k != "parent"} for e in toc]),
                    ensure_ascii=False), encoding="utf-8")
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
@@ -96,7 +109,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                              labels=labels,
                              page_widths=page_widths, version=version)
     (out_dir / MANIFEST_JSON).write_text(
-        json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        json.dumps(published_json(manifest), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (out_dir / ASSETS_DIR).mkdir(exist_ok=True)
     viewer = resources.files("reflow.viewer")
     # One stylesheet: the transcript's rules, shared with the web viewer, then the page's own.

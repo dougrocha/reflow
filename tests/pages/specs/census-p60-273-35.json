@@ -1,0 +1,10 @@
+{
+  "doc": "census-p60-273",
+  "page": 35,
+  "description": "Census P60-273, Table A-1 (households by total money income, race and Hispanic origin), a ruled table whose Number column header is hyphenated over two lines: 'Number (thou-' over 'sands)'. pdfium reads that cell with its soft-break mark (\\u0002) in place of the hyphen and the line end.",
+  "assertions": [
+    {"why": "A word hyphenated over a line end in a cell is one word again, as in running text, and no control character is published.",
+     "table": {"cells": ["Number (thousands)"]}},
+    {"no_text": ["thou- sands", "thou\u0002sands"]}
+  ]
+}

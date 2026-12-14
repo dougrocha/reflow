@@ -6,7 +6,8 @@ const deferred = <T = void>() => {
   const promise = new Promise<T>((r) => (resolve = r));
   return { promise, resolve };
 };
-const tick = () => new Promise((r) => setTimeout(r, 0));
+// Not a sleep: a timer runs only after every pending promise has, so whatever could start has.
+const settled = () => new Promise((r) => setTimeout(r, 0));
 
 describe("Gate", () => {
   test("runs one call at a time and queues the next in order", async () => {
@@ -15,7 +16,7 @@ describe("Gate", () => {
     const a = deferred();
     const first = gate.run(async () => (order.push("a"), await a.promise, "A"));
     const second = gate.run(async () => (order.push("b"), "B"));
-    await tick();
+    await settled();
     expect(order).toEqual(["a"]);
     a.resolve();
     expect(await first).toEqual({ ran: "A" });

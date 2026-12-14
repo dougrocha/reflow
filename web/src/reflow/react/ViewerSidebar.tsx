@@ -1,33 +1,34 @@
 "use client";
 
-import { Download, Printer } from "lucide-react";
+import type { ReactNode } from "react";
 import { type TocEntry } from "../core";
-import { type ViewMode } from "./useReflowDocument";
-import { Button, buttonVariants } from "@/components/ui/native-button";
-import { pageCountText } from "@/lib/pages";
 import { AccordionSection } from "./SidebarAccordion";
 import { type SectionId, type Sections } from "./sidebar-sections";
 
-// The viewer's sidebar: the contents (Outline), the Ask section's place and the document's actions.
+// The viewer's sidebar: its head (the Download and print menu), the contents (Outline) and the Ask
+// section's place.
 
 const TOC_TITLE = "Table of contents";
 const ASK_TITLE = "Ask a question";
 /** What the column, the sheet and the button that opens the sheet are called. */
 export const sidebarLabel = (ask: boolean) => (ask ? `${TOC_TITLE} and ${ASK_TITLE.toLowerCase()}` : TOC_TITLE);
 /**
- * The sidebar: an accordion of "Table of contents" and, for a document that can answer, "Ask a
- * question", with the download, print and load-all buttons under it, outside any item and always
- * shown. Rendered twice, in the column and in the sheet; only one shows. Each open item scrolls on
- * its own: with Ask in the accordion the outline is capped (45vh while Ask is open, 55vh when it is
- * not) and the answer is capped at 50vh, so a long outline can neither hide the "Ask a question"
- * header nor push the form or its answer out of reach; in the column the accordion scrolls as
- * a whole above the buttons, and the column itself only when the window is too short even for that.
- * The Ask item's body is an empty host element: the lazily loaded controller draws the form into it.
+ * The sidebar: a head row holding the Download and print menu (one control, so the table of
+ * contents gets the height), then an accordion of "Table of contents" and, for a document that can
+ * answer, "Ask a question". Rendered twice, in the column and in the sheet; only one shows. Each
+ * open item scrolls on its own, so a long outline can neither hide the "Ask a question" header nor
+ * push the form or its answer (capped at 50vh) out of reach: in the column the outline takes the
+ * height Ask leaves; in the sheet it is capped (45vh while Ask is open, 55vh when it is not). The
+ * Ask item's body is an empty host element: the lazily loaded controller draws the form into it.
  */
-export function Sidebar({ where, id, contents, onPick, sections, setSection, askEnabled, onAskOpen, askHeader, askHost }: {
+export function Sidebar({ where, id, contents, head, note, onPick, sections, setSection, askEnabled, onAskOpen, askHeader, askHost }: {
   where: "column" | "sheet";
   id: string;
-  contents: SidebarContents;
+  contents: OutlineProps;
+  /** The head row's controls (the Download and print menu). */
+  head: ReactNode;
+  /** What the last download or print said, shown under the head while there is something to say. */
+  note: string;
   onPick: (page: number, id: string, text: string) => void;
   sections: Sections;
   setSection: (id: SectionId, open: boolean) => void;
@@ -38,24 +39,32 @@ export function Sidebar({ where, id, contents, onPick, sections, setSection, ask
   askHost: React.Ref<HTMLDivElement>;
 }) {
   const base = `${id}-${where}`;
+  const column = where === "column";
   return (
     <>
-      <div className={where === "column" ? "min-h-48 flex-1 overflow-y-auto" : ""}>
+      <div className="shrink-0 border-b px-5 py-3">
+        <div className="flex items-center gap-2">{head}</div>
+        {note ? <p className="mt-2 type-small text-muted-foreground">{note}</p> : null}
+      </div>
+      {/* In the column, an open table of contents takes the height left (its list scrolls), and the
+          Ask header stays in view under it; the column scrolls only when the window is too short
+          even for that. The sheet scrolls as a whole, so there the outline is capped instead. */}
+      <div className={column ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : ""}>
         <AccordionSection id={`${base}-toc`} title={TOC_TITLE} open={sections.toc}
                           onToggle={() => setSection("toc", !sections.toc)}
-                          panelClassName={askEnabled ? (sections.ask ? "max-h-[45vh] overflow-y-auto" : "max-h-[55vh] overflow-y-auto") : ""}>
+                          className={column && sections.toc ? "flex min-h-48 flex-1 flex-col" : ""}
+                          panelClassName={column ? (sections.toc ? "min-h-0 flex-1 overflow-y-auto" : "")
+                            : askEnabled ? (sections.ask ? "max-h-[45vh] overflow-y-auto" : "max-h-[55vh] overflow-y-auto") : ""}>
           <Outline {...contents} onPick={onPick} />
         </AccordionSection>
         {askEnabled ? (
           <AccordionSection id={`${base}-ask`} title={ASK_TITLE} open={sections.ask} buttonRef={askHeader} keyShortcuts="Alt+Shift+A"
+                            className={column ? "shrink-0" : ""}
                             onToggle={() => { if (!sections.ask) onAskOpen(); setSection("ask", !sections.ask); }}>
             {/* Empty for React: the controller draws the form into it. */}
             <div ref={askHost} />
           </AccordionSection>
         ) : null}
-      </div>
-      <div className="shrink-0 border-t p-5">
-        <Actions {...contents} />
       </div>
     </>
   );
@@ -64,7 +73,6 @@ export function Sidebar({ where, id, contents, onPick, sections, setSection, ask
 const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
 type OutlineProps = {
-  pageCount: number | null;
   outline: TocEntry[];
   tocComplete: boolean;
   /** The document's language and direction: the entries are its headings. A bilingual
@@ -74,110 +82,30 @@ type OutlineProps = {
   dir?: "ltr" | "rtl";
   ltrLang?: string;
 };
-type ActionsProps = {
-  pageCount: number | null;
-  original: string | null;
-  allLoaded: boolean;
-  loadingAll: boolean;
-  onLoadAll: () => void;
-  mode: ViewMode;
-  downloading: boolean;
-  onDownloadTranscript: () => void;
-  printing: boolean;
-  onPrintTranscript: () => void;
-  /** The document has fillable form fields and an original PDF to fill. */
-  fillable: boolean;
-  fillingPdf: "download" | "print" | null;
-  fillMessage: string;
-  onFillPdf: (how: "download" | "print") => void;
-};
-type SidebarContents = OutlineProps & ActionsProps;
 
-/** The table of contents: the page count and the outline, the body of its accordion item. */
-function Outline({ pageCount, outline, tocComplete, lang, dir, ltrLang, onPick }: OutlineProps & {
+/** The table of contents: the outline, the body of its accordion item. The page count is the
+ *  toolbar's ("of N"), not said again here. */
+function Outline({ outline, tocComplete, lang, dir, ltrLang, onPick }: OutlineProps & {
   onPick: (page: number, id: string, text: string) => void;
 }) {
+  if (outline.length === 0) return <p className="type-small text-muted-foreground">This document has no headings to list.</p>;
   return (
-    <div className="flex flex-col gap-4">
-      {pageCount ? <p className="type-small text-muted-foreground">{pageCountText(pageCount)}</p> : null}
-      {outline.length > 0 ? (
-        <nav aria-label="Document outline">
-          <ol role="list" className="space-y-0.5 type-small">
-            {outline.map((e) => (
-              <li key={e.id} lang={dir === "rtl" && !RTL_LETTER.test(e.text) ? ltrLang : lang} dir="auto" style={{ paddingInlineStart: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
-                <a href={`#${e.id}`} className="inline-block rounded-sm py-1 underline-offset-4 hover:underline"
-                   onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id, e.text); }}>
-                  {e.text}
-                </a>
-              </li>
-            ))}
-          </ol>
-          {!tocComplete ? (
-            <p className="mt-3 type-small text-muted-foreground">
-              Only the main sections are listed. Use &ldquo;Load entire document&rdquo; and your browser&rsquo;s find, or a screen reader&rsquo;s heading list, to reach every entry.
-            </p>
-          ) : null}
-        </nav>
+    <nav aria-label="Document outline">
+      <ol role="list" className="space-y-0.5 type-small">
+        {outline.map((e) => (
+          <li key={e.id} lang={dir === "rtl" && !RTL_LETTER.test(e.text) ? ltrLang : lang} dir="auto" style={{ paddingInlineStart: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
+            <a href={`#${e.id}`} className="inline-block rounded-sm py-1 underline-offset-4 hover:underline"
+               onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id, e.text); }}>
+              {e.text}
+            </a>
+          </li>
+        ))}
+      </ol>
+      {!tocComplete ? (
+        <p className="mt-3 type-small text-muted-foreground">
+          Only the main sections are listed. Find in document searches every page; for every heading in a screen reader&rsquo;s list, use Load entire document under Download and print.
+        </p>
       ) : null}
-    </div>
-  );
-}
-
-/** Download, print and load-all: not part of the accordion, always shown under it. */
-function Actions({
-  pageCount, original, allLoaded, loadingAll, onLoadAll,
-  mode, downloading, onDownloadTranscript, printing, onPrintTranscript, fillable, fillingPdf, fillMessage, onFillPdf,
-}: ActionsProps) {
-  return (
-    <div className="flex flex-col gap-4">
-      {/* The actions follow the view: what you are reading is what you download or print. */}
-      <div className="grid gap-2">
-        {mode === "transcript" ? (
-          <>
-            <Button type="button" onClick={onDownloadTranscript} disabled={downloading || !pageCount}>
-              <Download aria-hidden="true" />
-              Download transcript (HTML)
-            </Button>
-            {allLoaded ? (
-              <Button type="button" variant="outline" onClick={onPrintTranscript} disabled={printing || !pageCount}>
-                <Printer aria-hidden="true" />
-                Print transcript (HTML)
-              </Button>
-            ) : pageCount ? (
-              <p className="type-small text-muted-foreground">Printing is offered once the entire document is loaded.</p>
-            ) : null}
-            {fillable ? (
-              <>
-                <Button type="button" onClick={() => onFillPdf("download")} disabled={!!fillingPdf}>
-                  <Download aria-hidden="true" />
-                  Download filled PDF
-                </Button>
-                <Button type="button" variant="outline" onClick={() => onFillPdf("print")} disabled={!!fillingPdf}>
-                  <Printer aria-hidden="true" />
-                  Print filled PDF<span className="sr-only">, opens the filled PDF in a new tab, where you can print it</span>
-                </Button>
-                {fillMessage ? <p className="type-small text-muted-foreground">{fillMessage}</p> : null}
-              </>
-            ) : null}
-          </>
-        ) : original ? (
-          <>
-            <a className={buttonVariants()} href={original} download>
-              <Download aria-hidden="true" />
-              Download original PDF
-            </a>
-            <a className={buttonVariants({ variant: "outline" })} href={original} target="_blank" rel="noopener">
-              <Printer aria-hidden="true" />
-              Print PDF<span className="sr-only">, opens the PDF in a new tab, where you can print it</span>
-            </a>
-          </>
-        ) : null}
-        {pageCount && !allLoaded ? (
-          <Button type="button" variant="outline" onClick={onLoadAll} disabled={loadingAll}>
-            Load entire document
-          </Button>
-        ) : null}
-      </div>
-    </div>
+    </nav>
   );
 }

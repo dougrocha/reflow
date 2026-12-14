@@ -37,8 +37,9 @@ const ELEMENTS = new Set([
   "textarea", "tfoot", "th", "thead", "tr", "ul",
 ]);
 
-// On every element. `data-*` (the viewer and fill-pdf.ts read data-node, data-page,
-// data-pdf-field, data-pdf-value, data-sc, ...) and `aria-*` are matched by pattern.
+// On every element; an `id` only in the renderer's shapes (isSafeId). `data-*` (the viewer and
+// fill-pdf.ts read data-node, data-page, data-pdf-field, data-pdf-value, data-sc, ...) and
+// `aria-*` are matched by pattern.
 const GLOBAL = new Set(["id", "class", "lang", "dir", "title", "role", "hidden"]);
 const PATTERNS = [/^data-[a-z0-9_.:-]+$/, /^aria-[a-z]+$/];
 
@@ -73,9 +74,9 @@ const CLASSES = new Set([
   "ai-badge", "ai-draft", "caps", "caption", "continued", "day-note", "day-status", "field",
   "field-check", "field-row", "field-section", "fields", "figure-alt", "figure-alt-label",
   "figure-chip-label", "filled-box", "font-note", "footnote", "form-note", "i", "ink-green",
-  "ink-red", "lead", "legal", "marker", "note", "ocr-doubt", "ocr-note", "pg", "review-note",
-  "reviewed-fix", "ruled-box", "sc", "sr-only", "status", "table-wrap", "title", "unread",
-  "unread-note", "unread-word",
+  "ink-red", "lead", "legal", "marker", "note", "num", "ocr-doubt", "ocr-note", "pg",
+  "review-note", "reviewed-fix", "ruled-box", "sc", "sr-only", "status", "table-wrap", "title",
+  "unread", "unread-note", "unread-word",
 ]);
 
 // `type` of an <input>: the others (image, file, submit, ...) are not page content. A type that
@@ -125,7 +126,19 @@ export function isInsideBase(path: string): boolean {
 const candidates = (srcset: string) =>
   srcset.split(",").map((c) => c.trim()).filter(Boolean).map((c) => c.split(/\s+/)[0]);
 
+/**
+ * An id that no script can take for a variable. A browser answers `window.<id>` with the element
+ * that has the id whenever nothing else defines the name, so an id such as "__next_f" or "config"
+ * stands in for a global that a script reads before it is set. A name with a hyphen or a colon
+ * cannot be written as a variable, and every id the renderer writes has one ("n12-ab12cd", "n-3",
+ * "r-3-2", "f3-14", "12:ab12cd-h1-2") except a page's "p12", which names nothing a script reads.
+ */
+export function isSafeId(id: string): boolean {
+  return /[-:]/.test(id) || /^p\d+$/.test(id);
+}
+
 function allowed(el: Element, name: string, value: string): boolean {
+  if (name === "id") return isSafeId(value);
   if (GLOBAL.has(name) || PATTERNS.some((p) => p.test(name))) return true;
   if (!PER_ELEMENT[el.localName]?.includes(name)) return false;
   if (name === "href") return isSafeLink(value);

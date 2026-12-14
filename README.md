@@ -183,15 +183,27 @@ stop the others, and the command exits 1 if any document failed.
 The Next.js app in `web/` lists the converted documents. It opens each document in a viewer,
 with the transcript beside the page images. The app has these pages:
 
-- `/` lists the documents, and `/docs/<slug>` gives an overview of one document.
-- `/view/<slug>` is the viewer. Its sidebar is an accordion of the table of contents and "Ask a
-  question".
-- `/inspect/<slug>` shows the page image with the boxes, the roles, and the traces behind each
-  decision.
-- `/review` lists the review items of every document.
-- `/builds` lists the conversion jobs. On this page, you can rebuild a document, see the queue
-  and the progress, cancel a job, and retry it. The page is on under `bun run dev`. In a
-  production build, it is on only with `REFLOW_BUILDS=1`. See
+- `/` lists the documents. A title opens its transcript; each row's "More actions" menu has the
+  overview, the inspector, the PDF and, with builds on, Rebuild. `/docs/<slug>` is the overview
+  of one document: its issues, each of which opens in the inspector, and the source PDF audit.
+- `/view/<slug>` is the viewer. On a wide screen its chrome is one bar: back to the overview, the
+  title, the Accessible transcript | Original pages switch, the page box, find, and at the end the
+  variant menu (only when there is more than one variant, or the builds are on), "How this
+  transcript was made" and the link to the inspector. Its sidebar has the "Download and print" menu,
+  then an accordion of the table of contents and "Ask a question".
+- `/inspect/<slug>` is the inspector: the page image with the boxes, the transcript of the page,
+  and the details of the selected box. Its toolbar leads with the review issues (previous, "Issue
+  3 of 9", next), then the pages, the zoom and a View menu (panels, boxes, text size, Reset
+  layout, keyboard shortcuts). Details says what the issue is and why it was flagged; how the
+  converter got there is under "Technical details".
+- `/docs/<slug>/compare` puts the variants of one page side by side, against the original page.
+- `/review` lists the documents with issues, the most errors first; a row opens the inspector at
+  the document's first issue.
+- `/about` is the accessibility statement and the keyboard shortcuts, and `/about/cost` the
+  estimate of running reflow in production.
+- `/builds` lists the conversion jobs. On this page, you can see the queue and the progress,
+  cancel a job, and retry it. It is in the navigation only while builds are on: under
+  `bun run dev`, or in a production build with `REFLOW_BUILDS=1`. See
   [docs/builds.md](docs/builds.md).
 
 ### Run the web app
@@ -242,6 +254,13 @@ environment variables, and the measured numbers.
 
 ## Tests
 
+### Check a change
+
+Run `scripts/check` after each change. It runs the suites your working tree needs (the ones
+`scripts/affected` lists, from `git diff` against main) and prints one line per suite with its
+result and time. `scripts/check engine`, `pages`, `web`, `lint` or `all` runs named suites.
+[CONTRIBUTING.md](CONTRIBUTING.md) says which checks a change needs and how long each takes.
+
 ### Run the unit tests
 
 The default run holds the fast unit tests and leaves out the page-check suite:
@@ -257,7 +276,8 @@ them with `uv sync --extra docling`.
 
 The page checks convert the sample PDFs and check chosen pages against the expected results.
 Quick mode converts only the tested pages of long documents, which is enough while you work on
-a branch. The full suite takes about ten minutes.
+a branch. It runs on pytest-xdist workers and takes about a minute when the documents are
+already converted. The full suite takes about ten minutes.
 
 ```sh
 uv run pytest -m pages -q --quick          # quick mode; add -k <doc> to narrow

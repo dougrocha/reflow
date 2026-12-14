@@ -17,7 +17,7 @@ from statistics import median
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
-from reflow.extract.lines import SOFT_HYPHEN, Line
+from reflow.extract.lines import Line, join_lines
 from reflow.analyze.tables.cells import LEFT_TOL, Cell, ink, read_cell
 from reflow.extract.tables.cells import TableData, TableMethod
 
@@ -80,9 +80,6 @@ GRID_LABELLED = 0.6  # share of the columns the header must name
 
 
 MAX_GRID_HEADER_WORDS = 4  # a header cell is a label, not a sentence
-
-
-HYPHEN_END = re.compile(f"[-{SOFT_HYPHEN}]$")
 
 
 RULE_RUNS = re.compile(r"\s*(?:_\s*){2,}|\s*-{3,}\s*")  # leader fragments left inside a cell
@@ -152,16 +149,8 @@ def stub_columns(cells: list[Cell]) -> list[list[Cell]]:
 def _joined(cells: Iterable[Cell]) -> str:
     """The text of cells read top to bottom, a word cut at a line end ("Abbrevia-" over "tion")
     mended, leader fragments dropped."""
-    text = ""
-    for c in sorted(cells, key=lambda c: (round(c.cy / 4), c.x0)):
-        part = RULE_RUNS.sub(" ", c.text).strip()
-        if not part:
-            continue
-        if text and HYPHEN_END.search(text) and part[:1].islower():
-            text = HYPHEN_END.sub("", text) + part
-        else:
-            text = f"{text} {part}".strip()
-    return text
+    return join_lines([RULE_RUNS.sub(" ", c.text)
+                       for c in sorted(cells, key=lambda c: (round(c.cy / 4), c.x0))])
 
 
 def _trim_stubs(stubs: list[Cell]) -> list[Cell]:

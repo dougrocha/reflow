@@ -913,12 +913,18 @@ def _fill_scopes(edits: list[Annotation], filled: set[tuple[int, str]], witness:
         rows = [tr for tr in table.children if tr.role == Role.TR]
         in_header = {id(cell) for tr in rows[:int(table.attrs.get("header_rows", 0))]
                      for cell in tr.children}
+        # A column header beside data cells says so itself: the transcript writes "col" only for
+        # a row that is all header cells (render.html), and a scope on a cell of such a row
+        # would end the header band (render.tables.header_rows).
+        beside_data = {id(cell) for tr in rows if any(c.role == Role.TD for c in tr.children)
+                       for cell in tr.children}
         for cell in table.walk():
             if (cell.role != Role.TH or "scope" in cell.attrs or id(cell) in in_header
                     or (id(cell), "scope") in filled):
                 continue
             header = _header_claim(cell, inside)
-            if header is not None and header.attrs["scope"] in ("row", "both"):
+            if header is not None and (header.attrs["scope"] in ("row", "both")
+                                       or header.attrs["scope"] == "col" and id(cell) in beside_data):
                 filled.add((id(cell), "scope"))
                 edits.append(Annotation(
                     cell, Fact("tag-scope", witness.source,

@@ -356,6 +356,28 @@ def test_a_both_scope_header_emits_no_invalid_scope_value(tmp_path):
     assert resnet.attrs["scope"] == "row"
 
 
+def test_a_label_beside_data_cells_is_not_a_column_header(tmp_path):
+    # A form's row of label and blank pairs, as a model writes it: "Facility name:" heads the
+    # blank after it. Written scope="col", it was read out for every cell below it.
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[
+            Node(Role.TH, page=1, text="Date:", attrs={"scope": "row"}),
+            Node(Role.TD, page=1, text=""),
+            Node(Role.TH, page=1, text="Facility name:"),
+            Node(Role.TD, page=1, text="")]),
+        Node(Role.TR, page=1, text="r1", children=[
+            Node(Role.TH, page=1, text="Physician:", attrs={"scope": "row"}),
+            Node(Role.TD, page=1, text=""),
+            Node(Role.TH, page=1, text="Phone:"),
+            Node(Role.TD, page=1, text="")]),
+    ])
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    from pages.checks import parse_html
+    date, facility, physician, phone = parse_html(index).find_all("table")[0].find_all("th")
+    assert date.attrs["scope"] == physician.attrs["scope"] == "row"
+    assert "scope" not in facility.attrs and "scope" not in phone.attrs
+
+
 def test_text_that_looks_like_a_page_link_placeholder_is_text(tmp_path):
     # PDF strings (a tooltip, alt text, a title) can hold NUL: pdfium and pikepdf keep it and
     # squash does not strip it. The page-link placeholder must not be something such text can

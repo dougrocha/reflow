@@ -75,5 +75,5 @@ describe("the files", () => {
 describe("the reflow origin", () => {
   test.each(["", "reflow", "http://127.0.0.1:3200/", `http://a.test"><script>`, "*", "null", "ftp://a.test", "http://a.test/x"])(
     "%j is refused, since it goes into the page and its policy",
-    (reflowOrigin) => expect(() => demoResponse(new Request("http://127.0.0.1:3401/demo-site/"), { reflowOrigin })).toThrow());
+    (reflowOrigin) => expect(() => demoResponse(new Request("http://127.0.0.1:3401/demo-site/"), { reflowOrigin })).toThrow("reflowOrigin must be an exact http(s) origin"));
 });

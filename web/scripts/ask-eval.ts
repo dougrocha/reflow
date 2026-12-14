@@ -53,7 +53,7 @@ import { loadCorpus, parseCorpus } from "@/lib/ask/corpus";
 // eslint-disable-next-line no-restricted-imports -- the eval compares retrievers, which the public surface does not expose
 import { cacheBytes, cachePaths, embedCorpus, ollamaEmbedder, queryText, readRetrieverConfig, retrieverFor, writeVectors } from "@/lib/ask/retriever";
 import type { AskResult } from "@/lib/ask-contract";
-import { GOLDEN, type GoldenSet, type TaggedGolden } from "./ask-golden";
+import { GOLDEN, GOLDEN_SLUGS, type GoldenSet, type TaggedGolden } from "./ask-golden";
 import { checkFreshness, formatVerdicts, type Verdict as Freshness } from "./freshness";
 import { norm } from "./lib/text";
 
@@ -66,6 +66,10 @@ const FLOOR_AT_8 = 0.9;
 const argv = process.argv.slice(2);
 const wantModel = argv.includes("--model");
 const only = argv.includes("--slug") ? argv[argv.indexOf("--slug") + 1] : null;
+if (only !== null && !GOLDEN_SLUGS.includes(only)) {
+  console.error(`--slug needs one of the documents with golden questions: ${GOLDEN_SLUGS.join(", ")} (got ${only === undefined ? "nothing" : JSON.stringify(only)})`);
+  process.exit(2);
+}
 const jsonOut = argv.includes("--json") ? argv[argv.indexOf("--json") + 1] : null;
 const onlySet = argv.includes("--set") ? (argv[argv.indexOf("--set") + 1] as GoldenSet) : null;
 const questions = GOLDEN.filter((g) => (!only || g.slug === only) && (!onlySet || g.set === onlySet));

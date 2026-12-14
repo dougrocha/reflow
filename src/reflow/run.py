@@ -41,6 +41,7 @@ from reflow.providers import (
     PAGE_VISION_MODEL,
     POLISH_MAX_DOLLARS,
     POLISH_MODEL,
+    PRICES,
     SCAN_FIELDS_MAX_CALLS,
     STRUCTURE_MAX_CALLS,
     TRANSCRIPTION_MODEL,
@@ -441,6 +442,12 @@ class Options:
                              "heuristic or hybrid.")
         if not self.direct_model.strip():
             raise OptionsError("direct_model must not be blank")
+        for flag, model in (("--direct-model", self.direct_model),
+                            ("--polish-model", self.polish_model)):
+            if provider_of(model) == "anthropic" and model not in PRICES:
+                raise OptionsError(f"{flag} {model!r} has no price, so --direct-max-dollars / "
+                                 f"--polish-max-dollars could not cap it; use one of "
+                                 f"{', '.join(PRICES)}")
         if self.direct_prompt not in DIRECT_PROMPTS:
             raise OptionsError(f"unknown direct prompt: {self.direct_prompt!r} "
                              f"(use {', '.join(DIRECT_PROMPTS)})")

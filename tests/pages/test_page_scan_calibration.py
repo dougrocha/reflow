@@ -17,7 +17,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 import pytest
 
-from corpus import Corpus
+from corpus import Corpus, pages_of
 from reflow import geometry
 from reflow.extract.pages import extract_pages
 from reflow.extract.scan import PageScan, scan_page
@@ -28,13 +28,19 @@ FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "page-scan.json").rea
 PAGES = FIXTURE["pages"]
 
 
+def conversions(items: list[pytest.Item]) -> dict[str, set[int] | None]:
+    """The fixture's documents, each with its fixture pages."""
+    needed: dict[str, set[int] | None] = {}
+    for entry in PAGES:
+        needed.setdefault(entry["doc"], set()).add(entry["page"])
+    return needed
+
+
 @pytest.fixture(scope="module")
 def corpus() -> Corpus:
     c = Corpus()
-    needed: dict[str, set[int]] = {}
-    for entry in PAGES:
-        needed.setdefault(entry["doc"], set()).add(entry["page"])
-    c.prepare(needed, pages=needed)
+    need = conversions([])
+    c.prepare(need, pages=pages_of(need))
     return c
 
 
