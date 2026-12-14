@@ -1,4 +1,4 @@
-"""`reflow audit`: the SRC-* checks on the original PDF (SPEC §7).
+"""`reflow audit`: the SRC-* checks on the original PDF.
 
 Each check reads what ingest already collects (read_meta, page classification) plus tag
 coverage, link annotations and widget tooltips. The report is a table, JSON, Markdown or
@@ -36,7 +36,7 @@ class SourceCheck:
     matterhorn: str  # Matterhorn 1.1 checkpoint, e.g. "01-005"; "" when none maps
 
 
-# The table from SPEC §7, in order. One source of truth: the CLI table and the JSON report
+# The source checks, in order. One source of truth: the CLI table and the JSON report
 # both iterate this.
 CHECKS: tuple[SourceCheck, ...] = (
     SourceCheck("SRC-META-001", "Tagged (MarkInfo/Marked, StructTreeRoot)", "1.3.1", "01-005"),

@@ -86,7 +86,7 @@ def to_html(report: AuditReport) -> str:
         rows += _row([c.id, c.title, c.wcag, c.matterhorn or "-", _status(f.status), f.detail])
     body = Markup(
         "<h1>Accessibility audit: {name}</h1>\n<p><strong>{result}.</strong> {summary}</p>\n"
-        "<table>\n<caption>Source checks (SPEC §7)</caption>\n{head}\n<tbody>\n{rows}</tbody>\n"
+        "<table>\n<caption>Source checks</caption>\n{head}\n<tbody>\n{rows}</tbody>\n"
         "</table>\n").format(
             name=report.filename, result="Failed" if report.failed else "Passed",
             summary=_summary(report),

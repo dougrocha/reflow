@@ -31,6 +31,7 @@ export default function AboutPage() {
           <h2 id="what">What reflow does</h2>
           <p>reflow reads the layout of every page: its reading order, headings, lists, tables and figures. It writes the transcript in plain, structured HTML, and keeps an image of the original page beside it.</p>
           <p>Where reflow cannot finish a part on its own, such as a figure without alt text or a table without headers, it flags an issue for a person to check in the inspector.</p>
+          <p>reflow writes HTML rather than a tagged PDF: semantic HTML made from a model of the document is simpler and more reliable than rewriting the tags inside a PDF, and it works better with screen readers, zoom, small screens and search. A transcript is an alternate version of the PDF. Whether an alternate version alone meets the rules you publish under, such as the ADA Title II rule, is a legal question: ask your counsel before you claim compliance.</p>
           <p className="text-muted-foreground">
             A site can also open its PDF links as transcripts in a dialog, so readers stay on the page: <Link href="/demo" className="underline underline-offset-4">see the demo</Link>. For operators: <Link href="/about/cost" className="underline underline-offset-4">what running reflow in production costs</Link>.
           </p>
