@@ -315,7 +315,7 @@ REPORTS: dict[str, Callable[[dict, Path], str]] = {
 
 
 def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> None:
-    """Print one conversion's Summary (the lines in design.md's Usage). Reads Summary
+    """Print one conversion's Summary, the lines `reflow convert` ends with. Reads Summary
     attributes only, so a missing field is an AttributeError; a line whose value is zero or
     empty is left out."""
     s = summary
