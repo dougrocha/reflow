@@ -25,7 +25,7 @@ def page_filename(number: int, width: int | None = None) -> str:
 
 
 def _render_batch(pdf: str, numbers: list[int], out_dir: str, width: int,
-                  quality: int, extra_widths: tuple[int, ...] = ()) -> list[int]:
+                  extra_widths: tuple[int, ...] = ()) -> list[int]:
     doc = pdfium.PdfDocument(pdf)
     try:
         for n in numbers:
@@ -34,7 +34,7 @@ def _render_batch(pdf: str, numbers: list[int], out_dir: str, width: int,
                 for w in (width, *extra_widths):
                     image = page.render(scale=w / page.get_width()).to_pil()
                     name = page_filename(n, None if w == width else w)
-                    image.save(Path(out_dir) / name, "WEBP", quality=quality, method=4)
+                    image.save(Path(out_dir) / name, "WEBP", quality=QUALITY, method=4)
             finally:
                 page.close()
     finally:
@@ -47,8 +47,8 @@ class PageImages:
     `finish`. A conversion starts them as soon as the working PDF is final and collects them in
     publish, so the pool works while the parent does its serial passes."""
 
-    def __init__(self, futures: list[Future], total: int) -> None:
-        self.futures, self.total = futures, total
+    def __init__(self, futures: list[Future]) -> None:
+        self.futures = futures
 
     def finish(self, on_done: Callable[[int], None] | None = None) -> None:
         try:
@@ -76,30 +76,24 @@ def _batches(page_count: int, workers: int | None) -> list[list[int]]:
 
 
 def start_page_images(pdf: Path, out_dir: Path, page_count: int, executor: Executor, *,
-                      width: int = PAGE_WIDTH, quality: int = QUALITY,
-                      extra_widths: tuple[int, ...] = (), workers: int | None = None
-                      ) -> PageImages:
+                      width: int = PAGE_WIDTH, extra_widths: tuple[int, ...] = (),
+                      workers: int | None = None) -> PageImages:
     """Submit the page-image batches to `executor` and return at once."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    return PageImages([executor.submit(_render_batch, str(pdf), b, str(out_dir), width, quality,
+    return PageImages([executor.submit(_render_batch, str(pdf), b, str(out_dir), width,
                                        extra_widths)
-                       for b in _batches(page_count, workers)], page_count)
+                       for b in _batches(page_count, workers)])
 
 
 def render_pages(pdf: Path, out_dir: Path, page_count: int, *, width: int = PAGE_WIDTH,
-                 quality: int = QUALITY, extra_widths: tuple[int, ...] = (),
-                 workers: int | None = None, on_done: Callable[[int], None] | None = None,
-                 executor: Executor | None = None) -> None:
+                 extra_widths: tuple[int, ...] = (),
+                 on_done: Callable[[int], None] | None = None) -> None:
     """Write out_dir/0001.webp... for every page, plus 0001-<w>.webp for each of `extra_widths`
-    (the srcset candidates). `on_done(n)` reports pages finished. The batches go to `executor`
-    (the run's process pool), or are rendered in this process without one. Each page is rendered
-    and encoded on its own, so the files don't depend on the batching."""
+    (the srcset candidates), in this process (a run with a pool starts them on it instead,
+    `start_page_images`). `on_done(n)` reports pages finished. Each page is rendered and encoded
+    on its own, so the files don't depend on the batching."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    if executor is not None:
-        start_page_images(pdf, out_dir, page_count, executor, width=width, quality=quality,
-                          extra_widths=extra_widths, workers=workers).finish(on_done)
-        return
     for b in _batches(page_count, None):
-        _render_batch(str(pdf), b, str(out_dir), width, quality, extra_widths)
+        _render_batch(str(pdf), b, str(out_dir), width, extra_widths)
         if on_done:
             on_done(len(b))
