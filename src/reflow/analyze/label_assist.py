@@ -25,8 +25,7 @@ could not name or named by a guess, and only when the user turned it on (`--assi
   the carried `ai-assist-cache.json`; a replayed answer makes no call and needs no credentials.
   At most `max_calls` uncached questions are asked per document; the rest are left to the rules.
 
-What leaves the machine, per question and only for uncached ones, is listed in
-docs/assist.md: a PNG crop of the page around the control and its candidates, the
+What leaves the machine, per question and only for uncached ones: a PNG crop of the page around the control and its candidates, the
 candidate texts with ids and boxes, the control's /T name and /TU tooltip, its box and the
 crop's box. Never the rest of the page, its other fields' values, or the PDF.
 
