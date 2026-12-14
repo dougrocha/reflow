@@ -2,7 +2,7 @@
 // missing or unverifiable, and why. reflow.provenance makes the comparison (python -m
 // reflow.provenance check); this file says where each document lives and which Python and
 // options a rebuild here would use. build-docs.ts (--check, --stale) and ask-eval.ts use it.
-// See docs/provenance.md.
+// The rules are reflow.provenance's (src/reflow/provenance.py).
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

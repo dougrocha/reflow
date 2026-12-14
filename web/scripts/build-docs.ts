@@ -41,14 +41,14 @@
 //                  at origin/main, never from a branch.
 //   --stage-cache  reuse the reading of each PDF (working copy, OCR, extraction, page reads) from
 //                  the page-check harness's stage cache in the main checkout, and add to it
-//                  (reflow.stagecache, docs/provenance.md). Off by default.
+//                  (reflow.stagecache, reflow.saved). Off by default.
 //   --rerender     apply the slug's recorded decisions to its built document without converting it
 //                  again (`reflow rerender`, docs/review-decisions.md), as a job of kind "rerender".
 //                  The source audit is carried over. When the saved model cannot be proved (none
 //                  saved, or the converter, tools, options, OCR data or sample PDF changed), a full
 //                  build runs.
 //
-// Provenance (docs/provenance.md): before a conversion starts, the inputs a rebuild reads (this
+// Provenance (src/reflow/provenance.py, scripts/freshness.ts): before a conversion starts, the inputs a rebuild reads (this
 // checkout's converter source, the PDF, the options, the dependency versions) are read; once the
 // documents are published and audited, each converted one gets DATA_ROOT/.provenance/<slug>.json,
 // tied to its conversion by the manifest's "v". --check and --stale compare those records. Its

@@ -41,7 +41,9 @@ allow-list.
 Only `Options.stage_cache` turns this on: the page-check harness sets it, and the CLI's
 `--stage-cache` (`docs:build --stage-cache`). The tag tree and link reads are not cached whole;
 what is cached is the pdfplumber parse of the pages, which lives in a module that imports no
-analysis code (tests/test_layers.py holds every extract module to that).
+analysis code (tests/test_layers.py holds every extract module to that). Nothing evicts the cache
+but the page-check harness's `prune`, at the end of a page-check session; `docs:build --stage-cache`
+of the whole corpus adds to it without pruning.
 """
 
 from __future__ import annotations
