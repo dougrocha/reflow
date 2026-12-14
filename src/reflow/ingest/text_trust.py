@@ -48,6 +48,7 @@ from reflow.ingest import witness
 from reflow.ingest.ocr import MIN_LETTER_SHARE, letter_share
 from reflow.model import BBox, Document, Fact, Node, PageKind, Role, Source
 from reflow.pdfobjects import INVISIBLE, SOFT_BREAK, private_use, to_top_left
+from reflow.tessdata import data_digest
 
 __all__ = ["CODES", "POLICY", "TrustReport", "Judgment", "judge_page", "preflight", "identity"]
 
@@ -393,7 +394,7 @@ def identity() -> dict[str, object]:
     can't be identified, or the language isn't installed)."""
     models = sorted(set(witness.LANG_MODELS.values()))
     return {"policy": POLICY, "scale": witness.SCALE,
-            "data": {m: witness.environment((m,)) for m in models}}
+            "data": {m: data_digest((m,)) for m in models}}
 
 
 def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: bool = True,

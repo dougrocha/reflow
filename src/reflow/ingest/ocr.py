@@ -429,7 +429,16 @@ class OcrmypdfRunner:
         return _import_ocrmypdf() is not None or shutil.which("ocrmypdf") is not None
 
     def environment(self, langs: tuple[str, ...]) -> str | None:
-        return ocr_environment(langs)
+        """A digest of the OCR engine's data (reflow.tessdata.data_digest: the tessdata
+        directory and TESSDATA_PREFIX, each language's traineddata, every file in configs/ and
+        tessconfigs/, the output configs OCRmyPDF asks tesseract for), and the Ghostscript
+        version OCRmyPDF may rasterize with. None when the directory or a language's model
+        can't be found."""
+        digest = data_digest(langs)
+        if digest is None:
+            return None
+        gs = (program_output("gs", "--version") or "absent").strip()
+        return hashlib.sha256(f"{digest};gs={gs}".encode()).hexdigest()
 
     def run(self, src: Path, dst: Path, plan: OcrPlan, langs: tuple[str, ...],
             evidence: Path) -> None:
@@ -491,18 +500,6 @@ class OcrmypdfRunner:
 
 
 TESSERACT_THREADS = "OMP_THREAD_LIMIT"  # the variable tesseract's OpenMP threads are capped by
-
-
-def ocr_environment(langs: tuple[str, ...]) -> str | None:
-    """A digest of the OCR engine's data (reflow.tessdata.data_digest: the tessdata directory
-    and TESSDATA_PREFIX, each language's traineddata, every file in configs/ and tessconfigs/,
-    the output configs OCRmyPDF asks tesseract for), and the Ghostscript version OCRmyPDF may
-    rasterize with. None when the directory or a language's model can't be found."""
-    digest = data_digest(langs)
-    if digest is None:
-        return None
-    gs = (program_output("gs", "--version") or "absent").strip()
-    return hashlib.sha256(f"{digest};gs={gs}".encode()).hexdigest()
 
 
 def make_runner(name: str) -> Runner | None:
