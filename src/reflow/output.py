@@ -32,7 +32,7 @@ from reflow.render.pages import render_pages
 from reflow.render.pages import start_page_images as start_images
 from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
-from reflow.render.site import render_html
+from reflow.render.site import SiteStats, render_html
 from reflow.run import OptionsError
 
 if TYPE_CHECKING:
@@ -189,16 +189,6 @@ def _drop_if_abandoned(stage: Path, now: float) -> None:
         held.release()
 
 
-@dataclass(frozen=True)
-class SiteStats:
-    """What the renderer measured: the chunk count, the contents length and the two sizes
-    the first-load budget watches."""
-    chunks: int
-    headings: int
-    index_bytes: int
-    largest_chunk_bytes: int
-
-
 def start_page_images(run: Run) -> None:
     """Start the page images on the run's pool, if it has one; `publish` collects them. They
     need only the working PDF, so the pool renders them while the parent does its serial passes."""
@@ -248,7 +238,7 @@ def publish(run: Run, model: Model) -> SiteStats:
                            version=VERSION_SLOT)
         digest = stamp_version(stage, model.body)
         write_passages(doc, stage, digest)
-    return SiteStats(**site)
+    return site
 
 
 # What the renderer writes in place of the version, before the version is known. It is not
