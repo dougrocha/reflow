@@ -236,8 +236,7 @@ def publish(run: Run, model: Model) -> SiteStats:
                 started.finish(page_done)
             else:   # no pool (jobs=1) renders in this process, as the CLI's --jobs help promises
                 render_pages(run.working, stage / PAGES_DIR, len(doc.pages), width=widths[0],
-                             extra_widths=widths[1:], on_done=page_done,
-                             executor=run.workers.pool, workers=run.workers.jobs)
+                             extra_widths=widths[1:], on_done=page_done)
         write_page_layouts(doc, stage)
         if (ledger := doc.decisions_ledger) is not None:
             (stage / DECISIONS_LEDGER).write_text(
