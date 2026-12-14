@@ -1,4 +1,4 @@
-// Experimental retrieval by embeddings (docs/research/2026-11-ask-embeddings.md).
+// Experimental retrieval by embeddings. Measured on 2026-11-01, Qwen3 embeddings did not beat BM25.
 // Opt-in: REFLOW_ASK_RETRIEVER=embed|hybrid. The default, bm25, is Corpus.retrieve unchanged.
 //
 //   embed    rank every passage by cosine similarity to the question's embedding
@@ -12,7 +12,7 @@
 // replace when it holds files the conversion didn't write. <texts> is a digest of the passage
 // texts, which the version does not cover. Only passages.jsonl text is embedded,
 // so text drafted by `--assist local` stays out, as it stays out of passages.jsonl. Nothing leaves
-// the machine.
+// the machine. Nothing evicts the cache either: delete a model's folder to free the space.
 
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
