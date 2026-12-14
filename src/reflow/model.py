@@ -165,7 +165,7 @@ class Span:
 # The inline marks (design: the one layer for emphasis, raised text, OCR doubt and OCR
 # insertions and deletions). Span stays for links and note references; every other word-level
 # annotation is a Mark, so a bold word inside a link, or a doubtful word inside an insertion,
-# nests. "fix" is a word a reviewer corrected (docs/review-decisions.md): its `alt` is what OCR
+# nests. "fix" is a word a reviewer corrected (analyze.decisions_apply): its `alt` is what OCR
 # read. "sup" is a run the PDF sets small and raised (extract.Line.sup) that no note claimed.
 # "red" and "green" are a short run the PDF prints in that colour (analyze.marks): the
 # named accent, never the PDF's own value, so the viewer can keep its contrast in either theme.

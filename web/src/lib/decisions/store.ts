@@ -7,7 +7,7 @@ import { stamp } from "./validate";
 import { dataRoot, decisionsDir, storePath } from "../paths";
 import { MAX_LINE, NO_HEADER, toWire, VERSION, type Snapshot, type StoreRecord } from "./types";
 
-// The store file: the write protocol and the read protocol of docs/review-decisions.md. The same
+// The store file: the write protocol and the read protocol of src/reflow/analyze/decisions.py. The same
 // protocol as tests/decisions_kit.py, in TypeScript. Both lock `<data root>/.decisions/coordination.lock`
 // (a kernel flock through the build-process helper), not the build lock.
 

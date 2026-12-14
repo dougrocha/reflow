@@ -1,8 +1,25 @@
-"""The decision store: a reviewer's answers to the review queue (docs/review-decisions.md).
+"""The decision store: a reviewer's answers to the review queue.
 
-The store is a JSONL file the converter only reads. `read` takes one bounded snapshot of it and
+The store is a JSONL file outside the output folder, which the converter only reads (`reflow
+convert --decisions FILE`; convert-many reads DIR/<output folder name>.jsonl of --decisions-dir;
+the web keeps <data root>/.decisions/<slug>.jsonl). `read` takes one bounded snapshot of it and
 parses every line once, at the boundary, into the frozen records below; `fold` picks the active
-decisions from them. Nothing past `parse_record` touches a raw dict.
+decisions from them. Nothing past `parse_record` touches a raw dict. A decision that no longer
+matches never changes the output: it goes to review instead (analyze.decisions_apply).
+
+Its writers, the web app (web/src/lib/decisions/store.ts) and tests/decisions_kit.py, follow one
+protocol, so a record is in exactly one build's snapshot and a writer that dies leaves nothing
+half-read:
+  1. take <store folder>/coordination.lock with an exclusive flock;
+  2. create a missing file with O_CREAT | O_EXCL and write the header,
+     {"v": 1, "kind": "store", "id": <16 random hex>, "slug", "created"}: a store deleted and
+     made again has a new id, so a ledger of the old one names none of its records;
+  3. when the file's last byte is not a newline, a writer died mid-line: write one newline first,
+     so the torn bytes become one line that does not parse;
+  4. write the record, one line of at most MAX_LINE bytes, with one write on an O_APPEND
+     descriptor, fsync, and release the lock. A record is durable when the writer reports it.
+A record carries no reviewer name: the ledger is written from explicit field lists, so a field a
+later writer adds never reaches a published file.
 """
 
 from __future__ import annotations

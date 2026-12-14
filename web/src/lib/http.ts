@@ -48,8 +48,8 @@ export function crossSite(req: Request): string | null {
   return null;
 }
 
-// The checks of the routes that start or change something (/api/builds, /api/decisions;
-// docs/review-decisions.md, "Recording decisions from the web"). They stop a web page: a cross-site
+// The checks of the routes that start or change something (/api/builds, /api/decisions).
+// They stop a web page: a cross-site
 // page, a DNS-rebinding page, a page on another origin of the same machine. They do NOT stop a
 // program that can reach the port and sends `Host: localhost` with a matching `Origin`: a route
 // cannot see who connected. So the server is started on 127.0.0.1 (web/package.json),

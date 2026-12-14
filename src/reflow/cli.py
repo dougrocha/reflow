@@ -408,7 +408,7 @@ def rerender(
     out_dir: Annotated[Path, typer.Argument(file_okay=False, help="A conversion's output directory.")],
     decisions: Annotated[Path, typer.Option(
         "--decisions", dir_okay=False,
-        help="The reviewer's decisions file (JSONL, docs/review-decisions.md) to apply.")],
+        help="The reviewer's decisions file (JSONL, written by the web app) to apply.")],
     stage_cache: StageCacheOpt = None,
     source: Annotated[Path | None, typer.Option(
         "--source", dir_okay=False,

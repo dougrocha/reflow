@@ -379,13 +379,13 @@ class Options:
     # With stage_cache: render from a saved model whose identity is proved (reflow.saved); False
     # builds the model again, and keeps it (the page-check harness's timing runs).
     reuse_model: bool = field(default=True, compare=False, repr=False)
-    # A reviewer's decisions (analyze.decisions, docs/review-decisions.md): the JSONL store the
+    # A reviewer's decisions (analyze.decisions): the JSONL store the
     # converter reads once. A missing file is an empty store. compare=False keeps it out of the
     # options record and the model key: a saved model is a base, and reflow.saved replays the
     # store on it (pipeline.redecide). `convert-many` takes a folder of them (--decisions-dir).
     decisions: Path | None = option(
         None,
-        help=("Off by default. A reviewer's decisions file (JSONL, docs/review-decisions.md): "
+        help=("Off by default. A reviewer's decisions file (JSONL, written by the web app): "
             'corrections, kept readings, alt texts and dismissed warnings. Each is applied '
             'only where it still matches the page exactly; the rest go to review.json. Writes'
             ' decisions.json beside the site. A missing file is an empty store; the converter'

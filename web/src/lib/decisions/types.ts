@@ -1,4 +1,4 @@
-// The decision store's types (docs/review-decisions.md): the records, the snapshot of the file,
+// The decision store's types (src/reflow/analyze/decisions.py): the records, the snapshot of the file,
 // the fold and the ledger. Every line of a store is parsed once, in parse.ts, into these. Nothing
 // past the parser touches a raw JSON value. They mirror src/reflow/analyze/decisions.py.
 
@@ -104,7 +104,7 @@ export type Ledger = {
   fonts?: { id: string; map: string; verdict: string; nodes: number }[];
 };
 
-/** The wire form of a record, for the store file: the shape docs/review-decisions.md gives. */
+/** The wire form of a record, for the store file: the shape analyze.decisions.parse_record reads. */
 export function toWire(r: StoreRecord): Record<string, unknown> {
   const base = { v: VERSION, id: r.id, at: r.at, pdf: r.pdf, kind: r.kind };
   const sup = (x: { supersedes: string | null }) => (x.supersedes === null ? {} : { supersedes: x.supersedes });
