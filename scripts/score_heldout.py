@@ -10,7 +10,7 @@ then a total. This script never prints, saves or logs any text from a document: 
 output, not the checker's findings, not an error message (a failure prints its exit code or the name
 of its exception). That is what keeps the held-out documents held out (samples/heldout/README.md).
 
-The numbers (docs/verify.md): `dropped`, `altered`, `invented` and `fields` count findings; the
+The numbers (reflow.verify.report): `dropped`, `altered`, `invented` and `fields` count findings; the
 `*_words` count the words in them; `recall` and `precision` are content recall and precision in
 words. The oracle is Poppler's text layer and Tesseract's OCR, not a hand transcript, so the numbers
 compare two sets of documents with each other; they are not accuracy against ground truth.

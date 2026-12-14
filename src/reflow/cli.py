@@ -721,8 +721,12 @@ def verify(
 ) -> None:
     """Check that an accessible version of a PDF has the PDF's content, unchanged: nothing
     dropped, altered or invented, and no form field the PDF lacks. The reference is Poppler's
-    text layer and Tesseract's OCR, not reflow's reading (docs/verify.md). Exits 1 on a fault,
-    2 when it cannot run."""
+    text layer and Tesseract's OCR, not reflow's reading. A finding is high confidence when both
+    agree, medium with one (no OCR on the page), low when they disagree. Exits 1 on an altered,
+    invented or invented-field finding or too many dropped words, 2 when it cannot run.
+
+    Examples: `reflow verify samples/fw9.pdf out/fw9`; `reflow verify guide.pdf transcript.html
+    --pages 24`; `reflow verify guide.pdf tagged.pdf --ocr never`."""
     if min_confidence not in ("low", "medium", "high"):
         err.print("[red]--min-confidence: expected low, medium or high[/red]")
         raise typer.Exit(2)
