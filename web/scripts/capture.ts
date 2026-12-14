@@ -13,7 +13,8 @@
 // compare: puts two captures side by side (before | after) in .captures/compare/<before>-vs-<after>/.
 // BEFORE and AFTER are labels of earlier captures or git refs. A ref with no capture yet is
 // captured first, from a temporary worktree at that commit that runs its own dev server on --port
-// (default 3417).
+// (default 3417), so stop this checkout's server first or pass another port. The composites are
+// what a PR that changes how the transcript looks attaches.
 //
 // Every capture reads the converted output in public/docs, which the commits share. A change to
 // the Python renderer (its stylesheet included) shows only after `bun run docs:build --stale` of the

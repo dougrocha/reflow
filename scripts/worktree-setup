@@ -3,8 +3,14 @@
 # (.worktreeinclude, when the repository has one) and main's published documents and how fresh they are here.
 # Safe to run again: it never replaces what the worktree already has.
 #   scripts/worktree-setup [SLUG...]
-# With slugs, only those documents are seeded. Without them, every document main has.
+# With slugs, only those documents are seeded. Without them, every document main has. The copies
+# are reflinks; where reflinks don't work (/tmp, another file system) nothing is seeded unless
+# slugs are named, and then those are copied in full. Build records, claims and queues are never
+# copied. Then start this worktree's dev server with scripts/dev start.
 set -euo pipefail
+if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0
+fi
 start=$(date +%s%N)
 
 here="$(git rev-parse --show-toplevel)"

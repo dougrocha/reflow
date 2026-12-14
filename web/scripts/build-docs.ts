@@ -34,7 +34,11 @@
 //                  --present checks the documents of the corpus that have a conversion here, and
 //                  prints nothing when there are none.
 //   --stale        build only the documents that are not current (all of them, or the slugs).
-//                  It prints why, or the counts (--summary, or more than 12 documents).
+//                  It prints why, or the counts (--summary, or more than 12 documents). In a
+//                  worktree, name only the documents your task reads: a change outside src/reflow
+//                  leaves every document current. The main checkout's documents are the baseline
+//                  every worktree seeds (scripts/worktree-setup): rebuild them only there, clean and
+//                  at origin/main, never from a branch.
 //   --stage-cache  reuse the reading of each PDF (working copy, OCR, extraction, page reads) from
 //                  the page-check harness's stage cache in the main checkout, and add to it
 //                  (reflow.stagecache, docs/provenance.md). Off by default.
