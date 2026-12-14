@@ -2,7 +2,7 @@
 converted whole, and scored against its clean conversion (tests/robustness/harness.py).
 
     .venv/bin/python -m pytest -o pythonpath=src -q -m pages --robustness tests/robustness \\
-        [--robustness-out DIR] [--robustness-doc]
+        [--robustness-out DIR]
 
 It is collected only with --robustness, so `-m pages` and the unit suite never see it. A cell
 fails pytest when its mutation is invalid (a harness bug), when a control is not the same as its
@@ -12,8 +12,8 @@ expectation. A cell the kind can damage that is not enforced must say why (the k
 samples/robustness/MANIFEST.tsv (real.py) run too: one that is not here is skipped, and one whose
 hash is not the manifest's fails. Every other miss is a scorecard entry:
 the session writes scorecard.md and run.json (input hashes, seeds and tool versions) to
---robustness-out, or to its temporary folder, and with --robustness-doc into
-docs/robustness-scorecard.md.
+--robustness-out, or to its temporary folder. It takes about five minutes, about 130 conversions
+on the machine's worker budget; scripts/nightly runs it as its `robustness` job.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 
 import pytest
-from robustness.harness import CONTROL, REPO, Run, cells, unexplained, update_doc
+from robustness.harness import CONTROL, Run, cells, unexplained
 from robustness.oracle import Outcome
 from robustness.real import load
 
@@ -50,10 +50,6 @@ def run(request, tmp_path_factory):
     folder = Path(out) if out else root / "report"
     held.write(folder)
     reporter = request.config.pluginmanager.get_plugin("terminalreporter")
-    if request.config.getoption("--robustness-doc"):
-        import json
-        update_doc(REPO / "docs/robustness-scorecard.md",
-                   json.loads((folder / "run.json").read_text(encoding="utf-8")))
     if reporter is not None:
         reporter.write_line(f"robustness scorecard: {folder / 'scorecard.md'}")
 
