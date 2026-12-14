@@ -1,5 +1,5 @@
 {
- "about": "Labels for #220, from the definitions in docs/research/complexity-labels.md, read on the rendered pages. Pages the definitions left open were decided by a person (noted). Held out: do not tune page_vision thresholds on this set.",
+ "about": "Labels for #220, from the definitions in the docstring of scripts/eval_complexity.py, read on the rendered pages. Pages the definitions left open were decided by a person (noted). Held out: do not tune page_vision thresholds on this set.",
  "pages": [
   {
    "pdf": "docaccess/01-chem-math.pdf",
