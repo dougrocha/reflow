@@ -249,14 +249,17 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
                 continue
             root = (work or Path(tmp)) / form
             root.mkdir(parents=True, exist_ok=True)
-            convert(pdf, root / "rules", page_images=False, jobs=1, scan_fields=True)
+            # Both conversions read one OCR'd copy: the stage cache is this run's own, so it starts
+            # empty and an answer never comes from another run.
+            stages = Path(tmp) / "stages"
+            convert(pdf, root / "rules", page_images=False, jobs=1, scan_fields=True, stage_cache=stages)
             rules = score(labels, found_fields(_read(root / "rules")))
             assist, stats = None, {}
             if replay:
                 out = root / "assist"
                 out.mkdir()
                 (out / ASSIST_CACHE).write_text(cache_path.read_text())
-                convert(pdf, out, page_images=False, jobs=1, assist_scan_fields=True,
+                convert(pdf, out, page_images=False, jobs=1, assist_scan_fields=True, stage_cache=stages,
                         assist_provider=providers.DEFAULT_ASSIST_PROVIDER, assist_model=model, label_provider=Refuse())
                 doc = _read(out)
                 assist = score(labels, found_fields(doc))
