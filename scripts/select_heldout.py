@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
 """Choose the held-out corpus by blind, seeded sampling. Nobody reads a document to choose it.
 
-The choice was handed to this procedure on 2026-11-21 (samples/heldout/README.txt). The
-script reads only listings and HTTP headers, and for each file its size, its SHA-256, its first
-five bytes and its page count. It never reads a PDF's text, title, metadata or pictures, and it
-prints no document title.
+Every other sample in this repository is both tuning data and test data: the page specs, the
+robustness grid and the evals were all written while looking at the same documents. A number
+measured on them says how well the converter fits them, not how it does on a document nobody has
+seen. The held-out corpus (samples/heldout) is the documents nobody has seen.
+
+The rule: no one opens these files, reads their converted output, or writes specs, rules or fixes
+for them. Only a scorer reads them (scripts/score_heldout.py), and the evaluator reads only the
+numbers it prints. A document someone has looked at is no longer held out, so it comes off the
+list. Whoever picks the documents has seen them, so a list is chosen by a blind procedure or
+signed off by someone who does not work on the converter.
+
+The choice was handed to this procedure on 2026-11-21. The script reads only listings and HTTP
+headers, and for each file its size, its SHA-256, its first five bytes and its page count. It
+never reads a PDF's text, title, metadata or pictures, and it prints no document title.
 
     scripts/select_heldout.py collect [stratum...]   # fetch listings -> samples/heldout/candidates/<stratum>.txt
     scripts/select_heldout.py select [stratum...]    # walk the shuffled lists -> MANIFEST.tsv and files/
     scripts/select_heldout.py redraw <id>...         # retire a dead row; `select` then continues the walk
 
-The procedure, per stratum:
+The procedure, per stratum (STRATA; a row's id is its stratum and its number in the walk):
 
 1. `collect` gathers candidate URLs from public listings into a sorted, deduplicated list, drops
    the URLs and stems of documents that have been seen (see `Seen`), and commits the rest to
@@ -22,7 +32,9 @@ The procedure, per stratum:
    The walk stops when the stratum's count is reached, and logs every candidate it examined in
    candidates/<stratum>.walk.tsv, so the walk can be replayed and continued.
 3. `redraw` retires a row whose URL died. The next `select` continues down the same shuffled list
-   from where the walk stopped, so a re-draw is never a free choice.
+   from where the walk stopped, so a re-draw is never a free choice. It never starts a new list,
+   and the retired row stays in the walk log. `collect` refuses a stratum that has a walk: a new
+   list would shuffle differently.
 
 The files go to samples/heldout/files/<id>.pdf of the main checkout (gitignored, shared).
 Run it with the main checkout's venv (it needs pypdfium2, to count pages).
@@ -60,7 +72,7 @@ PUBLIC_DOMAIN = "US federal work, public domain (17 U.S.C. 105)"
 HELDOUT = REPO / "samples/heldout"
 CANDIDATES = HELDOUT / "candidates"
 MANIFEST = HELDOUT / "MANIFEST.tsv"
-MANIFEST_HEADER = "# The held-out corpus: public PDFs that only a scorer reads. See samples/heldout/README.txt."
+MANIFEST_HEADER = "# The held-out corpus: public PDFs that only a scorer reads. See scripts/select_heldout.py."
 MANIFEST_COLUMNS = ["id", "url", "sha256", "licence", "added"]
 WALK_COLUMNS = ["pos", "url", "outcome", "pages", "bytes", "sha256", "id"]
 
@@ -105,8 +117,10 @@ def get_text(url: str, **kw: float) -> str:
 
 
 def collect_irs() -> list[str]:
-    """Every PDF the IRS download list shows. Its pages overlap and the order of rows with one
-    date is not stable between requests, so the list is read three times and the URLs joined."""
+    """Every PDF the IRS download list shows. Its pages overlap (3,136 rows name about 2,070
+    files) and the order of rows with one date is not stable between requests, so the list is
+    read three times and the URLs joined. The committed candidate list is the population; it is
+    not every file on the site."""
     urls: list[str] = []
     for _ in range(3):
         for page in range(300):
@@ -195,10 +209,22 @@ class Stratum:
     forms: bool = False  # also drop candidates whose filename stem names a seen form
 
 
+# Four strata, 30 documents in all. No stratum came up short, so no count moved to another.
 STRATA: dict[str, Stratum] = {
+    # The PDFs of the IRS download list and of the CMS forms list. SSA forms (ssa.gov) cannot be
+    # fetched automatically, so none is in the population.
     "us-forms": Stratum(10, PUBLIC_DOMAIN, lambda: collect_irs() + collect_cms(), forms=True),
+    # The GAO reports of govinfo's GAOREPORTS collection, by its sitemaps. gao.gov cannot be
+    # fetched automatically and the collection ends in 2008, so the reports are 1989 to 2008 ones.
     "us-reports": Stratum(8, PUBLIC_DOMAIN, collect_gao),
+    # One week of arXiv's cs set (collect_arxiv); the file is the paper's v1.
     "papers": Stratum(5, "CC BY 4.0", collect_arxiv),
+    # The Federal Register's issues of 1936 to 1993 on govinfo, which were printed pages before
+    # the register was born digital. "scanned" is a claim about the source, not something this
+    # script checked: it never looks at a page. An issue over 50 MB is skipped by the size rule,
+    # and four were. The register is the fallback: the National Archives catalog's v2 API needs a
+    # key, and its public search page's own endpoint returned unstable totals and ignored its
+    # filters, so no list could be drawn from it.
     "scanned": Stratum(7, "US federal record, public domain (17 U.S.C. 105)", collect_fr),
 }
 
