@@ -20,9 +20,8 @@ import { DEMO_BASE, DEMO_DOCUMENTS, DEMO_UNREGISTERED } from "../lib/resolver/de
 export type DemoConfig = {
   /** Reflow's origin: where the loader, the resolver and the viewer are. An exact origin. */
   reflowOrigin: string;
-  /** Where public/pdfs and the page are; the defaults are this checkout's. */
+  /** Where public/pdfs is; the default is this checkout's. */
   pdfsDir?: string;
-  pageFile?: string;
 };
 
 // The web folder: the server and the tests run there.
@@ -57,7 +56,7 @@ export function demoResponse(req: Request, cfg: DemoConfig): Response {
   const { pathname } = new URL(req.url);
 
   if (pathname === DEMO_BASE || pathname === `${DEMO_BASE}/` || pathname === `${DEMO_BASE}/index.html`) {
-    const page = readFileSync(cfg.pageFile ?? join(WEB, "demo-site", "index.html"), "utf8").replaceAll(PLACEHOLDER, origin);
+    const page = readFileSync(join(WEB, "demo-site", "index.html"), "utf8").replaceAll(PLACEHOLDER, origin);
     return new Response(req.method === "HEAD" ? null : page, {
       headers: { ...HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": demoCsp(origin) },
     });

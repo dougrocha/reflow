@@ -9,6 +9,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection
 from statistics import median
+from typing import TYPE_CHECKING, Any
 
 import pypdfium2 as pdfium
 
@@ -18,6 +19,9 @@ from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.extract.rtl import logical_order
 from reflow.leaders import REPLACEMENT, normalize_text
 from reflow.pdfobjects import private_use
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
 
 # Characters further apart than this many font sizes start a new segment, so text
 # side by side in columns or table cells isn't glued into one line.
@@ -579,10 +583,10 @@ def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
     # pdfium renders the crop box's overlap with the media box (resolved, inherited or not).
     if any(abs(a - b) > 0.01 for a, b in zip(page.get_cropbox(), page.get_bbox())):
         return set()
-    image = page.render(scale=SEE_SCALE).to_numpy()
+    image = page.render(scale=SEE_SCALE).to_pil()
     if _flat(image):
         return set()
-    height, width = image.shape[:2]
+    width, height = image.size
 
     def seen(group: list[Char], margin: float) -> bool:
         """Whether the box of `group` shows anything."""
@@ -595,7 +599,7 @@ def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
         if left >= right or up >= down:   # under a pixel inside: take the pixels it touches
             left, right = max(math.floor(x0 * SEE_SCALE), 0), min(math.ceil(x1 * SEE_SCALE), width)
             up, down = max(math.floor(top * SEE_SCALE), 0), min(math.ceil(bottom * SEE_SCALE), height)
-        return not _flat(image[up:down, left:right])
+        return not _flat(image.crop((left, up, right, down)))
 
     unseen: set[int] = set()
     for invisible, line, group in groups:
@@ -607,10 +611,15 @@ def _unseen(page: pdfium.PdfPage, chars: list[Char | None]) -> set[int]:
     return unseen
 
 
-def _flat(image) -> bool:
-    """Whether a rendered patch is one colour: no channel spreads more than FLAT_SPREAD."""
-    pixels = image.reshape(-1, image.shape[-1])
-    return int((pixels.max(axis=0) - pixels.min(axis=0)).max()) <= FLAT_SPREAD
+def _flat(image: Image) -> bool:
+    """Whether a rendered patch is one colour: no channel spreads more than FLAT_SPREAD. A patch
+    with no pixels in it (a box of no width or height) shows nothing."""
+    if 0 in image.size:
+        return True
+    extrema: Any = image.getextrema()
+    if len(image.getbands()) == 1:   # one (low, high) pair, not one for each band
+        extrema = (extrema,)
+    return all(high - low <= FLAT_SPREAD for low, high in extrema)
 
 
 # An "f" at least this much wider than the same font's usual "f" is a ligature glyph (fi, fl)

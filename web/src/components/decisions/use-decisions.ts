@@ -3,17 +3,14 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useBuilds } from "@/components/builds/context";
 import { IDLE, publishedGeneration, storeFor, type DecisionsState } from "@/lib/decisions/client-store";
-import type { Body, DecisionsAnswer, Sent } from "@/lib/decisions/client";
+import type { Body, Sent } from "@/lib/decisions/client";
 import type { DecisionView } from "@/lib/decisions/status";
 
 type UseDecisions = {
   /** False while builds are off (and while hydrating): render no decision control. */
   enabled: boolean;
   state: DecisionsState;
-  data: DecisionsAnswer | null;
   decisions: DecisionView[];
-  pending: number;
-  refresh: () => Promise<void>;
   post: (body: Body) => Promise<Sent>;
 };
 
@@ -41,7 +38,6 @@ export function useDecisions(slug: string): UseDecisions {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [enabled, store]);
   return {
-    enabled, state, data: state.data, decisions: state.data?.decisions ?? NONE, pending: state.data?.pending ?? 0,
-    refresh: store.refresh, post: store.post,
+    enabled, state, decisions: state.data?.decisions ?? NONE, post: store.post,
   };
 }

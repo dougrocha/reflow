@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useId, useImperativeHandle, useRef } from "react";
+import { type ReactNode, useEffect, useId } from "react";
 import { Button } from "@/components/ui/native-button";
 import type { AnswerResult, Evidence } from "@/lib/ask-contract";
 import { OCR_DOUBT, summaryBy } from "./ask-copy";
@@ -43,22 +43,20 @@ export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, 
   onShowInTranscript: (i: number) => void;
   onClear: () => void;
   /** The article, focused by Alt+Shift+R. */
-  answerRef: React.Ref<HTMLElement>;
+  answerRef: React.RefObject<HTMLElement | null>;
   /** Called after every render with the result and the article: focuses it if this result has not had focus yet. */
   takeFocus: (result: AnswerResult, article: HTMLElement) => void;
 }): React.ReactElement | null {
   const id = useId();
-  const own = useRef<HTMLElement>(null);
-  useImperativeHandle(answerRef, () => own.current as HTMLElement);
 
   // A new answer takes focus: its heading and description are the answer, and the status region
   // says only where it was found.
-  useEffect(() => { if (own.current) takeFocus(result, own.current); });
+  useEffect(() => { if (answerRef.current) takeFocus(result, answerRef.current); });
 
   const many = result.evidence.length > 1;
   const quoteIds = result.evidence.map((_, i) => `${id}-q${i}`).join(" ");
   return (
-    <article ref={own} tabIndex={-1} aria-labelledby={`${id}-h`} aria-describedby={`${quoteIds} ${id}-a`}
+    <article ref={answerRef} tabIndex={-1} aria-labelledby={`${id}-h`} aria-describedby={`${quoteIds} ${id}-a`}
              className="max-h-[50vh] overflow-y-auto rounded-lg border bg-card p-3 text-card-foreground focus:outline-none focus-visible:ring-3 focus-visible:ring-ring">
       <h3 id={`${id}-h`} className="type-label font-semibold">Answer</h3>
       <ol role="list" className="mt-2 flex flex-col gap-3">

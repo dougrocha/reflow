@@ -372,13 +372,12 @@ def _conflicts(found: list[tuple[TextDecision | AltText, Match]]) -> set[str]:
     return out
 
 
-def apply(target: Any, snapshot: Snapshot) -> dict[str, int]:
-    """Read a reviewer's decisions into the model. `target`
-    is a Run or a Document that confidence.apply has scored. In order: revert what an earlier pass
+def apply(doc: Document, snapshot: Snapshot) -> dict[str, int]:
+    """Read a reviewer's decisions into the model. `doc`
+    is a Document that confidence.apply has scored. In order: revert what an earlier pass
     left; check the PDF identity and match every active decision against the unchanged model;
     orphan the conflicting ones; settle the dismissals; write the ledger and the orphans' facts.
     Returns {"applied", "dismissed", "orphaned"} counts."""
-    doc: Document = getattr(target, "doc", target)
     revert(doc)
     folded = fold(snapshot)
     sha = str(doc.meta.get("sha256") or "")

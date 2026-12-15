@@ -8,8 +8,9 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "markdown-it-py>=4.2.0",
     "markupsafe>=3.0.2",
-    "numpy>=2.0.0",
+    "pdfminer.six>=20260107",
     "pdfplumber>=0.11.10",
     "pikepdf>=10.16.0",
     "pillow>=11.0.0",
@@ -24,6 +25,10 @@ reflow = "reflow.cli:app"
 [project.optional-dependencies]
 docling = [
     "docling>=2.134.0",
+    "docling-core>=2.0.0",
+    # The local vision model (reflow.analyze.local_model); 4.57 added Qwen3-VL.
+    "torch>=2.0.0",
+    "transformers>=4.57.0",
 ]
 anthropic = [
     "anthropic>=2.4.0",
@@ -36,7 +41,8 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "hypothesis>=6.170.5",
-    "jsonschema>=4.26.0",
+    # The reference answers in the tests; the converter itself runs without it.
+    "numpy>=2.0.0",
     "pytest>=9.1.1",
     "pytest-xdist>=3.8.0",
 ]

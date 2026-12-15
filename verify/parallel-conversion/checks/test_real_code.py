@@ -256,7 +256,7 @@ def _evidence(d, pooled: bool) -> dict:
                    by_page={p: [0] for p in sorted(d.tag_pages)})
         return Walked([top], {(p, 0) for p in d.tag_pages})
 
-    def scan_links(pdf, pages=None):
+    def scan_links(pdf):
         if d.scan_raises:
             raise RuntimeError("scan_links")
         return {p: [(BOX, f"https://example.com/{p}", "uri", None)] for p in sorted(d.links)}

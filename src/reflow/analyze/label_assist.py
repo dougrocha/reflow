@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING
 from reflow import geometry
 from reflow.analyze import ask
 from reflow.analyze.ask import ChoiceProvider
-from reflow.analyze.forms import starts_lower
+from reflow.analyze.form_labels import starts_lower
 from reflow.model import BBox, Document, HEADING_ROLES, LabelSource, Node, Role, Source
 from reflow.providers import LABEL_MAX_CALLS
 from reflow.text_quality import squash

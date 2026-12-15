@@ -4,22 +4,23 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import type { SampleDoc } from "@/docs";
-import type { DocumentData } from "@/lib/docs-data";
-import { inspectUrl, pdfHref as pdfUrl, viewerUrl } from "@/lib/urls";
+import type { DocumentData } from "@/lib/docs-data-core";
+import { pdfHref } from "@/lib/urls";
 import type { VariantTab } from "@/lib/variants/view";
 import { DEFAULT_PIPELINE, buildCommand, variantOf } from "@/pipelines";
 import { WorkspaceHeader } from "./workspace-header";
 import type { WorkspaceView } from "./view-switch";
 
-export function NotConvertedNotice({ slug, pdfHref, title, outdated = null }: {
+export function NotConvertedNotice({ slug, title, outdated = null }: {
   slug: string;
-  pdfHref: string;
   title: string;
   /** Why the build that is published no longer reads (DocumentData.outdated), or null. */
   outdated?: string | null;
 }) {
   // A variant: its tab loads here while its build is queued or running.
   const pipeline = variantOf(slug)?.pipeline;
+  // A variant was converted from its document's PDF.
+  const pdf = pdfHref(variantOf(slug)?.doc.slug ?? slug);
   const variant = pipeline && pipeline.name !== DEFAULT_PIPELINE ? pipeline : null;
   const name = variant ? `The ${variant.label} variant` : "This transcript";
   return (
@@ -39,7 +40,7 @@ export function NotConvertedNotice({ slug, pdfHref, title, outdated = null }: {
         </p>
         {/* With builds on, the page can convert it: the button, then the status; when the build is published the page refreshes. */}
         <ConvertNow slug={slug} title={title} />
-        <a href={pdfHref} download className={buttonVariants({ variant: "outline" })}>
+        <a href={pdf} download className={buttonVariants({ variant: "outline" })}>
           <Download aria-hidden="true" />
           Download PDF
         </a>
@@ -67,11 +68,11 @@ export function NotConvertedWorkspace({ data, slug, doc, current, page, variants
   return (
     <>
       <RenderedFrom reads={[data]} />
-      <WorkspaceHeader slug={slug} title={doc.title} current={current} viewHref={viewerUrl({ slug, page })} inspectHref={inspectUrl({ slug, page })} variants={variants} page={page} />
+      <WorkspaceHeader slug={slug} title={doc.title} current={current} variants={variants} page={page} />
       <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
         <div className="mx-auto max-w-2xl">
           <h2 className="sr-only">{data.outdated ? "Built by an older version" : "Not converted yet"}</h2>
-          <NotConvertedNotice slug={slug} pdfHref={pdfUrl(doc.slug)} title={doc.title} outdated={data.outdated} />
+          <NotConvertedNotice slug={slug} title={doc.title} outdated={data.outdated} />
         </div>
       </main>
     </>

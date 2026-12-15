@@ -1,24 +1,22 @@
 // The message protocol between a page that frames reflow's viewer (the parent: a customer's page,
 // through the loader) and the viewer in the frame (/embed/<id>).
 //
-// No imports and no DOM: the loader is built to one dependency-free file, and the viewer's side
-// and the parent's side (./viewer, ./parent) both read messages through `parseMessage` here, so
-// the two cannot disagree about what a message is.
+// No imports and no DOM: the loader is built to one dependency-free file. The viewer's side
+// writes messages with `envelope` and the parent's side reads them with `parseMessage` (./viewer,
+// ./parent), both from here, so the two cannot disagree about what a message is.
 //
-// Every message is one flat object:
+// Only the viewer speaks. Every message is one flat object:
 //
 //   { protocol: "reflow-embed", version: 1, instance: "<id>", type: "<type>", ...fields }
 //
-//   viewer → parent   ready  {}                  the viewer is listening; the parent may send now
+//   viewer → parent   ready  {}                  the viewer has loaded and takes the keyboard
 //                     title  { title: string }   the document's title, for the dialog's name
-//                     page   { page: number }    the page at the reading line changed
 //                     close  {}                  the reader asked to close (Close button, Escape)
-//   parent → viewer   page   { page: number }    go to this page
 //
 // `instance` is a random id the parent makes for each frame it opens and puts in the frame's URL.
 // A message of another instance, another version, another type or with any other field is not a
 // message of this protocol and is ignored. The origin and the source window are checked by the
-// side that receives (./viewer, ./parent); this module checks the shape.
+// parent (./parent); this module checks the shape.
 
 export const PROTOCOL = "reflow-embed";
 export const VERSION = 1;
@@ -32,41 +30,31 @@ export const MAX_TITLE_CHARS = 500;
 export type ViewerMessage =
   | { type: "ready" }
   | { type: "title"; title: string }
-  | { type: "page"; page: number }
   | { type: "close" };
 
-export type ParentMessage = { type: "page"; page: number };
-
-/** Which fields each type has, besides the envelope's, per direction. */
-const FIELDS = {
-  viewer: { ready: [], title: ["title"], page: ["page"], close: [] },
-  parent: { page: ["page"] },
-} as const satisfies Record<string, Record<string, readonly string[]>>;
+/** Which fields each type has, besides the envelope's. */
+const FIELDS: Record<string, readonly string[]> = { ready: [], title: ["title"], close: [] };
 
 const ENVELOPE = ["protocol", "version", "instance", "type"];
 
 const isPage = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 1_000_000;
 const isTitle = (v: unknown): v is string => typeof v === "string" && v.length <= MAX_TITLE_CHARS;
 
-/** The message in `data` when it is one of this protocol, from `from`, for `instance`; else null. */
-export function parseMessage(data: unknown, from: "viewer", instance: string): ViewerMessage | null;
-export function parseMessage(data: unknown, from: "parent", instance: string): ParentMessage | null;
-export function parseMessage(data: unknown, from: "viewer" | "parent", instance: string): ViewerMessage | ParentMessage | null {
+/** The viewer's message in `data` when it is one of this protocol, for `instance`; else null. */
+export function parseMessage(data: unknown, instance: string): ViewerMessage | null {
   if (typeof data !== "object" || data === null || Array.isArray(data)) return null;
   const m = data as Record<string, unknown>;
   if (m.protocol !== PROTOCOL || m.version !== VERSION || m.instance !== instance || !INSTANCE_ID.test(instance)) return null;
-  const types: Record<string, readonly string[]> = FIELDS[from];
-  if (typeof m.type !== "string" || !Object.hasOwn(types, m.type)) return null;
-  const fields = types[m.type];
+  if (typeof m.type !== "string" || !Object.hasOwn(FIELDS, m.type)) return null;
+  const fields = FIELDS[m.type];
   const keys = Object.keys(m);
   if (keys.length !== ENVELOPE.length + fields.length || !keys.every((k) => ENVELOPE.includes(k) || fields.includes(k))) return null;
-  if (fields.includes("page") && !isPage(m.page)) return null;
   if (fields.includes("title") && !isTitle(m.title)) return null;
-  return m as ViewerMessage | ParentMessage;
+  return m as ViewerMessage;
 }
 
 /** The message on the wire: the envelope around `body`. */
-export function envelope(instance: string, body: ViewerMessage | ParentMessage): Record<string, unknown> {
+export function envelope(instance: string, body: ViewerMessage): Record<string, unknown> {
   return { protocol: PROTOCOL, version: VERSION, instance, ...body };
 }
 

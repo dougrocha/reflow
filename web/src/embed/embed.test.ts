@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { connectViewer } from "./parent";
 import { envelope, parseMessage, PROTOCOL, VERSION } from "./protocol";
-import { connectParent, embedContext } from "./viewer";
+import { embedContext, sendToParent } from "./viewer";
 
 // Both sides of the embed protocol with stand-in windows: a window is an EventTarget that records
 // what is posted to it, and a message is a MessageEvent-shaped event with the origin and source
@@ -31,12 +31,17 @@ function deliver(win: FakeWindow, data: unknown, origin: string, source: unknown
 const msg = (body: Record<string, unknown>, instance = ID) => ({ protocol: PROTOCOL, version: VERSION, instance, ...body });
 
 describe("parseMessage", () => {
-  test("takes each message of its direction", () => {
-    expect(parseMessage(msg({ type: "ready" }), "viewer", ID)).toEqual(msg({ type: "ready" }) as never);
-    expect(parseMessage(msg({ type: "title", title: "Form W-9" }), "viewer", ID)?.type).toBe("title");
-    expect(parseMessage(msg({ type: "page", page: 3 }), "viewer", ID)?.type).toBe("page");
-    expect(parseMessage(msg({ type: "close" }), "viewer", ID)?.type).toBe("close");
-    expect(parseMessage(msg({ type: "page", page: 3 }), "parent", ID)?.type).toBe("page");
+  test("takes each of the viewer's messages", () => {
+    expect(parseMessage(msg({ type: "ready" }), ID)).toEqual(msg({ type: "ready" }) as never);
+    expect(parseMessage(msg({ type: "title", title: "Form W-9" }), ID)?.type).toBe("title");
+    expect(parseMessage(msg({ type: "close" }), ID)?.type).toBe("close");
+  });
+
+  test("takes no other type, and no message with a field its type does not have", () => {
+    // `page` is what a viewer from before the page messages were removed still sends.
+    expect(parseMessage(msg({ type: "page", page: 3 }), ID)).toBeNull();
+    expect(parseMessage(msg({ type: "close", page: 3 }), ID)).toBeNull();
+    expect(parseMessage(msg({ type: "title" }), ID)).toBeNull();
   });
 
 });
@@ -47,21 +52,26 @@ describe("connectViewer: the parent's side", () => {
     const frameWindow = new FakeWindow();
     const frame = { contentWindow: frameWindow } as unknown as HTMLIFrameElement;
     const heard: unknown[] = [];
-    const connection = connectViewer({
+    const disconnect = connectViewer({
       frame, src: `${VIEWER}/embed/fw9?site=acme&parent=${PARENT}&instance=${ID}`, instance: ID, win: parent as unknown as Window,
-      onReady: () => heard.push("ready"), onTitle: (t) => heard.push(["title", t]),
-      onPage: (p) => heard.push(["page", p]), onClose: () => heard.push("close"),
+      onReady: () => heard.push("ready"), onTitle: (t) => heard.push(["title", t]), onClose: () => heard.push("close"),
     });
-    return { parent, frameWindow, heard, connection };
+    return { parent, frameWindow, heard, disconnect };
   };
 
   test("hears the viewer's messages from the frame at the viewer's origin", () => {
     const { parent, frameWindow, heard } = setup();
     deliver(parent, msg({ type: "ready" }), VIEWER, frameWindow);
     deliver(parent, msg({ type: "title", title: "Form W-9" }), VIEWER, frameWindow);
-    deliver(parent, msg({ type: "page", page: 4 }), VIEWER, frameWindow);
     deliver(parent, msg({ type: "close" }), VIEWER, frameWindow);
-    expect(heard).toEqual(["ready", ["title", "Form W-9"], ["page", 4], "close"]);
+    expect(heard).toEqual(["ready", ["title", "Form W-9"], "close"]);
+  });
+
+  test("hears nothing once it is told to stop", () => {
+    const { parent, frameWindow, heard, disconnect } = setup();
+    disconnect();
+    deliver(parent, msg({ type: "close" }), VIEWER, frameWindow);
+    expect(heard).toEqual([]);
   });
 
   test("ignores a message from another origin, another window, another instance or version", () => {
@@ -76,7 +86,7 @@ describe("connectViewer: the parent's side", () => {
 
 });
 
-describe("embedContext and connectParent: the viewer's side", () => {
+describe("embedContext and sendToParent: the viewer's side", () => {
   const framedWindow = (search: string, ancestors?: string[]) => {
     const parent = new FakeWindow();
     const win = new FakeWindow();
@@ -110,29 +120,12 @@ describe("embedContext and connectParent: the viewer's side", () => {
 
   test("sends to window.parent at the parent's exact origin, never *", () => {
     const { parent, win } = framedWindow("");
-    const c = connectParent(win as unknown as Window, { parent: PARENT, instance: ID }, () => {});
-    c.send({ type: "ready" });
-    c.send({ type: "title", title: "Form W-9" });
+    const context = { parent: PARENT, instance: ID };
+    sendToParent(win as unknown as Window, context, { type: "ready" });
+    sendToParent(win as unknown as Window, context, { type: "title", title: "Form W-9" });
     expect(parent.posted).toEqual([
       { data: envelope(ID, { type: "ready" }), target: PARENT },
       { data: envelope(ID, { type: "title", title: "Form W-9" }), target: PARENT },
     ]);
-  });
-
-  test("goes to a page the parent asks for, and ignores every forged ask", () => {
-    const { parent, win } = framedWindow("");
-    const pages: number[] = [];
-    const c = connectParent(win as unknown as Window, { parent: PARENT, instance: ID }, (p) => pages.push(p));
-    deliver(win, msg({ type: "page", page: 5 }), "https://evil.test", parent); // another origin
-    deliver(win, msg({ type: "page", page: 5 }), PARENT, new FakeWindow()); // another window of the parent's origin
-    deliver(win, msg({ type: "page", page: 5 }, OTHER_ID), PARENT, parent); // another instance
-    deliver(win, { ...msg({ type: "page", page: 5 }), version: 2 }, PARENT, parent); // another version
-    deliver(win, msg({ type: "close" }), PARENT, parent); // not a parent's message
-    expect(pages).toEqual([]);
-    deliver(win, msg({ type: "page", page: 3 }), PARENT, parent);
-    expect(pages).toEqual([3]);
-    c.disconnect();
-    deliver(win, msg({ type: "page", page: 4 }), PARENT, parent);
-    expect(pages).toEqual([3]);
   });
 });

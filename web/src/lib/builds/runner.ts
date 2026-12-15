@@ -93,10 +93,6 @@ export class Runner {
       }).catch((error) => console.error("Build exit handling failed", error));
     }
   }
-
-  cancel(id: string) {
-    return this.store.cancel(id);
-  }
 }
 
 /** The arguments of `nice` for a job: `-n 19 <bun> scripts/build-docs.ts --stage-cache [--rerender] <slug>`.

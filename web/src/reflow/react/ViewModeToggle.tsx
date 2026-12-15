@@ -1,34 +1,33 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import type { ViewMode } from "./useReflowDocument";
 
 // One segment of the group. Written out whole, not composed from the ui toggle's variants and
 // merged: nothing overrides anything, and the first load carries no class merger.
 const SEGMENT = "group/toggle inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-none border border-l-0 border-input bg-transparent px-2 text-sm font-medium whitespace-nowrap transition-all outline-none first:rounded-l-lg first:border-l last:rounded-r-lg hover:bg-muted hover:text-foreground focus:z-10 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-muted [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
-type ViewModeOption<T extends string> = {
-  value: T;
+type ViewModeOption = {
+  value: ViewMode;
   label: string;
-  shortLabel?: string;
-  icon?: ReactNode;
+  shortLabel: string;
+  icon: ReactNode;
 };
 
 /** A single-select toolbar with roving focus. Arrow keys move focus; Space or Enter picks. */
-export function ViewModeToggle<T extends string>({
+export function ViewModeToggle({
   value,
   onChange,
   options,
-  label = "View",
 }: {
-  value: T;
-  onChange: (next: T) => void;
-  options: ViewModeOption<T>[];
-  label?: string;
+  value: ViewMode;
+  onChange: (next: ViewMode) => void;
+  options: ViewModeOption[];
 }) {
   const [focused, setFocused] = useState(value);
-  const buttons = useRef(new Map<T, HTMLButtonElement>());
+  const buttons = useRef(new Map<ViewMode, HTMLButtonElement>());
   return (
-    <div role="group" aria-label={label} className="flex w-fit rounded-lg"
+    <div role="group" aria-label="View" className="flex w-fit rounded-lg"
          onKeyDown={(event) => {
            const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
            if (!keys.includes(event.key)) return;
@@ -48,12 +47,8 @@ export function ViewModeToggle<T extends string>({
                 onFocus={() => setFocused(o.value)} onClick={() => onChange(o.value)}
                 className={SEGMENT}>
           {o.icon}
-          {o.shortLabel ? (
-            <>
-              <span aria-hidden="true" className="sm:hidden">{o.shortLabel}</span>
-              <span aria-hidden="true" className="hidden sm:inline">{o.label}</span>
-            </>
-          ) : o.label}
+          <span aria-hidden="true" className="sm:hidden">{o.shortLabel}</span>
+          <span aria-hidden="true" className="hidden sm:inline">{o.label}</span>
         </button>
       ))}
     </div>

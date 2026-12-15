@@ -2,7 +2,6 @@ import { buildsEnabled } from "../builds/gate";
 import { fail, json, localOnly, notFound, perRequest, readJsonObject } from "../http";
 import { SLUG_RE } from "../../pipelines";
 import { getBuilds, type Builds } from "../builds/system";
-import { BODY_CAP } from "./http";
 import { fold, pending } from "./fold";
 import { append, isRefused, readStore } from "./store";
 import { readLedger, readPublished, type Conflict } from "./snapshot";
@@ -13,6 +12,9 @@ import { buildRecords, mintId, needsPublished, parseRequest, stamp } from "./val
 // checks, in this order: the gate (an empty 404 when off), the loopback Host, the same-site rules
 // (a stricter one for a write), and the slug (a document this server knows). Nothing is read or
 // written before all of those pass. Every answer is `Cache-Control: no-store`.
+
+/** Bytes a decision request body may hold. */
+const BODY_CAP = 8 * 1024;
 
 type Handler = (req: Request, b: Builds, slug: string) => Promise<Response>;
 
@@ -75,21 +77,18 @@ export function postDecision(req: Request, slug: string): Promise<Response> {
       published = got.published;
     }
     const at = stamp();
-    let refused: Conflict | null = null;
     let written;
     try {
       // The checks that read the store run under its lock, in the same step as the write.
       written = await append(slug, (store) => {
         const built = buildRecords(request, { published, store, id: () => mintId(), at });
-        if (built.ok) return built.records;
-        refused = built;
-        return { refused: built.error, status: 409 };
+        return built.ok ? built.records : built;
       });
     } catch (e) {
       console.error(`A decision for ${slug} could not be recorded.`, e);
       return fail(500, "The decision could not be recorded.");
     }
-    if (isRefused(written)) return refusal(refused ?? { ok: false, status: 409, error: written.refused });
+    if (isRefused(written)) return refusal(written);
     const snapshot = await readStore(slug).catch(() => null);
     const ledger = published?.ledger ?? (await readLedger(b.docsRoot, slug));
     const waiting = snapshot

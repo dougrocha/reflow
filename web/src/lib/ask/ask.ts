@@ -21,8 +21,8 @@ import { validateReply } from "./validate";
 
 export type AskDeps = {
   corpus: (slug: string) => Promise<Corpus | null>;
-  /** How passages are ranked for a question; Corpus.retrieve (BM25) when absent. */
-  retrieve?: Retriever;
+  /** How passages are ranked for a question (BM25 unless configured otherwise). */
+  retrieve: Retriever;
   provider: () => ModelProvider | { unavailable: UnavailableReason; operatorMessage: string };
   gate: Gate;
   /** Each client's own budget of questions a minute, charged before the gate's. */
@@ -124,7 +124,7 @@ function remember(cache: Map<string, AskResult>, key: string, result: AskResult)
  *  4. charge the client's per-minute budget (when the caller names a client), then the gate's (either refused -> busy; a refused
  *     gate gives the client's back); an in-flight hit refunds both.
  *     corpus null -> unavailable/not-indexed; corpus.version !== request.version -> unavailable/stale
- *  5. deps.retrieve (default corpus.retrieve, BM25); no hits -> none/no-match WITHOUT a model call
+ *  5. deps.retrieve (BM25 by default); no hits -> none/no-match WITHOUT a model call
  *  6. provider unavailable -> unavailable; gate.run(buildPrompt -> provider.complete) -> busy if refused;
  *     ProviderFailure -> error/timeout or error/provider-failed
  *  7. validateReply: malformed -> error/unusable-reply; none -> none; answer -> corpus.evidence() per
@@ -240,7 +240,7 @@ async function answer(
       deps.gate.refund(charged);
       return gone();
     }
-    const hits = deps.retrieve ? await deps.retrieve(corpus, question, RETRIEVE_K) : corpus.retrieve(question, RETRIEVE_K);
+    const hits = await deps.retrieve(corpus, question, RETRIEVE_K);
     if (hits.length === 0) return { kind: "none", why: "no-match", model: null };
 
     if ("unavailable" in provider) {

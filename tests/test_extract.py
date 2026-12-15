@@ -1,14 +1,18 @@
 import math
+import random
 
+import numpy as np
 import pikepdf
+import pytest
 from pikepdf import Dictionary, Name
+from PIL import Image
 
 from conftest import make_text_pdf
 from reflow.extract.chars import Char
 from reflow.extract.lines import SOFT_HYPHEN
 from reflow.extract.pages import extract_pages
 from reflow.extract.rtl import logical_order
-from reflow.extract.text import lines_from_chars
+from reflow.extract.text import FLAT_SPREAD, _flat, lines_from_chars
 from testkit import line_texts
 
 
@@ -258,6 +262,49 @@ def test_invisible_text_over_nothing_is_dropped(tmp_path):
         "BT 3 Tr /F1 10 Tf 72 600 Td (Quartz zebra mandolin) Tj ET",
     ])
     assert line_texts(path) == ["Visible"]
+
+
+@pytest.mark.parametrize("at", ["-10 600", "600 600", "300 -3", "300 786"],
+                         ids=["left", "right", "bottom", "top"])
+def test_white_text_across_the_edge_of_a_white_page_is_dropped(tmp_path, at):
+    # Its box reaches past the render; only the part on the page is looked at (a crop past the
+    # image would be padded with black and read as something showing).
+    path = _raw_pdf(tmp_path, ["BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+                               f"BT /F1 10 Tf 1 1 1 rg {at} Td (Quartz) Tj ET"])
+    assert line_texts(path) == ["Visible"]
+
+
+@pytest.mark.parametrize("mode", ["L", "RGB"])
+def test_a_patch_is_flat_up_to_the_spread_in_each_channel(mode):
+    bands = len(mode)
+    for band in range(bands):
+        for spread, flat in ((FLAT_SPREAD, True), (FLAT_SPREAD + 1, False)):
+            image = Image.new(mode, (3, 2), (100, 100, 100)[:bands] if bands > 1 else 100)
+            pixel = [100] * bands
+            pixel[band] += spread
+            image.putpixel((2, 1), tuple(pixel) if bands > 1 else pixel[0])
+            assert _flat(image) is flat
+
+
+def test_a_patch_without_pixels_is_flat():
+    page = Image.new("RGB", (4, 4), (255, 255, 255))
+    assert _flat(page.crop((2, 0, 2, 4))) and _flat(page.crop((0, 3, 4, 3)))
+
+
+def test_flat_gives_the_answers_numpy_gave():
+    random_ = random.Random(0)
+    answers = set()
+    for _ in range(500):
+        shape = (random_.randrange(1, 6), random_.randrange(1, 6), 3)
+        spread = random_.randrange(2 * FLAT_SPREAD)
+        pixels = np.array([random_.randrange(100, 101 + spread) for _ in range(math.prod(shape))],
+                          dtype=np.uint8).reshape(shape)
+        up, left = random_.randrange(shape[0]), random_.randrange(shape[1])
+        patch = pixels[up:, left:].reshape(-1, 3)
+        flat = int((patch.max(axis=0) - patch.min(axis=0)).max()) <= FLAT_SPREAD
+        assert _flat(Image.fromarray(pixels).crop((left, up, shape[1], shape[0]))) is flat
+        answers.add(flat)
+    assert answers == {True, False}
 
 
 def _table_cells(path):

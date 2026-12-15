@@ -4,7 +4,7 @@ import { lazy, Suspense, type ReactNode, useCallback, useEffect, useId, useLayou
 import { createPortal, flushSync } from "react-dom";
 import { BookOpenText, FileText, Keyboard, ListTree, X } from "lucide-react";
 import { chunkFor, resolve, type Manifest } from "../core";
-import { useReflowDocument, type ViewMode } from "./useReflowDocument";
+import { useReflowDocument } from "./useReflowDocument";
 import { Button } from "@/components/ui/native-button";
 import { clampPage, pageText } from "@/lib/pages";
 import type { AnswerResult } from "@/lib/ask-contract";
@@ -71,9 +71,6 @@ type Props = {
    * answer (askReady); without it, or without a manifest version, the sidebar has no Ask section.
    */
   askUrl?: string;
-  /** A page asked for from outside after the first load (the embed's parent, src/embed): each new
-   *  `n` is one jump, as if the reader had typed the page. */
-  pageRequest?: { page: number; n: number };
   /** The host page's own chrome, drawn in the viewer's top row around its toolbar: `barStart`
    *  before it (a back link and the title), `barEnd` after it (links to other screens). With
    *  either, the row is one bar on wide screens and the toolbar wraps under it below `xl`; the
@@ -128,7 +125,7 @@ export function opensWithTitle(manifest: Pick<Manifest, "toc" | "titleOnPage">, 
   return !!first && first.page === 1 && same(first.text) === same(title);
 }
 
-export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl, askUrl, pageRequest, barStart, barEnd }: Props) {
+export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl, askUrl, barStart, barEnd }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
@@ -628,14 +625,6 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     goTo(initialPage).finally(() => { holdLoader.current = false; });
   }, [manifest, initialPage, goTo]);
 
-  // Jump to each page asked for from outside, once the manifest is in.
-  const requestDone = useRef(0);
-  useEffect(() => {
-    if (!manifest || !pageRequest || pageRequest.n === requestDone.current) return;
-    requestDone.current = pageRequest.n;
-    void goTo(pageRequest.page);
-  }, [manifest, pageRequest, goTo]);
-
   const onLoadAll = async () => {
     setLoadingAll(true);
     say("Loading the entire document…");
@@ -972,7 +961,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
                   onClick={() => { pickedFromSheet.current = false; openContents(); }}>
             <ListTree aria-hidden="true" />
           </Button>
-          <ViewModeToggle<ViewMode>
+          <ViewModeToggle
             value={mode}
             onChange={setMode}
             options={[
@@ -1013,7 +1002,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside ref={asideRef} aria-label={sidebarName} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card lg:flex">
-          <Sidebar where="column" id={fallbackId} contents={outlineProps} onPick={(page, id, text) => goTo(page, id, text)}
+          <Sidebar where="column" id={fallbackId} contents={outlineProps} onPick={goTo}
                    head={downloadMenu} note={fillMessage}
                    sections={sections} setSection={setSection} askEnabled={askEnabled} onAskOpen={() => setAskSeen(true)}
                    askHeader={columnAskHeader} askHost={setColumnAskHost} />

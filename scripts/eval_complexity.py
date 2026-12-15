@@ -184,7 +184,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
     the pass on, its provider a SetProvider, and score every labelled page."""
     spec = json.loads(labels_path.read_text())["pages"]
     cache = ask.load_cache(cache_path)
-    real = pv.make_provider(model) if record else None
+    real = pv.OllamaPageProvider(model) if record else None
     by_doc: dict[str, list[dict]] = {}
     for entry in spec:
         by_doc.setdefault(entry["pdf"], []).append(entry)
