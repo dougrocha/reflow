@@ -82,33 +82,71 @@ def _letters(text: str | None) -> str:
     return "".join(c for c in (text or "").casefold() if c.isalnum())
 
 
+def _middles(spans: dict[int, tuple[float, float]]) -> dict[int, float]:
+    """The middle of each column (or row) of a grid, from the narrowest box that starts in it:
+    the box's own middle, or the middle of the part before the next column starts. A box that
+    starts in a column may run over the columns after it, and its own middle is then in one of
+    those (Form I-9 p1: the narrowest box that starts in the second column is a wide answer
+    box)."""
+    middles: dict[int, float] = {}
+    following = float("inf")
+    for k in sorted(spans, reverse=True):
+        start, end = spans[k]
+        middles[k] = (start + (min(end, following) if following > start else end)) / 2
+        following = start
+    return middles
+
+
 def _span_owners(t: TableData) -> dict[tuple[int, int], tuple[int, int]]:
     """For each merged (None) place of a ruled grid, the cell whose box covers it: the middle
-    of its column (the narrowest box in that column) and of its row (the shortest box in that
-    row) lies in the box. A place no box covers has no owner."""
+    of its column and of its row (_middles) lies in the box. A place no box covers has no
+    owner."""
     if not t.grid:
         return {}
-    xs: dict[int, tuple[float, float]] = {}
-    ys: dict[int, tuple[float, float]] = {}
+    across: dict[int, tuple[float, float]] = {}
+    down: dict[int, tuple[float, float]] = {}
     for i, boxes in enumerate(t.grid):
         for j, b in enumerate(boxes):
             if b is None:
                 continue
-            if j not in xs or b[2] - b[0] < xs[j][0]:
-                xs[j] = (b[2] - b[0], (b[0] + b[2]) / 2)
-            if i not in ys or b[3] - b[1] < ys[i][0]:
-                ys[i] = (b[3] - b[1], (b[1] + b[3]) / 2)
+            if j not in across or b[2] - b[0] < across[j][1] - across[j][0]:
+                across[j] = (b[0], b[2])
+            if i not in down or b[3] - b[1] < down[i][1] - down[i][0]:
+                down[i] = (b[1], b[3])
+    xs, ys = _middles(across), _middles(down)
     owners: dict[tuple[int, int], tuple[int, int]] = {}
     for i, row in enumerate(t.rows):
         for j, cell in enumerate(row):
             if cell is not None or i not in ys or j not in xs:
                 continue
-            x, y = xs[j][1], ys[i][1]
+            x, y = xs[j], ys[i]
             owners[(i, j)] = next(
                 ((k, l) for k in range(i, -1, -1) for l in range(j, -1, -1)
                  if l < len(t.grid[k]) and (b := t.grid[k][l]) is not None
                  and b[0] <= x <= b[2] and b[1] <= y <= b[3]), None)
     return {at: owner for at, owner in owners.items() if owner is not None}
+
+
+def _nested(t: TableData, owners: dict[tuple[int, int], tuple[int, int]]
+            ) -> dict[tuple[int, int], tuple[int, int]]:
+    """The cells of a ruled grid that are drawn inside another cell, each with the outermost
+    cell it lies in: a check box's square in the corner of the cell that prints its caption, a
+    box for an answer inside the box of its question (Form I-9 p1). The outer cell is one that
+    covers merged places (`owners`), starts no later and no lower, is larger, and holds the
+    middle of the inner box."""
+    spanning = {at: box for at in set(owners.values()) if (box := t.grid[at[0]][at[1]]) is not None}
+    inner: dict[tuple[int, int], tuple[int, int]] = {}
+    for i, boxes in enumerate(t.grid):
+        for j, b in enumerate(boxes):
+            if b is None or t.rows[i][j] is None:
+                continue
+            x, y = geometry.centre(b)
+            around = [(geometry.area(o), at) for at, o in spanning.items()
+                      if at != (i, j) and at[0] <= i and at[1] <= j
+                      and geometry.contains(o, x, y) and geometry.area(o) > geometry.area(b)]
+            if around:
+                inner[(i, j)] = max(around)[1]
+    return inner
 
 
 def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = None) -> Node:
@@ -119,6 +157,13 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
     columns = max((len(r) for r in t.rows), default=0)
     why = t.why or f"{t.method} table"
     owners = _span_owners(t)
+    # HTML has no cell inside a cell: a box drawn inside a larger cell is part of that cell. Its
+    # text and its controls go in the larger cell, and so do the places it covered itself.
+    nested = _nested(t, owners)
+    owners = {at: nested.get(owner, owner) for at, owner in owners.items()} | nested
+    reach: dict[tuple[int, int], int] = {}  # the last row each cell covers a place of
+    for (below, _), over in owners.items():
+        reach[over] = max(reach.get(over, over[0]), below)
     # A cell that reaches down from the header rows into the body is a row label beside its
     # fields, not a column header: the header rows end above its row (and HTML lets no rowspan
     # cross from the head into the body).
@@ -140,14 +185,33 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
     for i, row in enumerate(t.rows):
         header = i < heads
         tr = Node(Role.TR, page=t.page, text=f"row {i}")
+        last = (i, -1)  # the place of the row's last cell so far
         for j, cell in enumerate(row):
-            if cell is None and (owner := owners.get((i, j))) in made and owner[0] < i:
+            owner = owners.get((i, j))
+            if cell is not None and owner in made:
+                # A box inside a larger cell (_nested): its place is the larger cell's. So is its
+                # text, which the larger cell's own text already holds when both were read from
+                # the page (a cell's text is all the text in its box).
+                outer = made[owner]
+                if _letters(cell) not in _letters(outer.text):
+                    outer.set_text(f"{outer.text or ''} {cell.translate(PUA_BULLETS)}".strip())
+                outer.children.extend((fields or {}).pop((i, j), []))
+                if owner[0] == i:
+                    outer.attrs["colspan"] = outer.attrs.get("colspan", 1) + 1
+                    continue
+            if owner in made and owner[0] < i:
                 # A cell of an earlier row reaches down over this one (a row label beside the
                 # rows of its fields): it spans these rows, and the row has no cell there.
                 above = made[owner]
                 above.attrs["rowspan"] = max(above.attrs.get("rowspan", 1), i - owner[0] + 1)
                 continue
-            if cell is None and tr.children:
+            if cell is None and tr.children and (owner == last or reach.get(last, i) == i):
+                # A merged place joins the cell on its left: the cell that covers it, or, for a
+                # place under no cell, a cell that ends in this row. A cell that reaches down
+                # would cover the place's column in the rows below as well, over the cells that
+                # are there (census P60-273 p49: "Shares of household income" is two rows deep,
+                # and the headers beside it start half way down). The place is then a cell of its
+                # own, an empty one.
                 prev = tr.children[-1]
                 prev.attrs["colspan"] = prev.attrs.get("colspan", 1) + 1
                 continue
@@ -174,10 +238,30 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                 td.set_text("")
             tr.children.append(td)
             made[(i, j)] = td
+            last = (i, j)
         table.children.append(tr)
-    # A control whose cell is not a cell of the rows (a merged one) goes in its row's first cell.
+    # A control whose cell is not a cell of the rows (a merged one) goes in its row's first cell,
+    # or in a cell that covers the row from above when the row has no cell of its own.
     rows = [c for c in table.children if c.role == Role.TR]  # a caption comes before them
-    for (i, _), left in (fields or {}).items():
-        if i < len(rows) and rows[i].children:
-            rows[i].children[0].children.extend(left)
+    for (i, j), left in (fields or {}).items():
+        if i >= len(rows):
+            continue
+        covering = [made[o] for at, o in owners.items() if at[0] == i and o in made]
+        there = made.get(owners.get((i, j), (-1, -1)))
+        into = rows[i].children[0] if rows[i].children else there if there is not None else next(iter(covering), None)
+        if into is not None:
+            into.children.extend(left)
+    # A row whose every place is covered from above has no cell of its own: the rules of a box
+    # inside a larger cell made it a row of the grid. It is left out, and the cells that reach
+    # over it span one row fewer.
+    if empty := [i for i, tr in enumerate(rows) if not tr.children]:
+        for (k, _), td in made.items():
+            span = td.attrs.get("rowspan", 1)
+            if (kept := span - sum(k < i < k + span for i in empty)) > 1:
+                td.attrs["rowspan"] = kept
+            else:
+                td.attrs.pop("rowspan", None)
+        table.attrs["rows"] -= len(empty)
+        table.attrs["header_rows"] = heads - sum(i < heads for i in empty)
+        table.children = [c for c in table.children if c.role != Role.TR or c.children]
     return table
