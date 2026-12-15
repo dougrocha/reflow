@@ -370,10 +370,6 @@ class OllamaPageProvider:
             raise ProviderError(f"reply is not one JSON value: {e}") from None
 
 
-def make_provider(model: str | None = None) -> PageProvider:
-    return OllamaPageProvider(model or PAGE_VISION_MODEL)
-
-
 class PageRenderer(ask.CropRenderer):
     """Renders the page the model sees: the page at SCALE (capped at MAX_SIDE), with each
     offered block outlined and labelled with its id."""
@@ -620,6 +616,6 @@ def read_proposals(path: Path) -> list[Listed]:
 
 
 __all__ = ["AnswerRejected", "Block", "BlockId", "Complexity", "Flagged", "Gated",
-           "PageAnswer", "PageQuestion", "Word", "cache_key", "flag", "make_provider",
+           "PageAnswer", "PageQuestion", "Word", "cache_key", "flag",
            "parse_answer", "proposals_for", "propose", "question_for", "read_proposals",
            "run_pass", "settle"]

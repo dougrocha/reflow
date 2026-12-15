@@ -34,7 +34,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.model import BBox
-from reflow.tessdata import data_digest, installed
+from reflow.tessdata import installed
 
 SCALE = 150 / 72          # the render: 150 dpi
 MIN_CONF = 30.0           # Tesseract's words under this confidence are not testimony
@@ -66,12 +66,6 @@ def languages(lang: str) -> tuple[str, ...] | None:
     has no model for it here."""
     model = LANG_MODELS.get((lang or "").split("-")[0].lower())
     return (model,) if model is not None and installed((model,)) else None
-
-
-def environment(langs: tuple[str, ...]) -> str | None:
-    """A digest of the data a reading in `langs` depends on outside the code and the tool versions
-    (reflow.tessdata.data_digest), or None when it can't be told."""
-    return data_digest(langs)
 
 
 def available() -> bool:
