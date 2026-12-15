@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { exactOrigin } from "../embed/protocol";
 import { DEMO_BASE, DEMO_DOCUMENTS, DEMO_UNREGISTERED } from "../lib/resolver/demo";
 
-// The demo customer page (docs/embed.md, "Trying it"): a site on an origin of its own that
+// The demo customer page: a site on an origin of its own that
 // includes reflow's loader the way a customer would. It serves three things and nothing else:
 //
 //  - `DEMO_BASE/` : web/demo-site/index.html with reflow's origin filled in;
@@ -12,7 +12,7 @@ import { DEMO_BASE, DEMO_DOCUMENTS, DEMO_UNREGISTERED } from "../lib/resolver/de
 //    up as written in a fixed table; no part of it ever reaches the file system;
 //  - a 404 for everything else.
 //
-// The page's CSP is the one docs/embed.md prescribes for a customer: reflow's origin for the
+// The page's CSP is the one a customer needs (src/embed/loader.ts): reflow's origin for the
 // loader (script-src), the resolver call (connect-src) and the viewer's frame (frame-src), and no
 // other source. `default-src 'none'` makes that the whole policy, so the page has no inline style.
 // src/app/demo-site serves it from this server, at the demo origin (src/lib/resolver/demo.ts).

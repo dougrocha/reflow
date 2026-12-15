@@ -36,8 +36,8 @@ const BASE = [
 
 /** Next writes inline <script> elements for the RSC payload, so script-src keeps 'unsafe-inline'
  *  for elements. Removing it needs a nonce per request, which turns off prerendering for every
- *  page and does not work with the partial prerendering this site uses (Next's guide,
- *  content-security-policy.md), so the attribute rule above is the part that is closed.
+ *  page and does not work with the partial prerendering this site uses (Next's bundled guide,
+ *  node_modules/next/dist/docs/app/guides/content-security-policy.md), so the attribute rule above is the part that is closed.
  *  'unsafe-eval' is only for the dev server (React's debugging tools). */
 const scriptSrc = (dev: boolean): string => `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`;
 

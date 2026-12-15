@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   description: "Accessible HTML transcripts of PDF documents",
 };
 
-// Build tracking (docs/builds.md) sits here, around the one content tree of every page, so it lasts
+// Build tracking (components/builds/builds-provider.tsx) sits here, around the one content tree of every page, so it lasts
 // across client navigations between the site and the workspace. It is a client component that
 // renders nothing of its own until it has asked the server whether builds are on, so this layout
 // reads nothing per request and the pages stay static, the same HTML with builds on or off.

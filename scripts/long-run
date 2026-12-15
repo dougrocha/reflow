@@ -17,6 +17,8 @@ With --into, the run goes to <dir> itself, which must not exist yet, and no -lat
 
 A SIGINT, SIGTERM or SIGHUP stops the command's process group and writes status `killed`. A run
 whose runner died without writing status (SIGKILL) is marked killed by the next long-run call.
+Stop a run by its PID, never by a broad pattern (`pkill -f pytest`, `pkill node`): other jobs on
+the machine run the same commands.
 """
 import datetime
 import os

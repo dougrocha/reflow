@@ -3,7 +3,7 @@ import { exactOrigin, INSTANCE_ID } from "@/embed/protocol";
 import type { ResolverStore } from "./index";
 
 // Who may frame /embed/<id>: the answer is the page's `frame-ancestors` (src/lib/csp.ts, sent by
-// src/proxy.ts). One exact origin, or 'none'. docs/embed.md.
+// src/proxy.ts). One exact origin, or 'none'.
 //
 // The frame's URL is the resolver's viewer URL (`/embed/<id>?site=<key>`) with the loader's
 // `parent` (the page's own origin) and `instance` added. The page may be framed by `parent` only

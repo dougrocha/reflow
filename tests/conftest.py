@@ -1,4 +1,15 @@
-"""Synthetic PDF fixtures built with pikepdf, so tests don't depend on binary files."""
+"""Synthetic PDF fixtures built with pikepdf, so tests don't depend on binary files.
+
+A test earns its place by catching a bug nothing else catches. It tests what a caller or a reader
+of the output can observe (the published files, a return value, an exit code, a record on disk,
+an invariant such as "jobs 2 publishes what jobs 1 does"), never the implementation's call order,
+private names or a value the code under test computed. A fake stands at a boundary (a model, a
+server, the clock, a process), never in place of the behavior asserted. One case per behavior.
+One real conversion is shared through a module-scoped fixture (`once` in runonce.py, so one
+xdist worker makes it while the others wait) and copied by a test that changes it. No test sleeps,
+asserts a duration, or spawns real processes to test signals, races or cleanup: those fail under
+the gate's load, not on a bug. A test that takes seconds on its own is marked `slow`.
+"""
 
 from pathlib import Path
 
@@ -246,8 +257,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--robustness-out", default=None,
                      help="robustness: the folder for scorecard.md and run.json (default: the "
                           "session's temporary folder)")
-    parser.addoption("--robustness-doc", action="store_true",
-                     help="robustness: also write the scorecard into docs/robustness-scorecard.md")
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:

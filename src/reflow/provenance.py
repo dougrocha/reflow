@@ -3,7 +3,25 @@
 docs:build (web/scripts/build-docs.ts) records the inputs of each document it converts in
 DATA_ROOT/.provenance/<slug>.json, beside the conversion in DATA_ROOT/<slug>. `check` compares a
 record with the inputs a rebuild in this checkout would use, and says whether the document is
-current, stale, missing or unverifiable, and why. docs/provenance.md describes the workflow.
+current, stale, missing or unverifiable, and why. A document is a baseline for evals, captures
+and benchmarks, and timestamps or commit dates cannot say whether it is right: a document built
+after the newest commit can still come from an old checkout, uncommitted edits or another
+worktree's source.
+
+  * current: the record matches this checkout's converter source, the PDF, the options and the
+    dependency versions, and the public copies are this conversion.
+  * stale: one of those differs, and the reason names what (the changed source files, the
+    option, the package). Any change under src/reflow makes every document stale, since no
+    record can prove a converter change leaves a document as it was; the reason lists the files,
+    so a task rebuilds only the documents it reads. A change outside src/reflow changes nothing.
+  * missing: not converted here, or converted and not published.
+  * unverifiable, never current: no record describes this conversion, it read inputs a record
+    cannot cover, its inputs changed while it was built, or the source PDF is not here.
+
+Records live in DATA_ROOT/.provenance/, outside the conversion folder: a converter refuses an
+output folder that holds files it did not write, and seeded documents reach worktrees on branches
+older than the record. `check` hashes the src/reflow of the checkout it runs in, so it refuses a
+Python that imports another checkout's reflow.
 
 A record holds:
   * source: the digest of every file in the reflow package that ran (code and viewer
@@ -28,7 +46,8 @@ Inputs no record covers, so `check` cannot see them change: Python packages outs
 dependency list (numpy, charset-normalizer, ...), Docling's model weights in the Hugging Face
 cache, what the OCR programs run with (ghostscript, tesseract's language data, the system
 Python's Pillow under the grading plugin, TESSDATA_PREFIX, OMP_THREAD_LIMIT), other system
-libraries and fonts, and an edit made and undone while a build ran. "Current" means the same
+libraries and fonts, an edit made and undone while a build ran, and audit.json, which docs:build
+writes after the conversion and which is not part of the output digest. "Current" means the same
 inputs, not the same bytes: OCR is not reproducible run to run. A conversion that asks a model for
 figure descriptions or assist answers is never current: the answers, and the caches carried over
 from the previous output, are not inputs a record can pin down (`reflow.steps.uncovered`).

@@ -2,7 +2,8 @@
 
 The files go to samples/heldout/files/<id>.pdf in the main checkout, which every worktree shares,
 and a file is kept only when its SHA-256 is the manifest's. This script never opens a PDF: the
-corpus is for the scorer alone (samples/heldout/README.md).
+corpus is for the scorer alone. Nobody opens these files, reads their converted output, or writes
+specs, rules or fixes for them; only the numbers scripts/score_heldout.py prints are read.
 
     .venv/bin/python scripts/fetch_heldout.py           # every missing file
     .venv/bin/python scripts/fetch_heldout.py --list    # each row and whether its file is here

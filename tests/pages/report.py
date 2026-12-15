@@ -4,7 +4,6 @@
     uv run python tests/pages/report.py fw9        # pages whose id contains "fw9"
     uv run python tests/pages/report.py -v maricopa-directory-508
     uv run python tests/pages/report.py --quick --scorecard      # plus a per-document scorecard
-    uv run python tests/pages/report.py --quick --write docs/corpus-scorecard.md
 
 Status per assertion: pass (holds), xfail (known open defect, fails as expected), FAIL (a
 regression, or a new check that does not hold), XPASS (an xfail that now holds: remove
@@ -18,7 +17,6 @@ and pages per second from the timing the harness records when it converts a docu
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import os
 import sys
@@ -28,12 +26,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from checks import CheckFailed, page_text, recall  # noqa: E402
-from corpus import REPO, TIMING_FILE, Corpus  # noqa: E402
+from corpus import TIMING_FILE, Corpus  # noqa: E402
 from reflow.names import REVIEW_JSON  # noqa: E402
 from specs import load_specs, run_assertion  # noqa: E402
-
-DEFAULT_SCORECARD = "docs/corpus-scorecard.md"
-
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -41,11 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-v", "--verbose", action="store_true",
                     help="print the message for every xfail too")
     ap.add_argument("--quick", action="store_true",
-                    help="convert only the tested pages of long documents (see README.md)")
+                    help="convert only the tested pages of long documents, with their "
+                         "neighbours (as pytest --quick)")
     ap.add_argument("--scorecard", action="store_true",
                     help="after the page table, print a per-document scorecard")
-    ap.add_argument("--write", nargs="?", const=DEFAULT_SCORECARD, default=None, metavar="PATH",
-                    help=f"write the scorecard as markdown (default {DEFAULT_SCORECARD})")
     ap.add_argument("--reconvert", action="store_true",
                     help="convert the selected documents again even if cached, to record "
                          "their conversion timing for the scorecard")
@@ -128,16 +122,9 @@ def main(argv: list[str] | None = None) -> int:
     if details:
         print()
         print("\n".join(details))
-    if args.scorecard or args.write:
+    if args.scorecard:
         print()
         print(scorecard(cards, quick=corpus.quick))
-        if args.write:
-            out = Path(args.write)
-            out = out if out.is_absolute() else REPO / out
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(scorecard_markdown(cards, quick=corpus.quick, filter=args.filter),
-                           encoding="utf-8")
-            print(f"\nwrote {out}")
     bad = totals["FAIL"] + totals["XPASS"] + totals["error"]
     return 1 if bad else 0
 
@@ -246,23 +233,6 @@ def scorecard(cards: dict[str, DocCard], *, quick: bool) -> str:
     lines.append(_scorecard_total(cards))
     lines.extend(_scorecard_notes(quick))
     return "\n".join(lines)
-
-
-def scorecard_markdown(cards: dict[str, DocCard], *, quick: bool, filter: str | None) -> str:
-    scope = f"pages matching `{filter}`" if filter else "all page checks"
-    lines = [
-        "# Corpus fidelity scorecard", "",
-        f"Generated {datetime.date.today().isoformat()} by `tests/pages/report.py` ({scope}, "
-        f"{'quick mode' if quick else 'whole documents'}). Regenerate with:", "",
-        "    .venv/bin/python tests/pages/report.py " + ("--quick " if quick else "")
-        + "--write docs/corpus-scorecard.md", "",
-        "| " + " | ".join(SCORECARD_HEAD) + " |",
-        "|" + "|".join(["---"] + ["---:"] * (len(SCORECARD_HEAD) - 1)) + "|",
-        *("| " + " | ".join(r) + " |" for r in _scorecard_rows(cards)),
-        "", _scorecard_total(cards), "",
-        *(f"- {n}" for n in _scorecard_notes(quick)),
-    ]
-    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

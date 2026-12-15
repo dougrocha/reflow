@@ -1,4 +1,4 @@
-"""Scored eval of --engine direct (docs/direct.md): each model transcribes the spec pages of
+"""Scored eval of --engine direct (reflow.analyze.direct): each model transcribes the spec pages of
 the page-check suite, and the suite's own checks score the result, with reflow's heuristic
 pipeline (`default`) on the same pages as the baseline row.
 

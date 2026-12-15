@@ -6,7 +6,7 @@ import { fetchJson } from "@/lib/fetch-json";
 import { announcements, Freshness, lowest, pollPath, type BuildsData, type Generations } from "@/lib/builds/view";
 import { BuildsContext, BuildsStore, RenderedContext, type Builds } from "./context";
 
-// Build tracking for every page (docs/builds.md). The root layout renders this around its one
+// Build tracking for every page. The root layout renders this around its one
 // content tree, and the page is the same static page whether builds are on or off. After hydration
 // it asks the server once whether builds are on (GET /api/builds/enabled). Off, that is all it does:
 // no context, no polling, no live region. On, it polls POST /api/builds/poll (every second while
@@ -55,7 +55,7 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
 
   // Asked once, after hydration. A probe that fails leaves builds off for this page load. The
   // embeddable viewer (/embed/<id>, which other sites frame) never asks, so it makes no request to
-  // the builds API at all (docs/embed.md).
+  // the builds API at all.
   useEffect(() => {
     if (path.current.startsWith("/embed/")) return;
     const controller = new AbortController();

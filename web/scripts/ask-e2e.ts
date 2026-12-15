@@ -116,7 +116,7 @@ async function shot(page: Page, label: string): Promise<void> {
 
 // The viewer's own polite status region: the one directly in the viewer, beside its "Document view"
 // toolbar. A page may have other polite regions, each named for what it reports: with builds on, the
-// build tracking's "Build status" (docs/builds.md). The viewer's announcements go to its own, so
+// build tracking's "Build status" (builds-provider.tsx). The viewer's announcements go to its own, so
 // that is the one these scenarios count and read.
 const STATUS = "div:has(> [role=toolbar][aria-label='Document view']) > [role=status][aria-live]";
 

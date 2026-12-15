@@ -1,6 +1,22 @@
 """The page specs (tests/pages/specs/<id>.json): loading them, and running one assertion on a
 converted page. The page tests (test_pages.py), the scorecard (report.py) and the
-direct-transcription eval (scripts/eval_direct.py) all read and run specs through here."""
+direct-transcription eval (scripts/eval_direct.py) all read and run specs through here.
+
+A spec is {"doc": slug, "page": 1-based PDF page, "description", "assertions": [...]}. Each
+assertion holds one check (a key of checks.CHECKS, SHELL_CHECKS or the doc checks; each check's
+docstring says when it holds) and, beside it, the notes `xfail`, `xfail_without_ocr` and `why`.
+A second check, an unknown key or an empty list of texts stops the load, since nothing would read
+it. Checks compare structure and words, never markup, after collapsing whitespace and folding
+curly quotes; matching is case-sensitive. Take the expected text from the page image.
+
+`xfail` marks a known defect and is strict: when a fix makes it pass, the run fails with XPASS,
+and the note must go so the check guards the fix. `xfail_without_ocr` is a strict xfail only when
+no OCR runner is available (reflow.ingest.ocr.make_runner("auto")). A missing page, a conversion
+error or a bad snippet is an error, not an xfail.
+
+To add one: convert the document, look at the page image, assert what is right on it (an `xfail`
+naming the defect for what is wrong), and run `tests/pages/report.py -v <id>` until it shows only
+pass and xfail."""
 
 from __future__ import annotations
 

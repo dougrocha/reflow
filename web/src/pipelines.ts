@@ -40,7 +40,7 @@ const anthropic = (model: string): ConvertOptions => ({
   assist_provider: "anthropic", assist_model: model,
 });
 
-/** A model transcribes every page itself, with none of reflow's rules (docs/direct.md). */
+/** A model transcribes every page itself, with none of reflow's rules (reflow.analyze.direct). */
 const direct = (model: string, prompt?: string): ConvertOptions =>
   ({ engine: "direct", direct_model: model, ...(prompt ? { direct_prompt: prompt } : {}) });
 

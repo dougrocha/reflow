@@ -312,7 +312,7 @@ REPORTS: dict[str, Callable[[dict, Path], str]] = {
 
 
 def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> None:
-    """Print one conversion's Summary (the lines in design.md's Usage). Reads Summary
+    """Print one conversion's Summary, the lines `reflow convert` ends with. Reads Summary
     attributes only, so a missing field is an AttributeError; a line whose value is zero or
     empty is left out."""
     s = summary
@@ -405,7 +405,7 @@ def rerender(
     out_dir: Annotated[Path, typer.Argument(file_okay=False, help="A conversion's output directory.")],
     decisions: Annotated[Path, typer.Option(
         "--decisions", dir_okay=False,
-        help="The reviewer's decisions file (JSONL, docs/review-decisions.md) to apply.")],
+        help="The reviewer's decisions file (JSONL, written by the web app) to apply.")],
     stage_cache: StageCacheOpt = None,
     source: Annotated[Path | None, typer.Option(
         "--source", dir_okay=False,
@@ -647,7 +647,7 @@ def audit(
                           "result into the report.")] = False,
     jobs: AuditJobsOpt = budget.cpu_slots(),
 ) -> None:
-    """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails, or
+    """Check the source PDF against the SRC-* checks, each mapped to WCAG and Matterhorn. Exits 1 when a check fails, or
     when --verapdf finds the file not PDF/UA-1 compliant."""
     report = run_audit(pdf, password, jobs=jobs, verapdf=verapdf)   # within the worker budget
     if as_json:
@@ -718,8 +718,12 @@ def verify(
 ) -> None:
     """Check that an accessible version of a PDF has the PDF's content, unchanged: nothing
     dropped, altered or invented, and no form field the PDF lacks. The reference is Poppler's
-    text layer and Tesseract's OCR, not reflow's reading (docs/verify.md). Exits 1 on a fault,
-    2 when it cannot run."""
+    text layer and Tesseract's OCR, not reflow's reading. A finding is high confidence when both
+    agree, medium with one (no OCR on the page), low when they disagree. Exits 1 on an altered,
+    invented or invented-field finding or too many dropped words, 2 when it cannot run.
+
+    Examples: `reflow verify samples/fw9.pdf out/fw9`; `reflow verify guide.pdf transcript.html
+    --pages 24`; `reflow verify guide.pdf tagged.pdf --ocr never`."""
     if min_confidence not in ("low", "medium", "high"):
         err.print("[red]--min-confidence: expected low, medium or high[/red]")
         raise typer.Exit(2)

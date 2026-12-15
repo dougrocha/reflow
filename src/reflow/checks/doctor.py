@@ -1,4 +1,5 @@
-"""`reflow doctor`: what this machine can run (SPEC §10 risk 5)."""
+"""`reflow doctor`: which optional system dependencies this machine has (Tesseract, OCRmyPDF,
+docling, CUDA, qpdf, Chromium), and what each one is needed for."""
 
 from __future__ import annotations
 

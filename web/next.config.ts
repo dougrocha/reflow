@@ -56,7 +56,7 @@ const nextConfig: NextConfig = {
         source: "/docs/:slug/:file(manifest|toc|review)\\.json",
         headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
       },
-      // The loader script (docs/embed.md) is included by other sites, so it is public JavaScript with
+      // The loader script (src/embed/loader.ts) is included by other sites, so it is public JavaScript with
       // nothing in it that varies. Its path is not versioned, so a copy is kept for an hour. The
       // rule below leaves /embed/* out, so it gets only these headers.
       {

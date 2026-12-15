@@ -67,7 +67,7 @@ KINDS = ("text", "checkbox")
 RECORD_MAX_CALLS = 200
 # Pages of the real scans kept out of tuning. The rules were tuned on the other pages,
 # so these are the check on whether a rule generalizes. Their misses and false fields are not
-# listed unless --show-holdout is given; only the counts are.
+# listed unless --show-holdout is given; only the counts are. Never give it while tuning the rules.
 PROSE_PDFS = ("samples/naca-ocr.pdf",)          # a real scanned report: text, tables, charts, no form
 PROSE_FONTS = ("sans", "bold", "serif", "dejavu")   # rendered prose pages: these fonts at these sizes
 PROSE_SIZES = (9, 11, 12, 14)

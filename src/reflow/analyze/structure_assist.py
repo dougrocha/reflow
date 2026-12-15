@@ -26,7 +26,7 @@ unsure of, only when the user turned it on (`--assist-structure`):
   version) in the carried `ai-assist-cache.json`; a replayed answer makes no call. At most
   `max_calls` uncached questions are asked per document; the rest stay with the rules.
 
-What leaves the machine is listed in docs/assist.md: a PNG crop of the page around the line and
+What leaves the machine: a PNG crop of the page around the line and
 its neighbours, and the JSON of Question.prompt. The provider (`--assist-provider`) and model (`--assist-model`) are those of `--assist-labels`.
 """
 

@@ -90,7 +90,7 @@
 .reflow-transcript :where(h6) { font-size: var(--rt-h6); font-weight: 600; font-style: italic; }
 /* A heading printed in capitals (render.html._in_capitals): spaced a little. */
 .reflow-transcript .caps { letter-spacing: var(--rt-tracking); }
-/* A run printed in capitals, shown in sentence case (render.casing, docs/display-case.md): the
+/* A run printed in capitals, shown in sentence case (render.casing): the
    printed words stay in the DOM at no size, for screen readers, copying and the download, and
    the sentence-case form in data-sc is drawn in their place with an empty alternative, so a
    screen reader does not read it as well. A browser without that syntax shows the capitals. A

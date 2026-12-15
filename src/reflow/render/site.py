@@ -1,13 +1,13 @@
-"""Render the document model as chunked, accessible HTML (spec §6): render_html writes the site.
+"""Render the document model as chunked, accessible HTML: render_html writes the site.
 
 Output layout (paths relative to the output directory):
     index.html          shell: title, contents, first chunk inline, a slot per chunk
     chunks/0001.html    each chunk as a full standalone page (works without JS)
     toc.json            every heading → chunk + anchor
     assets/             viewer.css (transcript.css + viewer.css), viewer.js
-review.json, document.json, the layout sidecars, page images (pages/) and figures (figures/)
-are written by reflow.output.publish and reflow.analyze.enrich.describe; the renderer scores
-nothing and reads the document as it is given.
+review.json and document.json are written by reflow.pipeline (Model.write), the layout sidecars
+and page images (pages/) by reflow.output.publish, and figures (figures/) by
+reflow.analyze.enrich.describe; the renderer scores nothing and reads the document as it is given.
 """
 
 from __future__ import annotations

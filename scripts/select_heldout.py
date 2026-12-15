@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Choose the held-out corpus by blind, seeded sampling. Nobody reads a document to choose it.
 
-The choice was handed to this procedure on 2026-11-21 (samples/heldout/README.md). The
+The choice was handed to this procedure on 2026-11-21 (samples/heldout/README.txt). The
 script reads only listings and HTTP headers, and for each file its size, its SHA-256, its first
 five bytes and its page count. It never reads a PDF's text, title, metadata or pictures, and it
 prints no document title.
@@ -60,7 +60,7 @@ PUBLIC_DOMAIN = "US federal work, public domain (17 U.S.C. 105)"
 HELDOUT = REPO / "samples/heldout"
 CANDIDATES = HELDOUT / "candidates"
 MANIFEST = HELDOUT / "MANIFEST.tsv"
-MANIFEST_HEADER = "# The held-out corpus: public PDFs that only a scorer reads. See samples/heldout/README.md."
+MANIFEST_HEADER = "# The held-out corpus: public PDFs that only a scorer reads. See samples/heldout/README.txt."
 MANIFEST_COLUMNS = ["id", "url", "sha256", "licence", "added"]
 WALK_COLUMNS = ["pos", "url", "outcome", "pages", "bytes", "sha256", "id"]
 
@@ -253,8 +253,8 @@ class Seen:
 def load_seen(repo: Path = REPO) -> Seen:
     """Every URL, form stem and file hash of a document that has been seen.
 
-    The URLs come from the text of samples/, tests/pages/specs, tests/robustness and research/
-    (and docs/); the hashes from every PDF under samples/, web/public/pdfs and research/, and from
+    The URLs come from the text of samples/ (samples/SOURCES.tsv, the robustness manifest),
+    tests/pages/specs, tests/robustness and research/ (and docs/); the hashes from every PDF under samples/, web/public/pdfs and research/, and from
     every 64-hex string in those texts. A PDF is hashed as bytes and never opened.
     """
     main = main_checkout(repo)
@@ -262,7 +262,7 @@ def load_seen(repo: Path = REPO) -> Seen:
     stems: set[str] = set()
     hashes: set[str] = set()
     text_roots = [main / "samples", main / "research", main / "docs", repo / "tests/pages/specs",
-                  repo / "tests/pages/README.md", repo / "tests/robustness", repo / "samples", repo / "docs"]
+                  repo / "tests/robustness", repo / "samples", repo / "docs"]
     for root in text_roots:
         files = [root] if root.is_file() else sorted(root.rglob("*")) if root.is_dir() else []
         for f in files:

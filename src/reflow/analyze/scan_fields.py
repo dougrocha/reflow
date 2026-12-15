@@ -35,8 +35,13 @@ Cache and cost: as in label_assist, answers are cached by (PDF sha256, page, can
 text, model, prompt version) in the carried `ai-assist-cache.json`; a replayed answer makes no
 call. At most `assist_scan_fields_max_calls` uncached questions are asked per document.
 
-What leaves the machine is listed in docs/assist.md: the PNG crop and the JSON of
-ScanFieldQuestion.prompt. Never the PDF, other pages or the file name.
+What leaves the machine: the PNG crop and the JSON of ScanFieldQuestion.prompt. Never the PDF,
+other pages or the file name. The question does not say which kind the rules proposed: when an
+earlier prompt did, the model agreed with the rules on nearly every question.
+
+Both flags are off by default. A wrong field tells a screen reader user the form asks for
+something it does not, while a missed field leaves the page as it was; the model cuts misses but
+adds false fields, and scanned prose pages give the rules false candidates too.
 """
 
 from __future__ import annotations

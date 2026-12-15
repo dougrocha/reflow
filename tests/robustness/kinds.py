@@ -924,6 +924,7 @@ KINDS: list[DamageKind] = [
     DamageKind("broken-ligature", "fi and fl drawn as one ligature glyph that the text layer "
                "reads as a bare f", _pike(_broken_ligature), Pixels.CHANGES, flagged("dropped-ligature"),
                enforced=frozenset({"prose", "scan"}), target=repaired("dropped-ligature")),
+    # gs -dNoOutputFonts drops the tag tree too, so this is a compound kind: outlines and no tags.
     DamageKind("outlines", "Text drawn as outlines (gs -dNoOutputFonts), which drops the tags too",
                _external(lambda s, d: ["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE",
                                        "-sDEVICE=pdfwrite", "-dNoOutputFonts", f"-sOutputFile={d}",
@@ -938,6 +939,8 @@ KINDS: list[DamageKind] = [
                enforced=ALL),
     DamageKind("one-glyph-per-tj", "Every Tj and TJ split into one Tj per glyph",
                _pike(_one_glyph_per_tj), Pixels.SAME, same(), enforced=ALL),
+    # Only runs of three or more adjacent text objects that each set the text state they use
+    # move, the last one kept last, so the page renders the same. fw9, arxiv and i9 have no run.
     DamageKind("shuffled-objects", "The text objects (BT..ET) drawn in a shuffled order",
                _pike(_shuffle_text), Pixels.SAME, same(),
                enforced=frozenset({"prose", "tagged", "scan"})),
@@ -948,12 +951,16 @@ KINDS: list[DamageKind] = [
                enforced=ALL),
     DamageKind("white-text", f"A line drawn in white on a blank spot of page 1 ({PHRASE!r})",
                _pike(_inject("white")), Pixels.SAME, same(), enforced=ALL),
+    # A 0.5 pt line is visible to the render comparison, so its pixels change. A line no reader
+    # can see (white, tiny, hidden) is no loss: it stays `same` and raises no words-missing.
     DamageKind("tiny-text", "The same line at 0.5 pt", _pike(_inject("tiny")), Pixels.CHANGES,
                same(), enforced=ALL),
     DamageKind("hidden-text", "The same line in render mode 3 (invisible)",
                _pike(_inject("hidden")), Pixels.SAME, same(), enforced=ALL),
     DamageKind("doubled-text", "Every text object drawn twice in place",
                _pike(_doubled_text), Pixels.CHANGES, same(), enforced=ALL),
+    # The partial loss: the page looks the same and no text reader sees those words, which
+    # text_trust.flag_missing reports from OCR. The scan base has no visible text object to move.
     DamageKind("text-in-annotation", "Page 1's largest text object drawn by a stamp "
                "annotation's appearance instead of the page", _pike(_text_to_annotation),
                Pixels.SAME, flagged("words-missing"),
