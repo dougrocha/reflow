@@ -7,7 +7,7 @@ import { SeverityBadge } from "@/components/app/severity-badge";
 import { issueType, reviewBoxes, type ReviewItem } from "@/lib/review";
 import { pageImagePath, pageText } from "@/lib/pages";
 import { pageImageSet } from "@/reflow/core";
-import type { PageImages } from "@/lib/docs-data";
+import type { PageImages } from "@/lib/docs-data-core";
 import { boxPercent } from "@/lib/source-region";
 import { cn } from "@/lib/utils";
 import { docBase, itemUrl, viewerUrl } from "@/lib/urls";

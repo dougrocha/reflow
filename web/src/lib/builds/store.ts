@@ -15,7 +15,7 @@ import { schedule } from "./schedule";
 const HISTORY_LIMIT = 50;
 export type Snapshot = { active: JobRecord[]; recent: JobRecord[] };
 export type EnqueueResult = { job: JobRecord; created: boolean };
-type Options = { dir: string; procs?: Procs; now?: () => number; historyLimit?: number };
+type Options = { dir: string; procs?: Procs; now?: () => number };
 type Terminal = Exclude<JobState, "queued" | "running">;
 const scriptRef = (j: JobRecord): ProcRef | null => j.pid === null || j.pidStart === null ? null : { pid: j.pid, start: j.pidStart };
 const childRef = (j: JobRecord): ProcRef | null => j.childPid === null || j.childStart === null ? null : { pid: j.childPid, start: j.childStart };
@@ -27,17 +27,14 @@ export class BuildStore {
   readonly dir: string;
   readonly procs: Procs;
   private readonly now: () => number;
-  private readonly historyLimit: number;
 
   constructor(opts: Options) {
     this.dir = opts.dir;
     this.procs = opts.procs ?? realProcs;
     this.now = opts.now ?? Date.now;
-    this.historyLimit = opts.historyLimit ?? HISTORY_LIMIT;
   }
 
   private claimPath = (slug: string) => join(claimsDir(this.dir), `${slug}.json`);
-  private publicationsPath = () => publicationsFile(this.dir);
   get(id: string) { return readJob(this.dir, id); }
 
   async snapshot(recentLimit = 20): Promise<Snapshot> {
@@ -57,7 +54,7 @@ export class BuildStore {
     const all = await this.publications();
     all[slug] = change(all[slug] ?? { generation: 0, publishedAt: null, publishing: null });
     await mkdir(this.dir, { recursive: true });
-    await writeAtomic(this.publicationsPath(), `${JSON.stringify(all)}\n`);
+    await writeAtomic(publicationsFile(this.dir), `${JSON.stringify(all)}\n`);
     return all[slug].generation;
   }
 
@@ -156,7 +153,7 @@ export class BuildStore {
       // a runnable record without its claim is never intentionally published.
       await writeAtomic(this.claimPath(slug), JSON.stringify({ job: job.id }));
       await writeJob(this.dir, job);
-      await prune(this.dir, this.historyLimit, this.now());
+      await prune(this.dir, HISTORY_LIMIT, this.now());
       return { job, created: true };
     });
   }

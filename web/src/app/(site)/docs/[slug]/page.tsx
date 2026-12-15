@@ -72,7 +72,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
                   <LinkPending variant="bar" />
                 </Link>
               ) : null}
-              <DocumentPageMenu slug={slug} title={doc.title} pdfHref={doc.pdfHref} printHref={`${doc.base}index.html`} />
+              <DocumentPageMenu slug={slug} title={doc.title} />
             </>
           ) : undefined
         }
@@ -81,7 +81,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
       <div className="flex max-w-4xl flex-col gap-12">
         {!converted ? (
           <Section id="issues" title={doc.stale ? "Built by an older version" : "Not converted yet"} srOnlyTitle>
-            <NotConvertedNotice slug={slug} pdfHref={doc.pdfHref} title={doc.title} outdated={data.outdated} />
+            <NotConvertedNotice slug={slug} title={doc.title} outdated={data.outdated} />
           </Section>
         ) : items.length ? (
           <Section

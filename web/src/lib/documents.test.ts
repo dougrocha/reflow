@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { DocumentData } from "./docs-data";
+import type { DocumentData } from "./docs-data-core";
 import { summarize } from "./documents";
 import type { ReviewItem } from "./review";
 

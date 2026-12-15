@@ -13,7 +13,7 @@ import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
 import { builtVariants } from "@/lib/variants/built";
 import { issueType, itemFor, reviewNodeIds, suggestionText } from "@/lib/review";
 import { clampPage, pageImagePath, pageText, parsePage } from "@/lib/pages";
-import { docBase, inspectUrl, itemUrl, viewerUrl } from "@/lib/urls";
+import { docBase, inspectUrl, itemUrl } from "@/lib/urls";
 
 export const generateStaticParams = slugParams;
 
@@ -129,7 +129,6 @@ async function Inspector({
         prevPageHref={requested > 1 ? inspectUrl({ slug, page: requested - 1 }) : null}
         nextPageHref={requested < pageCount ? inspectUrl({ slug, page: requested + 1 }) : null}
         pagesWithIssues={pagesWithIssues}
-        viewerHref={viewerUrl({ slug, page: requested })}
         rev={images.version ?? null}
         supersedes={firstParam(query.supersedes) ?? null}
       />

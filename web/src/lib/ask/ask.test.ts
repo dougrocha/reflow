@@ -47,6 +47,7 @@ function setup(o: Setup = {}) {
   };
   const deps: AskDeps = {
     corpus: async () => corpus,
+    retrieve: async (c, question, k) => c.retrieve(question, k),
     provider: () => o.provider ?? model,
     gate: o.gate ?? new Gate({ concurrent: 1, waiting: 2, perMinute: 10_000 }),
     clients: o.clients ?? new ClientLimiter({ perMinute: 10_000 }),

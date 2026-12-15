@@ -48,7 +48,8 @@ export async function builtKeys(root: string, slug: string): Promise<Set<string>
 /** The built variants of a document, for its tab strip: the default first. A variant whose manifest
  *  no longer reads (published by an older build, in a format since changed) is left out until it is
  *  built again; the default is kept, so its pages show their error. */
-export async function builtVariants(slug: string, root = docsRoot()): Promise<VariantTab[]> {
+export async function builtVariants(slug: string): Promise<VariantTab[]> {
+  const root = docsRoot();
   const built = await builtKeys(root, slug);
   const kept = await Promise.all([...built].map(async (k) => {
     if (k === slug) return k;

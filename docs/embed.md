@@ -44,21 +44,19 @@ customer page (https://example.org)                reflow
 
 | From | Type | Fields | Meaning |
 | --- | --- | --- | --- |
-| viewer | `ready` | none | the viewer listens; the parent may send from now on |
+| viewer | `ready` | none | the viewer has loaded and takes the keyboard |
 | viewer | `title` | `title`: string, at most 500 characters | the document's title, for the dialog's name |
-| viewer | `page` | `page`: integer from 1 | the page at the reading line |
 | viewer | `close` | none | the reader pressed Close or Escape |
-| parent | `page` | `page`: integer from 1 | go to this page |
 
-A message is taken only when its origin is the other side's exact origin, its source is the other
-side's window (`window.parent` in the viewer, the frame's `contentWindow` in the parent), and it
-has exactly the fields above, this protocol, version 1 and this frame's instance. Anything else is
-ignored without a reply. Both sides post to the exact origin of the other, never `*`.
+Only the viewer sends. The parent takes a message only when its origin is the viewer's exact
+origin, its source is the frame's `contentWindow`, and it has exactly the fields above, this
+protocol, version 1 and this frame's instance. Anything else is ignored without a reply. The viewer
+posts to the parent's exact origin, never `*`, and takes no messages itself.
 
 - `web/src/embed/viewer.ts` is the viewer's side. It reads `parent` and `instance` from its URL,
   and also requires `location.ancestorOrigins[0]` to be `parent` where the browser has it.
 - `web/src/embed/parent.ts` is the parent's side, for the loader: `connectViewer({frame, src,
-  instance, onReady, onTitle, onPage, onClose})` returns `goToPage` and `disconnect`. With
+  instance, onReady, onTitle, onClose})` returns the function that stops listening. With
   `embedSrc` and `newInstanceId` from the protocol module it is everything the loader needs, and
   it imports nothing else.
 

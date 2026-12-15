@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { sampleDoc } from "@/docs";
+import { SITE_KEY } from "@/embed/loader-rules";
 import { exactOrigin } from "@/embed/protocol";
 import { isRecord } from "@/lib/guards";
 import { dataRoot, resolverFile } from "@/lib/paths";
@@ -34,8 +35,6 @@ export interface ResolverStore {
   /** The site with this key, or null. */
   site(key: string): Promise<Site | null>;
 }
-
-export const SITE_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The sites of an index file's JSON, and what was left out. Fails closed: an entry that is not
  *  right is dropped, never repaired, so a typo makes a link unknown and never a wrong answer. A

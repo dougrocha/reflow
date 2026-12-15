@@ -1,8 +1,9 @@
 // Server only: what the lists show of each document, from its one cached read (docs-data.ts).
 import { SAMPLE_DOCS, sampleDoc, type Collection } from "@/docs";
-import { readDocument, type DocumentData } from "@/lib/docs-data";
-import { groupByType, type ReviewItem } from "@/lib/review";
-import { docBase, itemUrl, pdfHref } from "./urls";
+import { readDocument } from "@/lib/docs-data";
+import type { DocumentData } from "@/lib/docs-data-core";
+import type { ReviewItem } from "@/lib/review";
+import { itemUrl, pdfHref } from "./urls";
 
 export type DocumentSummary = {
   slug: string;
@@ -14,8 +15,6 @@ export type DocumentSummary = {
   /** The home page section it is listed in. */
   collection: Collection;
   pdfHref: string;
-  /** Reflow output directory, e.g. "/docs/resnet/". */
-  base: string;
   /** Page count, or null when the document has not been converted. */
   pages: number | null;
   /** Built by an older reflow, in a format this app no longer reads: shown as not converted until
@@ -27,8 +26,6 @@ export type DocumentSummary = {
   warnings: number;
   /** Inspector link to the first issue, or null when there are none. */
   firstIssueHref: string | null;
-  /** The issue type with the most items, or null. */
-  topIssue: { type: string; count: number } | null;
 };
 
 export function summarize(data: DocumentData): DocumentSummary {
@@ -37,7 +34,6 @@ export function summarize(data: DocumentData): DocumentSummary {
   const list = items ?? [];
   const errors = list.filter((i) => i.severity === "error").length;
   const first = list[0];
-  const groups = groupByType(list);
   return {
     slug: doc.slug,
     generation: data.generation,
@@ -45,14 +41,12 @@ export function summarize(data: DocumentData): DocumentSummary {
     description: doc.description,
     collection: doc.collection,
     pdfHref: pdfHref(doc.slug),
-    base: docBase(doc.slug),
     pages: data.pages,
     stale: data.outdated !== null,
     items,
     errors,
     warnings: list.length - errors,
     firstIssueHref: first ? itemUrl(doc.slug, first) : null,
-    topIssue: groups[0] ? { type: groups[0][0], count: groups[0][1].length } : null,
   };
 }
 

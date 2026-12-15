@@ -1,14 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-// The viewer itself, not the package index: that also exports ReflowLinks (the dialog viewer
-// for the about page), which would bring its dialog code into this page's first load.
 import { DocumentViewer } from "@/reflow/react/DocumentViewer";
 import { WorkspaceLead, WorkspaceTrail } from "@/components/app/workspace-header";
 
 import type { BuildInfo } from "@/lib/build-info";
 import type { VariantTab } from "@/lib/variants/view";
-import { inspectUrl, viewerUrl } from "@/lib/urls";
+import { viewerUrl } from "@/lib/urls";
 
 // The /view page: the viewer, with the workspace's header in its top row (the link to the
 // inspector follows the page being read).
@@ -38,8 +36,7 @@ export function ViewerWithInspect({ slug, title, base, initialPage, askReady, bu
                       pageSourceUrl={pageSourceUrl}
                       askUrl={askReady ? `/api/ask/${slug}` : undefined}
                       barStart={<WorkspaceLead slug={slug} title={title} current="view" />}
-                      barEnd={<WorkspaceTrail slug={slug} current="view" viewHref={viewerUrl({ slug, page: current })}
-                                              inspectHref={inspectUrl({ slug, page: current })} build={build} variants={variants} page={current} />} />
+                      barEnd={<WorkspaceTrail slug={slug} current="view" build={build} variants={variants} page={current} />} />
     </main>
   );
 }
