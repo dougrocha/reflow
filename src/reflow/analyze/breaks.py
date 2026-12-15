@@ -329,8 +329,8 @@ def _join_banner_stacks(blocks: list[Block]) -> list[Block]:
 def split_banners(blocks: list[Block], boxes: Sequence[BBox], lines: Sequence[Line]) -> list[Block]:
     """Part a block whose neighbouring lines each fill a ruled box of their own (the banners of
     two columns that sit on one row, read one after the other): a banner is its own block."""
-    def banner(line: Line) -> BBox | None:
-        for box in boxes:
+    def banner(line: Line, near: list[BBox]) -> BBox | None:
+        for box in near:
             if geometry.inside(line.bbox, box, slack=2):
                 held = [o for o in lines if geometry.inside(o.bbox, box, slack=2)]
                 return box if held == [line] else None
@@ -341,7 +341,10 @@ def split_banners(blocks: list[Block], boxes: Sequence[BBox], lines: Sequence[Li
         if len(block.lines) < 2:
             out.append(block)
             continue
-        homes = [banner(l) for l in block.lines]
+        # the boxes as high as one of its lines: no other holds one
+        top, bottom = min(l.bottom for l in block.lines), max(l.top for l in block.lines)
+        near = [b for b in boxes if b[3] + 2 >= top and b[1] - 2 <= bottom]
+        homes = [banner(l, near) for l in block.lines]
         cuts = [i for i in range(1, len(homes))
                 if homes[i - 1] is not None and homes[i] is not None and homes[i - 1] != homes[i]]
         if not cuts:

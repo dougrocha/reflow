@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Sequence
+from dataclasses import dataclass
 from statistics import median
 
 from reflow.analyze.constants import (
@@ -100,27 +101,38 @@ def _in_ruled(line: Line, ruled: Sequence[BBox]) -> bool:
     return any(b[0] - 2 <= cx <= b[2] + 2 and b[1] - 2 <= cy <= b[3] + 2 for b in ruled)
 
 
-def _gutter_runs(lines: list[Line], lo: float, hi: float, ruled: Sequence[BBox] = ()
-                 ) -> tuple[list[list[Line]], list[list[Line]], dict[int, str]]:
+@dataclass(frozen=True)
+class _Region:
+    """What _gutter_runs reads of a region's lines whatever the strip: a region is tried against
+    many strips (_soft_gutter), and none of this depends on which."""
+    lines: list[Line]
+    by_top: list[Line]      # the lines by (top, x0)
+    x_min: float
+    x_max: float
+    gap: float              # vertical space that parts two bands
+    centred: set[int]       # ids of the lines of centred blocks (_centred_lines)
+
+    @classmethod
+    def of(cls, lines: list[Line]) -> _Region:
+        gap = MIN_BAND_GAP * median(l.height for l in lines)
+        return cls(lines, sorted(lines, key=lambda l: (l.top, l.x0)), min(l.x0 for l in lines),
+                   max(l.x1 for l in lines), gap, _centred_lines(lines, gap))
+
+
+def _gutter_runs(region: _Region, lo: float, hi: float) -> tuple[list[list[Line]], list[list[Line]], dict[int, str]]:
     """The lines that cross the strip (lo, hi) or sit in a ruled table, grouped into breaks,
     and the runs of the other lines between the breaks: run k holds the lines whose middle sits
     below k breaks. A break is a full-width line (see FULL_WIDTH_SHARE), a line of a ruled
     table, or a band of consecutive crossing lines (a multi-line title). Any other crossing line
     mostly overlaps one column: it stays in that column's run, and `sides` maps its id to "L" or
     "R". Each run is a stretch of the region where the strip is clear."""
-    def crossing(line: Line) -> bool:
-        return line.x1 > lo + 1 and line.x0 < hi - 1
-
-    crossers = sorted((l for l in lines if crossing(l)), key=lambda l: (l.top, l.x0))
-    x_min = min(l.x0 for l in lines)
-    x_max = max(l.x1 for l in lines)
-    gap = MIN_BAND_GAP * median(l.height for l in lines)
+    lines, x_min, x_max, gap = region.lines, region.x_min, region.x_max, region.gap
+    crossers = [l for l in region.by_top if l.bbox[2] > lo + 1 and l.bbox[0] < hi - 1]
     # A crossing line with a crossing neighbour close above or below is part of a band.
     near = set()
     for a, b in zip(crossers, crossers[1:]):
         if b.top - a.bottom <= gap:
             near.update((id(a), id(b)))
-    centred = _centred_lines(lines, gap)
     sides: dict[int, str] = {}
     is_break: dict[int, bool] = {}
     for l in crossers:
@@ -133,11 +145,10 @@ def _gutter_runs(lines: list[Line], lo: float, hi: float, ruled: Sequence[BBox] 
             right = max(0.0, min(l.x1, x_max) - max(l.x0, hi))
             sides[id(l)] = "L" if left >= right else "R"
     for l in lines:
-        if id(l) in centred:
+        if id(l) in region.centred:
             is_break[id(l)] = True
     # Consecutive breaks in reading order, close together vertically, form one unit.
-    ordered = sorted((l for l in lines if id(l) in is_break and is_break[id(l)]),
-                     key=lambda l: (l.top, l.x0))
+    ordered = [l for l in region.by_top if is_break.get(id(l))]
     units: list[list[Line]] = []
     prev: Line | None = None
     for l in ordered:
@@ -149,7 +160,7 @@ def _gutter_runs(lines: list[Line], lo: float, hi: float, ruled: Sequence[BBox] 
     bottoms = [max(u.bottom for u in unit) for unit in units]
     runs: list[list[Line]] = [[] for _ in range(len(units) + 1)]
     for line in lines:
-        if not (id(line) in is_break and is_break[id(line)]):
+        if not is_break.get(id(line)):
             runs[bisect_right(bottoms, (line.top + line.bottom) / 2)].append(line)
     return units, runs, sides
 
@@ -196,10 +207,18 @@ def _side(line: Line, lo: float, hi: float, sides: dict[int, str]) -> str | None
     return None
 
 
+def _columns(run: list[Line], lo: float, hi: float, sides: dict[int, str]
+             ) -> tuple[list[Line], list[Line]]:
+    """The lines of a run on the left and on the right of the strip (_side)."""
+    columns: dict[str | None, list[Line]] = {"L": [], "R": [], None: []}
+    for line in run:
+        columns[_side(line, lo, hi, sides)].append(line)
+    return columns["L"], columns["R"]
+
+
 def _is_column_run(run: list[Line], lo: float, hi: float, sides: dict[int, str]) -> bool:
     """Whether a run of the strip (lo, hi) is two columns: enough lines on each side."""
-    left = [l for l in run if _side(l, lo, hi, sides) == "L"]
-    right = [l for l in run if _side(l, lo, hi, sides) == "R"]
+    left, right = _columns(run, lo, hi, sides)
     return (len(left) >= MIN_RUN_SIDE and len(right) >= MIN_RUN_SIDE
             # Cells beside labels (a worksheet's values, a table's numbers) read row by row.
             and min(_median_words(left), _median_words(right)) >= MIN_COLUMN_WORDS)
@@ -294,6 +313,7 @@ def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, 
                     if bisect_right(xs0, v + COLUMN_EDGE_TOL) - i >= MIN_RUN_SIDE})
     rights = sorted({l.x1 for l in lines})
     gutter = min_gutter(lines)
+    region = _Region.of(lines)
     best: tuple[float, float] | None = None
     best_key: tuple[int, int, float] = (0, 0, 0.0)  # (smaller side, breaks, width)
     for hi in edges:
@@ -303,12 +323,11 @@ def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, 
         if not ends:
             continue
         lo = ends[-1]
-        units, runs, sides = _gutter_runs(lines, lo, hi, ruled)
+        units, runs, sides = _gutter_runs(region, lo, hi)
         if len(sides) > MAX_PARTIAL_CROSS * len(lines):
             continue
         column = [run for run in runs if _is_column_run(run, lo, hi, sides)]
-        left = [l for run in column for l in run if _side(l, lo, hi, sides) == "L"]
-        right = [l for run in column for l in run if _side(l, lo, hi, sides) == "R"]
+        left, right = _columns([l for run in column for l in run], lo, hi, sides)
         if min(len(left), len(right)) < MIN_COLUMN_SIDE:
             continue
         if min(_median_words(left), _median_words(right)) < MIN_COLUMN_WORDS:
@@ -390,12 +409,11 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
     left side, then its right side (form rows joined, see _form_rows); any other run keeps the
     reading order of its own region."""
     lo, hi = gutter
-    breaks, runs, sides = _gutter_runs(lines, lo, hi, ruled)
+    breaks, runs, sides = _gutter_runs(_Region.of(lines), lo, hi)
     out: list[Line] = []
     for k, run in enumerate(runs):
         if run and _is_column_run(run, lo, hi, sides):
-            left = [l for l in run if _side(l, lo, hi, sides) == "L"]
-            right = [l for l in run if _side(l, lo, hi, sides) == "R"]
+            left, right = _columns(run, lo, hi, sides)
             out += _join_form_rows(xy_cut(left, line_height, ruled)[0],
                                    xy_cut(right, line_height, ruled)[0],
                                    _form_rows(run, lines, lo, hi, sides, ruled))
