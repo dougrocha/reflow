@@ -132,8 +132,7 @@ def parse(markup: str) -> Element:
 
 
 def from_markdown(text: str) -> str:
-    """Markdown (with any HTML it holds, such as an OCR model's tables) as HTML. markdown-it-py
-    comes with rich, a dependency of reflow."""
+    """Markdown (with any HTML it holds, such as an OCR model's tables) as HTML."""
     from markdown_it import MarkdownIt
     return MarkdownIt("commonmark", {"html": True}).enable("table").render(text)
 

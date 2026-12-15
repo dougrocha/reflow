@@ -23,7 +23,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
 
-import numpy as np
 from pdfplumber.table import (
     Table,
     TableFinder,
@@ -80,7 +79,6 @@ def cells_of(intersections: Mapping[Point, Mapping[str, Any]]) -> list[Cell]:
 
 
 COVER_SLACK = 0.01  # points: two edges this close are one edge
-COVER_CHUNK = 256   # fills compared with all the others at a time, to bound the memory
 # A fill of at least this share of the page is the page's background, or a panel under the whole
 # layout, not a cell's shading: every cell filled with that colour would lie "on its own colour"
 # and lose its edges, and with them its rows and columns. It covers nothing.
@@ -100,39 +98,50 @@ def covered_fills(rects: Sequence[Mapping[str, Any]], page_area: float = 0.0) ->
     filled = [k for k, r in enumerate(rects) if r.get("fill")]
     if len(filled) < 2:
         return set()
-    at = np.array(filled)
-    box = np.array([[rects[k][side] for side in ("x0", "top", "x1", "bottom")] for k in filled],
-                   dtype=float)
+    boxes = [(float(r["x0"]), float(r["top"]), float(r["x1"]), float(r["bottom"]))
+             for r in (rects[k] for k in filled)]
     names: dict[object, int] = {}
-    colour = np.array([names.setdefault(_colour(rects[k].get("non_stroking_color")), len(names))
-                       for k in filled])
-    # Whether each fill may cover another: not a background (area 0 means the page is unknown).
-    may_cover = ((box[:, 2] - box[:, 0]) * (box[:, 3] - box[:, 1]) < BACKGROUND_SHARE * page_area
-                 if page_area > 0 else np.ones(len(filled), dtype=bool))
+    colours = [names.setdefault(_colour(rects[k].get("non_stroking_color")), len(names))
+               for k in filled]
+    # The fills that may cover another of their colour, in paint order: not the backgrounds (an
+    # area of 0 means the page is unknown).
+    coverers: dict[int, list[tuple[float, float, float, float, int]]] = {}
+    for n, (x0, top, x1, bottom) in enumerate(boxes):
+        if page_area <= 0 or (x1 - x0) * (bottom - top) < BACKGROUND_SHARE * page_area:
+            coverers.setdefault(colours[n], []).append((*boxes[n], n))
+
+    def painted_over(i: int, since: int) -> bool:
+        """Whether a fill of another colour, painted after `since` and before `i`, overlaps
+        fill `i`."""
+        x0, top, x1, bottom = boxes[i]
+        return any(colours[m] != colours[i] and boxes[m][0] < x1 and boxes[m][2] > x0
+                   and boxes[m][1] < bottom and boxes[m][3] > top
+                   for m in range(since + 1, i))
+
     covered: set[int] = set()
-    for start in range(0, len(filled), COVER_CHUNK):
-        inner = slice(start, start + COVER_CHUNK)
-        on = ((colour[inner, None] == colour[None, :]) & may_cover[None, :]
-              & (box[None, :, 0] <= box[inner, None, 0] + COVER_SLACK)
-              & (box[None, :, 1] <= box[inner, None, 1] + COVER_SLACK)
-              & (box[None, :, 2] >= box[inner, None, 2] - COVER_SLACK)
-              & (box[None, :, 3] >= box[inner, None, 3] - COVER_SLACK))
-        for i, j in zip(*np.nonzero(on), strict=True):
-            i += start
-            if i == j or rects[at[i]].get("stroke") or int(at[i]) in covered:
+    for i, k in enumerate(filled):
+        if rects[k].get("stroke"):
+            continue
+        x0, top, x1, bottom = boxes[i]
+        left, upper = x0 + COVER_SLACK, top + COVER_SLACK
+        right, lower = x1 - COVER_SLACK, bottom - COVER_SLACK
+        earlier = -1   # the last fill painted before this one that holds it
+        for u, v, w, z, j in coverers.get(colours[i], ()):
+            if not (u <= left and v <= upper and w >= right and z >= lower) or j == i:
                 continue
-            if j > i:
-                # Painted after it. With the same box it is the covered one; a larger one
-                # hides this fill, whatever was painted in between.
-                if np.all(np.abs(box[i] - box[j]) <= COVER_SLACK):
-                    continue
-            else:
-                between = slice(j + 1, i)
-                if np.any((colour[between] != colour[i])
-                          & (box[between, 0] < box[i, 2]) & (box[between, 2] > box[i, 0])
-                          & (box[between, 1] < box[i, 3]) & (box[between, 3] > box[i, 1])):
-                    continue  # it shows again on what was painted over the larger fill
-            covered.add(int(at[i]))
+            if j < i:
+                earlier = j
+            elif (abs(x0 - u) > COVER_SLACK or abs(top - v) > COVER_SLACK
+                    or abs(x1 - w) > COVER_SLACK or abs(bottom - z) > COVER_SLACK):
+                # A larger fill painted after this one hides it, whatever was painted in
+                # between. (Of two with one box, the later is the covered one.)
+                covered.add(k)
+                break
+        else:
+            # On an earlier fill, unless it shows again on what was painted over that one; the
+            # last one that holds it leaves the fewest fills in between.
+            if earlier >= 0 and not painted_over(i, earlier):
+                covered.add(k)
     return covered
 
 
