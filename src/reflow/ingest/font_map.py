@@ -4,7 +4,7 @@ tracker #303). This module is the only writer of its fact codes:
   font-map        a document warning: reflow decoded the codes of a font whose text layer read
                   as other letters, from what the text witness read on the page images. It lists
                   every decided code as before → after with its votes, and stays in the review
-                  queue until a reviewer accepts it or rejects it (docs/review-decisions.md)
+                  queue until a reviewer accepts it or rejects it (analyze.decisions_apply)
   font-ambiguous  a document warning: the witness reads a font's letters as others, and this
                   repair abstained (a font type it does not decode, an /ActualText over the
                   font, or a patch that failed its checks). Nothing is applied for that font

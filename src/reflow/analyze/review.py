@@ -36,7 +36,7 @@ A finding is one fact a reviewer can settle, named by `anchors.finding_id`: a ha
 its scope (a node's page, box and text; a page; the document), so it changes with the evidence. A
 low-confidence item has the finding "low-confidence", the language item the language issue. A
 group item lists its members' findings. A node's `anchor` is what a decision copies to find the
-node again (docs/review-decisions.md); a suggestion carries the node's anchor, up to
+node again (analyze.anchors); a suggestion carries the node's anchor, up to
 CONTEXT_CHARS characters of text on each side, and an `id` (16 hex over was|now|rule|before|after).
 
 A target is a place a reviewer must look, tagged with the code of the fact that found it. A

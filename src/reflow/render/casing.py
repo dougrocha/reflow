@@ -1,4 +1,4 @@
-"""Sentence case for display only (docs/display-case.md).
+"""Sentence case for display only.
 
 A heading, a form label or a short run printed in capitals reads more easily in sentence case.
 The words stay as printed: the renderer keeps them in the DOM, so the download, a copy and a
@@ -9,7 +9,9 @@ The form is safe or it is not given. A word takes the case the document itself p
 elsewhere ("ASSESSMENT" → "assessment", "SAN" → "San"), or lower case when it is a common word.
 A word with a digit (W-4, D430), a known acronym (EIN, USCIS) or a short word the document never
 prints otherwise (CA, LLC) keeps its capitals. A longer word the document never prints otherwise
-leaves the whole run as printed, since it may be a name or an acronym."""
+leaves the whole run as printed, since it may be a name or an acronym. Not text-transform:
+Chromium gives the transformed text to the accessibility tree and to the clipboard. The table of
+contents, toc.json and the document's name keep the printed text."""
 
 from __future__ import annotations
 

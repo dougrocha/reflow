@@ -207,7 +207,7 @@ def _bars(rects: Sequence[SubPath], same: int, vary: int) -> int:
 
 
 def chart_marks(subs: Sequence[SubPath]) -> tuple[tuple[str, int], ...]:
-    """The chart marks in one drawing cluster, as (kind, count) pairs (EVIDENCE.md section 3):
+    """The chart marks in one drawing cluster, as (kind, count) pairs:
     bars: >= 4 filled rectangles sharing a height or width, with >= 3 lengths along the other;
     dots: >= 4 small, nearly square curves of one size;
     wedges: >= 3 filled subpaths sharing a vertex, >= 2 of them curves (a pie's wedges share

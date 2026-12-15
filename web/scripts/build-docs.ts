@@ -34,17 +34,21 @@
 //                  --present checks the documents of the corpus that have a conversion here, and
 //                  prints nothing when there are none.
 //   --stale        build only the documents that are not current (all of them, or the slugs).
-//                  It prints why, or the counts (--summary, or more than 12 documents).
+//                  It prints why, or the counts (--summary, or more than 12 documents). In a
+//                  worktree, name only the documents your task reads: a change outside src/reflow
+//                  leaves every document current. The main checkout's documents are the baseline
+//                  every worktree seeds (scripts/worktree-setup): rebuild them only there, clean and
+//                  at origin/main, never from a branch.
 //   --stage-cache  reuse the reading of each PDF (working copy, OCR, extraction, page reads) from
 //                  the page-check harness's stage cache in the main checkout, and add to it
-//                  (reflow.stagecache, docs/provenance.md). Off by default.
+//                  (reflow.stagecache, reflow.saved). Off by default.
 //   --rerender     apply the slug's recorded decisions to its built document without converting it
-//                  again (`reflow rerender`, docs/review-decisions.md), as a job of kind "rerender".
+//                  again (`reflow rerender`, reflow.saved), as a job of kind "rerender".
 //                  The source audit is carried over. When the saved model cannot be proved (none
 //                  saved, or the converter, tools, options, OCR data or sample PDF changed), a full
 //                  build runs.
 //
-// Provenance (docs/provenance.md): before a conversion starts, the inputs a rebuild reads (this
+// Provenance (src/reflow/provenance.py, scripts/freshness.ts): before a conversion starts, the inputs a rebuild reads (this
 // checkout's converter source, the PDF, the options, the dependency versions) are read; once the
 // documents are published and audited, each converted one gets DATA_ROOT/.provenance/<slug>.json,
 // tied to its conversion by the manifest's "v". --check and --stale compare those records. Its
@@ -52,13 +56,14 @@
 // as public/docs/<slug>/build-info.json, which the viewer and the inspector show.
 //
 // Env: REFLOW_ENGINE (heuristic | docling | hybrid) and REFLOW_ALT_TEXT are passed to
-// `reflow convert-many` when set; otherwise the CLI defaults apply. A document's own options
+// `reflow convert-many` when set; otherwise the CLI defaults apply, so figure alt text stays off
+// unless REFLOW_ALT_TEXT asks (ollama drafts it on a local Ollama server). A document's own options
 // (SampleDoc.options in src/docs.ts) go over them: the documents that share options convert in one
 // `reflow convert-many`, one set after another. ANTHROPIC_API_KEY is read from the gitignored .env
 // (this checkout's, else the main checkout's) and given only to the converter of a set that asks
 // the Anthropic API.
 //
-// Every build is also written to the shared build record (DATA_ROOT/.builds/, docs/builds.md), so
+// Every build is also written to the shared build record (DATA_ROOT/.builds/, src/lib/builds/record.ts), so
 // the web app shows it: one job per slug, with the stage and its progress. A slug that already has
 // a queued or running build (from the web app or another run of this script) is skipped, so two
 // builds of one document never run at once. The web app starts this script with REFLOW_BUILD_JOB=<id>
@@ -447,7 +452,7 @@ async function convert() {
     const j = jobs[0];
     const own = docOptions(j.doc, options);
     if (!existsSync(join(j.out, "build.json"))) {
-      // A conversion from before builds recorded their model (docs/review-decisions.md).
+      // A conversion from before builds recorded their model (reflow.saved).
       await say(j, "No saved model; running a full build");
     } else if (optionsMoved(j)) {
       await say(j, "The options changed since the build; running a full build");

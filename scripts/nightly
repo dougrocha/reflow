@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Run the slow jobs (the full page checks, the robustness suite, the full docs:build, the evals
-and a benchmark) on one commit of main, and keep one report per commit. systemd starts it
-(ops/systemd/); read the report instead of running these jobs.
+and a benchmark) on one commit of main, and keep one report per commit. It runs only when someone
+starts it, by hand or from the optional systemd timer in ops/systemd/, which is not installed.
+Before running one of these jobs on main, run `scripts/nightly status`: when the latest report is
+for the current origin/main and has the job, read its summary and log instead.
 
     scripts/nightly [--ref REF] [--jobs a,b,...]   run the jobs that REF (default origin/main) lacks
     scripts/nightly status                         the latest report, and a run in progress

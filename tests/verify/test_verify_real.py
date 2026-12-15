@@ -3,7 +3,10 @@ three dropped paragraphs, and form fields on PDFs that have none.
 
 The PDFs come from the main checkout's gitignored samples (samples/azblue/site); a test is skipped
 when its file is not there. The candidates are excerpts of DocAccess's transcript DOM, saved under
-tests/verify/fixtures (see the README there). The OCR tests are skipped without tesseract."""
+tests/verify/fixtures: they were cut on 2026-10-29 from the transcript DOM saved from DocAccess's
+viewer for the azblue samples (kept gitignored under research/ in the main checkout). Each
+`-pN.html` is page N's chunk, from its page break to the next; newborn-reporting-form.html and
+psych-pa-form.html are whole one-page documents. The OCR tests are skipped without tesseract."""
 
 from pathlib import Path
 

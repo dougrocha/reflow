@@ -5,6 +5,14 @@ import { NO_STORE, readCapped } from "@/lib/http";
 
 // "Ask this document": one question in, the answer and where to highlight it out. A thin shell
 // over ask() in @/lib/ask.
+//
+// The route authenticates no one. The minute's budget, the queue and the one-call limit are per
+// server process, so one client can spend them all unless REFLOW_ASK_CLIENT_HEADER names a header a
+// proxy you control sets (client-limit.ts). A request without Sec-Fetch-Site (curl, a script) passes
+// the same-origin check, which stops only browsers. With the anthropic provider, anyone who can
+// reach the route spends the operator's API key up to that budget: put your own authentication or
+// rate limit in front of a public deployment. Each question sends the question and at most 6,000
+// characters of the best passages to the provider; the question itself is never logged.
 
 /**
  * Seconds the platform lets this handler run. A request can wait in the model gate for up to

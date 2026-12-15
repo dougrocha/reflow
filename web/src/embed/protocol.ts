@@ -1,5 +1,5 @@
 // The message protocol between a page that frames reflow's viewer (the parent: a customer's page,
-// through the loader) and the viewer in the frame (/embed/<id>). docs/embed.md.
+// through the loader) and the viewer in the frame (/embed/<id>).
 //
 // No imports and no DOM: the loader is built to one dependency-free file. The viewer's side
 // writes messages with `envelope` and the parent's side reads them with `parseMessage` (./viewer,
@@ -80,7 +80,7 @@ export function newInstanceId(): string {
 }
 
 /** The frame's URL: the resolver's viewer URL with the parent's origin and the instance id added.
- *  The server frames the viewer only for a parent origin the site lists (docs/embed.md). */
+ *  The server frames the viewer only for a parent origin the site lists (lib/resolver/embed.ts). */
 export function embedSrc(viewer: string, { parent, instance, page }: { parent: string; instance: string; page?: number }): string {
   const url = new URL(viewer);
   url.searchParams.set("parent", parent);

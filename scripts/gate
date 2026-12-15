@@ -10,6 +10,12 @@ A run is ~/.cache/reflow/gate/<commit>/<time>/ (REFLOW_GATE_DIR moves it), with
   record.json    the commit, its base, and each check's name, command, state, exit and time
 The newest complete record of a commit decides its status. A change with a file that
 scripts/affected has no rule for fails the gate: add the rule, then run the gate again.
+
+There is no hosted CI, and there will be none: this gate, on this machine, is what a merge rests
+on. Commit the change, run the gate on the PR's head through scripts/long-run (it takes minutes),
+and merge only when `scripts/gate status <head>` exits 0. The checks run one after another, not
+side by side: beside the Python checks, the web suite's timing tests (process signals, the corpus
+budget) fail under their load.
 """
 from __future__ import annotations
 

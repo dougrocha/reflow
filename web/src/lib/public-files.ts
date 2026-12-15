@@ -9,7 +9,7 @@ import { noneMatch } from "./http";
 // after that, so a document built for the first time while the server runs would have no manifest
 // and no page images until a restart. next.config.ts sends those 404s here (a `fallback` rewrite,
 // which runs only after the static files were checked), so files that existed at boot are still
-// served by Next itself and everything new is served by this. docs/builds.md.
+// served by Next itself and everything new is served by this.
 //
 // It serves only the public tree of a known document: the slug must be one of the sample documents,
 // each path segment is checked, and the resolved file (symlinks followed) must still be inside

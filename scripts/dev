@@ -6,7 +6,7 @@
 # .worktree/env as REFLOW_PORT;
 # the PID, its start time and the log go in .worktree/. REFLOW_PORT in the environment pins the port.
 #
-# The demo customer page (docs/embed.md, "Trying it") is a route of the same server, /demo-site/,
+# The demo customer page (web/src/demo-site/server.ts, linked from the app's /demo) is a route of the same server, /demo-site/,
 # reached at http://127.0.0.1:<port>: another origin than the app at http://localhost:<port>, so the
 # loader runs its real cross-origin path with one server. The server gets
 # REFLOW_DEMO_ORIGIN=http://127.0.0.1:<port> (the resolver's `demo` site) and

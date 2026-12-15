@@ -1,7 +1,7 @@
 // What the loader (./loader) decides without touching the page: which links are PDF links, which
 // clicks it may take, and whether the resolver's answer is one it may open. No imports from the app
 // and no side effects, so the rules are tested alone (loader.test.ts) and the loader's bundle stays
-// small. docs/embed.md has the rules in prose.
+// small.
 
 /** Where the app serves the loader script (built by scripts/build-loader.ts), beside the viewer's
  *  /embed/<id> pages. */

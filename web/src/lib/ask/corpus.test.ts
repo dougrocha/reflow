@@ -40,7 +40,7 @@ describe("retrieve", () => {
 
   test("the answering sentence outranks a short fragment with the same words", () => {
     // A three-word fragment that repeats three of the question's four words must not outrank the
-    // sentence that answers it (BM25 b is 0.3, not 0.75; the retrieval numbers are in docs/ask.md).
+    // sentence that answers it (BM25 b is 0.3, not 0.75; see BM25_B in corpus.ts).
     const filler = (i: number) => `item ${i} ${"general words about taxes and forms ".repeat(5)}`;
     const c = parseCorpus(
       "resnet",

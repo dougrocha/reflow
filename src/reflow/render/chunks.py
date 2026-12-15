@@ -144,7 +144,7 @@ REVIEW_NOTE_WORDS = 5   # words a page note names before it counts the rest
 
 
 def review_note(items: list[Node | Slice]) -> str:
-    """The note that says a reviewer corrected words on the page (docs/review-decisions.md), or
+    """The note that says a reviewer corrected words on the page (analyze.decisions_apply), or
     "": what OCR read and what the page shows, at most REVIEW_NOTE_WORDS words and then a count.
     Marked `data-generated`: the reader's Find skips it; the corrected word itself is page text."""
     fixes = [(m.alt, m.text) for item in leaves(items) for n in item.walk() for m in n.marks

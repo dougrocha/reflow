@@ -2,7 +2,7 @@ import { connectViewer } from "./parent";
 import { isPlainClick, type LinkLike, pdfLink, readyDocument, resolveUrl, SITE_KEY, viewerUrl } from "./loader-rules";
 import { embedSrc, exactOrigin, newInstanceId } from "./protocol";
 
-// The loader: the one script a site adds to its pages (docs/embed.md).
+// The loader: the one script a site adds to its pages (the app's /demo shows it).
 //
 //   <script src="https://<reflow>/embed/loader.js" data-site="KEY" defer></script>
 //

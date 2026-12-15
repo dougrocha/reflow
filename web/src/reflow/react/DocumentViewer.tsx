@@ -30,8 +30,8 @@ import { cardSizeVars, PageCard, type ShownSources, type SourceItem } from "./Pa
 // React.lazy, not next/dynamic: Next's loadable wrapper would be part of the first load.
 const ErrorState = lazy(() => import("@/components/app/error-state").then((m) => ({ default: m.ErrorState })));
 
-// Loaded on demand, outside the viewer's first load (SPEC §6: shell + first chunk under
-// 200 KB). The two dialogs bring Base UI's popup machinery (focus trap, scroll lock,
+// Loaded on demand, outside the viewer's first load (shell + first chunk under 200 KB, which
+// `bun run a11y` holds). The two dialogs bring Base UI's popup machinery (focus trap, scroll lock,
 // dismiss), which a reader who never opens them does not need; they are mounted the first
 // time they open and stay mounted after, so closing still animates and returns focus. The
 // find bar is small but lives in its own file, so it joins once the viewer has hydrated.

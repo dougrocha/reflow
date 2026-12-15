@@ -61,8 +61,8 @@ export function getDecisions(req: Request, slug: string): Promise<Response> {
   });
 }
 
-/** POST /api/decisions/<slug>: one choice (docs/review-decisions.md, "Recording decisions from the
- *  web"). 201 {decision, pending} only after the record is durable. */
+/** POST /api/decisions/<slug>: one choice. 201 {decision, pending} only after the record is
+ *  durable. A decision never starts a build: the reviewer decides several things, then rebuilds. */
 export function postDecision(req: Request, slug: string): Promise<Response> {
   return guarded(req, slug, async (r, b) => {
     const read = await readJsonObject(r, BODY_CAP);

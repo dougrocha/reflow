@@ -2,7 +2,7 @@
 cpu (cpu works but is slow), behind the same `ask` as the HTTP transports of analyze.vision.
 
 It loads lazily (14 s from the page cache, longer from disk; ~17 GB VRAM), then a median of 4.7 s
-per figure on an RTX 3090 (docs/research/2026-11-alt-text-models.md). Alt text (analyze.enrich)
+per figure on an RTX 3090. Alt text (analyze.enrich)
 and transcription (analyze.assist) use it through `enrich.ModelProvider`.
 """
 

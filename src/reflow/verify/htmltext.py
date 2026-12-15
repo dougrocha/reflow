@@ -24,7 +24,7 @@ from reflow.verify.model import Piece
 
 VENDORS = ("reflow", "docaccess", "generic")
 
-# The viewer's own chrome, by vendor: dropped from the content. Documented in docs/verify.md.
+# The viewer's own chrome, by vendor: dropped from the content. --vendor forces one.
 CHROME: dict[str, tuple[str, ...]] = {
     "reflow": (".skip", ".doc-header", ".pager", ".pg-label", ".form-note", ".doc-meta", "nav"),
     "docaccess": (".docviewer-page-break", ".docviewer-toolbar", ".docviewer-sidebar",

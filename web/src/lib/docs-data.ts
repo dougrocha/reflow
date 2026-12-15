@@ -13,8 +13,8 @@ import type { InspectTrace } from "@/lib/inspect";
 //    digest, review items, source audit);
 //  - readPage: one page's layout sidecar and trace (the inspector, and the viewer's Show on page).
 //
-// Each read is stamped with the document's publication generation (publications.json, see
-// docs/builds.md, After a build). The stamp is read first, then the files, all inside the one entry.
+// Each read is stamped with the document's publication generation (publications.json,
+// BuildStore.publish). The stamp is read first, then the files, all inside the one entry.
 // A build marks the document as publishing, writes, and only then adds one to the generation, so a
 // stamp is never newer than the files read with it. Stamp and files are cached, marked stale and
 // served together; a page renders the stamp (RenderedFrom), and the browser compares it with what

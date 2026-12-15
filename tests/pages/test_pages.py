@@ -1,8 +1,13 @@
-"""Page-check regression tests: run with `uv run pytest -m pages`.
+"""Page-check regression tests: opt-in and slow, since each converts a real document.
 
-Each spec in pages/*.json becomes one test per assertion, so `-k fw9-1` runs one page and
-`-k fw9` converts only fw9.pdf. Assertions marked "xfail" are strict: when a fix makes one
-pass, pytest reports XPASS and the spec must be updated (see README.md).
+    .venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick   # on a branch: minutes
+    .venv/bin/python -m pytest -o pythonpath=src -q -m pages           # once on main after merging
+    .venv/bin/python -m pytest -o pythonpath=src -q -m pages -k fw9    # converts fw9 only
+
+Each spec in specs/*.json becomes one test per assertion (specs.py has the format), so `-k fw9-1`
+runs one page and `-k fw9` converts only fw9.pdf. Assertions marked "xfail" are strict: when a
+fix makes one pass, pytest reports XPASS and the spec's xfail must be removed. The az-* specs read
+the gitignored samples/azblue/site/ from the main checkout; a missing sample is an error, not a skip.
 """
 
 from __future__ import annotations

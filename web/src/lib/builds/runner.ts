@@ -10,7 +10,7 @@ import { BuildStore, type EnqueueResult } from "./store";
 // build and does not write progress: scripts/build-docs.ts does, for the page and for the command
 // line alike. The runner starts the process, records its pid, notices when it exits, and fills
 // the next free slot. Everything it knows is in the build record, so a restart loses nothing.
-// See docs/builds.md.
+// Builds started with `bun run docs:build` do not count against `concurrency`.
 
 export type Child = { pid: number | undefined; exited: Promise<{ code: number | null; signal: string | null }> };
 /** How a job's process is started. Faked in tests. */
@@ -97,7 +97,7 @@ export class Runner {
 
 /** The arguments of `nice` for a job: `-n 19 <bun> scripts/build-docs.ts --stage-cache [--rerender] <slug>`.
  *  `--stage-cache` reuses the reading of each PDF (OCR, extraction) kept in the main checkout; the
- *  published output is the same (docs/provenance.md). */
+ *  published output is the same (reflow.stagecache). */
 function buildArgs(job: JobRecord, bun: string): string[] {
   return ["-n", "19", bun, "scripts/build-docs.ts", "--stage-cache", ...(job.kind === "rerender" ? ["--rerender"] : []), job.slug];
 }

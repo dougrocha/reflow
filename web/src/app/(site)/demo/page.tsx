@@ -58,13 +58,21 @@ export default function DemoPage() {
           <h2 id="snippet">The snippet</h2>
           <p>
             A customer adds this to a page, with the origin where reflow runs and the key the operator
-            registered for the site (<code className="type-mono">docs/resolver.md</code>):
+            registered for the site in <code className="type-mono">resolver.json</code>, in reflow&rsquo;s data folder:
           </p>
           <Snippet>{SNIPPET}</Snippet>
           <p>
             The demo site&rsquo;s key is <code className="type-mono">{DEMO_SITE_KEY}</code>. Nothing else on the
             page changes: the links stay what they were, and without the script, or when it
             fails, they go to their PDFs.
+          </p>
+          <p>
+            A link counts when its address ends in <code className="type-mono">.pdf</code>, when it has{" "}
+            <code className="type-mono">type=&quot;application/pdf&quot;</code>, or when it carries{" "}
+            <code className="type-mono">data-reflow</code>; <code className="type-mono">data-reflow=&quot;off&quot;</code>{" "}
+            leaves a link alone. A page with a Content-Security-Policy needs reflow&rsquo;s origin in{" "}
+            <code className="type-mono">script-src</code>, <code className="type-mono">connect-src</code> and{" "}
+            <code className="type-mono">frame-src</code>, and nothing in <code className="type-mono">style-src</code>.
           </p>
         </section>
 

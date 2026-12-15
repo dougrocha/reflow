@@ -1,6 +1,15 @@
 # Every 15 minutes, so a merge to main gets its report within about 15 minutes plus the jobs'
 # time. A tick on a commit that already has its report exits at once; a tick while a run is
 # going exits at once too.
+#
+# Optional, and not installed by anything. The units expect the main checkout at ~/dev/reflow.
+# Install them as user units, and again after a change here:
+#   install -Dm644 -t ~/.config/systemd/user ops/systemd/reflow-nightly.service ops/systemd/reflow-nightly.timer
+#   systemctl --user daemon-reload && systemctl --user enable --now reflow-nightly.timer
+#   loginctl enable-linger "$USER"   # optional: run while nobody is logged in
+# State: `scripts/nightly status`, `systemctl --user list-timers reflow-nightly.timer`,
+# `journalctl --user -u reflow-nightly`; reports in ~/.cache/reflow/nightly/<commit>/ (latest).
+# Remove: `systemctl --user disable --now reflow-nightly.timer`, then delete the two files.
 [Unit]
 Description=reflow: run scripts/nightly after a merge to main
 
