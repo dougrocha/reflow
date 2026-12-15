@@ -692,8 +692,9 @@ def _ink(page: pdfium.PdfPage, boxes: Sequence[BBox]) -> tuple[int, BBox | None]
 
 def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, lock,
                  covers: Callable[[Node], bool] = lambda figure: False,
-                 skip: frozenset[int] | set[int] = frozenset(), enabled: bool = True
-                 ) -> MissingReport:
+                 skip: frozenset[int] | set[int] = frozenset(), enabled: bool = True,
+                 jobs: int = 1, reader: Callable[[witness.Read], tuple[witness.WitnessWord, ...]]
+                 | None = None) -> MissingReport:
     """Flag the words printed on a BORN_DIGITAL page that its transcript lacks: "words-missing"
     (above) with the boxes of the missing words. Runs after the alt text exists (pipeline.finish),
     so a figure counts as covered only when `covers` says so (the pipeline passes
@@ -710,8 +711,8 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
     transcript's words beyond the layer's own, one occurrence each: one surviving "100" covers
     one missing "100", not three. A word another page misses at the same place is a running
     mark (`_running`), not reported. `lock` is the pdfium lock, held while this reads the
-    working copy and released while Tesseract reads. Running again replaces this pass's
-    facts."""
+    working copy and released while Tesseract reads, up to `jobs` pages at a time, each through
+    `reader` when given (the stage cache's). Running again replaces this pass's facts."""
     report = MissingReport()
     for info in doc.pages:
         info.facts = [f for f in info.facts if f.code != FACT_MISSING]
@@ -760,21 +761,24 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
                     page.close()
         finally:
             pdf.close()
+    order = sorted(images)
+    readings = dict(zip(order, witness.read_images(
+        [witness.Read(images[n][1], langs, sparse=True) for n in order], jobs=jobs,
+        reader=reader), strict=True))
     for n in numbers:
         boxes, drawn = layer[n]
         if n in witnessed:
             read = [w for w in witnessed[n] if not any(geometry.intersects(w.box, b) for b in boxes)]
         elif n in images:
-            (x, y, _, _), image = images[n]
-            try:
-                read = [witness.WitnessWord(w.text, (round(w.box[0] + x, 2), round(w.box[1] + y, 2),
-                                                     round(w.box[2] + x, 2), round(w.box[3] + y, 2)),
-                                            w.conf)
-                        for w in witness.read_image(image, langs, sparse=True)]
-            except Exception as error:  # noqa: BLE001 - an unread page is unassessed, never fatal
+            (x, y, _, _), got = images[n][0], readings[n]
+            if isinstance(got, Exception):   # an unread page is unassessed, never fatal
                 report.unavailable[n] = Unavailable(WhyNot.OCR_FAILED,
-                                                    f"{type(error).__name__}: {error}")
+                                                    f"{type(got).__name__}: {got}")
                 continue
+            read = [witness.WitnessWord(w.text, (round(w.box[0] + x, 2), round(w.box[1] + y, 2),
+                                                 round(w.box[2] + x, 2), round(w.box[3] + y, 2)),
+                                        w.conf)
+                    for w in got]
         else:
             read = []
         report.assessed.append(n)

@@ -174,6 +174,25 @@ def read_witness(root: Path, pdf: Path, working_sha: str, working: Path, number:
     return value
 
 
+def read_cached(root: Path, pdf: Path, read: witness.Read) -> tuple[witness.WitnessWord, ...]:
+    """witness.read_one of one image through the stage cache's "witness" stage, keyed by its
+    pixels, how it is read and the Tesseract data; uncached when the data can't be identified."""
+    data = data_digest(read.langs)
+    if data is None:
+        return witness.read_one(read)
+    value, _ = stagecache.cached(root, witness.STAGE, stagecache.STAGES[witness.STAGE], pdf,
+                                 partial(witness.read_one, read), "image", read.key(), data)
+    return value
+
+
+def image_reader(options: Options, pdf: Path):
+    """The reader witness.read_images takes to read through the stage cache, or None without it
+    (a password is never part of a key, so a locked PDF is always read)."""
+    if options.stage_cache is None or options.password:
+        return None
+    return partial(read_cached, options.stage_cache, pdf)
+
+
 def witness_reader(root: Path, pdf: Path, working: Path):
     """The page reader witness.read_pages takes to read through the stage cache: a partial of a
     module function, so it pickles to the pool's workers."""
