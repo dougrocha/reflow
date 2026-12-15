@@ -32,11 +32,13 @@ AGENT = "reflow-heldout-corpus/1 (test corpus fetch)"
 
 @dataclass(frozen=True)
 class Row:
-    id: str
-    url: str
-    sha256: str
-    licence: str
-    added: str
+    """One document: a tab-separated row of the manifest. Its lines that start with `#` are
+    comments."""
+    id: str        # a short name: lowercase letters, digits and `-`
+    url: str       # where the PDF is fetched from
+    sha256: str    # the hash of the file, so a changed download is refused
+    licence: str   # why the file may be used: a licence, public domain or the source's terms
+    added: str     # the date the row was added, YYYY-MM-DD
 
 
 def load(path: Path = MANIFEST) -> list[Row]:

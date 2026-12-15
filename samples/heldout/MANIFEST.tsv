@@ -1,4 +1,4 @@
-# The held-out corpus: public PDFs that only a scorer reads. See samples/heldout/README.md.
+# The held-out corpus: public PDFs that only a scorer reads. See scripts/select_heldout.py.
 id	url	sha256	licence	added
 us-forms-1	https://www.cms.gov/medicare/cms-forms/cms-forms/downloads/cms36p.pdf	9d62a40118c8fefbe80824666f1d215408ac975b119ad637f01cd80d27f4760d	US federal work, public domain (17 U.S.C. 105)	2026-11-21
 us-forms-2	https://www.irs.gov/pub/irs-pdf/p1459.pdf	a58733bb0bc772b94a022b17bfff51d746998b49bcabbe51c70f6f9ac7993a48	US federal work, public domain (17 U.S.C. 105)	2026-11-21
