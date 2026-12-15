@@ -19,6 +19,7 @@ from collections import defaultdict
 # fifth of the size or more apart when drawn side by side.
 REDRAW_SHIFT = 0.1
 CELL = 4.0  # points: the side of a bucket, and the widest shift a redraw may have
+REACH = 1e-6
 
 type Box = tuple[float, float, float, float]
 
@@ -34,8 +35,13 @@ class Redraws:
         (`run`; None is an object of its own). A glyph that is not a redraw is recorded."""
         shift = min(max(REDRAW_SHIFT * size, 0.05), CELL)
         col, row = int(box[0] // CELL), int(box[1] // CELL)
-        for c in (col - 1, col, col + 1):
-            for r in (row - 1, row, row + 1):
+        # The buckets a redraw's corner may be in: the shift is at most CELL, and REACH keeps a
+        # corner on the limit in, whatever the rounding.
+        reach = shift + REACH
+        for c in range(max(int((box[0] - reach) // CELL), col - 1),
+                       min(int((box[0] + reach) // CELL), col + 1) + 1):
+            for r in range(max(int((box[1] - reach) // CELL), row - 1),
+                           min(int((box[1] + reach) // CELL), row + 1) + 1):
                 for other, by in self._seen.get((ch, c, r), ()):
                     if (by is None or by != run) and all(
                             abs(a - b) <= shift for a, b in zip(box, other)):

@@ -213,6 +213,16 @@ def _alnum(text: str) -> Counter[str]:
     return Counter(ch for ch in text.casefold() if ch.isalnum())
 
 
+def _row_lines(boxes: Sequence[BBox | None], lines: Sequence[Line]) -> list[Line]:
+    """The lines, in order, that touch the height of a grid row's cells: the only ones a cell of
+    the row can hold or overlap, so each cell looks at them and not at the whole page."""
+    held = [b for b in boxes if b is not None]
+    if not held:
+        return []
+    top, bottom = min(b[1] for b in held), max(b[3] for b in held)
+    return [l for l in lines if l.bbox[3] >= top and l.bbox[1] <= bottom]
+
+
 def recase_cells(table: TableData, lines: Sequence[Line]) -> TableData:
     """A ruled table whose cell words take the case of the same words in the page's text lines.
     The cells' reader maps each glyph on its own and misses the text layer's /ActualText, so a
@@ -224,11 +234,12 @@ def recase_cells(table: TableData, lines: Sequence[Line]) -> TableData:
     rows = [list(r) for r in table.rows]
     changed = False
     for i, (boxes, row) in enumerate(zip(table.grid, table.rows)):
+        near = _row_lines(boxes, lines)
         for j, (box, text) in enumerate(zip(boxes, row)):
             if box is None or not text:
                 continue
             spelt: dict[str, set[str]] = {}
-            for l in lines:
+            for l in near:
                 if geometry.overlap(l.bbox, box) > 0:
                     for w in l.text.split():
                         spelt.setdefault(w.casefold(), set()).add(w)
@@ -263,10 +274,11 @@ def unscramble_cells(table: TableData, lines: Sequence[Line]) -> TableData:
     rows = [list(r) for r in table.rows]
     changed = False
     for i, (boxes, row) in enumerate(zip(table.grid, table.rows)):
+        near = _row_lines(boxes, lines)
         for j, (box, text) in enumerate(zip(boxes, row)):
             if box is None or not text or len(text) < 4:
                 continue
-            held = sorted((l for l in lines if geometry.centre_in(l.bbox, box)),
+            held = sorted((l for l in near if geometry.centre_in(l.bbox, box)),
                           key=lambda l: (round(l.top), l.x0))
             if len(held) < 2:
                 continue
