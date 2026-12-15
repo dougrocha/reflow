@@ -3,6 +3,7 @@ the merged cells they carry."""
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Sequence
 
@@ -127,26 +128,59 @@ def _span_owners(t: TableData) -> dict[tuple[int, int], tuple[int, int]]:
     return {at: owner for at, owner in owners.items() if owner is not None}
 
 
-def _nested(t: TableData, owners: dict[tuple[int, int], tuple[int, int]]
-            ) -> dict[tuple[int, int], tuple[int, int]]:
-    """The cells of a ruled grid that are drawn inside another cell, each with the outermost
-    cell it lies in: a check box's square in the corner of the cell that prints its caption, a
-    box for an answer inside the box of its question (Form I-9 p1). The outer cell is one that
-    covers merged places (`owners`), starts no later and no lower, is larger, and holds the
-    middle of the inner box."""
-    spanning = {at: box for at in set(owners.values()) if (box := t.grid[at[0]][at[1]]) is not None}
-    inner: dict[tuple[int, int], tuple[int, int]] = {}
-    for i, boxes in enumerate(t.grid):
-        for j, b in enumerate(boxes):
-            if b is None or t.rows[i][j] is None:
-                continue
-            x, y = geometry.centre(b)
-            around = [(geometry.area(o), at) for at, o in spanning.items()
-                      if at != (i, j) and at[0] <= i and at[1] <= j
-                      and geometry.contains(o, x, y) and geometry.area(o) > geometry.area(b)]
-            if around:
-                inner[(i, j)] = max(around)[1]
-    return inner
+def _settle_boxes(t: TableData, owners: dict[tuple[int, int], tuple[int, int]]
+                  ) -> dict[tuple[int, int], list[str]]:
+    """Give each place of a ruled grid to one cell where a cell is drawn inside a larger one,
+    which HTML cannot say (`owners`, from _span_owners, is changed in place).
+
+    A box without text is part of the larger cell: a check box's square in the corner of the
+    cell that prints its caption, a box for an answer (Form I-9 p1). A box with text is a cell
+    of its own: two column headers under the one that names them both (EPA inventory p84), the
+    lines of a worksheet (Publication 17 p33). The larger cell then keeps the largest block of
+    places from its own corner that is free of such cells, and the rest of its places are under
+    no cell. Returns the texts of those cells by larger cell: its own text, all the text in its
+    box, holds them too."""
+    boxes = {(i, j): b for i, row in enumerate(t.grid) for j, b in enumerate(row)
+             if b is not None and t.rows[i][j] is not None}
+    texts: dict[tuple[int, int], list[str]] = {}
+    for over in sorted({o for o in owners.values() if o in boxes},
+                       key=lambda o: geometry.area(boxes[o]), reverse=True):
+        around = boxes[over]
+        inside = [at for at, b in boxes.items()
+                  if at != over and over[0] <= at[0] and over[1] <= at[1]
+                  and geometry.area(b) < geometry.area(around)
+                  and geometry.contains(around, *geometry.centre(b))
+                  and at not in owners]
+        if over in owners or not inside:
+            continue  # itself in a larger cell, or alone in its box
+        worded = {at for at in inside if _letters(t.rows[at[0]][at[1]])}
+        held = {over, *inside}
+        places = {at: at for at in held} | {at: o for at, o in owners.items() if o in held}
+        free = {at for at, o in places.items() if o not in worded}
+        last_row, end = max(i for i, _ in places), max(j for _, j in places) + 1
+        size, below, beside = 0, over[0], over[1]
+        for i in range(over[0], last_row + 1):
+            end = next((j for j in range(over[1], end) if (i, j) not in free), end)
+            if (grown := (i - over[0] + 1) * (end - over[1])) > size:
+                size, below, beside = grown, i, end
+        for at, o in places.items():
+            if at[0] <= below and at[1] < beside:
+                if at != over:
+                    owners[at] = over
+            elif o[0] <= below and o[1] < beside:
+                owners.pop(at, None)  # a place of the larger cell, or of a box now part of it
+        if worded:
+            texts[over] = [t.rows[i][j] or "" for i, j in sorted(worded)]
+    return texts
+
+
+def _without(text: str, parts: list[str]) -> str:
+    """`text` less each of the `parts` it holds once, word for word."""
+    for part in parts:
+        found = list(re.finditer(rf"(?<!\S){r'\s+'.join(map(re.escape, part.split()))}(?!\S)", text))
+        if len(found) == 1:
+            text = f"{text[:found[0].start()].rstrip()} {text[found[0].end():].lstrip()}".strip()
+    return text
 
 
 def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = None) -> Node:
@@ -157,10 +191,7 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
     columns = max((len(r) for r in t.rows), default=0)
     why = t.why or f"{t.method} table"
     owners = _span_owners(t)
-    # HTML has no cell inside a cell: a box drawn inside a larger cell is part of that cell. Its
-    # text and its controls go in the larger cell, and so do the places it covered itself.
-    nested = _nested(t, owners)
-    owners = {at: nested.get(owner, owner) for at, owner in owners.items()} | nested
+    told = _settle_boxes(t, owners)
     reach: dict[tuple[int, int], int] = {}  # the last row each cell covers a place of
     for (below, _), over in owners.items():
         reach[over] = max(reach.get(over, over[0]), below)
@@ -186,18 +217,16 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
         header = i < heads
         tr = Node(Role.TR, page=t.page, text=f"row {i}")
         last = (i, -1)  # the place of the row's last cell so far
+        end = 0  # the column after that cell
         for j, cell in enumerate(row):
             owner = owners.get((i, j))
             if cell is not None and owner in made:
-                # A box inside a larger cell (_nested): its place is the larger cell's. So is its
-                # text, which the larger cell's own text already holds when both were read from
-                # the page (a cell's text is all the text in its box).
+                # A box that is part of a larger cell (_settle_boxes): so are its controls.
                 outer = made[owner]
-                if _letters(cell) not in _letters(outer.text):
-                    outer.set_text(f"{outer.text or ''} {cell.translate(PUA_BULLETS)}".strip())
                 outer.children.extend((fields or {}).pop((i, j), []))
                 if owner[0] == i:
                     outer.attrs["colspan"] = outer.attrs.get("colspan", 1) + 1
+                    end = j + 1
                     continue
             if owner in made and owner[0] < i:
                 # A cell of an earlier row reaches down over this one (a row label beside the
@@ -205,22 +234,26 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                 above = made[owner]
                 above.attrs["rowspan"] = max(above.attrs.get("rowspan", 1), i - owner[0] + 1)
                 continue
-            if cell is None and tr.children and (owner == last or reach.get(last, i) == i):
+            if cell is None and tr.children and end == j and (owner == last or reach.get(last, i) == i):
                 # A merged place joins the cell on its left: the cell that covers it, or, for a
-                # place under no cell, a cell that ends in this row. A cell that reaches down
+                # place under no cell, a cell that ends in this row. Past a cell that reaches down
+                # from above there is none (census P60-273 p64: "Below poverty" ran over the
+                # "Total" beside it). A cell that reaches down
                 # would cover the place's column in the rows below as well, over the cells that
                 # are there (census P60-273 p49: "Shares of household income" is two rows deep,
                 # and the headers beside it start half way down). The place is then a cell of its
                 # own, an empty one.
                 prev = tr.children[-1]
                 prev.attrs["colspan"] = prev.attrs.get("colspan", 1) + 1
+                end = j + 1
                 continue
             where = f"{'header' if header else 'data'} cell, row {i + 1}, column {j + 1}"
             # A table that knows its cells' text (t.boxes) makes traceable cells: each has the
             # box of its printed text, and its id comes from that box.
             td = Node(Role.TH if header else Role.TD, page=t.page,
                       bbox=t.boxes[i][j] if t.boxes else None,
-                      text=(cell or "").translate(PUA_BULLETS), confidence=CONF_TABLE,
+                      text=_without(cell or "", told.get((i, j), [])).translate(PUA_BULLETS),
+                      confidence=CONF_TABLE,
                       attrs={"why": [f"{t.method} table, {where}"]})
             if t.boxes and t.grid[i][j]:
                 td.attrs["cell"] = list(t.grid[i][j])
@@ -238,7 +271,7 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                 td.set_text("")
             tr.children.append(td)
             made[(i, j)] = td
-            last = (i, j)
+            last, end = (i, j), j + 1
         table.children.append(tr)
     # A control whose cell is not a cell of the rows (a merged one) goes in its row's first cell,
     # or in a cell that covers the row from above when the row has no cell of its own.
