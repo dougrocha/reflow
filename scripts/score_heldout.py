@@ -8,7 +8,8 @@ Each document is converted with default options into a temporary folder outside 
 checked with `reflow verify --score`, and the folder is deleted. One line of numbers per document id,
 then a total. This script never prints, saves or logs any text from a document: not the converter's
 output, not the checker's findings, not an error message (a failure prints its exit code or the name
-of its exception). That is what keeps the held-out documents held out (samples/heldout/README.txt).
+of its exception). That is what keeps the held-out documents held out (scripts/select_heldout.py
+says why they are).
 
 The numbers (reflow.verify.report): `dropped`, `altered`, `invented` and `fields` count findings; the
 `*_words` count the words in them; `recall` and `precision` are content recall and precision in
@@ -39,7 +40,7 @@ import fetch_heldout  # noqa: E402
 from checkout import main_checkout, sample  # noqa: E402
 
 CLI = "import sys; from reflow.cli import app; sys.argv[0] = 'reflow'; app()"
-NOTHING = "no held-out documents; see samples/heldout/README.txt"
+NOTHING = "no held-out documents; see scripts/fetch_heldout.py"
 SUMS = ("dropped", "altered", "invented", "fields", "dropped_words", "altered_words",
         "invented_words", "invented_fields", "tiny_words", "source_words", "candidate_words",
         "matched_source_words", "matched_candidate_words")
