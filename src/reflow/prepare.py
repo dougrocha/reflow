@@ -115,7 +115,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     trust = TrustReport()
     if ocr:
         trust = text_trust.preflight(
-            doc, working, lock=workers.pdfium, executor=workers.pool,
+            doc, working, lock=workers.pdfium, executor=workers.pool, jobs=workers.jobs,
             enabled=options.ocr != "none",
             reader=partial(witness_reader, root, pdf, working) if root is not None else None)
     seconds["text_trust"] = round(time.monotonic() - start, 2)
