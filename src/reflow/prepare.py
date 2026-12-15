@@ -22,6 +22,7 @@ from reflow import stagecache
 from reflow.model import Document, Fact, Source
 from reflow.names import ORIGINAL_PDF, WORKING_PDF
 from reflow.run import Options, Progress, Run, Workers
+from reflow.tessdata import data_digest
 
 __all__ = ["RestrictedPdf", "SourceUnreadable", "prepare"]
 
@@ -164,7 +165,7 @@ def read_witness(root: Path, pdf: Path, working_sha: str, working: Path, number:
     """witness.read_page of one page through the stage cache's "witness" stage, keyed by the
     working copy's hash, the page, the render scale, the languages and their Tesseract data;
     uncached when the data can't be identified. Runs in a pool worker or in the caller."""
-    data = witness.environment(langs)
+    data = data_digest(langs)
     if data is None:
         return witness.read_page(working, number, langs)
     value, _ = stagecache.cached(root, witness.STAGE, stagecache.STAGES[witness.STAGE], pdf,

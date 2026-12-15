@@ -11,11 +11,10 @@ leaves the saved pages valid.
 
 from __future__ import annotations
 
-import multiprocessing
 import os
 from collections import defaultdict
 from collections.abc import Collection, Iterable
-from concurrent.futures import Executor, ProcessPoolExecutor
+from concurrent.futures import Executor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -30,7 +29,7 @@ from reflow.model import BBox
 from reflow.pool import submit_runs
 
 # The saved pages depend on the working copy's bytes, this module and what it imports.
-PAGES_PER_WORKER = 12        # a pool made here costs a process start per worker
+PAGES_PER_WORKER = 12        # a pool made for one read costs a process start per worker
 PAGES_PER_POOL_WORKER = 4    # the conversion's pool is running already
 MAX_WORKERS = 8
 RUNS_PER_POOL_WORKER = 1     # weighted runs per worker; 2 to 4 waited longer (0.8 to 1.2 s against 0.2 s)
@@ -216,15 +215,15 @@ def pool_workers(pages: int, jobs: int | None, executor: Executor | None = None)
 def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
                   executor: Executor | None = None, words: WordsOf = False,
                   weights: list[int] | None = None):
-    """(page, content) for each page in `numbers`, in order: parsed serially, on the caller's
-    `executor`, or on a spawn pool made here when there is none. With `weights` (one per page
-    of the document, see reflow.extract.weights) and an executor, the runs are cut by weight and
-    the heaviest is submitted first."""
+    """(page, content) for each page in `numbers`, in order: parsed on the caller's `executor`,
+    or serially when there is none. With `weights` (one per page of the document, see
+    reflow.extract.weights) and an executor, the runs are cut by weight and the heaviest is
+    submitted first."""
     workers = pool_workers(len(numbers), jobs, executor)
-    if workers <= 1:
+    if workers <= 1 or executor is None:
         yield from read_pages(pdf, numbers, words).items()
         return
-    if executor is not None and weights is not None and max(numbers) <= len(weights):
+    if weights is not None and max(numbers) <= len(weights):
         cuts = weighted_chunks([weights[n - 1] for n in numbers], workers * RUNS_PER_POOL_WORKER)
         runs = [numbers[a - 1:b] for a, b in cuts]
         order = sorted(range(len(runs)), key=lambda k: -sum(weights[n - 1] for n in runs[k]))
@@ -234,14 +233,8 @@ def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
         return
     size = -(-len(numbers) // workers)
     runs = [numbers[i:i + size] for i in range(0, len(numbers), size)]
-    if executor is not None:
-        for part in executor.map(read_pages, [pdf] * len(runs), runs, [words] * len(runs)):
-            yield from part.items()
-        return
-    context = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(max_workers=len(runs), mp_context=context) as pool:
-        for part in pool.map(read_pages, [pdf] * len(runs), runs, [words] * len(runs)):
-            yield from part.items()
+    for part in executor.map(read_pages, [pdf] * len(runs), runs, [words] * len(runs)):
+        yield from part.items()
 
 
 class PageReader:

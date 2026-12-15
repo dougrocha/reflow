@@ -87,7 +87,7 @@ def test_a_converted_form_has_inputs_named_by_captions_and_no_pdf_field_to_fill(
 def test_a_right_column_field_stays_in_its_column():
     """Two columns read one after the other: a field at the top of the right column goes after
     the whole left column, not after the left column's line on its row."""
-    from reflow.analyze.forms import place_flow
+    from reflow.analyze.form_place import place_flow
     from reflow.model import Node, Role
     first, last = (Node(Role.P, page=1, bbox=b, text=t) for b, t in
                    (((40, 100, 300, 111), "left first"), ((40, 200, 300, 211), "left last")))

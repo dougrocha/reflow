@@ -57,15 +57,6 @@ def score(report: Report) -> dict[str, int | float]:
     }
 
 
-def ratios(total: dict[str, int | float]) -> dict[str, int | float]:
-    """`total` (summed scores) with its recall and precision recomputed from its words."""
-    out = dict(total)
-    src, cand = total["source_words"], total["candidate_words"]
-    out["recall"] = round(total["matched_source_words"] / src, 4) if src else 1.0
-    out["precision"] = round(total["matched_candidate_words"] / cand, 4) if cand else 1.0
-    return out
-
-
 def score_line(values: dict[str, int | float]) -> str:
     return " ".join(f"{k}={v}" for k, v in values.items())
 

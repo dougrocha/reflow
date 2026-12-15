@@ -12,7 +12,7 @@ def test_render_figures_crops_to_bbox(mixed_pdf, tmp_path):
 
 def test_extra_widths_write_suffixed_files_and_keep_the_base_name(mixed_pdf, tmp_path):
     out = tmp_path / "pages"
-    render_pages(mixed_pdf, out, 2, width=200, extra_widths=(400,), workers=1)
+    render_pages(mixed_pdf, out, 2, width=200, extra_widths=(400,))
     assert sorted(p.name for p in out.iterdir()) == [
         "0001-400.webp", "0001.webp", "0002-400.webp", "0002.webp"]
     with Image.open(out / "0001.webp") as small, Image.open(out / "0001-400.webp") as big:
