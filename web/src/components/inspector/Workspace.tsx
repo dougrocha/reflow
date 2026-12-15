@@ -48,7 +48,6 @@ type WorkspaceProps = {
   prevPageHref: string | null;
   nextPageHref: string | null;
   pagesWithIssues: { page: number; count: number; label: string | null }[];
-  viewerHref: string;
   /** The manifest `v` of the build this page shows: a decision is bound to it. */
   rev: string | null;
   /** `?supersedes=`: the orphaned decision a choice made here replaces. */
@@ -60,7 +59,7 @@ type WorkspaceProps = {
 };
 
 export function InspectorWorkspace(props: WorkspaceProps) {
-  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, viewerHref, rev, supersedes, build, variants } = props;
+  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, rev, supersedes, build, variants } = props;
   const router = useRouter();
 
   const [layout, setLayout] = usePersisted(LAYOUT_KEY, DEFAULT_LAYOUT, validLayout);
@@ -247,7 +246,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
 
   return (
     <TooltipProvider>
-      <WorkspaceHeader slug={slug} title={title} current="inspect" viewHref={viewerHref} inspectHref={inspectUrl({ slug, page })} build={build} variants={variants} page={page} />
+      <WorkspaceHeader slug={slug} title={title} current="inspect" build={build} variants={variants} page={page} />
       <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
         <InspectorToolbar
           slug={slug}

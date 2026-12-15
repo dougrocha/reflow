@@ -35,16 +35,13 @@ class Link:
 type Pending = dict[int, list[tuple[BBox, str, str, float | None]]]
 
 
-def scan_links(pdf: Path, pages: list[int] | None = None) -> Pending:
-    """The usable link annotations of the pages (all, when None), by page, in /Annots order:
-    box, target, kind and destination height. pikepdf only; no page is parsed."""
-    wanted = None if pages is None else set(pages)
+def scan_links(pdf: Path) -> Pending:
+    """The usable link annotations of the pages, by page, in /Annots order: box, target, kind
+    and destination height. pikepdf only; no page is parsed."""
     pending: Pending = {}
     with pikepdf.open(pdf) as doc:
         dests = Destinations(doc)
         for number, page in enumerate(doc.pages, start=1):
-            if wanted is not None and number not in wanted:
-                continue
             frame = frame_of(page.obj)
             for annot in page.obj.get(Name.Annots, []):
                 if not isinstance(annot, pikepdf.Dictionary):
@@ -59,14 +56,14 @@ def scan_links(pdf: Path, pages: list[int] | None = None) -> Pending:
     return pending
 
 
-def read_links(pdf: Path, pages: list[int] | None = None, *,
+def read_links(pdf: Path, *,
                reader: PageReader | None = None,
                scanned: Pending | None = None) -> dict[int, list[Link]]:
     """Per page, the usable link annotations in /Annots order. {} when there are none. A
     conversion's `reader` (reflow.extract.pagecontent) supplies the parsed pages, which the
     tag tree shares; without one the pages are parsed here, in this process. `scanned` is
-    scan_links(pdf, pages) when the caller has made it already."""
-    pending = scanned if scanned is not None else scan_links(pdf, pages)
+    scan_links(pdf) when the caller has made it already."""
+    pending = scanned if scanned is not None else scan_links(pdf)
 
     links: dict[int, list[Link]] = {}
     if pending:

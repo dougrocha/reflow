@@ -77,7 +77,7 @@ describe("the runner", () => {
     await running.enqueue("fw9");
     const b = await running.enqueue("resnet");
     await running.enqueue("p17");
-    await running.cancel(b.job.id);
+    await running.store.cancel(b.job.id);
     fake.children[0].exit(0);
     // The job behind the cancelled one starting shows the queue moved past it.
     await until(() => fake.children.length > 1);

@@ -2,7 +2,7 @@
 
 import type { Schema } from "./schema";
 
-/** manifest.json of a published document: the index the web viewer reads (render/manifest.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and tests/test_viewer_contract.py checks that Python's output validates against it. */
+/** manifest.json of a published document: the index the web viewer reads (render/manifest.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and web/src/reflow/contract.test.ts checks that what Python publishes (schema/viewer-contract.json) validates against it. */
 export type PublishedManifest = {
   /** The digest of the published output (reflow.output.stamp_version), which the viewer appends to asset URLs; the format number 2 when the converter wrote no digest. */
   v: string | number;
@@ -77,7 +77,7 @@ export const MANIFEST_SCHEMA: Schema = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://reflow.local/schema/manifest.schema.json",
   "title": "PublishedManifest",
-  "description": "manifest.json of a published document: the index the web viewer reads (render/manifest.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and tests/test_viewer_contract.py checks that Python's output validates against it.",
+  "description": "manifest.json of a published document: the index the web viewer reads (render/manifest.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and web/src/reflow/contract.test.ts checks that what Python publishes (schema/viewer-contract.json) validates against it.",
   "type": "object",
   "required": [
     "v",

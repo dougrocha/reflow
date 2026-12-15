@@ -29,10 +29,6 @@ class SourceError(Exception):
     """The source PDF cannot be read."""
 
 
-def pdftotext_available() -> bool:
-    return shutil.which("pdftotext") is not None
-
-
 def tool_version(*cmd: str) -> str:
     try:
         done = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=False)
@@ -61,7 +57,7 @@ def language(pdf: Path) -> str:
 def text_layer(pdf: Path, first: int, last: int) -> list[SourcePage]:
     """Pages first..last (1-based, inclusive) as `pdftotext -bbox-layout` reads them: each line in
     Poppler's reading order, with its box in points."""
-    if not pdftotext_available():
+    if shutil.which("pdftotext") is None:
         raise SourceError("pdftotext (Poppler) is not installed; `paru -S poppler`")
     done = subprocess.run(["pdftotext", "-bbox-layout", "-f", str(first), "-l", str(last),
                            str(pdf), "-"], capture_output=True, text=True, errors="replace",

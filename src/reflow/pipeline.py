@@ -82,7 +82,7 @@ class Providers:
                                                         self.options.assist_model_id)
 
     def vision(self) -> page_vision.PageProvider:
-        return self.page_vision or page_vision.make_provider(self.options.assist_page_vision_model)
+        return self.page_vision or page_vision.OllamaPageProvider(self.options.assist_page_vision_model)
 
     def close(self) -> None:
         """Unload the local models and give back their GPU lease (analyze.local_model.LocalModel.close).
@@ -156,7 +156,7 @@ def decide(run: Run) -> list[ReviewItem]:
     if (snapshot := decisions_apply.snapshot_of(run)) is not None:   # a reviewer's decisions file
         with run.step("decisions"):
             confidence.apply(run.doc)       # scored from the converter's own state, before any decision
-            decisions_apply.apply(run, snapshot)
+            decisions_apply.apply(run.doc, snapshot)
     with run.step("review"):
         return review.queue(run.doc)        # confidence.apply, then the review items
 
@@ -208,7 +208,7 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     if opts.assist_page_vision:                 # opt-in, local: proposals; applies only the accepted
         vision = page_vision.run_pass(run, providers.vision())
     if opts.assist_form_repair:                 # opt-in, local: readings for review; no text changes
-        form_repair.run_pass(run, form_repair.make_reader(opts.assist_form_repair_model))
+        form_repair.run_pass(run, form_repair.OllamaRegionReader(opts.assist_form_repair_model))
     if opts.polish:                             # opt-in, remote: structural edits, text unchanged
         polish.run_pass(run, providers.polish)
     with run.step("scan_noisy"):

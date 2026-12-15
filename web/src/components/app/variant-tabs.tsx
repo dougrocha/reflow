@@ -163,7 +163,7 @@ export function VariantMenu({ slug, active, built, view, page }: {
                         <span className="ml-auto type-caption text-muted-foreground">{STATE_TEXT[v.state]}</span>
                       </span>
                       <span className="type-caption text-muted-foreground">{v.steps.join(" · ")}</span>
-                      {v.state === "failed" && v.job?.error ? <span className="type-caption text-destructive line-clamp-2">{v.job.error}</span> : null}
+                      {v.error ? <span className="type-caption text-destructive line-clamp-2">{v.error}</span> : null}
                     </span>
                   </DropdownMenuItem>
                 ))}

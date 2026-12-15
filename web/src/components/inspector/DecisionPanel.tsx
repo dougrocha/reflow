@@ -71,7 +71,7 @@ export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, red
       ) : null}
 
       {sugs.map((s) => (
-        <Suggestion key={s.id} slug={slug} rev={rev} item={item} s={s} busy={busy} run={run} supersedes={supersedes}
+        <Suggestion key={s.id} rev={rev} item={item} s={s} busy={busy} run={run} supersedes={supersedes}
           settled={isSettled(waiting, s)} />
       ))}
 
@@ -102,7 +102,7 @@ export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, red
 }
 
 function Suggestion({ rev, item, s, busy, run, supersedes, settled }: {
-  slug: string; rev: string; item: ReviewItem; s: OcrSuggestion; busy: boolean;
+  rev: string; item: ReviewItem; s: OcrSuggestion; busy: boolean;
   run: (body: Record<string, unknown>) => Promise<boolean>; supersedes: string | null; settled: boolean;
 }) {
   const [other, setOther] = useState(false);

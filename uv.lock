@@ -2664,8 +2664,9 @@ name = "reflow"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "markdown-it-py" },
     { name = "markupsafe" },
-    { name = "numpy" },
+    { name = "pdfminer-six" },
     { name = "pdfplumber" },
     { name = "pikepdf" },
     { name = "pillow" },
@@ -2680,12 +2681,15 @@ anthropic = [
 ]
 docling = [
     { name = "docling" },
+    { name = "docling-core" },
+    { name = "torch" },
+    { name = "transformers" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "hypothesis" },
-    { name = "jsonschema" },
+    { name = "numpy" },
     { name = "pytest" },
     { name = "pytest-xdist" },
 ]
@@ -2698,13 +2702,17 @@ lint = [
 requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=2.4.0" },
     { name = "docling", marker = "extra == 'docling'", specifier = ">=2.134.0" },
+    { name = "docling-core", marker = "extra == 'docling'", specifier = ">=2.0.0" },
+    { name = "markdown-it-py", specifier = ">=4.2.0" },
     { name = "markupsafe", specifier = ">=3.0.2" },
-    { name = "numpy", specifier = ">=2.0.0" },
+    { name = "pdfminer-six", specifier = ">=20260107" },
     { name = "pdfplumber", specifier = ">=0.11.10" },
     { name = "pikepdf", specifier = ">=10.16.0" },
     { name = "pillow", specifier = ">=11.0.0" },
     { name = "pypdfium2", specifier = ">=5.14.0" },
     { name = "rich", specifier = ">=15.0.0" },
+    { name = "torch", marker = "extra == 'docling'", specifier = ">=2.0.0" },
+    { name = "transformers", marker = "extra == 'docling'", specifier = ">=4.57.0" },
     { name = "typer", specifier = ">=0.12.5" },
 ]
 provides-extras = ["docling", "anthropic"]
@@ -2712,7 +2720,7 @@ provides-extras = ["docling", "anthropic"]
 [package.metadata.requires-dev]
 dev = [
     { name = "hypothesis", specifier = ">=6.170.5" },
-    { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "numpy", specifier = ">=2.0.0" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
 ]

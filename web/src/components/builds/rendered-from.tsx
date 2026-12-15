@@ -1,4 +1,4 @@
-import type { Stamp } from "@/lib/docs-data";
+import type { Stamp } from "@/lib/docs-data-core";
 import { lowest } from "@/lib/builds/view";
 import { RenderedGenerations } from "./context";
 

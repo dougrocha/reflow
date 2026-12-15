@@ -517,8 +517,8 @@ def with_device(options: Options) -> Options:
 class Workers:
     """The process pool a conversion submits page work to, and the pdfium lock.
     `pool` None: every stage runs in this process. `jobs` sizes chunks; 1 when there is no pool.
-    Every stage that fans out (extract_document, render_pages, later read_tags) takes
-    `executor=workers.pool, jobs=workers.jobs`, so a Run never adds processes beyond its pool."""
+    Every stage that fans out (extract_document, start_page_images, later read_tags) takes
+    `workers.pool` and `workers.jobs`, so a Run never adds processes beyond its pool."""
     pool: Executor | None
     jobs: int
     pdfium: threading.RLock = field(default=PDFIUM_LOCK)

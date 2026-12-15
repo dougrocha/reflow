@@ -485,11 +485,7 @@ def run_pass(run: Run, reader: RegionReader | None) -> dict[str, int]:
     return stats
 
 
-def make_reader(model: str | None = None) -> RegionReader:
-    return OllamaRegionReader(model or FORM_REPAIR_MODEL)
-
-
 __all__ = ["Field", "OllamaRegionReader", "Outcome",
-           "flag", "make_reader", "run_pass",
+           "flag", "run_pass",
            "Problem", "Reading", "Rejected", "RegionReader", "Status", "Widget", "cache_key",
            "check", "parse", "prompt_for", "repair"]

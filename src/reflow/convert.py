@@ -28,6 +28,8 @@ from reflow.steps import STEPS
 
 __all__ = ["DocResult", "Summary", "convert", "convert_many"]
 
+BIG_PAGES = 100  # convert_many(isolate=True): a longer document gets page workers of its own
+
 
 def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | None = None,
             lease: budget.Lease | None = None, on_progress: Progress | None = None,
@@ -277,12 +279,12 @@ def _options_of(options: dict, decisions_dir: Path | None, out_dir: Path) -> dic
 
 
 def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int,
-                           big_pages: int, lease: budget.Lease | None, on_start, on_done,
+                           lease: budget.Lease | None, on_start, on_done,
                            options: dict, decisions_dir: Path | None = None
                            ) -> list[DocResult]:
     """convert_many with every document in its own process. The serial steps (layout, review,
     publishing) are plain Python, so documents on threads of one process take turns on the GIL;
-    separate processes run them side by side. A document of more than `big_pages` pages also
+    separate processes run them side by side. A document of more than BIG_PAGES pages also
     gets a pool of `jobs` page workers of its own; shorter ones convert serially in their process.
 
     With a `lease` (reflow.budget), a short document starts only with a slot for its process (it
@@ -303,7 +305,7 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
 
     def is_big(i: int) -> bool:
         if i not in big:
-            big[i] = pages(docs[i][0]) > big_pages
+            big[i] = pages(docs[i][0]) > BIG_PAGES
         return big[i]
 
     results: list[DocResult | None] = [None] * len(docs)
@@ -365,7 +367,7 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
 
 
 def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int = 2,
-                 isolate: bool = False, big_pages: int = 100, lease: budget.Lease | None = None,
+                 isolate: bool = False, lease: budget.Lease | None = None,
                  on_start: Callable[[int], None] | None = None,
                  on_done: Callable[[int, DocResult], None] | None = None,
                  on_progress: Callable[[int, str, int, int | None], None] | None = None,
@@ -384,7 +386,7 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
     `on_progress(i, stage, done, total)` are called from the document threads.
 
     `isolate=True` instead gives every document a process of its own, `max_docs` at a time
-    (documents over `big_pages` pages also get a pool of `jobs` page workers of their own; no
+    (documents over BIG_PAGES pages also get a pool of `jobs` page workers of their own; no
     shared pool, and `on_progress` is not called). Output is the same. With a `lease`
     (reflow.budget) the documents and their page workers hold slots only while they run.
 
@@ -392,7 +394,7 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
     name>.jsonl (reflow.analyze.decisions); a document with no file there reads an empty store."""
     in_parent = _one_at_a_time(options)
     if isolate and not in_parent:
-        return _convert_many_isolated(docs, jobs=jobs, max_docs=max_docs, big_pages=big_pages,
+        return _convert_many_isolated(docs, jobs=jobs, max_docs=max_docs,
                                       lease=lease, on_start=on_start, on_done=on_done, options=options,
                                       decisions_dir=decisions_dir)
     results: list[DocResult | None] = [None] * len(docs)

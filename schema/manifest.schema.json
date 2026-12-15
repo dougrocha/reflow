@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://reflow.local/schema/manifest.schema.json",
   "title": "PublishedManifest",
-  "description": "manifest.json of a published document: the index the web viewer reads (render/manifest.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and tests/test_viewer_contract.py checks that Python's output validates against it.",
+  "description": "manifest.json of a published document: the index the web viewer reads (render/manifest.py, make_manifest). The source of truth for both sides: web/src/reflow/manifest.gen.ts is generated from it (cd web && bun run schema:gen), and web/src/reflow/contract.test.ts checks that what Python publishes (schema/viewer-contract.json) validates against it.",
   "type": "object",
   "required": ["v", "title", "lang", "dir", "pageCount", "pageSize", "labelOffset", "pages", "chunks",
                "toc", "textBase", "text", "tocComplete"],

@@ -1,4 +1,4 @@
-import { envelope, exactOrigin, INSTANCE_ID, parseMessage, type ViewerMessage } from "./protocol";
+import { envelope, exactOrigin, INSTANCE_ID, type ViewerMessage } from "./protocol";
 
 // The viewer's side of the embed protocol (./protocol), in the frame at /embed/<id>.
 //
@@ -9,9 +9,8 @@ import { envelope, exactOrigin, INSTANCE_ID, parseMessage, type ViewerMessage } 
 // cannot frame the viewer at all. Where the browser says who the parent is (Chromium's
 // location.ancestorOrigins), it must say the same.
 //
-// A message is taken only when event.origin is that origin, event.source is window.parent, and
-// it is a message of this protocol, version and instance. What the viewer sends goes to
-// window.parent with that origin as the target, never "*".
+// The viewer takes no messages. What it sends goes to window.parent with that origin as the
+// target, never "*".
 
 export type EmbedContext = { parent: string; instance: string };
 
@@ -31,29 +30,7 @@ export function embedContext(win: Pick<Window, "location" | "parent">): EmbedCon
   return { parent, instance };
 }
 
-export type ParentConnection = {
-  send: (message: ViewerMessage) => void;
-  disconnect: () => void;
-};
-
-/** Listen to the parent named by `context`, and send to it. `onPage` gets each page it asks for. */
-export function connectParent(
-  win: Pick<Window, "parent" | "addEventListener" | "removeEventListener">,
-  { parent, instance }: EmbedContext,
-  onPage: (page: number) => void,
-): ParentConnection {
-  const listener = (event: MessageEvent) => {
-    if (event.origin !== parent || event.source === null || event.source !== win.parent) return;
-    const message = parseMessage(event.data, "parent", instance);
-    if (message) onPage(message.page);
-  };
-  win.addEventListener("message", listener);
-  return {
-    send(message) {
-      win.parent.postMessage(envelope(instance, message), parent);
-    },
-    disconnect() {
-      win.removeEventListener("message", listener);
-    },
-  };
+/** Send `message` to the parent named by `context`. */
+export function sendToParent(win: Pick<Window, "parent">, { parent, instance }: EmbedContext, message: ViewerMessage): void {
+  win.parent.postMessage(envelope(instance, message), parent);
 }

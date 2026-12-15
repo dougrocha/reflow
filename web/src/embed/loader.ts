@@ -145,7 +145,7 @@ function openOverlay(link: HTMLElement | SVGElement, src: string, instance: stri
     closed = true;
     clearTimeout(readyTimer);
     removeEventListener("popstate", onPop);
-    connection.disconnect();
+    disconnect();
     if (dialog.open) dialog.close();
     dialog.remove();
     document.documentElement.style.overflow = savedOverflow;
@@ -163,7 +163,7 @@ function openOverlay(link: HTMLElement | SVGElement, src: string, instance: stri
     else finish();
   };
 
-  const connection = connectViewer({
+  const disconnect = connectViewer({
     frame, src, instance,
     onReady: () => {
       ready = true;

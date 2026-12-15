@@ -92,10 +92,7 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | 
   /** Defaults to no models. */
   models?: Builds["models"];
   revalidate: (slug: string) => Promise<void>;
-  /** The clock for RENEW_AFTER_MS. */
-  now?: () => number;
 }): Builds {
-  const clock = opts.now ?? Date.now;
   /** slug -> the generation this server has last asked to mark stale for. */
   const asked = new Map<string, number>();
   /** slug -> when this server last asked for a mark of it, for any reason. */
@@ -116,7 +113,7 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | 
     // what it rendered from (see invalidatePublished). A document marked in this pass is not marked twice.
     const reports = new Map(reported);
     reported.clear();
-    const at = clock();
+    const at = Date.now();
     const renewed = [...reports].filter(([slug, rendered]) =>
       !changed.includes(slug) && rendered < (current.get(slug) ?? 0) && at - (markedAt.get(slug) ?? -Infinity) >= RENEW_AFTER_MS,
     ).map(([slug]) => slug);
