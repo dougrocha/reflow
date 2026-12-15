@@ -528,7 +528,8 @@ def _row_ends(table):
 
 def _attestation(inner=""):
     """Form I-9 p1, the citizenship question: a row label, the question's cell beside it, and
-    inside that cell the ruled square of a check box (`inner` is the text read in the square)."""
+    inside that cell the ruled square of a check box (`inner` is the text read in the square:
+    none, but for a test)."""
     rows = [["I attest", "Check one of these", None, None],
             [None, None, inner, None],
             [None, "", "", "until"]]
@@ -557,17 +558,55 @@ def test_a_box_drawn_inside_a_larger_cell_is_part_of_that_cell():
     assert _row_ends(node) == [4, 4]
 
 
-def test_the_text_of_a_box_inside_a_larger_cell_is_not_said_twice():
+def _texts(node):
+    return [[c.text for c in tr.children] for tr in node.children]
+
+
+def test_a_box_with_text_inside_a_larger_cell_stays_a_cell():
+    # Publication 17 p33: the lines of a worksheet lay in one tall box, and only as a part of its
+    # text. Nobody could move from line to line, or pair a line with its amount.
     from reflow.analyze.table_nodes import table_node
 
-    def question(table):
-        return table_node(table).children[0].children[1].text
+    rows = [["4. Savings 5. Add lines 2 to 4 6. Lodging", None, "4."], [None, "Add lines 2 to 4", "5."],
+            [None, None, "6."]]
+    grid = [[(0, 0, 300, 60), None, (300, 0, 400, 20)], [None, (50, 20, 300, 40), (300, 20, 400, 40)],
+            [None, None, (300, 40, 400, 60)]]
+    amount = Node(Role.FIELD, page=1, text="amount")
+    node = table_node(TableData(1, (0, 0, 400, 60), rows, method="ruled", header_rows=0, grid=grid),
+                      {(1, 1): [amount]})
+    # The larger cell keeps the column that is free of them, and says their text no more.
+    assert _texts(node) == [["4. Savings 5. 6. Lodging", "", "4."], ["Add lines 2 to 4", "5."], ["", "6."]]
+    assert node.children[0].children[0].attrs["rowspan"] == 3
+    assert node.children[1].children[0].children == [amount]
+    assert _row_ends(node) == [3, 3, 3]
 
-    # A cell's text is all the text in its box, so the larger cell already holds the square's.
-    held = _attestation(inner="of these")
-    assert question(held) == "Check one of these"
-    # Text that only the inner box has is kept, after the larger cell's own.
-    assert question(_attestation(inner="(see page 2)")) == "Check one of these (see page 2)"
+
+def test_column_headers_in_the_box_of_the_header_over_them_stay_cells():
+    # EPA inventory p84: the box of "Approach 2" reached down over two of the column headers
+    # under it. They became part of its text, and it, a cell from the head into the body, left
+    # the table without a header row.
+    from reflow.analyze.table_nodes import table_node
+
+    rows = [["", "Approach 2", None], ["Gas", "Level", "Trend"], ["CO2", "1", "2"]]
+    grid = [[(0, 0, 100, 40), (100, 0, 300, 40), None],
+            [(0, 12, 100, 40), (100, 12, 200, 40), (200, 12, 300, 40)],
+            [(0, 40, 100, 60), (100, 40, 200, 60), (200, 40, 300, 60)]]
+    node = table_node(TableData(1, (0, 0, 300, 60), rows, method="ruled", header_rows=1, grid=grid))
+    assert _texts(node) == [["", "Approach 2"], ["Gas", "Level", "Trend"], ["CO2", "1", "2"]]
+    assert node.attrs["header_rows"] == 1 and node.children[0].children[1].role == Role.TH
+    assert _row_ends(node) == [3, 3, 3]
+
+
+def test_a_text_a_larger_cell_holds_more_than_once_is_left_in_it():
+    # Which of the two is the inner box's cannot be told: nothing is dropped.
+    from reflow.analyze.table_nodes import table_node
+
+    table = _attestation(inner="(see page 2)")
+    table.rows[0][1] = "Check one (see page 2) or none (see page 2)"
+    node = table_node(table)
+    assert node.children[0].children[1].text == "Check one (see page 2) or none (see page 2)"
+    assert "(see page 2)" in _texts(node)[1]
+    assert _row_ends(node) == [4, 4, 4]
 
 
 def test_a_merged_place_is_found_under_a_box_that_runs_over_later_columns():
@@ -605,6 +644,21 @@ def test_a_cell_that_reaches_down_does_not_take_the_empty_places_beside_it():
     assert shares.attrs.get("rowspan") == 2 and "colspan" not in shares.attrs
     assert beside.attrs["colspan"] == 2
     assert _row_ends(node) == [3, 3, 3]
+
+
+def test_a_merged_place_past_a_cell_from_above_does_not_join_the_cell_before_it():
+    # Census P60-273 p64: "Below poverty" took the place after the "Total" that reaches down
+    # beside it, and so ran over that "Total".
+    from reflow.analyze.table_nodes import table_node
+
+    rows = [["All", None, "Total", None], ["Below", None, None, None], ["1", "2", "3", "4"]]
+    grid = [[(0, 0, 100, 10), None, (100, 0, 150, 20), None],
+            [(0, 10, 100, 20), None, None, None],
+            [(0, 20, 50, 30), (50, 20, 100, 30), (100, 20, 150, 30), (150, 20, 200, 30)]]
+    node = table_node(TableData(1, (0, 0, 200, 30), rows, method="ruled", header_rows=0, grid=grid))
+    assert _texts(node) == [["All", "Total", ""], ["Below", ""], ["1", "2", "3", "4"]]
+    assert node.children[1].children[0].attrs["colspan"] == 2
+    assert _row_ends(node) == [4, 4, 4]
 
 
 def _names(plan):

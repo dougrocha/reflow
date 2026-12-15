@@ -19,6 +19,7 @@ colour.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -34,6 +35,7 @@ from pdfplumber.utils import line_to_edge, obj_to_bbox, rect_to_edges
 
 type Point = tuple[float, float]
 type Cell = tuple[float, float, float, float]
+type Part = tuple[int, int]
 
 
 def cells_of(intersections: Mapping[Point, Mapping[str, Any]]) -> list[Cell]:
@@ -83,6 +85,7 @@ COVER_SLACK = 0.01  # points: two edges this close are one edge
 # layout, not a cell's shading: every cell filled with that colour would lie "on its own colour"
 # and lose its edges, and with them its rows and columns. It covers nothing.
 BACKGROUND_SHARE = 0.5
+FILL_PARTS = 16   # `covered_fills` looks fills up by the part of their area, this many each way
 
 
 def _colour(colour: object) -> object:
@@ -103,20 +106,47 @@ def covered_fills(rects: Sequence[Mapping[str, Any]], page_area: float = 0.0) ->
     names: dict[object, int] = {}
     colours = [names.setdefault(_colour(rects[k].get("non_stroking_color")), len(names))
                for k in filled]
-    # The fills that may cover another of their colour, in paint order: not the backgrounds (an
-    # area of 0 means the page is unknown).
-    coverers: dict[int, list[tuple[float, float, float, float, int]]] = {}
+    # Two fills that meet lie on one part of the area at least, so a page of thousands of fills
+    # compares each with the few near it, not with all the others.
+    left_most, top_most = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    width = max(1.0, max(b[2] for b in boxes) - left_most)
+    height = max(1.0, max(b[3] for b in boxes) - top_most)
+
+    def part(offset: float, length: float) -> int:
+        return int(min(max(0.0, offset / length * FILL_PARTS), FILL_PARTS - 1))
+
+    def parts(box: tuple[float, float, float, float]) -> list[Part]:
+        x0, top, x1, bottom = box
+        slack = 2 * COVER_SLACK   # what a fill covers may stand out of it by COVER_SLACK
+        downs = range(part(top - top_most - slack, height),
+                      part(bottom - top_most + slack, height) + 1)
+        return [(across, down)
+                for across in range(part(x0 - left_most - slack, width),
+                                    part(x1 - left_most + slack, width) + 1)
+                for down in downs]
+
+    # By part, in paint order: every fill, and those of one colour that may cover another: not the
+    # backgrounds (an area of 0 means the page is unknown).
+    painted: dict[Part, list[int]] = {}
+    coverers: dict[tuple[int, Part], list[tuple[float, float, float, float, int]]] = {}
     for n, (x0, top, x1, bottom) in enumerate(boxes):
-        if page_area <= 0 or (x1 - x0) * (bottom - top) < BACKGROUND_SHARE * page_area:
-            coverers.setdefault(colours[n], []).append((*boxes[n], n))
+        may_cover = page_area <= 0 or (x1 - x0) * (bottom - top) < BACKGROUND_SHARE * page_area
+        for at in parts(boxes[n]):
+            painted.setdefault(at, []).append(n)
+            if may_cover:
+                coverers.setdefault((colours[n], at), []).append((*boxes[n], n))
 
     def painted_over(i: int, since: int) -> bool:
         """Whether a fill of another colour, painted after `since` and before `i`, overlaps
         fill `i`."""
         x0, top, x1, bottom = boxes[i]
-        return any(colours[m] != colours[i] and boxes[m][0] < x1 and boxes[m][2] > x0
-                   and boxes[m][1] < bottom and boxes[m][3] > top
-                   for m in range(since + 1, i))
+        for at in parts(boxes[i]):
+            near = painted[at]
+            for m in near[bisect_right(near, since):bisect_right(near, i - 1)]:
+                if (colours[m] != colours[i] and boxes[m][0] < x1 and boxes[m][2] > x0
+                        and boxes[m][1] < bottom and boxes[m][3] > top):
+                    return True
+        return False
 
     covered: set[int] = set()
     for i, k in enumerate(filled):
@@ -126,7 +156,8 @@ def covered_fills(rects: Sequence[Mapping[str, Any]], page_area: float = 0.0) ->
         left, upper = x0 + COVER_SLACK, top + COVER_SLACK
         right, lower = x1 - COVER_SLACK, bottom - COVER_SLACK
         earlier = -1   # the last fill painted before this one that holds it
-        for u, v, w, z, j in coverers.get(colours[i], ()):
+        at = part(x0 - left_most, width), part(top - top_most, height)
+        for u, v, w, z, j in coverers.get((colours[i], at), ()):
             if not (u <= left and v <= upper and w >= right and z >= lower) or j == i:
                 continue
             if j < i:
