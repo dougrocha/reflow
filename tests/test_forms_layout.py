@@ -505,6 +505,108 @@ def test_a_control_in_a_merged_cell_stays_in_its_row_under_a_caption():
     assert [f.text for f in second.children[0].children] == ["second"]
 
 
+def _row_ends(table):
+    """The column each row of a table node ends at, laid out as a browser lays it out: a cell
+    takes the first column that the cells reaching down from the rows above leave free."""
+    held, ends = {}, []
+    for tr in (c for c in table.children if c.role == Role.TR):
+        taken = set(held)
+        end = max(taken, default=-1) + 1
+        held = {c: n - 1 for c, n in held.items() if n > 1}
+        col = 0
+        for cell in tr.children:
+            while col in taken:
+                col += 1
+            for c in range(col, col + cell.attrs.get("colspan", 1)):
+                if cell.attrs.get("rowspan", 1) > 1:
+                    held[c] = cell.attrs["rowspan"] - 1
+            col += cell.attrs.get("colspan", 1)
+            end = max(end, col)
+        ends.append(end)
+    return ends
+
+
+def _attestation(inner=""):
+    """Form I-9 p1, the citizenship question: a row label, the question's cell beside it, and
+    inside that cell the ruled square of a check box (`inner` is the text read in the square)."""
+    rows = [["I attest", "Check one of these", None, None],
+            [None, None, inner, None],
+            [None, "", "", "until"]]
+    grid = [[(0, 0, 100, 50), (100, 0, 400, 30), None, None],
+            [None, None, (110, 20, 120, 30), None],
+            [None, (100, 30, 110, 50), (110, 30, 120, 50), (120, 30, 400, 50)]]
+    return TableData(1, (0, 0, 400, 50), rows, method="ruled", header_rows=0, grid=grid)
+
+
+def test_a_box_drawn_inside_a_larger_cell_is_part_of_that_cell():
+    # Form I-9 p1: the square of the first check box made a cell of its own inside the cell of
+    # its question, which HTML cannot say. The question's cell spanned its rows all the same, so
+    # the square and the cells after it were pushed out past the table's last column (rows of
+    # 15 to 46 columns in a grid of 29), and the choices were set in a column 109 px wide.
+    from reflow.analyze.table_nodes import table_node
+
+    choices, date = Node(Role.FIELD, page=1, text="choices"), Node(Role.FIELD, page=1, text="date")
+    node = table_node(_attestation(), {(1, 2): [choices], (1, 3): [date]})
+    first, last = node.children
+    label, question = first.children
+    assert [c.text for c in question.children] == ["choices", "date"]
+    assert (label.attrs["rowspan"], question.attrs["colspan"]) == (2, 3)
+    # The square's row has no cell of its own left: it is not a row of the table.
+    assert "rowspan" not in question.attrs and node.attrs["rows"] == 2
+    assert [c.text for c in last.children] == ["", "", "until"]
+    assert _row_ends(node) == [4, 4]
+
+
+def test_the_text_of_a_box_inside_a_larger_cell_is_not_said_twice():
+    from reflow.analyze.table_nodes import table_node
+
+    def question(table):
+        return table_node(table).children[0].children[1].text
+
+    # A cell's text is all the text in its box, so the larger cell already holds the square's.
+    held = _attestation(inner="of these")
+    assert question(held) == "Check one of these"
+    # Text that only the inner box has is kept, after the larger cell's own.
+    assert question(_attestation(inner="(see page 2)")) == "Check one of these (see page 2)"
+
+
+def test_a_merged_place_is_found_under_a_box_that_runs_over_later_columns():
+    # Form I-9 p1: the narrowest box that starts in the second column is a wide answer box,
+    # whose middle lies two columns on. Measured there, the places under the row label were
+    # under no cell, and each of its rows got an empty cell of two columns in front.
+    from reflow.analyze.table_nodes import table_node
+
+    rows = [["Label", None, "B"], [None, None, "C"], ["D", "E", None]]
+    grid = [[(0, 0, 100, 40), None, (100, 0, 200, 20)],
+            [None, None, (100, 20, 200, 40)],
+            [(0, 40, 50, 60), (50, 40, 200, 60), None]]
+    node = table_node(TableData(1, (0, 0, 200, 60), rows, method="ruled", header_rows=0, grid=grid))
+    assert [[c.text for c in tr.children] for tr in node.children] == [["Label", "B"], ["C"], ["D", "E"]]
+    label = node.children[0].children[0]
+    assert (label.attrs["colspan"], label.attrs["rowspan"]) == (2, 2)
+    assert _row_ends(node) == [3, 3, 3]
+
+
+def test_a_cell_that_reaches_down_does_not_take_the_empty_places_beside_it():
+    # Census P60-273 p49: "Shares of household income" is two rows of the grid deep, and the
+    # headers beside it start half way down, under a title printed in no box. The places under
+    # no box joined the cell on their left: "Shares" then covered their columns in its second
+    # row too, and the headers that are there were pushed out past the table's last column.
+    from reflow.analyze.table_nodes import table_node
+
+    rows = [["Shares", None, None], [None, "Gini", None], ["Lowest", None, "e=0.25"]]
+    grid = [[(0, 0, 100, 20), None, None],
+            [None, (100, 10, 150, 40), None],
+            [(0, 20, 100, 40), None, (150, 20, 200, 40)]]
+    node = table_node(TableData(1, (0, 0, 200, 40), rows, method="ruled", header_rows=0, grid=grid))
+    assert [[c.text for c in tr.children] for tr in node.children] == [
+        ["Shares", ""], ["Gini", ""], ["Lowest", "e=0.25"]]
+    shares, beside = node.children[0].children
+    assert shares.attrs.get("rowspan") == 2 and "colspan" not in shares.attrs
+    assert beside.attrs["colspan"] == 2
+    assert _row_ends(node) == [3, 3, 3]
+
+
 def _names(plan):
     """The printed label (or aria name) of every check box the plan placed, in order."""
     boxes = [k for n in plan.flow for k in ([n] if n.role == Role.FIELD else n.children)]
