@@ -100,7 +100,6 @@ export function BuildsView() {
       <Section
         title="Queue"
         description={`${data.concurrency === 1 ? "One build runs" : `Up to ${data.concurrency} builds run`} at a time, the rest wait their turn.`}
-        headingLevel={2}
       >
         {data.active.length === 0 ? (
           <p className="type-small text-muted-foreground">Nothing is building. Choose Rebuild in a document&rsquo;s More actions, or run <code className="type-mono">bun run docs:build</code> in a terminal: it shows up here.</p>
@@ -112,7 +111,7 @@ export function BuildsView() {
           </ul>
         )}
       </Section>
-      <Section title="Recent" description="The latest finished builds, newest first." headingLevel={2}>
+      <Section title="Recent" description="The latest finished builds, newest first.">
         {data.recent.length === 0 ? (
           <p className="type-small text-muted-foreground">No finished builds yet.</p>
         ) : (

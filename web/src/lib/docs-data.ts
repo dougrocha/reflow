@@ -7,8 +7,6 @@ import { readAudit, readBuildInfo, readManifest, readReview, readSidecar, readTr
 import { readPublications } from "@/lib/builds/record";
 import type { InspectTrace } from "@/lib/inspect";
 
-export type { AuditReport, DocumentData, PageImages, Stamp } from "@/lib/docs-data-core";
-
 // Reads of the converted documents. There are two, and each is one cache entry ("use cache")
 // tagged `doc:<slug>` (docTag):
 //  - readDocument: what the pages show of a document (page count, page labels, image widths and

@@ -16,14 +16,14 @@ const TIMEOUT_MS = 30_000;
  *  that publication; joining a check that began before a build published would say so of files the
  *  check never read. */
 export function staleKeys(
-  keys: string[], of = "", webDir = process.cwd(), bun = process.env.REFLOW_BUILDS_BUN || "bun", timeoutMs = TIMEOUT_MS,
+  keys: string[], of = "", webDir = process.cwd(), bun = process.env.REFLOW_BUILDS_BUN || "bun",
 ): Promise<Set<string>> {
   if (keys.length === 0) return Promise.resolve(new Set());
   const id = JSON.stringify([webDir, bun, of, [...keys].sort()]);
   const joined = running.get(id);
   if (joined) return joined;
   const check = new Promise<Set<string>>((resolve) => {
-    const proc = spawn(bun, ["scripts/build-docs.ts", "--check", "--json", ...keys], { cwd: webDir, stdio: ["ignore", "pipe", "ignore"], timeout: timeoutMs });
+    const proc = spawn(bun, ["scripts/build-docs.ts", "--check", "--json", ...keys], { cwd: webDir, stdio: ["ignore", "pipe", "ignore"], timeout: TIMEOUT_MS });
     let out = "";
     proc.stdout.on("data", (chunk) => (out += chunk));
     proc.on("error", () => resolve(new Set()));

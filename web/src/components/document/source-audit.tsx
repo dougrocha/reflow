@@ -1,6 +1,6 @@
 import { ChevronRight, CircleAlert, CircleCheck, CircleMinus, TriangleAlert } from "lucide-react";
 import { Section } from "@/components/app/section";
-import type { AuditReport } from "@/lib/docs-data";
+import type { AuditReport } from "@/lib/docs-data-core";
 import { cn } from "@/lib/utils";
 
 type Finding = AuditReport["findings"][number];

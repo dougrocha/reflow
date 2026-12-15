@@ -76,12 +76,6 @@ function RowState({ row }: { row: DocumentRow }) {
   return row.pages !== null ? <IssueSummary errors={row.errors} warnings={row.warnings} /> : <StatusNote stale={row.stale} />;
 }
 
-function RowMenu({ row }: { row: DocumentRow }) {
-  return (
-    <DocumentMenu slug={row.slug} title={row.title} converted={row.pages !== null} inspectHref={row.inspectHref} pdfHref={row.pdfHref} />
-  );
-}
-
 // Rows are memoised on the row object, which the server made once: typing in the filter or changing
 // the order re-renders the list, not every row in it.
 const DesktopRow = memo(function DesktopRow({ row }: { row: DocumentRow }) {
@@ -104,7 +98,7 @@ const DesktopRow = memo(function DesktopRow({ row }: { row: DocumentRow }) {
         <RowState row={row} />
       </TableCell>
       <TableCell className={cn(CELL, "w-10 text-right")}>
-        <RowMenu row={row} />
+        <DocumentMenu row={row} />
       </TableCell>
     </TableRow>
   );
@@ -125,7 +119,7 @@ const PhoneRow = memo(function PhoneRow({ row }: { row: DocumentRow }) {
           <BuildNote slug={row.slug} title={row.title} />
         </div>
       </div>
-      <RowMenu row={row} />
+      <DocumentMenu row={row} />
     </li>
   );
 });
