@@ -1,10 +1,13 @@
 """extract.grid: the cell search returns the cells pdfplumber's returns, in the same order."""
 
+import random
 
+import numpy as np
+import pytest
 from pdfplumber.table import TableFinder
 from pdfplumber.utils import rect_to_edges
 
-from reflow.extract.grid import RuledFinder
+from reflow.extract.grid import BACKGROUND_SHARE, COVER_SLACK, RuledFinder, covered_fills
 from reflow.extract.tables.ruled import (
     _between_bands,
     _extract,
@@ -123,3 +126,105 @@ def test_a_heading_over_the_names_of_its_columns_is_two_header_rows():
     # With an empty cell it is no header either.
     rows[1][3] = ""
     assert _header_block(rows, grid) == 0
+
+
+_BIG = _fill(100, 100, 200, 140)
+_SMALL = _fill(110, 110, 190, 130)
+
+
+@pytest.mark.parametrize(("rects", "covered"), [
+    pytest.param([], set(), id="no fills"),
+    pytest.param([_BIG, {**_SMALL, "fill": False}], set(), id="one fill"),
+    pytest.param([_BIG, _SMALL], {1}, id="on an earlier fill"),
+    pytest.param([_SMALL, _BIG], {0}, id="under a later one"),
+    pytest.param([_BIG, _BIG, _BIG], {1, 2}, id="the later of one box"),
+    pytest.param([{**_SMALL, "fill": False}, _BIG, _SMALL], {2}, id="indexes of all rects"),
+    pytest.param([_BIG, {**_SMALL, "stroke": True}], set(), id="a stroked fill shows"),
+    pytest.param([{**_BIG, "stroke": True}, _SMALL], {1}, id="a stroked fill covers"),
+    pytest.param([_BIG, _fill(110, 110, 190, 130, 0.5)], set(), id="another colour"),
+    pytest.param([_fill(100, 100, 200, 140, [1, 1, 1]), _fill(110, 110, 190, 130, (1, 1, 1))],
+                 {1}, id="a colour as list or tuple"),
+    pytest.param([_BIG, _fill(120, 115, 130, 125, 0.5), _SMALL], set(),
+                 id="another colour in between"),
+    pytest.param([_BIG, _fill(190, 110, 195, 130, 0.5), _SMALL], {2},
+                 id="another colour in between that only touches"),
+    pytest.param([_fill(120, 115, 130, 125, 0.5), _BIG, _SMALL], {2},
+                 id="another colour before both"),
+    pytest.param([_SMALL, _fill(120, 115, 130, 125, 0.5), _BIG], {0},
+                 id="another colour under a later one"),
+    pytest.param([_fill(COVER_SLACK, 0, 20, 20), _fill(0, 0, 10, 10)], {1},
+                 id="outside by the slack"),
+    pytest.param([_fill(COVER_SLACK * 1.1, 0, 20, 20), _fill(0, 0, 10, 10)], set(),
+                 id="outside by more than the slack"),
+])
+def test_covered_fills(rects, covered):
+    assert covered_fills(rects) == covered
+
+
+@pytest.mark.parametrize(("page_area", "covered"), [
+    (0.0, {1}),                               # the page is unknown: any fill covers
+    (100 * 40 / BACKGROUND_SHARE, set()),     # a fill of just that share is the background
+    (100 * 40 / BACKGROUND_SHARE + 1, {1}),
+])
+def test_a_fill_of_the_background_share_of_the_page_covers_nothing(page_area, covered):
+    assert covered_fills([_BIG, _SMALL], page_area) == covered
+
+
+def _covered_fills_with_numpy(rects, page_area):
+    """`covered_fills` as it was written on numpy, the answer the plain one must give."""
+    filled = [k for k, r in enumerate(rects) if r.get("fill")]
+    if len(filled) < 2:
+        return set()
+    at = np.array(filled)
+    box = np.array([[rects[k][side] for side in ("x0", "top", "x1", "bottom")] for k in filled],
+                   dtype=float)
+    names = {}
+    colour = np.array([names.setdefault(
+        tuple(c) if isinstance(c := rects[k]["non_stroking_color"], list) else c, len(names))
+        for k in filled])
+    may_cover = ((box[:, 2] - box[:, 0]) * (box[:, 3] - box[:, 1]) < BACKGROUND_SHARE * page_area
+                 if page_area > 0 else np.ones(len(filled), dtype=bool))
+    on = ((colour[:, None] == colour[None, :]) & may_cover[None, :]
+          & (box[None, :, 0] <= box[:, None, 0] + COVER_SLACK)
+          & (box[None, :, 1] <= box[:, None, 1] + COVER_SLACK)
+          & (box[None, :, 2] >= box[:, None, 2] - COVER_SLACK)
+          & (box[None, :, 3] >= box[:, None, 3] - COVER_SLACK))
+    covered = set()
+    for i, j in zip(*np.nonzero(on), strict=True):
+        if i == j or rects[at[i]].get("stroke") or int(at[i]) in covered:
+            continue
+        if j > i:
+            if np.all(np.abs(box[i] - box[j]) <= COVER_SLACK):
+                continue
+        else:
+            between = slice(j + 1, i)
+            if np.any((colour[between] != colour[i])
+                      & (box[between, 0] < box[i, 2]) & (box[between, 2] > box[i, 0])
+                      & (box[between, 1] < box[i, 3]) & (box[between, 3] > box[i, 1])):
+                continue
+        covered.add(int(at[i]))
+    return covered
+
+
+def test_covered_fills_gives_the_answers_numpy_gave():
+    # Edges on a coarse grid, moved by about the slack, so boxes often nest, match and touch.
+    random_ = random.Random(0)
+
+    def edge(low: int) -> float:
+        return low + random_.choice((0, 0, 0, 0.005, -0.005, 0.01, -0.01, 0.02, -0.02))
+
+    def rect() -> dict:
+        x0, top = random_.randrange(4) * 10, random_.randrange(4) * 10
+        return _fill(edge(x0), edge(top), edge(x0 + random_.randrange(4) * 10),
+                     edge(top + random_.randrange(4) * 10),
+                     random_.choice((0.0, 0.5, [1, 1, 1], None)),
+                     fill=random_.random() < 0.9, stroke=random_.random() < 0.1)
+
+    answered = 0
+    for _ in range(2000):
+        rects = [rect() for _ in range(random_.randrange(30))]
+        page_area = random_.choice((0.0, 200.0, 800.0, 1800.0, 10_000.0))
+        covered = covered_fills(rects, page_area)
+        assert covered == _covered_fills_with_numpy(rects, page_area), (rects, page_area)
+        answered += len(covered)
+    assert answered > 1000   # the inputs do cover fills

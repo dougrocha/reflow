@@ -1,8 +1,9 @@
 // The JSON Schema subset that the published formats are written in (schema/*.schema.json at the
 // repository root), read two ways: `validate` checks a value against a schema at load, and
-// `generateTypes` writes the TypeScript types of a schema (bun run schema:gen). Python validates
-// the same files with jsonschema (tests/test_viewer_contract.py). Both functions reject a keyword
-// outside the subset, so a schema can't say something one side would silently ignore.
+// `generateTypes` writes the TypeScript types of a schema (bun run schema:gen). Python's output is
+// held to them by contract.test.ts, which reads schema/viewer-contract.json with `validate`.
+// Both functions reject a keyword outside the subset, so a schema can't say something that would
+// be silently ignored.
 
 export type Schema = {
   $schema?: string;
