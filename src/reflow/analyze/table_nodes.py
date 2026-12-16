@@ -9,9 +9,10 @@ from collections.abc import Sequence
 
 from reflow import geometry
 from reflow.analyze.constants import CONF_TABLE, PUA_BULLETS
+from reflow.analyze.headings import is_sentence
 from reflow.extract.lines import Line
 from reflow.extract.tables.cells import Bar, TableData, TableMethod
-from reflow.model import Node, Role, Source
+from reflow.model import BBox, Node, Role, Source
 
 
 CONF_ALIGNED_TABLE = 0.5  # structure from text alignment alone: a guess at every column
@@ -19,19 +20,22 @@ CONF_ALIGNED_TABLE = 0.5  # structure from text alignment alone: a guess at ever
 
 BAR_SHARE = 0.4  # a section bar spans at least this share of its form table's width
 BAR_ROW_MAX = 2  # bars side by side in one row: a form's two columns
+TITLE_SHARE = 0.95  # a data table's title spans its whole width, give or take the rules
 
 
 def mark_section_bars(tables: list[TableData], fields: dict[tuple[int, int, int], list[Node]],
                       lines: Sequence[Line]) -> None:
-    """Mark the section bars of the form tables: a wide cell over more than one column of
-    the grid, with no control, whose text is
+    """Mark the cells that are headings. In a form's table (one with a control), a section bar:
+    a wide cell over more than one column of the grid, with no control, whose text is
     one or two lines that start in bold ("HEADER INFORMATION", "OTHER COVERAGE (Mark applicable
     box ...)") titles the fields under it, in a table whose other cells mostly start in the
-    regular weight (its field labels). A row of more than BAR_ROW_MAX bold cells is a row of
+    regular weight (its field labels). In any other table, only such a cell that is the title of
+    the rows under it (see _titles_rows). A row of more than BAR_ROW_MAX bold cells is a row of
     column headers. `fields` are the controls by (table, row, column); `lines` the page's lines,
     without the labels the controls took. The cell's attrs get "bar": the box and the text of
     its lines (table_node). The lines' reader keeps the case the cells' reader can lose
     ("INFORmATION")."""
+    forms = {k for k, _, _ in fields}
     for k, t in enumerate(tables):
         if not t.grid:
             continue
@@ -51,18 +55,31 @@ def mark_section_bars(tables: list[TableData], fields: dict[tuple[int, int, int]
                 continue
             if j + 1 >= len(t.grid[i]) or t.grid[i][j + 1] is not None:
                 continue  # one column of the grid: a column's header, not a bar over the fields
+            if k not in forms and not _titles_rows(t, i, box, t.rows[i][j]):
+                continue
             text = _letters(t.rows[i][j])
             n = next((n for n in (1, 2) if _letters(" ".join(l.text for l in held[:n])) == text), 0)
             if n:  # the bar wraps onto a second line at most
                 t.bars[(i, j)] = Bar(geometry.union(l.bbox for l in held[:n]),
-                                     " ".join(l.text.strip() for l in held[:n]))
-        _split_bars(t, k, fields, lines, width)
+                                     " ".join(l.text.strip() for l in held[:n]), k in forms)
+        if k in forms:
+            _split_bars(t, k, fields, lines, width)
+
+
+def _titles_rows(t: TableData, i: int, box: BBox, text: str | None) -> bool:
+    """Whether a bold cell of a data table is the title of the rows under it ("STANDARD RATES",
+    "Servicios básicos tipo II"): words, over the table's whole width, with a row below. A
+    narrower one is a label of its columns or its row ("Plan D", "Total", "CH4"), a number is the
+    start of a range (a tax table's "12,000"), and a sentence is a note."""
+    return (i + 1 < len(t.grid) and box[2] - box[0] >= TITLE_SHARE * (t.bbox[2] - t.bbox[0])
+            and text is not None and any(c.isalpha() for c in text) and not is_sentence(text))
 
 
 def _split_bars(t: TableData, k: int, fields: dict, lines: Sequence[Line], width: float) -> None:
-    """A bar the table's grid cut into several cells of its row ("HEADER INFOR", "mAT", "ION"):
+    """A bar the form's grid cut into several cells of its row ("HEADER INFOR", "mAT", "ION"):
     one bold line that the row's text cells spell out together. The first cell takes the bar,
-    the others "bar_part" (their text is the bar's)."""
+    the others "bar_part" (their text is the bar's). A cell with a mark and no letter ("✓") is
+    no part of one: the line does not hold it."""
     for i, row in enumerate(t.grid):
         parts = [(j, box) for j, box in enumerate(row)
                  if box is not None and (t.rows[i][j] or "").strip()]
@@ -72,8 +89,9 @@ def _split_bars(t: TableData, k: int, fields: dict, lines: Sequence[Line], width
         held = [l for l in lines if geometry.inside(geometry.core(l.bbox), span)]
         whole = geometry.union(box for box in row if box is not None)  # with the row's empty cells
         if (len(held) == 1 and held[0].edge_style("head")[0] and whole[2] - whole[0] >= BAR_SHARE * width
+                and all(_letters(t.rows[i][j]) for j, _ in parts)
                 and _letters(held[0].text) == _letters(" ".join(t.rows[i][j] for j, _ in parts))):
-            t.bars[(i, parts[0][0])] = Bar(held[0].bbox, held[0].text.strip())
+            t.bars[(i, parts[0][0])] = Bar(held[0].bbox, held[0].text.strip(), True)
             t.bar_parts.update((i, j) for j, _ in parts[1:])
 
 
@@ -264,10 +282,13 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                 td.set_text("")  # the bar's text, in the bar's cell of the row
             if (bar := t.bars.get((i, j))) is not None:
                 # A form's section bar: its text is the heading of the fields under it, in its cell.
-                box, text = bar
-                td.children.insert(0, Node(Role.H2, page=t.page, bbox=tuple(box), text=text,
-                                           confidence=CONF_TABLE, attrs={"why": [
-                                               "heading: a bold section bar of the form table"]}))
+                # A data table's title waits for its section's level (sections.level_table_titles).
+                why = "a bold section bar of the form table" if bar.form else "a bold title over the rows of the table"
+                heading = Node(Role.H2, page=t.page, bbox=bar.box, text=bar.text,
+                               confidence=CONF_TABLE, attrs={"why": [f"heading: {why}"]})
+                if not bar.form:
+                    heading.attrs["table_title"] = True
+                td.children.insert(0, heading)
                 td.set_text("")
             tr.children.append(td)
             made[(i, j)] = td

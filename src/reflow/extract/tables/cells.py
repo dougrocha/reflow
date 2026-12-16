@@ -21,9 +21,11 @@ class TableMethod(StrEnum):
 
 
 class Bar(NamedTuple):
-    """A form's section bar in a table cell: the box and the text of its lines."""
+    """A heading in a table cell, a form's section bar or a data table's title: the box and the
+    text of its lines."""
     box: BBox
     text: str
+    form: bool  # the table is a form's: it holds a control
 
 
 class TableFact(NamedTuple):
