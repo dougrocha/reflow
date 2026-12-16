@@ -197,6 +197,42 @@ def test_a_dashed_rule_stops_at_the_column_divider_it_runs_up_to():
     assert near(year.bbox, (140, 218, 176, 229), tol=3) and year.certain
 
 
+def test_a_dashed_rule_just_above_a_printed_line_is_an_underline():
+    page = Page()
+    page.text("Age", 100, 192, x1=136)
+    page.dashed(140, 240, 199)
+    page.hline(72, 540, 202)     # the rule of the row, a few points under the line to write on
+    page.text("Year", 100, 232, x1=136)
+    page.dashed(140, 240, 239)
+    page.hline(72, 540, 242)
+    blanks = [c for c in only(page.propose(), Shape.UNDERLINE) if c.certain]
+    assert [near(c.bbox, b, tol=3) for c, b in zip(blanks, [(140, 188, 240, 199), (140, 228, 240, 239)],
+                                                     strict=True)] == [True, True]
+
+
+def test_a_box_with_dashed_edges_and_open_sides_is_one_field():
+    page = Page()
+    for top in (199, 259):
+        page.text("Print tribe", 60, top + 14, x1=108)
+        page.dashed(122, 160, top)                   # the top stops short, for a note
+        page.vdashed(122, top, top + 12)             # the left side, open below for an arrow
+        page.dashed(122, 285, top + 28)
+        page.vdashed(285, top + 17, top + 28)        # the right side, open above
+        page.hline(40, 572, top + 31)                # the rule of the form's row
+    boxes = page.propose()
+    assert [(c.shape, c.certain) for c in boxes] == [(Shape.CELL, True)] * 2
+    assert near(boxes[0].bbox, (122, 199, 285, 227), tol=3)
+    assert near(boxes[1].bbox, (122, 259, 285, 287), tol=3)
+
+
+def test_two_dashed_lines_to_write_on_are_no_box():
+    page = Page()
+    for label, y in (("Month", 199), ("Year", 224)):
+        page.text(label, 100, y - 7, x1=136)
+        page.dashed(140, 240, y)
+    assert [c.shape for c in page.propose()] == [Shape.UNDERLINE] * 2
+
+
 def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):
     for r in range(rows + 1):
         page.dashed(x[0], x[-1], top + height * r)
@@ -213,6 +249,7 @@ def test_a_dashed_table_has_no_underline_fields():
     page.text("Food", 76, 243, x1=110)
     page.text("120", 240, 243, x1=260)
     assert only(page.propose(), Shape.UNDERLINE) == []
+    assert only(page.propose(), Shape.CELL) == []
 
 
 def test_a_faint_dotted_rule_is_one_underline():
