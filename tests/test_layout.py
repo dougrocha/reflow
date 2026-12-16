@@ -435,6 +435,15 @@ def test_names_in_separate_columns_are_still_headings(tmp_path):
     assert headings == ["Teekamdas, Roma, MD", "Tontsch, Chandra, MD", "Vanood, Sophia, MD"]
 
 
+@pytest.mark.parametrize("number", [3, 88, 118])
+def test_a_bold_numbered_question_is_a_heading_though_it_ends_with_a_period(tmp_path, number):
+    # The USCIS civics test prints 128 of them, each over its answers.
+    question = f"{number}. Name one example of an American innovation."
+    nodes = layout(tmp_path, [[body(80, "Answers are listed under each question of the test."),
+                               (72, 130, 10, question, "B"), body(150, "Light bulb"), body(165, "Skyscrapers")]])
+    assert [n.text for n in nodes if n.role.startswith("h")] == [question]
+
+
 def test_addresses_at_the_top_of_columns_are_not_running_headers(tmp_path):
     # Different addresses with the same shape at the top margin on many pages.
     pages = [[(72, 40, 10, f"{4100 + n} N {100 + n}th Ave, Ste {n}"), body(120, "Listing.")]
