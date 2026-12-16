@@ -99,6 +99,7 @@ MULTILINE = 28.0        # pt: a blank at least this tall takes two handwritten l
 WRITE_ABOVE = 11.0      # pt: the space above an underline that is written in
 MIN_UNDERLINE = 18.0    # pt: the shortest underline, and the narrowest cell
 PREFIX = 12.0           # pt: the most of a box a caption printed into it may take ("$")
+CAPTION_APART = 12.0    # pt: two captions under one rule are at least this far apart; a word space is not
 LONG_RULE = 0.6         # share of the page width: a rule this long may be a separator
 MAX_RULE = 0.85         # share of the page width: a rule this long is one
 MIN_CERTAIN = 2         # a page with fewer certain candidates is not taken for a form
@@ -1042,6 +1043,26 @@ def _caption_below(line: Line, lo: float, hi: float, rule: _Rule) -> bool:
             and line.x0 >= lo - 6 and line.x0 < hi)
 
 
+def _per_caption(page: _Page, rule: _Rule, lo: float, hi: float) -> list[tuple[float, float]]:
+    """The stretches of a line to write on with several captions in a row under it ("First
+    name", then "Middle initial"), one blank each: a stretch runs up to where the next caption
+    starts. Only dashed and dotted rules are split: several words under a solid one head a
+    table's columns or a footer's. A caption past another printed rule names what is under
+    that one, and figures are a chart's scale, not captions."""
+    if rule not in page.dashed and rule not in page.dotted:
+        return [(lo, hi)]
+    below = sorted((line for line in page.lines if _caption_below(line, lo, hi, rule) and _worded(line)
+                    and any(c.isalpha() for c in line.text)
+                    and not any(r.lo < line.x1 and r.hi > line.x0
+                                for r in page.horizontals(rule.b + TOL, line.top))),
+                   key=lambda line: line.x0)
+    edges = [lo, *(b.x0 - 2 for a, b in pairwise(below)
+                   if b.x0 - a.x1 >= CAPTION_APART and abs(b.top - a.top) <= TOL * 2), hi]
+    if any(b - a < MIN_UNDERLINE for a, b in pairwise(edges)):
+        return [(lo, hi)]
+    return list(pairwise(edges))
+
+
 def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box] = ()
                 ) -> list[Candidate]:
     """The free stretches of rules with room to write above them: no box or band claims
@@ -1049,7 +1070,9 @@ def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box]
     rule makes it the top of a table, a black bar the edge of a label)."""
     out: list[Candidate] = []
     for rule in [*page.h, *page.dotted]:
-        for lo, hi in _unclaimed(rule, claims.get(rule, [])):
+        stretches = [piece for stretch in _unclaimed(rule, claims.get(rule, []))
+                     for piece in _per_caption(page, rule, *stretch)]
+        for lo, hi in stretches:
             length = hi - lo
             if length < MIN_UNDERLINE or length > MAX_RULE * page.width \
                     or _leads_to(page, rule, hi, boxes):

@@ -242,6 +242,25 @@ def test_a_caption_that_touches_its_line_still_names_it():
     assert [c.certain for c in only(page.propose(), Shape.UNDERLINE)] == [True, True]
 
 
+def test_a_dashed_line_with_two_captions_under_it_is_two_blanks():
+    page = Page()
+    page.dashed(90, 300, 200)
+    page.text("First name", 92, 204, x1=130)
+    page.text("Middle initial", 250, 204, x1=300)
+    first, middle = only(page.propose(), Shape.UNDERLINE)
+    assert near(first.bbox, (90, 189, 248, 200), tol=3) and first.certain
+    assert near(middle.bbox, (248, 189, 296, 200), tol=3) and middle.certain
+
+
+@pytest.mark.parametrize("dashed, figures", [(False, False), (True, True)])
+def test_words_under_a_solid_rule_and_figures_under_a_dashed_one_split_no_blank(dashed, figures):
+    page = Page()
+    (page.dashed if dashed else page.hline)(90, 300, 200)
+    page.text("10" if figures else "Amount", 92, 204, x1=130)
+    page.text("20" if figures else "Total", 250, 204, x1=300)
+    assert len(only(page.propose(), Shape.UNDERLINE)) == 1
+
+
 def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):
     for r in range(rows + 1):
         page.dashed(x[0], x[-1], top + height * r)
