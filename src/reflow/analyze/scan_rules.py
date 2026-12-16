@@ -32,7 +32,7 @@ from PIL import ImageChops, ImageDraw, ImageFilter
 from PIL.Image import Resampling, Transpose
 
 from reflow import geometry
-from reflow.analyze.constants import ABOVE_GAP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
+from reflow.analyze.constants import ABOVE_GAP, HEADED_DROP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
 from reflow.model import BBox
 
 if TYPE_CHECKING:
@@ -99,7 +99,6 @@ MULTILINE = 28.0        # pt: a blank at least this tall takes two handwritten l
 WRITE_ABOVE = 11.0      # pt: the space above an underline that is written in
 MIN_UNDERLINE = 18.0    # pt: the shortest underline, and the narrowest cell
 PREFIX = 12.0           # pt: the most of a box a caption printed into it may take ("$")
-HEADED_DROP = 6.0       # pt: a label centred over its checkbox ends at most this far above it
 CELL_INDENT = 8.0       # pt: a label printed in a cell of its own starts at most this far into it
 CAPTION_APART = 12.0    # pt: two captions under one rule are at least this far apart; a word space is not
 LONG_RULE = 0.6         # share of the page width: a rule this long may be a separator

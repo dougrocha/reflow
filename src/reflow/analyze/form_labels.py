@@ -5,7 +5,14 @@ from __future__ import annotations
 
 import re
 
-from reflow.analyze.constants import ABOVE_GAP, HANG, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
+from reflow.analyze.constants import (
+    ABOVE_GAP,
+    HANG,
+    HEADED_DROP,
+    LEFT_GAP,
+    OPTION_MARKER,
+    RIGHT_GAP,
+)
 from reflow.analyze.form_common import (
     MAX_LABEL_LINES,
     STACK_GAP,
@@ -24,6 +31,7 @@ from reflow.patterns import LEADER_TAIL
 
 DRAWN_LABEL_GAP = 4.0  # pt: text this near the right of a drawn box is its own label
 LEAD_IN_GAP = 6.0  # pt: words left of a drawn box that end this near it run into its label
+CELL_LEFT_REACH = 120.0  # a label in the cell left of a scan-detected blank ends at most this far from it
 CHECK_LEFT_REACH = 160.0  # a scan-detected checkbox's label ends at most this far left of it (leader dots between)
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
 MAX_QUESTION = 200  # the last line of a numbered question may be this long
@@ -261,7 +269,28 @@ class LabelSearch(PlannerState):
             if (w.detected is None or not (self._belongs_to_next(w, line) or self._takes_left(w))) \
                     and (claim := self._right_claim(w, line)):
                 return self._lead_in(w, claim)
-        return self._left_label(w) if w.detected is not None else None
+        if w.detected is None:
+            return None
+        return self._headed(w) or self._left_label(w)
+
+    def _headed(self, w: Widget) -> Claim | None:
+        """The words centred just over a checkbox the scan rules found, where nothing on its right
+        names it: options set side by side ("Once", "More than once"), each over its square, on one
+        line or more. Words right of another box, or run over it, are that box's."""
+        middle, half = centre(w.bbox)[0], (w.bbox[2] - w.bbox[0]) / 2
+        over = [line for line in self.lines if self._free(line) and sum(c.isalpha() for c in line.text) >= 2
+                and not OPTION_MARKER.search(line.text) and line.bottom <= w.bbox[1] + 2
+                and abs(centre(line.bbox)[0] - middle) <= half
+                and not any(v is not w and v.kind in ("checkbox", "radio") and self._row(v, line)
+                            and (-1 <= line.x0 - v.bbox[2] <= RIGHT_GAP or line.x0 <= centre(v.bbox)[0] <= line.x1)
+                            for v in self.widgets)]
+        stack: list[Line] = []
+        for line in sorted(over, key=lambda line: -line.bottom):
+            below = stack[0].top if stack else w.bbox[1]
+            if below - line.bottom > (STACK_GAP if stack else HEADED_DROP) or len(stack) == MAX_LABEL_LINES:
+                break
+            stack.insert(0, line)
+        return Claim(stack, "above") if stack else None
 
     def _lead_in(self, w: Widget, claim: Claim) -> Claim:
         """A drawn box's label starts with the words left open just before the box ("(From [ ] LMP
@@ -406,6 +435,16 @@ class LabelSearch(PlannerState):
             return Claim([max(beside, key=lambda line: line.x1)], "nearby")
         if run := self._run_label(w):
             return run
+        if w.detected is not None and w.detected.source in (DetectionSource.RULES, DetectionSource.ASSIST):
+            # A short label in a wide cell of its own left of the blank ("Issuing Authority"): the
+            # words nearest on the row, with no other control between.
+            cell = [line for line in self.lines if not line.rotated and self._row(w, line)
+                    and 0 <= w.bbox[0] - line.x1 <= CELL_LEFT_REACH and sum(c.isalpha() for c in line.text) >= 3
+                    and len(norm(line.text)) <= MAX_LEFT_LABEL
+                    and not any(v is not w and v.bbox[2] <= w.bbox[0] + 1 and v.bbox[2] > line.x1
+                                and self._row(v, line) for v in self.widgets)]
+            if cell:
+                return Claim(self._wrapped(w, max(cell, key=lambda line: line.x1)), "nearby")
         # Forms that print the caption under a rule ("Print first and last name"): the nearest
         # line just below, starting within the field's width.
         below = [line for line in self.lines if not line.rotated
