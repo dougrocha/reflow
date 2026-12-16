@@ -3,7 +3,7 @@
 // XFA) are covered without a browser.
 
 import { describe, expect, test } from "bun:test";
-import { PDFArray, PDFBool, PDFDocument, PDFName, PDFString } from "pdf-lib";
+import { PDFArray, PDFBool, PDFDocument, PDFName, PDFString, StandardFonts, type PDFTextField } from "pdf-lib";
 import { fillPdf, type FieldFill } from "./fill-pdf";
 
 async function formPdf(build: (form: ReturnType<PDFDocument["getForm"]>, page: ReturnType<PDFDocument["addPage"]>, doc: PDFDocument) => void) {
@@ -100,6 +100,45 @@ describe("fillPdf", () => {
     const [widget] = box.acroField.getWidgets();
     expect(widget.getAppearanceState()).toBe(PDFName.of("Yes"));
     expect(widget.getOnValue()).toBe(PDFName.of("Yes"));
+  });
+
+  describe("an answer too long for its box", () => {
+    const long = "Northern Arizona Regional Behavioral Health Authority, Flagstaff";
+    const size = ({ acroField }: PDFTextField) =>
+      Number(/([\d.]+)\s+Tf/.exec(acroField.getWidgets()[0].getDefaultAppearance() ?? acroField.getDefaultAppearance() ?? "")?.[1]);
+    async function filled(answer: string, setup: (field: PDFTextField) => void, box = { width: 150, height: 16 }) {
+      const src = await formPdf((form, page) => {
+        const field = form.createTextField("name");
+        field.addToPage(page, { x: 10, y: 10, borderWidth: 0, ...box });
+        setup(field);
+      });
+      const doc = await PDFDocument.load((await fillPdf(src, [text("name", answer)])).bytes);
+      return { field: doc.getForm().getTextField("name"), font: await doc.embedFont(StandardFonts.Helvetica) };
+    }
+
+    test("is drawn smaller than the size the form sets, and is whole", async () => {
+      const { field, font } = await filled(long, (f) => f.setFontSize(10));
+      expect(field.getText()).toBe(long);
+      expect(size(field)).toBeLessThan(10);
+      expect(font.widthOfTextAtSize(long, size(field))).toBeLessThanOrEqual(148);
+      expect(font.widthOfTextAtSize(long, size(field) + 0.5)).toBeGreaterThan(148); // no smaller than it must be
+    });
+
+    test("wraps first where the box has several lines", async () => {
+      const lines = (f: PDFTextField) => { f.enableMultiline(); f.setFontSize(10); };
+      expect(size((await filled(long, lines, { width: 150, height: 60 })).field)).toBe(10);
+      expect(size((await filled(long, lines, { width: 150, height: 24 })).field)).toBeLessThan(10);
+    });
+
+    test("leaves a short answer, and a comb of single characters, at the form's size", async () => {
+      expect(size((await filled("Ana", (f) => f.setFontSize(10))).field)).toBe(10);
+      const comb = (f: PDFTextField) => { f.setMaxLength(9); f.enableCombing(); f.setFontSize(10); };
+      expect(size((await filled("123456789", comb, { width: 30, height: 16 })).field)).toBe(10);
+    });
+
+    test("is never drawn too small to read", async () => {
+      expect(size((await filled(long.repeat(5), (f) => f.setFontSize(10))).field)).toBe(4);
+    });
   });
 
   test("an XFA layer is noticed and dropped", async () => {

@@ -4,6 +4,7 @@
 // fetched from the same place the viewer already got it, filled in memory, and handed to the
 // browser as a download or a new tab.
 
+import type { PDFFont, PDFTextField } from "pdf-lib";
 import { CONTROL_SELECTOR, typedFor, type TypedValues } from "./form-values";
 
 /** One typed control, mapped to its PDF field by the converter's data-pdf-* attributes. */
@@ -69,9 +70,38 @@ function drawable(encode: (text: string) => unknown, text: string): boolean {
   }
 }
 
+const MIN_TEXT_SIZE = 4; // points: smaller is not readable, so a longer answer is cut off at the box
+const TEXT_SIZE = /(\/\S+\s+)(\d*\.?\d+)(\s+Tf)/; // in a default appearance: "/Helv 9 Tf 0 g"
+
+/**
+ * Make the text of a field smaller, in half points, until it fits its box. Only a form that sets
+ * a size needs this: pdf-lib draws at that size whatever the length, and the box cuts off the rest
+ * (a size of 0 means "choose one", and pdf-lib already does).
+ */
+function shrinkToFit(field: PDFTextField, text: string, font: PDFFont, { layoutMultilineText, PDFName, PDFString }: typeof import("pdf-lib")) {
+  if (field.isCombed()) return; // one character to a cell
+  for (const widget of field.acroField.getWidgets()) {
+    const own = widget.getDefaultAppearance();
+    const look = own && TEXT_SIZE.test(own) ? own : field.acroField.getDefaultAppearance();
+    const set = Number(TEXT_SIZE.exec(look ?? "")?.[2] ?? 0);
+    if (!look || !set) continue;
+    const { width, height } = widget.getRectangle();
+    const turned = (widget.getAppearanceCharacteristics()?.getRotation() ?? 0) % 180 !== 0;
+    const edge = ((widget.getBorderStyle()?.getWidth() ?? 0) + 1) * 2; // as pdf-lib insets the text
+    const box = { x: 0, y: 0, width: (turned ? height : width) - edge, height: (turned ? width : height) - edge };
+    const fits = (size: number) => field.isMultiline()
+      ? layoutMultilineText(text, { alignment: field.getAlignment(), fontSize: size, font, bounds: box }).bounds.height <= box.height
+      : font.widthOfTextAtSize(text, size) <= box.width;
+    let size = set;
+    while (size > MIN_TEXT_SIZE && !fits(size)) size = Math.max(MIN_TEXT_SIZE, size - 0.5);
+    if (size !== set) widget.dict.set(PDFName.of("DA"), PDFString.of(look.replace(TEXT_SIZE, (_, name, _set, tf) => `${name}${size}${tf}`)));
+  }
+}
+
 /** Fill the PDF's bytes. Throws FillError when there is nothing to fill. */
 export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<FillReport> {
-  const { PDFDocument, PDFName, PDFDict, PDFHexString, PDFBool, StandardFonts, PDFCheckBox, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFTextField } = await import("pdf-lib");
+  const pdfLib = await import("pdf-lib");
+  const { PDFDocument, PDFName, PDFDict, PDFHexString, PDFBool, StandardFonts, PDFCheckBox, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFTextField } = pdfLib;
   let doc;
   try {
     doc = await PDFDocument.load(source, { updateMetadata: false });
@@ -156,7 +186,11 @@ export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<
       } else if (f.kind === "text" && field instanceof PDFTextField) {
         const text = f.text ?? "";
         if (!text) field.setText(undefined);
-        else if (drawable((t) => font.encodeText(t), text)) { field.setText(text); textFields.push(f.field); }
+        else if (drawable((t) => font.encodeText(t), text)) {
+          field.setText(text);
+          shrinkToFit(field, text, font, pdfLib);
+          textFields.push(f.field);
+        }
         else {
           // Store the value only (UTF-16), with no appearance; readers redraw it from /V.
           field.acroField.setValue(PDFHexString.fromText(text));
