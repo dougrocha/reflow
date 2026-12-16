@@ -313,7 +313,7 @@ def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, 
                     if bisect_right(xs0, v + COLUMN_EDGE_TOL) - i >= MIN_RUN_SIDE})
     rights = sorted({l.x1 for l in lines})
     gutter = min_gutter(lines)
-    region = _Region.of(lines)
+    region: _Region | None = None   # read for the first strip tried
     best: tuple[float, float] | None = None
     best_key: tuple[int, int, float] = (0, 0, 0.0)  # (smaller side, breaks, width)
     for hi in edges:
@@ -323,6 +323,7 @@ def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, 
         if not ends:
             continue
         lo = ends[-1]
+        region = region or _Region.of(lines)
         units, runs, sides = _gutter_runs(region, lo, hi)
         if len(sides) > MAX_PARTIAL_CROSS * len(lines):
             continue
