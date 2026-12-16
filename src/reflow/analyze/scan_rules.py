@@ -592,6 +592,25 @@ def _with_neighbours(box: _Box, boxes: Sequence[_Box]) -> list[_Box]:
     return row[first:last + 1]
 
 
+def _round_hole(page: _Page, box: BBox) -> bool:
+    """The clean space in a box is round, not square: the counter of a large letter. The
+    stroke around it is found from the middle outward, and a pixel inside each corner of the
+    rectangle it makes is looked at: paper in a square, ink where an "o" or an "e" curves."""
+    x0, y0, x1, y1 = _px(box)
+    mx, my = (x0 + x1) // 2, (y0 + y1) // 2
+
+    def last_paper(dx: int, dy: int) -> tuple[int, int]:
+        x, y = mx, my
+        while x0 <= x + dx < x1 and y0 <= y + dy < y1 and page.bw.getpixel((x + dx, y + dy)):
+            x, y = x + dx, y + dy
+        return x, y
+
+    left, right = last_paper(-1, 0)[0], last_paper(1, 0)[0]
+    top, bottom = last_paper(0, -1)[1], last_paper(0, 1)[1]
+    corners = ((x, y) for x in (left + 1, right - 1) for y in (top + 1, bottom - 1))
+    return sum(page.bw.getpixel(c) == 0 for c in corners) >= 2
+
+
 def _squares_and_combs(page: _Page, boxes: list[_Box], number: int
                        ) -> tuple[list[Candidate], set[_Box]]:
     """Checkboxes, and the runs of adjacent equal boxes of a comb; also the boxes they took."""
@@ -626,6 +645,9 @@ def _squares_and_combs(page: _Page, boxes: list[_Box], number: int
             w, h = _width(box), box.bbox[3] - box.bbox[1]
             if not (SQUARE_SIDE[0] <= min(w, h) and max(w, h) <= SQUARE_SIDE[1]
                     and max(w, h) <= 1.34 * min(w, h)):
+                continue
+            # A box with something in it may be ticked into its corners.
+            if box.ink <= BLANK and _round_hole(page, box.bbox):
                 continue
             used.add(box)
             doubts = set()

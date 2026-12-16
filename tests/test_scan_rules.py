@@ -319,6 +319,12 @@ def test_a_label_centred_over_a_square_names_it(label_x, certain):
     assert [c.certain for c in only(page.propose(), Shape.SQUARE)] == [certain] * 2
 
 
+@pytest.mark.parametrize("name, size", [("sans", 20), ("dejavu", 18)])
+def test_the_round_counters_of_large_letters_are_no_checkboxes(name, size):
+    image, lines = _prose(name, size, marks=False)
+    assert [c.bbox for c in sr.propose(image, lines, 1) if c.shape is Shape.SQUARE and c.certain] == []
+
+
 def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):
     for r in range(rows + 1):
         page.dashed(x[0], x[-1], top + height * r)
