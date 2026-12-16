@@ -261,6 +261,20 @@ def test_words_under_a_solid_rule_and_figures_under_a_dashed_one_split_no_blank(
     assert len(only(page.propose(), Shape.UNDERLINE)) == 1
 
 
+@pytest.mark.parametrize("label_wall, certain", [(36, True), (None, False)])
+def test_a_short_label_in_the_cell_to_the_left_names_the_blank(label_wall, certain):
+    page = Page()
+    for y in (200, 220, 240):
+        page.hline(36, 264, y)
+    page.vline(126, 200, 240)
+    page.vline(264, 200, 240)
+    if label_wall:
+        page.vline(label_wall, 200, 240)
+    for y in (206, 226):
+        page.text("Issuer", 40, y, x1=72)    # ends further from the blank than LEFT_GAP
+    assert [c.certain for c in page.propose() if c.bbox[0] > 120] == [certain] * 2
+
+
 def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):
     for r in range(rows + 1):
         page.dashed(x[0], x[-1], top + height * r)

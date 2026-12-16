@@ -99,6 +99,7 @@ MULTILINE = 28.0        # pt: a blank at least this tall takes two handwritten l
 WRITE_ABOVE = 11.0      # pt: the space above an underline that is written in
 MIN_UNDERLINE = 18.0    # pt: the shortest underline, and the narrowest cell
 PREFIX = 12.0           # pt: the most of a box a caption printed into it may take ("$")
+CELL_INDENT = 8.0       # pt: a label printed in a cell of its own starts at most this far into it
 CAPTION_APART = 12.0    # pt: two captions under one rule are at least this far apart; a word space is not
 LONG_RULE = 0.6         # share of the page width: a rule this long may be a separator
 MAX_RULE = 0.85         # share of the page width: a rule this long is one
@@ -556,6 +557,16 @@ def _captions(page: _Page, box: BBox) -> bool:
                for l in page.lines) or _labelled_left(page, box)
 
 
+def _labelled_cell(page: _Page, box: BBox) -> bool:
+    """The box's left neighbour is a cell of its own with words at its start: the label of the
+    row, however far short of the box it stops."""
+    walls = page.verticals(0, box[0], box[1] + TOL, box[3] - TOL)
+    if len(walls) < 2 or walls[-1] < box[0] - TOL:
+        return False
+    return any(_on_row(line, box) and _worded(line) and walls[-2] - TOL <= line.x0 <= walls[-2] + CELL_INDENT
+               and line.x1 <= walls[-1] + TOL for line in page.lines)
+
+
 def _with_neighbours(box: _Box, boxes: Sequence[_Box]) -> list[_Box]:
     """The box and the boxes of its row it runs on into: squares in a run of a few (grades 1 to
     8) take the label of the run, printed left of its first."""
@@ -898,7 +909,7 @@ def _blank_boxes(page: _Page, boxes: list[_Box], used: set[_Box], number: int
         if ink > BLANK:
             doubts.add(Doubt.INK_INSIDE)
         if caption is None and not any(_caption_above(l, area) or _caption_left(l, area)
-                                       for l in page.lines):
+                                       for l in page.lines) and not _labelled_cell(page, area):
             doubts.add(Doubt.NO_CAPTION)
         if _in_table(box, boxes, page):
             doubts.add(Doubt.GRID_CELL)
