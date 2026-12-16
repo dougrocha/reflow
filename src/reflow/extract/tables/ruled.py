@@ -592,10 +592,11 @@ def _complete_open_sides(page, table, edges=None):
         if abs(min(e["top"] for e in group) - top) > 1 \
                 or abs(max(e["top"] for e in group) - bottom) > 1:
             continue
-        # Keep the exact endpoints: rounding them could crop a rule out of the page.
+        # Keep the exact endpoints: rounding them could crop a rule out of the page. They may lie
+        # just outside it (USCIS civics test 2025 p1: a rule 0.0002 pt above the top edge).
         left = min(e["x0"] for e in group)
         right = max(e["x1"] for e in group)
-        crop = page.crop((left, top, right, bottom))
+        crop = page.crop((left, top, right, bottom), strict=False)
         candidates = find_ruled_tables(crop, {"explicit_vertical_lines": [left, right]})
         for candidate in candidates:
             if all(abs(a - b) <= 1 for a, b in

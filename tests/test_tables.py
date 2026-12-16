@@ -21,11 +21,15 @@ from reflow.model import Role
 PAGE_WIDTH = 612.0
 
 
-def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tmp_path):
+# The second table's top rule lies just above the page, as on the USCIS civics test: cropping the
+# page to the table's rules must not fail on a rule outside it.
+@pytest.mark.parametrize("top", [40, -0.0002])
+def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tmp_path, top):
     import pikepdf
     from conftest import make_text_pdf
 
-    path = make_text_pdf(tmp_path / "blocks.pdf", [[
+    down = top - 40
+    texts = [
         (45, 43, 8, "stage"), (105, 43, 8, "size"),
         (165, 43, 8, "small"), (225, 43, 8, "large"),
         (45, 75, 8, "block A"), (105, 75, 8, "32x32"),
@@ -34,16 +38,17 @@ def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tm
         (225, 83, 8, "third"), (225, 93, 8, "fourth"),
         (45, 113, 8, "block B"), (105, 113, 8, "16x16"),
         (165, 113, 8, "fifth"), (225, 113, 8, "sixth"),
-    ]])
+    ]
+    path = make_text_pdf(tmp_path / "blocks.pdf", [[(x, y + down, *rest) for x, y, *rest in texts]])
     with pikepdf.open(path, allow_overwriting_input=True) as pdf:
         ops = []
         for y in (40, 60, 110, 130):
-            ops.append(f"40 {792-y} m 280 {792-y} l S")
-        ops.append("160 712 m 280 712 l S")  # a partial rule below the shared operation
+            ops.append(f"40 {792-y-down} m 280 {792-y-down} l S")
+        ops.append(f"160 {712-down} m 280 {712-down} l S")  # a partial rule below the shared operation
         for x in (100, 160):
-            ops.append(f"{x} 662 m {x} 752 l S")
-        for top, bottom in ((40, 60), (80, 130)):
-            ops.append(f"220 {792-bottom} m 220 {792-top} l S")
+            ops.append(f"{x} {662-down} m {x} {752-down} l S")
+        for y0, y1 in ((40, 60), (80, 130)):
+            ops.append(f"220 {792-y1-down} m 220 {792-y0-down} l S")
         pdf.pages[0].Contents = pdf.make_stream(
             pdf.pages[0].Contents.read_bytes() + b"\n" + "\n".join(ops).encode())
         pdf.save(path)
@@ -54,7 +59,7 @@ def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tm
         ["block A", "32x32", "shared operation first second", "third fourth"],
         ["block B", "16x16", "fifth", "sixth"],
     ]
-    assert table.bbox == (40, 40, 280, 130)
+    assert table.bbox == pytest.approx((40, top, 280, 130 + down), abs=0.001)
 
 
 def _ruled_pdf(path, texts, rules):
