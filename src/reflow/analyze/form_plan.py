@@ -71,7 +71,9 @@ class _Planner(OptionLabels, Grouping):
         self.taken: set[int] = set()  # id() of lines already claimed
 
     def cell_header(self, w: Widget) -> str:
-        """Read the original header or row label even after printed labels were consumed."""
+        """Read the original header or row label even after printed labels were consumed. A
+        header longer than a name is a paragraph (the first cell of a page ruled as one table)
+        and names nothing in the column under it."""
         cell = self.place[w.index]
         if cell is None:
             return ""
@@ -83,7 +85,7 @@ class _Planner(OptionLabels, Grouping):
                 col -= 1
             text = norm(row[col] or "")
             if text:
-                return text
+                return text if len(text) <= MAX_ARIA else ""
         return next((norm(text) for text in rows[i] if text and norm(text)), "")
 
     def cell_label(self, w: Widget, per_cell: dict[tuple[int, int, int], int]) -> Claim | None:

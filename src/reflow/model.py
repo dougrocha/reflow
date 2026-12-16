@@ -410,6 +410,7 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "size": float,
     "status": str,
     "style_level": int,
+    "table_title": bool,
     "title": str,
     "title_evidence": dict[str, Any],
     "undecided": dict[str, Any],

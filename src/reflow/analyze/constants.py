@@ -125,5 +125,6 @@ def reading_order_why(split: int) -> Why:
 # with the code of its Fact (confidence.legacy_facts).
 UNHELD_WHY = Why("kept in the text: the table's cells did not hold this line", "unheld-lines")
 
-# A form's numbered section title: "3. PROPERTY IDENTIFICATION INFORMATION", "Section 1. Applicant".
-NUMBERED_TITLE = re.compile(r"^(?:section\s+)?\d{1,2}\.\s+[A-Z]", re.I)
+# A form's numbered section title, or a numbered question: "3. PROPERTY IDENTIFICATION INFORMATION",
+# "Section 1. Applicant", "118. Name one example of an American innovation."
+NUMBERED_TITLE = re.compile(r"^(?:section\s+)?\d{1,3}\.\s+[A-Z]", re.I)

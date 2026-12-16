@@ -181,6 +181,30 @@ def test_a_table_control_uses_its_column_header_before_its_row_label(header_rows
     assert plan.tables[0].rows == rows
 
 
+def test_a_paragraph_in_the_header_row_names_no_control():
+    # A page ruled as one table: the first cell holds the form's opening paragraph. Read out as the
+    # name of the State box, it is worse than no name, which is listed for review.
+    opening = "Consumer-directed accounts: " + "a savings account or a reimbursement arrangement, " * 4
+    table = TableData(1, (0, 0, 300, 80), [["Name", opening], ["", ""]],
+                      grid=[[(0, 0, 150, 30), (150, 0, 300, 30)], [(0, 30, 150, 80), (150, 30, 300, 80)]])
+    plan = _plan([Widget(1, 0, "text", (160, 55, 290, 75), name="STATE")], tables=[table])
+    [node] = plan.cells[(0, 1, 1)]
+    assert "aria" not in node.attrs and node.attrs["label"] == "none"
+    assert [f.code for f in node.facts] == ["label-missing"]
+
+
+def test_boxes_in_tight_rows_each_take_the_label_of_their_own_row():
+    # Four choices 7 pt apart (a Spanish enrollment form, p1): the second label is within reach of
+    # the first box and starts a little further left than the first label.
+    tops = (627.1, 633.6, 640.8, 647.9)
+    labels = [_line(text, (x0, top - 1.7, x0 + 20, top + 5.6)) for text, x0, top in zip(
+        ("Add", "Delete", "Change", "Waive"), (44.9, 44.4, 44.4, 44.5), tops, strict=True)]
+    widgets = [Widget(1, i, "radio", (32.7, top, 42.8, top + 5.6), name="Mark One", export=str(i))
+               for i, top in enumerate(tops)]
+    [group] = _plan(widgets, labels).flow
+    assert [n.text for n in group.children] == ["Add", "Delete", "Change", "Waive"]
+
+
 def test_a_missing_control_name_reaches_review_json(tmp_path):
     pdf = make_form_pdf(tmp_path / "missing-label.pdf")
     with pikepdf.open(pdf, allow_overwriting_input=True) as form:

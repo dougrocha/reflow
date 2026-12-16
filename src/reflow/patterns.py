@@ -7,8 +7,8 @@ question it answers; the variants differ on purpose and are not interchangeable.
 import re
 
 # A caption sets its label apart: "Table 3. Error rates", "Figure 5: ...". "Table 3 shows
-# that ..." is body text that mentions a table.
-CAPTION_BLOCK = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[A-Z]{0,2}-?[0-9]+"
+# that ..." is body text that mentions a table. "Equation 3-1: ..." titles the formula under it.
+CAPTION_BLOCK = re.compile(r"^(figure|fig\.|chart|exhibit|image|table|equation)\s+[A-Z]{0,2}-?[0-9]+"
                            r"(-[0-9]+|-[A-Z])?[a-z]?\s*[.:]", re.I)  # also "Table A-1.", "Table ES-1:", "Figure 4-A."
 # A caption label inside a chart stays in the text flow, with the title and subtitle set under
 # it, which may be larger. At most one letter before the number.

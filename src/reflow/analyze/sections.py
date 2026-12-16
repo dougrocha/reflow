@@ -15,9 +15,21 @@ Consumers read `doc.flow()` (reflow.model.Document.flow), not `doc.root.children
 
 from __future__ import annotations
 
-from reflow.model import BBox, Node, Role, make_id
+from reflow.model import HEADING_BY_LEVEL, HEADING_LEVEL, BBox, Node, Role, make_id
 
 HEADING_LEVELS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
+
+
+def level_table_titles(nodes: list[Node]) -> None:
+    """Put each title inside a data table one level under the heading of the section the table
+    is in. `nodes` is the flat reading order, with its levels final."""
+    level = 1
+    for node in nodes:
+        level = HEADING_LEVEL.get(node.role, level)
+        if node.role == Role.TABLE:
+            for title in node.walk():
+                if title.attrs.get("table_title"):
+                    title.role = HEADING_BY_LEVEL[min(level + 1, 6) - 1]
 
 
 def nest_sections(nodes: list[Node]) -> list[Node]:

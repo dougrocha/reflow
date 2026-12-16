@@ -435,6 +435,15 @@ def test_names_in_separate_columns_are_still_headings(tmp_path):
     assert headings == ["Teekamdas, Roma, MD", "Tontsch, Chandra, MD", "Vanood, Sophia, MD"]
 
 
+@pytest.mark.parametrize("number", [3, 88, 118])
+def test_a_bold_numbered_question_is_a_heading_though_it_ends_with_a_period(tmp_path, number):
+    # The USCIS civics test prints 128 of them, each over its answers.
+    question = f"{number}. Name one example of an American innovation."
+    nodes = layout(tmp_path, [[body(80, "Answers are listed under each question of the test."),
+                               (72, 130, 10, question, "B"), body(150, "Light bulb"), body(165, "Skyscrapers")]])
+    assert [n.text for n in nodes if n.role.startswith("h")] == [question]
+
+
 def test_addresses_at_the_top_of_columns_are_not_running_headers(tmp_path):
     # Different addresses with the same shape at the top margin on many pages.
     pages = [[(72, 40, 10, f"{4100 + n} N {100 + n}th Ave, Ste {n}"), body(120, "Listing.")]
@@ -451,6 +460,29 @@ def test_a_sentence_that_mentions_a_table_or_figure_is_not_a_caption(tmp_path):
         body(190, "Table 6-1. Rules for the sale of property."),
     ]])
     assert [n.role for n in nodes] == [Role.P, Role.P, Role.CAPTION, Role.CAPTION]
+
+
+def test_the_title_of_an_equation_is_its_caption_though_it_is_set_as_a_heading(tmp_path):
+    # The EPA inventory titles 92 formulas so, at 12 pt over 10 pt text.
+    nodes = layout(tmp_path, [[body(100, "The method of the guidelines is used for every mine in the country."),
+                               (72, 130, 12, "Equation 3-1: Estimating Fugitive Emissions", "B"),
+                               body(160, "Total = emissions from drained and vented mines"),
+                               body(190, "Equation 3 gives the total of the emissions of every mine.")]])
+    assert [n.role for n in nodes] == [Role.P, Role.CAPTION, Role.P, Role.P]
+
+
+def test_the_figures_of_small_tables_do_not_set_the_body_size(tmp_path):
+    # Census P60-273: tables of 7 pt figures hold more characters than the 9 pt prose, which must
+    # not read as headings. Prose set smaller than a page's figures (a calendar's days) does not
+    # lower the size either.
+    from reflow.analyze.headings import body_size
+    prose = [body(100 + 14 * i, "The median income of households did not change by a significant amount.") for i in range(6)]
+    small = [(72, 250 + 9 * i, 7, "12,345 67,890 23,456 78,901 34,567 89,012 45,678 90,123 56,789 01,234 67,890 12,345")
+             for i in range(40)]
+    large = [(72, 250 + 18 * i, 14, "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20") for i in range(25)]
+    for name, figures, size in (("small", small, 10), ("large", large, 14)):
+        pdf = make_text_pdf(tmp_path / f"{name}.pdf", [[*prose, *figures]])
+        assert body_size(list(extract_pages(pdf))) == size
 
 
 def test_join_wrapped_rejoins_urls_and_emails_and_leaves_prose_spaced():
@@ -1026,7 +1058,8 @@ def _form_table():
 def test_a_bold_bar_of_a_form_table_is_a_heading_in_its_cell():
     from reflow.analyze.table_nodes import mark_section_bars, table_node
     table, lines = _form_table()
-    mark_section_bars([table], {}, lines)
+    gender = Node(Role.FIELD, page=1, text="3. Gender")
+    mark_section_bars([table], {(0, 2, 2): [gender]}, lines)
     node = table_node(table)
     first, second = node.children[0].children, node.children[1].children
     assert [c.text for c in first] == ["", "", ""] and first[0].children[0].text == "HEADER INFORMATION"
@@ -1037,3 +1070,67 @@ def test_a_bold_bar_of_a_form_table_is_a_heading_in_its_cell():
     assert second[1].text == "1. Name" and not second[1].children
 
 
+def _table_headings(*rows):
+    """The headings in a three-column data table with no control, and its node. "*" sets a text in
+    bold; a row that starts with (text, n) starts with a bold cell over n columns."""
+    from reflow.analyze.table_nodes import mark_section_bars, table_node
+    from reflow.extract.lines import Line
+    from reflow.extract.tables.cells import TableData
+    grid, cells, lines = [], [], []
+    for i, row in enumerate(rows):
+        top = 10 + 12 * i
+        boxes = [(10 + 100 * j, top, 110 + 100 * j, top + 12) for j in range(3)]
+        if isinstance(row[0], tuple):
+            (text, over), *rest = row
+            boxes[:over] = [(10, top, 10 + 100 * over, top + 12)] + [None] * (over - 1)
+            row = ["*" + text] + [None] * (over - 1) + rest
+        grid.append(boxes)
+        cells.append([t and t.lstrip("*") for t in row])
+        lines += [Line(1, (b[0] + 2, top + 1, b[0] + 60, top + 10), t.lstrip("*"), 9.0, t[0] == "*",
+                       False, "Arial-Bold" if t[0] == "*" else "Arial")
+                  for t, b in zip(row, boxes, strict=True) if t]
+    table = TableData(1, (10, 10, 310, 10 + 12 * len(rows)), cells, grid=grid)
+    mark_section_bars([table], {}, lines)
+    node = table_node(table)
+    return [n.text for n in node.walk() if n.role == Role.H2], node
+
+
+def test_a_data_tables_headings_are_the_titles_over_its_rows():
+    # A rate sheet: the table's title, and the title of a group of its rows.
+    heads, _ = _table_headings([("STANDARD RATES", 3)], ["Age", "Male", "Female"], [("Tobacco use", 3)],
+                               ["65", "120.10", "110.50"], ["66", "125.30", "115.20"])
+    assert heads == ["STANDARD RATES", "Tobacco use"]
+
+
+def test_a_number_a_narrow_label_and_a_closing_row_of_a_data_table_stay_cells():
+    # A tax table's range (Pub 17 p115), a label over two of three columns, and a total under the rows.
+    heads, node = _table_headings(["If", "Single", "Married"], [("12,000", 3)], ["12,050", "1,205", "1,205"],
+                                  [("Plan D", 2), "Plan F"], ["12,100", "1,210", "1,210"], [("Total", 3)])
+    assert heads == []
+    assert [tr.children[0].text for tr in node.children] == ["If", "12,000", "12,050", "Plan D", "12,100", "Total"]
+
+
+def test_a_bold_data_row_keeps_its_cells():
+    # A table of roles, "1 | General" beside its check marks. The marks are not in the page's lines,
+    # so the row's one line read as a bar the grid had cut, and the marks were lost with the cells.
+    from reflow.analyze.table_nodes import mark_section_bars, table_node
+    from reflow.extract.lines import Line
+    from reflow.extract.tables.cells import TableData
+    grid = [[(10 + 100 * j, 10 + 12 * i, 110 + 100 * j, 22 + 12 * i) for j in range(3)] for i in range(3)]
+    rows = [["No", "Role", "Claims"], ["1", "General", "✓"], ["2", "Office", "✓"]]
+    lines = [Line(1, (12, 11, 300, 20), "No Role Claims", 9.0, False, False, "Arial"),
+             Line(1, (12, 23, 160, 32), "1 General", 9.0, True, False, "Arial-Bold"),
+             Line(1, (12, 35, 160, 44), "2 Office", 9.0, True, False, "Arial-Bold")]
+    for fields in ({}, {(0, 0, 2): [Node(Role.FIELD, page=1, text="Claims")]}):  # a data table, a form's
+        table = TableData(1, (10, 10, 310, 46), rows, grid=grid)
+        mark_section_bars([table], fields, lines)
+        node = table_node(table)
+        assert [[td.text for td in tr.children] for tr in node.children[1:]] == rows[1:]
+
+
+def test_a_data_tables_title_sits_one_level_under_its_section():
+    from reflow.analyze.sections import level_table_titles
+    _, table = _table_headings([("STANDARD RATES", 3)], ["65", "120.10", "110.50"], ["66", "125.30", "115.20"])
+    _, first = _table_headings([("BLUE RATES", 3)], ["65", "120.10", "110.50"], ["66", "125.30", "115.20"])
+    level_table_titles([first, Node(Role.H4, page=1, text="Non-tobacco use"), table])
+    assert [n.role for t in (first, table) for n in t.walk() if (n.text or "").endswith("RATES")] == [Role.H2, Role.H5]

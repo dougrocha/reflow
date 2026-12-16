@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Collection
+from itertools import pairwise
 from statistics import median
 from typing import NamedTuple
 
@@ -63,6 +64,12 @@ PAGE_NUMBER = re.compile(r"^(page\s*)?([0-9]+|[ivxlcdm]+)(\s*(of|/)\s*[0-9]+)?$"
 PAGE_OF_PREFIX = re.compile(r"^page\s+([0-9]+)\s+of\s+[0-9]+\b", re.I)
 
 
+# A word and its number: the running head of a numbered part ("Rule 16", "Rule 5.1"), a part's
+# title ("SECTION 2") or a suite at the top of a column ("Suite 100"). _join_parts tells them apart.
+PART_HEAD = re.compile(r"^(?!page )([a-z]+) (\d+)(?:\.\d+)*$")
+RESTART_SHARE = 0.1  # of the steps from head to head, the share that may go back to a lower number
+
+
 # Why a line with no letter or digit is dropped; a table's placeholder dash is one (layout keeps it visible).
 NO_TEXT_WHY = "rule or icon, no letters or digits"
 
@@ -87,15 +94,33 @@ def _margin_key(line: Line, band: Band) -> str | None:
     """Key for comparing margin lines across pages (`band` is the page's _margin_band). Digits
     are ignored only in mostly alphabetic lines ("Page 12 of 142 · Fileid ..."); otherwise every
     address of the same shape ("4150 N 108th Ave, Ste 142") at the top of a column would look
-    like one running header."""
+    like one running header. A word and its number keeps the number (see _join_parts)."""
     if line.top > band[0] and line.bottom < band[1]:
         return None
     text = squash(line.text.lower())
     digits = sum(c.isdigit() for c in text)
     letters = sum(c.isalpha() for c in text)
-    if digits <= MAX_DIGIT_SHARE * (digits + letters):
+    if digits <= MAX_DIGIT_SHARE * (digits + letters) and not PART_HEAD.match(text):
         text = re.sub(r"\d+", "#", text)
     return text
+
+
+def _join_parts(margin: dict[str, list[tuple[PageContent, Line]]]) -> None:
+    """Join, in place, the running heads that name a document's numbered parts ("rule 8" …
+    "rule 16") under one key. Parts run in order through the pages (a supplement may start over),
+    and one longer than a page prints its head again. Titles that each appear once ("SECTION 2")
+    and a directory's suites, which come in any order, stay texts of their own."""
+    words: dict[str, list[tuple[int, int, str]]] = {}  # word → (page, number, key)
+    for key, occurrences in margin.items():
+        if m := PART_HEAD.match(key):
+            words.setdefault(m.group(1), []).extend(
+                (page.number, int(m.group(2)), key) for page, _ in occurrences)
+    for word, heads in words.items():
+        numbers = [number for _, number, _ in sorted(heads)]
+        restarts = sum(b < a for a, b in pairwise(numbers))
+        if len(set(numbers)) < len(numbers) and restarts <= RESTART_SHARE * len(numbers):
+            margin[f"{word} #"] = [o for key in dict.fromkeys(k for *_, k in heads)
+                                   for o in margin.pop(key)]
 
 
 def _rotated_key(text: str) -> str:
@@ -477,6 +502,7 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
         for line in page.lines:
             if (key := _margin_key(line, band)) is not None:
                 margin.setdefault(key, []).append((page, line))
+    _join_parts(margin)
 
     running: dict[int, str] = {}  # id(line) → reason, for repeating margin lines
     repeated: set[int] = set()  # the bold running lines past their first appearance

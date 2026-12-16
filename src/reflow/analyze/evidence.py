@@ -197,6 +197,8 @@ def apply_outline(nodes: list[Node], edits: Sequence[OutlineEdit], *, relevel: b
                 _join(list(edit.join))
                 gone.update(id(p) for p in edit.join[1:])
             edit.node.role = edit.role
+            if edit.role in HEADING_ROLES and edit.node.attrs.get("warn") == "demoted-heading":
+                del edit.node.attrs["warn"]     # the tags settled what it asked a reviewer
             if edit.plain:
                 drop_emphasis(edit.node)
             if edit.fact is not None:
@@ -262,9 +264,6 @@ TAG_INSIDE_CENTRED = 0.55
 # A heading is body text only when the tagged /P is about that block alone; a /P much larger
 # than it is a paragraph that opens with a bold run-in heading.
 TAG_WHOLE = 2.0
-# ...and only when it is not set in a larger size than the body text (a cover title the
-# tags left as /P is still a heading).
-TAG_BODY_SIZE = 1.1
 # A claim's text key ends with this many characters of the element's text (tags._KEY_TAIL).
 TAG_TAIL_MIN = 20
 # Bookmarks become the contents when this share of at least OUTLINE_MIN of them name a heading.
@@ -353,15 +352,16 @@ def plan_tag_headings(nodes: Sequence[Node], tags) -> TagHeadingPlan:
     Only headings are touched, on the pages the tree covers, block by block:
       * a paragraph inside a tagged heading becomes a heading at the tagged level; several of
         our blocks inside one tagged heading (a title the layout split in two) are joined;
-      * a heading inside a tagged /P is a paragraph: the tree says it is body text;
-      * a heading we already have keeps its place and takes the tagged level.
+      * a heading we already have keeps its place and takes the tagged level;
+      * a heading inside a tagged /P stays one: authors tag bold headings as plain paragraphs
+        (all 128 questions of the USCIS civics test). Only a line that runs on from a list item
+        or a paragraph is body text (_body_line_demotions).
     A bare /H gives the role but not the level (the /Sect nesting it is read from is a
     guess): a block it promotes takes the level of the heading before it. Tagged level 1 is
     the title's, so when the tree uses /H1 on more than one page every level moves down one. The
     document's title (our one H1) is never demoted or re-levelled. Each change leaves a
     "tag-heading" fact on the block. A tree that gives every heading one level (`flat`) is
-    believed for which blocks are headings, not for their levels or for which are not: it
-    promotes and joins, it does not demote.
+    believed for which blocks are headings, not for their levels: it promotes and joins.
 
     The decisions are made one block after another and each reads the ones before it (the
     level of the heading before a block, the roles of a heading's pieces), so the roles those
@@ -414,9 +414,6 @@ def plan_tag_headings(nodes: Sequence[Node], tags) -> TagHeadingPlan:
             tagged.setdefault(node.attrs["style_level"], set()).add(claim.attrs.get("level"))
     gone: set[int] = set()
     last = 2
-    sizes = sorted(n.attrs["font_size"] for n in nodes if role_of(n) == Role.P
-                   and n.attrs.get("font_size"))
-    body = sizes[len(sizes) // 2] if sizes else 0.0
     for node, claim in pairs:
         if node is h1 or id(node) in gone or id(node) not in inside:
             continue
@@ -457,11 +454,6 @@ def plan_tag_headings(nodes: Sequence[Node], tags) -> TagHeadingPlan:
                 promoted += 1
             elif was != role:
                 releveled += 1
-        elif (claim.role == Role.P and was in HEADING_ROLES and not flat
-              and (node.attrs.get("font_size") or 0) <= TAG_BODY_SIZE * body
-              and geometry.area(claim.bbox) <= TAG_WHOLE * geometry.area(node.bbox)):
-            role = Role.P
-            demoted += 1
         else:
             if role in HEADING_ROLES:
                 last = _level(role) or last

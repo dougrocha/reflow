@@ -8,6 +8,7 @@ import { CONTROL_SELECTOR, typedFor, type TypedValues } from "./form-values";
 
 /** One typed control, mapped to its PDF field by the converter's data-pdf-* attributes. */
 export type FieldFill = {
+  /** "f<page>-<index in the page's /Annots>": the widget the converter made the control from. */
   id: string;
   field: string;
   kind: "text" | "checkbox" | "radio" | "select";
@@ -103,6 +104,13 @@ export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<
     ticked.set(f.field, list);
   }
 
+  const widgetDict = (id: string) => {
+    const [, page, index] = /^f(\d+)-(\d+)$/.exec(id) ?? [];
+    if (!page || Number(page) < 1 || Number(page) > doc.getPageCount()) return undefined;
+    const annots = doc.getPage(Number(page) - 1).node.Annots();
+    return annots && Number(index) < annots.size() ? annots.lookupMaybe(Number(index), PDFDict) : undefined;
+  };
+
   const skipped: string[] = [];
   const noAppearance: string[] = [];
   const textFields: string[] = [];
@@ -119,8 +127,11 @@ export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<
         const widgets = field.acroField.getWidgets();
         const match = want ? widgets.find((w) => w.getOnValue()?.decodeText() === want) : undefined;
         if (want === undefined) field.uncheck();
-        else if (!match) field.check(); // no widget has this export value: the field's own on-value
-        else {
+        else if (!match) {
+          field.check(); // no widget has this export value: the field's own on-value
+          // A box the PDF gave no ticked look gets one named "Yes" from pdf-lib on save: show it.
+          for (const w of widgets) if (!w.getOnValue()) w.setAppearanceState(PDFName.of("Yes"));
+        } else {
           // Tick this export value's widget(s), not the first widget's on-value.
           const on = match.getOnValue()!;
           field.acroField.dict.set(PDFName.of("V"), on);
@@ -128,8 +139,18 @@ export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<
         }
       } else if (f.kind === "radio" && field instanceof PDFRadioGroup) {
         if (!f.checked) continue; // the choice is the ticked member; the others need nothing
-        if (!f.exportValue) throw new Error("no export value");
-        field.select(f.exportValue);
+        // Tick the control's own widget: choices of one field may share an export value (three
+        // of "Add / Delete / Change / Waive" all exporting "0"), and select() would take the last.
+        const widgets = field.acroField.getWidgets();
+        const own = widgetDict(f.id);
+        const chosen = widgets.find((w) => w.dict === own);
+        const on = chosen?.getOnValue();
+        if (on) {
+          const unison = !field.isMutuallyExclusive(); // boxes of one value go on and off together
+          field.acroField.dict.set(PDFName.of("V"), on);
+          for (const w of widgets) w.setAppearanceState(w === chosen || (unison && w.getOnValue() === on) ? on : PDFName.of("Off"));
+        } else if (f.exportValue) field.select(f.exportValue);
+        else throw new Error("no export value");
       } else if (f.kind === "select" && (field instanceof PDFDropdown || field instanceof PDFOptionList)) {
         field.select(f.selected ?? []);
       } else if (f.kind === "text" && field instanceof PDFTextField) {

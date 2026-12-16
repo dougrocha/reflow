@@ -36,6 +36,7 @@ from reflow.analyze.blocks import ends_hyphenated, join_lines
 from reflow.analyze.constants import SPLIT_SOFT, TERMINAL
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.layout import analyze
+from reflow.analyze.outline import relevel_numbered
 from reflow.analyze.placement import caption_for
 from reflow.analyze.table_evidence import compare, node_text
 from reflow.extract.pages import PageContent
@@ -354,11 +355,12 @@ def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[T
         docling = docling_nodes(pdf, routing.pages, converter or make_converter(device=device))
     routing.docling = docling
     # Heading levels are the heuristic ranking's on every page: back on the same scale
-    # (style rank) before normalizing once.
+    # (style rank) before levelling once, as analyze() does.
     for n in heuristic:
         if n.role in HEADING_ROLES and "style_level" in n.attrs:
             n.role = HEADING_BY_LEVEL[n.attrs["style_level"] - 1]
     nodes = merge(heuristic, docling, set(routing.hard), routing.decisions)
     nodes = join_across_pages(nodes, set(routing.hard))
+    relevel_numbered(nodes)
     fix_heading_levels(nodes)
     return nodes, routing

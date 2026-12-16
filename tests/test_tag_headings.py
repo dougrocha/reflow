@@ -40,7 +40,7 @@ def believed_tree():
     """Two pages, headings at two levels, body text, and one miscalled block of each kind."""
     nodes = [block(Role.H2, "Intro", 10), block(Role.P, "Body one", 40),
              block(Role.P, "Methods", 70),                     # tagged /H2: promote
-             block(Role.P, "Body two", 100), block(Role.H3, "Stray line", 130),   # tagged /P: demote
+             block(Role.P, "Body two", 100), block(Role.H3, "Bold question", 130),   # tagged /P: stays
              block(Role.H2, "Results", 10, page=2), block(Role.P, "Body three", 40, page=2),
              block(Role.P, "Body four", 70, page=2), block(Role.P, "Body five", 100, page=2)]
     tags = FakeTags({
@@ -54,10 +54,19 @@ def believed_tree():
 def test_tagged_headings_set_role_and_level():
     nodes, tags = believed_tree()
     report = evidence.tag_headings(doc_of(nodes), tags)
-    assert report.trusted and report.promoted == 1 and report.demoted == 1
-    assert [n.role for n in nodes] == [Role.H2, Role.P, Role.H2, Role.P, Role.P, Role.H3, Role.P, Role.P, Role.P]
+    assert report.trusted and report.promoted == 1 and report.demoted == 0
+    assert [n.role for n in nodes] == [Role.H2, Role.P, Role.H2, Role.P, Role.H3, Role.H3, Role.P, Role.P, Role.P]
     methods = nodes[2]
     assert methods.facts[-1].code == "tag-heading" and methods.facts[-1].data["was"] == "p"
+
+
+def test_a_block_the_tags_make_a_heading_is_no_longer_listed_as_not_one():
+    # Publication 17 p95 and p112: the layout kept a name of a grid as text and asked for a look.
+    nodes, tags = believed_tree()
+    nodes[1].attrs["warn"] = nodes[2].attrs["warn"] = "demoted-heading"
+    evidence.tag_headings(doc_of(nodes), tags)
+    assert nodes[2].role == Role.H2 and "warn" not in nodes[2].attrs
+    assert nodes[1].role == Role.P and nodes[1].attrs["warn"] == "demoted-heading"
 
 
 def test_a_line_that_continues_a_list_item_is_not_a_heading_even_in_a_tree_not_believed():
