@@ -23,7 +23,7 @@ from reflow.extract.forms import DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData, TableMethod
-from reflow.geometry import centre
+from reflow.geometry import centre, union
 from reflow.model import LabelSource, Node, Role, Source
 
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
@@ -271,6 +271,13 @@ class _Planner(OptionLabels, Grouping):
             kids.insert(at + 1, node)
         return stay
 
+    @staticmethod
+    def _note_left(result: FormPlan, node: Node, label: Claim) -> None:
+        """Keep the box of a label left of its control: its lines are out of the flow now, so only
+        this box still tells place_flow what is printed over them."""
+        if label.how == "left" and (box := union(line.bbox for line in label.lines)):
+            result.left_labels[id(node)] = box
+
     def plan(self) -> FormPlan:
         self.consumed_now: set[int] = set()
         result = FormPlan(self.tables)
@@ -308,6 +315,8 @@ class _Planner(OptionLabels, Grouping):
             elif claim is not None and self._in_form_grid(w):
                 bound = self.consume(claim, self.place[w.index])   # its lines are in the flow
             singles.append((self.node(w, claim, bound), w))
+            if bound and claim is not None:
+                self._note_left(result, singles[-1][0], claim)
         singles = self._inline_blanks(singles, pending, option_claims)
         entries: list[_Group] = []
         for members, kids in pending:
@@ -335,6 +344,8 @@ class _Planner(OptionLabels, Grouping):
                 self._as_radio_group(attrs, kids, f"g{self.page.number}-{members[0].index}")
             node = Node(Role.GROUP, page=self.page.number, bbox=box, text=text,
                         attrs=attrs, children=kids)
+            if text is not None and legend is not None:
+                self._note_left(result, node, legend)
             unnamed = legend is None and not shared
             if unnamed:
                 node.fact("label-missing", Source.HEURISTIC,

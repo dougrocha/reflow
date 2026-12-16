@@ -1,0 +1,9 @@
+{
+  "doc": "irs-w4-2026",
+  "page": 4,
+  "description": "Deductions Worksheet: each amount box stands at the right edge of the page, and its label is the entry left of it. A line that introduces entries (\"Seniors age 65 or older ...\") is over the labels but not over the boxes, and is read before the boxes it introduces.",
+  "assertions": [
+    {"min_recall": 90},
+    {"contains_in_order": ["Deductions for qualified tips, overtime compensation", "a Qualified tips.", "Seniors age 65 or older.", "a Enter $6,000 if you are age 65", "Itemized deductions. Enter an estimate", "a Medical and dental expenses.", "Limitation on itemized deductions.", "a Enter your total income"]}
+  ]
+}

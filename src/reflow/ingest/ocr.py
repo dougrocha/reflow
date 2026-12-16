@@ -42,6 +42,7 @@ from reflow.model import (FACT_OCR_MISSING, FACT_OCR_PAGE, BBox, Document, Fact,
 OCR_MODES = ("auto", "none", "ocrmypdf")  # the --ocr values; reflow.run.Options validates against it
 MIN_LETTER_SHARE = 0.6  # a MIXED page's text layer with fewer letters than this is redone
 LANGS_DEFAULT = ("eng",)
+TIMED_OUT = "OCR ran out of time on this page, so its text was not read"
 
 
 OcrReason = Literal["no-text", "outlined-text", "unreadable-text", "textless-band"]
@@ -119,7 +120,7 @@ class OcrUnavailable(Exception):
 @dataclass
 class OcrResult:
     plan: OcrPlan = field(default_factory=OcrPlan)   # kept in every outcome, for record
-    done: list[int] = field(default_factory=list)    # every plan page of a successful run, else []
+    done: list[int] = field(default_factory=list)    # the plan pages of a successful run that were read, else []
     failed: dict[int, str] = field(default_factory=dict)   # page → error
     runner: str = "none"
     seconds: float = 0.0
@@ -263,6 +264,8 @@ def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
 
     OCRmyPDF reports no per-page failures, so a run is all-or-nothing: on any other error
     before the replace, nothing is written, `done` is empty and the message is in `failed[0]`.
+    The one exception is a page Tesseract was stopped on at its time limit (PageGrade.timed_out):
+    it is in `failed`, not in `done`, and the other pages keep their text.
 
     A runner that grades words (`grades`, ocr_trust) must leave exactly one evidence file per plan
     page, of the page's mode, in the conversion's own temp directory. Anything missing, corrupt,
@@ -288,11 +291,15 @@ def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
     try:
         runner.run(working, tmp, plan, langs, evidence)
         grades = _evidence(evidence, plan) if runner.grades else None
+        slow = {g.page for g in grades or () if g.timed_out}
+        result.failed.update((n, TIMED_OUT) for n in sorted(slow))
         if grades is not None and plan.keep:
+            # A kept layer is not graded by a reading that never finished: its words stay as they are.
+            grades = [g for g in grades if not (g.page in slow and g.page in plan.keep)]
             grades = [_kept(working, g) if g.page in plan.keep else g for g in grades]
         if plan.pages:
             os.replace(tmp, working)
-            result.done = sorted(plan.pages)
+            result.done = sorted(set(plan.pages) - slow)
         if grades is not None:
             ocr_trust.write_sidecar(working, grades)
             result.graded = True
@@ -378,7 +385,7 @@ def record(doc: Document, result: OcrResult) -> None:
                                    data))
         elif planned.reason in TEXTLESS:
             page.facts.append(Fact(FACT_OCR_MISSING, Source.HEURISTIC,
-                                   "image-only page, no text layer"))
+                                   result.failed.get(n, "image-only page, no text layer")))
             missing += 1
         elif planned.reason == "textless-band":
             page.facts.append(Fact("ocr-band-missing", Source.HEURISTIC,

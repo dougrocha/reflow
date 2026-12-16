@@ -58,9 +58,11 @@ def plan_forms(page: PageContent, lines: Sequence[Line], flow: Sequence[Line],
 @dataclass
 class PageForms:
     """What the form stages leave of a page: its lines (`kept` for the text-loss guard, `lines`
-    for the flow), its tables, the field plan and the form grids read from the form regions."""
+    for the flow, `labels` for those a control took out of it), its tables, the field plan and
+    the form grids read from the form regions."""
     kept: list[Line]
     lines: list[Line]
+    labels: list[Line]
     tables: list[TableData]
     plan: FormPlan | None
     grids: list[form_grid.FormGrid]
@@ -85,6 +87,7 @@ def plan_page_forms(page: PageContent, regions: list[form_grid.Region], region_l
     play after the tables, `lines` those left in the flow. Region lines join both for the
     planner and leave them again once their grid is read."""
     plan = None
+    labels: list[Line] = []
     if regions:
         in_play = {id(l) for l in kept} | {id(l) for l in region_lines}
         in_flow = {id(l) for l in lines} | {id(l) for l in region_lines}
@@ -113,6 +116,7 @@ def plan_page_forms(page: PageContent, regions: list[form_grid.Region], region_l
         plan = plan_forms(page, [l for l in kept if id(l) not in bars],
                           [l for l in lines if id(l) not in bars], tables + walls)
         tables = plan.tables[:len(tables)]
+        labels = [line for line in lines if id(line) in plan.consumed and not form_grid.in_any_region(line, regions)]
         lines = [l for l in lines if id(l) not in plan.consumed]
         grids = _read_grids(regions, plan, len(tables))
     elif regions:
@@ -122,4 +126,4 @@ def plan_page_forms(page: PageContent, regions: list[form_grid.Region], region_l
     if grids:
         kept = [l for l in kept if not form_grid.in_any_region(l, regions)]
         lines = [l for l in lines if not form_grid.in_any_region(l, regions)]
-    return PageForms(kept, lines, tables, plan, grids)
+    return PageForms(kept, lines, labels, tables, plan, grids)

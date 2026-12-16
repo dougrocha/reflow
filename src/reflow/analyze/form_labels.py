@@ -20,11 +20,13 @@ from reflow.extract.lines import Line
 from reflow.extract.tables.cells import TableMethod
 from reflow.geometry import centre
 from reflow.model import BBox
+from reflow.patterns import LEADER_TAIL
 
 DRAWN_LABEL_GAP = 4.0  # pt: text this near the right of a drawn box is its own label
 LEAD_IN_GAP = 6.0  # pt: words left of a drawn box that end this near it run into its label
 CHECK_LEFT_REACH = 160.0  # a scan-detected checkbox's label ends at most this far left of it (leader dots between)
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
+MAX_QUESTION = 200  # the last line of a numbered question may be this long
 BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
 BELOW_SPAN = 60.0  # a caption under a field starts within it and runs at most this far past it (one caption over a row of boxes)
 BELOW_OVERLAP = 3  # the caption may start this far inside the field box (a rule drawn as the box edge)
@@ -33,6 +35,8 @@ MAX_ENTRY_LINES = 5
 # A line number printed between an entry's text and its box: the whole line is a short number,
 # optionally with a letter ("1a", "10", "8b") and the "$" that heads the box.
 LINE_NUMBER = re.compile(r"\d{1,3}[a-z]?(?:\s*\$)?")
+# The number a caption starts with ("1 Name of entity/individual"): its next lines hang right of it.
+CAPTION_NUMBER = re.compile(r"\d{1,3}[a-z]?\.?\s+\S")
 # A list marker that starts an entry ("a Qualified tips"): one lower-case letter, then a capital.
 LETTER_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
 SENTENCE_END = (".", ":", "?", "!")
@@ -57,6 +61,13 @@ def starts_lower(text: str) -> bool:
     above it; "a Qualified tips" starts an entry)."""
     text = text.strip()
     return text[:1].islower() and not LETTER_MARKER.match(text)
+
+
+def _hangs_from(line: Line, first: Line) -> bool:
+    """The line goes on with a numbered caption whose words it is set under, right of the number:
+    "1 Name of entity ... enter the business/disregarded", then "entity's name on line 2.)"."""
+    return (0 < line.x0 - first.x0 <= HANG and starts_lower(line.text)
+            and bool(CAPTION_NUMBER.match(first.text.strip())))
 
 
 class LabelSearch(PlannerState):
@@ -112,7 +123,8 @@ class LabelSearch(PlannerState):
         while len(stack) < MAX_LABEL_LINES:
             up = [l for l in self.lines if self._free(l) and l not in stack
                   and 0 <= stack[0].top - l.bottom <= STACK_GAP
-                  and abs(l.x0 - stack[0].x0) <= (HANG if self._in_form_grid(w) else 3)
+                  and (abs(l.x0 - stack[0].x0) <= (HANG if self._in_form_grid(w) else 3)
+                       or _hangs_from(stack[0], l))
                   and l.x1 <= x1 + 60
                   and l.bold == stack[0].bold and abs(l.size - stack[0].size) <= 0.5
                   and not self._near_other_widget(w, l)]
@@ -190,7 +202,37 @@ class LabelSearch(PlannerState):
                  and len(norm(l.text)) <= longest]
         if not cands:
             return None
-        return Claim([cands[0]], "left")
+        return Claim(self._wrapped(w, cands[0]), "left")
+
+    def _wrapped(self, w: Widget, last: Line) -> list[Line]:
+        """The lines of the caption that ends with `last`, top first: a last line that starts in
+        lower case goes on with the lines set flush above it ("Exemption from Foreign Account
+        Tax", "Compliance Act (FATCA) reporting", "code (if any)")."""
+        if not starts_lower(last.text):
+            return [last]
+        stack = [last]
+        while len(stack) < MAX_LABEL_LINES:
+            top = stack[0]
+            above = [line for line in self.lines if self._free(line) and line not in stack
+                     and 0 <= top.top - line.bottom <= ENTRY_GAP
+                     and (abs(line.x0 - top.x0) <= 3 or _hangs_from(top, line))
+                     and line.bold == top.bold and abs(line.size - top.size) <= 0.5
+                     and not self._near_other_widget(w, line)]
+            if not above:
+                break
+            nearest = max(above, key=lambda line: line.bottom)
+            if not starts_lower(top.text) and norm(nearest.text).endswith(SENTENCE_END):
+                break
+            stack.insert(0, nearest)
+        return stack
+
+    def _numbered_left(self, w: Widget) -> Claim | None:
+        """The numbered question a box stands at the end of, whole: "3b If on line 3a you checked
+        ...", two more lines, leader dots, then the box. Its last line alone names nothing."""
+        found = self._left(w, MAX_QUESTION)
+        if found is None or len(found.lines) < 2 or not CAPTION_NUMBER.match(found.lines[0].text.strip()):
+            return None
+        return Claim(found.lines, "left", LEADER_TAIL.sub("", found.text))
 
     def _entry(self, last: Line) -> list[Line]:
         """The lines of the entry that ends with `last`, top first: `last` continues the line
@@ -318,7 +360,7 @@ class LabelSearch(PlannerState):
 
     def claim(self, w: Widget) -> Claim | None:
         if w.kind in ("checkbox", "radio"):
-            found = self._right(w)
+            found = self._right(w) or self._numbered_left(w)
         elif (w.detected is not None and w.detected.source == DetectionSource.TEXT) or w.on_blank:
             # A blank printed in underscores follows its caption on the row ("Name: ______"):
             # the line above is the previous row's caption, not this one's.

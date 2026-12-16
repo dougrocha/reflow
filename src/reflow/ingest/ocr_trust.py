@@ -40,6 +40,7 @@ import shutil
 import statistics
 import subprocess
 import tempfile
+import time
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -154,10 +155,14 @@ class PageGrade:
     # keep: the words are the page's own layer's, in its order (grade_layer); else Tesseract's
     words: tuple[Word, ...]
     tracked: bool = False            # a tracked-change page (`track_changes`), from its words alone
+    # Tesseract was stopped at its time limit before it read the page. OCRmyPDF then writes an
+    # empty text layer and reports success, so this is the only sign that the page has text.
+    timed_out: bool = False
 
     def to_dict(self) -> dict:
         return {"page": self.page, "mode": self.mode, "image_px": list(self.image_px),
-                "words": [w.to_dict() for w in self.words], "tracked": self.tracked}
+                "words": [w.to_dict() for w in self.words], "tracked": self.tracked,
+                "timed_out": self.timed_out}
 
     @classmethod
     def from_dict(cls, d: dict) -> PageGrade:
@@ -166,7 +171,8 @@ class PageGrade:
             raise ValueError(f"unknown OCR mode {mode!r}")
         width, height = (int(v) for v in d["image_px"])
         return cls(int(d["page"]), mode, (width, height),
-                   tuple(Word.from_dict(w) for w in d["words"]), bool(d.get("tracked", False)))
+                   tuple(Word.from_dict(w) for w in d["words"]), bool(d.get("tracked", False)),
+                   bool(d.get("timed_out", False)))
 
 
 @dataclass(frozen=True)
@@ -1161,11 +1167,12 @@ def page_of(output_hocr: str | os.PathLike) -> int:
 
 
 def grade_page(input_file: Path, output_hocr: Path, mode: Mode, evidence: Path | None,
-               drop: bool, languages: str | None = None) -> PageGrade:
+               drop: bool, languages: str | None = None, stopped: bool = False) -> PageGrade:
     """Grade the hOCR Tesseract wrote for the page image `input_file`, write the evidence file
     and, with `drop`, rewrite the hOCR without its UNREAD words. With `drop` and `languages`,
     the words under UNREAD_CONF are read again first (`second_reading`), and the hOCR holds
-    the second readings that won."""
+    the second readings that won. `stopped`: Tesseract ran for its whole time limit, so a page
+    with no word was not read (`PageGrade.timed_out`)."""
     hocr = output_hocr.read_text(encoding="utf-8")
     first = parse_hocr(hocr)
     with Image.open(input_file) as image:
@@ -1173,7 +1180,8 @@ def grade_page(input_file: Path, output_hocr: Path, mode: Mode, evidence: Path |
         size = image.size
         raw = second_reading(first, image, languages) if drop and languages else first
         words, tracked = track_changes(grade_words(raw, image), raw, image)
-    grade = PageGrade(page_of(output_hocr), mode, size, tuple(words), tracked)
+    grade = PageGrade(page_of(output_hocr), mode, size, tuple(words), tracked,
+                      timed_out=stopped and not first)
     if evidence is not None:
         _write_json(Path(evidence) / f"{grade.page}.json", grade.to_dict())
     if drop:
@@ -1250,11 +1258,13 @@ if importlib.util.find_spec("ocrmypdf") is not None:   # the plugin hooks need i
     class GradingEngine(TesseractOcrEngine):
         @staticmethod
         def generate_hocr(input_file, output_hocr, output_text, options):
+            limit, start = options.tesseract.timeout, time.monotonic()   # seconds; 0: no OCR asked for
             TesseractOcrEngine.generate_hocr(input_file, output_hocr, output_text, options)
+            stopped = bool(limit) and time.monotonic() - start >= limit
             evidence = _option(options, "reflow_evidence")
             grade_page(Path(input_file), Path(output_hocr), _mode(options),
                        Path(evidence) if evidence else None,
-                       _option(options, "reflow_drop") == "on", _languages(options))
+                       _option(options, "reflow_drop") == "on", _languages(options), stopped)
 
     @hookimpl
     def get_ocr_engine(options):

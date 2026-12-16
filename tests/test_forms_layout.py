@@ -122,6 +122,55 @@ def test_stacked_field_label_does_not_absorb_the_bold_paragraph_above_it():
     assert node.text == label.text
 
 
+def test_a_numbered_caption_is_taken_with_the_lines_set_under_its_words():
+    # Form W-9, line 1: the second line starts 12 pt right of the number the first one starts with.
+    lines = [_line("Go to the site for instructions.", (172, 72, 440, 80)),
+             _line("1 Name of entity/individual. (For a disregarded", (62, 98, 573, 105)),
+             _line("entity\u2019s name on line 2.)", (74, 107, 148, 114))]
+    [node] = _plan([Widget(1, 0, "text", (59, 118, 576, 132), name="f1")], lines).flow
+    assert node.text == "1 Name of entity/individual. (For a disregarded entity\u2019s name on line 2.)"
+
+
+@pytest.mark.parametrize("last, taken", [
+    ("code (if any)", "Exemption from Foreign Account Tax Compliance Act (FATCA) reporting code (if any)"),
+    ("Code (if any)", "Code (if any)")])   # a caption of its own, under another text
+def test_a_caption_left_of_its_box_is_taken_with_the_lines_it_goes_on_from(last, taken):
+    lines = [_line("Exemption from Foreign Account Tax", (458, 206, 573, 214)),
+             _line("Compliance Act (FATCA) reporting", (458, 215, 565, 223)),
+             _line(last, (458, 224, 499, 232))]
+    [node] = _plan([Widget(1, 0, "text", (501, 228, 576, 240), name="f1")], lines).flow
+    assert node.text == taken
+
+
+def test_a_centred_line_over_a_wrapped_question_stays_before_it():
+    # The question goes into the legend of the boxes at its end, so it no longer keeps the line
+    # printed over it in place; that line must not land inside the sentence after the boxes.
+    nodes = _analysed(
+        [Widget(1, 0, "checkbox", (110, 583, 120, 593), name="a"), Widget(1, 1, "checkbox", (186, 583, 196, 593), name="b")],
+        [_line("If you have questions about the appeal process or need help to prepare it,", (115, 531, 497, 543)),
+         _line("please call us at 555-0100.", (199, 545, 413, 557)),
+         _line("Make sure that everything that shows why you believe we should pay the claim is here,", (54, 570, 532, 582)),
+         _line("including:", (54, 583, 100, 595)), _line("Records", (123, 583, 170, 595)),
+         _line("Letters. You may", (199, 583, 300, 595)), _line("attach the certification from your doctor.", (54, 596, 431, 608))])
+    texts = [n.text for n in nodes if n.text]
+    [legend] = [t for t in texts if t.endswith("including:")]
+    assert legend.startswith("Make sure that")
+    assert max(i for i, t in enumerate(texts) if "please call us" in t) < texts.index(legend)
+
+
+def test_a_box_at_the_end_of_a_numbered_question_is_named_by_all_of_it():
+    lines = [_line("3b If you checked \u201cPartnership\u201d on line 3a,", (62, 246, 434, 254)),
+             _line("and you are providing this form to a trust, check", (74, 255, 434, 263)),
+             _line("this box if you have any foreign owners . . . . . .", (74, 264, 434, 272))]
+    plan = _plan([Widget(1, 0, "checkbox", (441, 263, 449, 271), name="c1")], lines)
+    assert plan.flow[0].text == ("3b If you checked \u201cPartnership\u201d on line 3a, and you are providing "
+                                 "this form to a trust, check this box if you have any foreign owners")
+    assert plan.consumed == {id(line) for line in lines}
+    # A sentence with no number before a lone box stays in the text.
+    plan = _plan([Widget(1, 0, "checkbox", (441, 263, 449, 271), name="c1")], lines[1:])
+    assert plan.consumed == set()
+
+
 def test_a_checkbox_and_its_followup_field_share_a_printed_label_across_a_gap():
     lines = [_line("Other (see instructions)", (86, 90, 160, 100))]
     widgets = [Widget(1, 0, "checkbox", (72, 90, 80, 100)),
@@ -268,7 +317,8 @@ def test_fw9_classification_boxes_share_the_printed_question(tmp_path):
         "f1-22": "Employer identification number",
     }.items():
         assert fields[fid]["attrs"]["aria"] == expected
-    assert "foreign partners, owners, or beneficiaries" in fields["f1-11"]["attrs"]["aria"]
+    whole = ("3b If on line 3a you checked", "foreign partners, owners, or beneficiaries. See instructions")
+    assert fields["f1-11"]["text"].startswith(whole[0]) and fields["f1-11"]["text"].endswith(whole[1])
 
 
 def test_a_caption_that_belongs_to_the_next_row_is_not_taken_by_the_field_above():

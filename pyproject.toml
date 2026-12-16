@@ -3,6 +3,8 @@ name = "reflow"
 version = "0.1.0"
 description = "Turn PDFs into accessible (WCAG 2.1 AA / Section 508) HTML, with optional PDF/UA export"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Douglas Rocha", email = "79188161+dougrocha@users.noreply.github.com" }
 ]

@@ -2,6 +2,7 @@
   "name": "reflow-web",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "predev": "bun scripts/build-loader.ts",
     "dev": "next dev -H 127.0.0.1",
