@@ -184,6 +184,19 @@ def test_a_rule_drawn_as_a_run_of_dashes_is_one_underline():
     assert near(first.bbox, (128, 218, 330, 229), tol=3) and first.certain
 
 
+def test_a_dashed_rule_stops_at_the_column_divider_it_runs_up_to():
+    page = Page()
+    page.text("Month", 100, 192, x1=136)
+    page.dashed(140, 176, 199)
+    page.vline(180, 150, 250)
+    page.hline(186, 191, 199)    # the edge of an answer circle in the next column, level with it
+    page.text("Year", 100, 222, x1=136)
+    page.dashed(140, 176, 229)
+    month, year = only(page.propose(), Shape.UNDERLINE)
+    assert near(month.bbox, (140, 188, 176, 199), tol=3) and month.certain
+    assert near(year.bbox, (140, 218, 176, 229), tol=3) and year.certain
+
+
 def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):
     for r in range(rows + 1):
         page.dashed(x[0], x[-1], top + height * r)

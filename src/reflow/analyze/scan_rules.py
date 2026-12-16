@@ -82,6 +82,7 @@ LEADER_NUMBER = 60.0    # pt: a dotted rule this close to a page number on its r
 LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
 DASH_PAD = 3.0          # pt: a dashed wall runs this far past its end dashes: a corner may fall in a gap
 DASH_CLEAR = 0.1        # ink share of the 3 pt beside a dashed rule's dashes: a letter's bar has a stem
+RULED_LINE = 30.0       # pt: a solid rule this long is a printed line, not a letter's stem or bar
 TOL = 1.5               # pt: rules meet at a corner within this
 SQUARE_SIDE = (6.0, 16.0)  # pt: a checkbox's side; glyph counters stay under it
 COMB_WIDTH = (6.0, 30.0)   # pt: a comb box's width
@@ -253,9 +254,10 @@ DASHES = _Chain(MIN_DASH, MAX_DASH, DASH_GAP, MIN_DASHES, DASH_FILL)
 DOTS = _Chain(MIN_DOT, MAX_DOT, DOT_GAP, MIN_DOTS, DOT_FILL)
 
 
-def _chains(marks: list[_Rule], how: _Chain, clear: Image) -> list[_Rule]:
+def _chains(marks: list[_Rule], how: _Chain, clear: Image, walls: Sequence[_Rule] = ()) -> list[_Rule]:
     """Each row of collinear marks that reads as one rule, as that rule. `clear` is the ink
-    image the bands beside the marks are checked on."""
+    image the bands beside the marks are checked on. No row runs on through one of `walls`, the
+    solid rules across it: past a column's divider the marks are another cell's."""
     chains: list[list[_Rule]] = []
     open_: dict[int, list[list[_Rule]]] = {}   # by the whole point its rows lie at
     for d in sorted((r for r in marks if r.hi - r.lo <= how.longest), key=lambda r: r.lo):
@@ -265,7 +267,8 @@ def _chains(marks: list[_Rule], how: _Chain, clear: Image) -> list[_Rule]:
                 open_[key] = [c for c in open_[key] if d.lo - c[-1].hi <= how.gap]
         near = [(abs(d.at - c[-1].at), key, c) for key in (row - 1, row, row + 1)
                 for c in open_.get(key, ())
-                if d.lo >= c[-1].hi - TOL and abs(d.at - c[-1].at) <= 0.8]
+                if d.lo >= c[-1].hi - TOL and abs(d.at - c[-1].at) <= 0.8
+                and not any(c[-1].hi - TOL < w.at < d.hi and w.spans(d.a, d.b) for w in walls)]
         if near:
             _, key, c = min(near, key=lambda n: n[0])
             open_[key].remove(c)
@@ -290,15 +293,15 @@ def _evenly(marks: list[_Rule]) -> bool:
     return sum(abs(n - round(n)) <= 0.25 for n, _ in steps) >= 0.7 * len(steps)
 
 
-def _dashed(bw: Image, solid: list[_Rule], short: list[_Rule], pad: float = 0.0
-            ) -> tuple[list[_Rule], list[_Rule]]:
+def _dashed(bw: Image, solid: list[_Rule], short: list[_Rule], pad: float = 0.0,
+            walls: Sequence[_Rule] = ()) -> tuple[list[_Rule], list[_Rule]]:
     """The horizontal rules, with each run of collinear dashes (MIN_DASHES or more, at most DASH_GAP apart,
     at least DASH_FILL ink) joined into one rule. A scan of a dashed rule drops dashes and
     renders the rest a hair under MIN_RULE, so the dashes are read on their own shorter minimum;
     dashes that join are replaced by the joined rule, and no rule of the solid pass is lost.
-    The joined rules run `pad` past their end dashes. Returns the rules and the joined ones
-    among them."""
-    joined = _chains(short, DASHES, bw)
+    The joined rules run `pad` past their end dashes, and none crosses one of `walls`. Returns
+    the rules and the joined ones among them."""
+    joined = _chains(short, DASHES, bw, [w for w in walls if w.hi - w.lo >= RULED_LINE])
     if not joined:
         return solid, []
     joined = [r._replace(lo=r.lo - pad, hi=r.hi + pad) for r in joined]
@@ -362,7 +365,9 @@ class _Page:
         self.gray = image
         self.bw = image.point(lambda v: 0 if v < DARK else 255)
         self.width = image.width / SCALE
-        solid, self.dashed = _dashed(self.bw, _rules(self.bw), _rules(self.bw, MIN_DASH))
+        flipped = self.bw.transpose(Transpose.TRANSPOSE)
+        solid_v = _rules(flipped)
+        solid, self.dashed = _dashed(self.bw, _rules(self.bw), _rules(self.bw, MIN_DASH), walls=solid_v)
         self.dotted = [d for d in _dotted(image) if not any(
             abs(d.at - r.at) <= 1.5 and min(d.hi, r.hi) - max(d.lo, r.lo) >= 0.5 * (d.hi - d.lo)
             for r in solid)]
@@ -370,14 +375,11 @@ class _Page:
         # solid ones only.
         self.h = sorted(solid, key=lambda r: r.at)
         self.h_at = [r.at for r in self.h]
-        flipped = self.bw.transpose(Transpose.TRANSPOSE)
-        solid_v = _rules(flipped)
         self.v = sorted(solid_v, key=lambda r: r.at)
         self.v_at = [r.at for r in self.v]
         # Dashed verticals join too. They are walls only for the underlines' test of a frame or
         # a table (a box is made of solid rules), so a dashed table's borders are no underlines.
-        self.walls = sorted(_dashed(flipped, solid_v, _rules(flipped, MIN_DASH), DASH_PAD)[0],
-                            key=lambda r: r.at)
+        self.walls = sorted(_dashed(flipped, solid_v, _rules(flipped, MIN_DASH), DASH_PAD)[0], key=lambda r: r.at)
         self.walls_at = [r.at for r in self.walls]
         self.glyphs = _blobs(self.bw, round(MAX_LETTER * SCALE))
         circle = round(CIRCLE_D[1] * SCALE)
