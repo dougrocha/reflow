@@ -342,9 +342,10 @@ def split_banners(blocks: list[Block], boxes: Sequence[BBox], lines: Sequence[Li
             out.append(block)
             continue
         # the boxes as high as one of its lines: no other holds one
-        top, bottom = min(l.bottom for l in block.lines), max(l.top for l in block.lines)
+        top = min(line.bottom for line in block.lines)
+        bottom = max(line.top for line in block.lines)
         near = [b for b in boxes if b[3] + 2 >= top and b[1] - 2 <= bottom]
-        homes = [banner(l, near) for l in block.lines]
+        homes = [banner(line, near) for line in block.lines]
         cuts = [i for i in range(1, len(homes))
                 if homes[i - 1] is not None and homes[i] is not None and homes[i - 1] != homes[i]]
         if not cuts:

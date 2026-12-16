@@ -40,10 +40,10 @@ def mark_section_bars(tables: list[TableData], fields: dict[tuple[int, int, int]
         for i, row in enumerate(t.grid):
             tops, bottoms = [b[1] for b in row if b], [b[3] for b in row if b]
             # the lines that reach the row's height (and `inside`'s slack): no other is in a cell
-            near = [(geometry.core(l.bbox), l) for l in lines
-                    if tops and l.bbox[3] >= min(tops) - 2 and l.bbox[1] <= max(bottoms) + 2]
-            cells += [(i, j, box, sorted((l for core, l in near if geometry.inside(core, box)),
-                                         key=lambda l: l.top))
+            near = [(geometry.core(line.bbox), line) for line in lines
+                    if tops and line.bottom >= min(tops) - 2 and line.top <= max(bottoms) + 2]
+            cells += [(i, j, box, sorted((line for core, line in near if geometry.inside(core, box)),
+                                         key=lambda line: line.top))
                       for j, box in enumerate(row)
                       if box is not None and (t.rows[i][j] or "").strip()]
         bold = [c for c in cells if c[3] and c[3][0].edge_style("head")[0]]

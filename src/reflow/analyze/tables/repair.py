@@ -220,7 +220,7 @@ def _row_lines(boxes: Sequence[BBox | None], lines: Sequence[Line]) -> list[Line
     if not held:
         return []
     top, bottom = min(b[1] for b in held), max(b[3] for b in held)
-    return [l for l in lines if l.bbox[3] >= top and l.bbox[1] <= bottom]
+    return [line for line in lines if line.bbox[3] >= top and line.bbox[1] <= bottom]
 
 
 def recase_cells(table: TableData, lines: Sequence[Line]) -> TableData:
