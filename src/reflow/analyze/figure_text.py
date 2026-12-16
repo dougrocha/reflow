@@ -26,8 +26,7 @@ A figure under BIG_AREA of the page is read at READ_SCALE, a larger one at TEXT_
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -112,13 +111,16 @@ def _lines(words: Sequence[witness.WitnessWord]) -> list[tuple[str, BBox]]:
     return out
 
 
-def _read(job: Job, image, langs: tuple[str, ...]) -> tuple[witness.WitnessWord, ...]:
+def _padded(image):
     from PIL import Image
 
     padded = Image.new("L", (image.width + 2 * PAD, image.height + 2 * PAD), 255)
     padded.paste(image, (PAD, PAD))
-    words = witness.read_image(padded, langs, scale=job.scale)
-    # back to page points: the crop's padding, then its place on the page
+    return padded
+
+
+def _placed(job: Job, words: Sequence[witness.WitnessWord]) -> tuple[witness.WitnessWord, ...]:
+    """The words back in page points: the crop's padding, then its place on the page."""
     x, y = job.node.bbox[0], job.node.bbox[1]   # type: ignore[index]
     pad = PAD / job.scale
     return tuple(witness.WitnessWord(w.text, (round(w.box[0] - pad + x, 2),
@@ -221,10 +223,12 @@ def _transcribe(node: Node, read: Sequence[witness.WitnessWord],
     return True
 
 
-def read_figures(doc: Document, working: Path, *, lock, enabled: bool, jobs: int = 1
+def read_figures(doc: Document, working: Path, *, lock, enabled: bool, jobs: int = 1,
+                 reader: Callable[[witness.Read], tuple[witness.WitnessWord, ...]] | None = None
                  ) -> dict[str, int]:
     """Read the lettering figures and the text images (see the module). `lock` is the pdfium
-    lock, held while the pages render and released while Tesseract reads. Returns the counts:
+    lock, held while the pages render and released while Tesseract reads, up to `jobs` crops at
+    a time, each through `reader` when given (the stage cache's). Returns the counts:
     lettering named and removed, text images transcribed."""
     todo = _jobs(doc)
     stats = {"named": 0, "removed": 0, "transcribed": 0}
@@ -234,17 +238,12 @@ def read_figures(doc: Document, working: Path, *, lock, enabled: bool, jobs: int
     readable = enabled and langs is not None and witness.available()
     crops = _crops(working, todo, lock) if readable else {}
 
-    def read(job: Job) -> tuple[witness.WitnessWord, ...]:
-        image = crops.get(id(job.node))
-        if image is None or langs is None:
-            return ()
-        try:
-            return _read(job, image, langs)
-        except Exception:  # noqa: BLE001 - an unread region keeps what it had, never fatal
-            return ()
-
-    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        readings = list(pool.map(read, todo))
+    cropped = [job for job in todo if id(job.node) in crops]
+    got = witness.read_images([witness.Read(_padded(crops.pop(id(job.node))), langs or (), job.scale)
+                               for job in cropped], jobs=jobs, reader=reader)
+    read = {id(job.node): _placed(job, words) for job, words in zip(cropped, got, strict=True)
+            if not isinstance(words, Exception)}   # an unread region keeps what it had, never fatal
+    readings = [read.get(id(job.node), ()) for job in todo]
     said: dict[int, Counter[str]] = {}
     for n in doc.root.walk():
         if n.page is not None and n.role not in (Role.FIGURE, Role.TR) and n.text:

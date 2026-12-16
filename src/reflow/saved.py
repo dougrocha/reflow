@@ -49,6 +49,7 @@ from reflow.steps import options_record, read_json, uncovered
 SCHEMA = 1                        # of BUILD_JSON
 KIND = "model"                    # the stage root's folder of saved models
 RENDER_ENTRIES = ("reflow.convert",)   # what a whole conversion runs, the renderer included
+IMAGE_ENTRIES = ("reflow.render.pages",)   # what draws the page images, from the working copy alone
 
 type Origin = Literal["", "built", "previous output", "stage cache"]
 
@@ -116,6 +117,11 @@ def identify(pdf: Path, opts: Options) -> Identity:
     return Identity(source, model, h.hexdigest()[:20], inputs=inputs)
 
 
+def images_key() -> str:
+    """What draws a page image, beside the working copy and the widths: the code and the packages."""
+    return stagecache.stage_key(IMAGE_ENTRIES, identity.dependency_versions())
+
+
 def digest(folder: Path) -> str:
     """The sha256 of the model's files in `folder` (names.MODEL_NAMES that are there), by
     relative path and bytes, in path order."""
@@ -142,6 +148,7 @@ def _record(identity: Identity, model_digest: str, opts: Options) -> str:
                        "model": {"key": identity.model, "digest": model_digest,
                                  "inputs": identity.inputs},
                        "render": {"key": identity.render},
+                       "images": {"key": images_key()},
                        "options": options_record(opts)}, indent=1, sort_keys=True) + "\n"
 
 
@@ -265,12 +272,31 @@ class Reuse:
         render: its render key is this run's (the model, so the working copy and the page count;
         the render settings; the renderer's code and packages), and its pages/ holds exactly the
         files this run would write. Else False, and the images are rendered as for any run."""
-        src = self.out_dir / PAGES_DIR
         try:
             same = read_record(self.out_dir)["render"]["key"] == self.identity.render   # type: ignore[index,union-attr]
         except (KeyError, TypeError):
             return False
-        if not (same and self.opts.page_images and src.is_dir()):
+        return same and self._clone_pages(stage, count)
+
+    def carry_images(self, run: Run) -> bool:
+        """Clone the previous output's page images into a run that builds its model again, when
+        its working copy has the same bytes and the same code and packages drew them: a rule
+        edit changes neither. Else False, and they are rendered."""
+        if self.identity is None or self.identity.model is None or not self.opts.reuse_model:
+            return False
+        before = self.out_dir / WORKING_PDF
+        try:
+            same = (read_record(self.out_dir)["images"]["key"] == images_key()   # type: ignore[index]
+                    and identity.file_sha256(before) == identity.file_sha256(run.working))
+        except (KeyError, TypeError, OSError):
+            return False
+        return same and self._clone_pages(run.stage, len(run.doc.pages))
+
+    def _clone_pages(self, stage: Path, count: int) -> bool:
+        """The previous output's pages/ into `stage`, when it holds exactly the files this run
+        would write."""
+        src = self.out_dir / PAGES_DIR
+        if not (self.opts.page_images and src.is_dir()):
             return False
         widths = self.opts.written_widths(count)
         want = {page_filename(n, None if w == widths[0] else w)
