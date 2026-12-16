@@ -47,3 +47,11 @@ def test_a_document_where_few_number_starts_parse_is_left_alone():
     assert [n.role for n in nodes] == [Role.H3, Role.H4, Role.H4, Role.H2, Role.H2, Role.H2]
 
 
+def test_a_handbook_numbered_down_to_six_parts_nests_under_its_chapters():
+    # NASA's handbook opens each chapter with "N.0" and numbers its steps "4.1.1.2.1".
+    nodes = headings([("4.0 System Design Processes", Role.H3), ("4.1 Stakeholder Expectations", Role.H4),
+                      ("4.1.1 Process Description", Role.H4), ("4.1.1.2 Process Activities", Role.H4),
+                      ("4.1.1.2.1 Identify Stakeholders", Role.H3), ("4.1.1.3 Outputs", Role.H5),
+                      ("5.0 Product Realization", Role.H2), ("5.1 Product Implementation", Role.H2)])
+    relevel_numbered(nodes)
+    assert [n.role for n in nodes] == [Role.H2, Role.H3, Role.H4, Role.H5, Role.H6, Role.H5, Role.H2, Role.H3]

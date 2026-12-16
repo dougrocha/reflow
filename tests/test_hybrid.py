@@ -89,6 +89,22 @@ def test_hybrid_keeps_heuristic_headings_and_levels_on_hard_pages(tmp_path, monk
     assert "Docling title" not in [n.text for n in nodes]
 
 
+def test_hybrid_keeps_the_levels_the_section_numbers_give(tmp_path, monkeypatch):
+    # Size and number disagree: 3.1 is set at 16 pt and its sibling 3.2 at 12 pt.
+    body = [(72, 110 + 14 * i, 10, f"Body text line {i} of the section.") for i in range(4)]
+    pdf = make_text_pdf(tmp_path / "n.pdf", [
+        [(72, 80, 20, "3 - SYSTEMS", "B"), *body, (72, 200, 16, "3.1 CAD SYSTEM", "B"),
+         *[(x, top + 120, *rest) for x, top, *rest in body]],
+        [(72, 80, 12, "3.2 INTERFACES", "B"), *body, (72, 200, 20, "4 - STAFFING", "B"),
+         *[(x, top + 120, *rest) for x, top, *rest in body]]])
+    monkeypatch.setattr(hybrid, "docling_nodes", lambda *a: [])
+    monkeypatch.setattr(hybrid, "route", lambda info, infos: hybrid.Routing({2: ["test"]}))
+    nodes, _ = analyze_hybrid(pdf, list(extract_pages(pdf)), {}, [PageInfo(1, 612, 792), PageInfo(2, 612, 792)],
+                              converter=object())
+    assert [(n.text, n.role) for n in nodes if n.role.value.startswith("h")] == [
+        ("3 - SYSTEMS", Role.H2), ("3.1 CAD SYSTEM", Role.H3), ("3.2 INTERFACES", Role.H3), ("4 - STAFFING", Role.H2)]
+
+
 def test_docling_table_replaces_the_heuristic_table_it_covers_and_keeps_its_caption():
     cap = Node(Role.CAPTION, page=2, bbox=(72, 280, 300, 296), text="Table 1: Results")
     heur = [_table_node(TBL, CELLS, caption=cap)]

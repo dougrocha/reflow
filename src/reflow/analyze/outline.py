@@ -15,18 +15,20 @@ MIN_NUMBERED = 3  # headings with a section number, for a document to count as n
 MIN_SHARE = 0.7  # of the headings that start with a number, the share that must parse
 TOP_LEVEL = 2  # level 1 is the title
 
-DOTTED = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){1,2})(?=\s|$)")
+DOTTED = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){1,5})(?=\s|$)")
 SECTION = re.compile(r"^section\s+(\d{1,2})\s*[-–—:]", re.IGNORECASE)
 BARE = re.compile(r"^(\d{1,2})\s*(?:[-–—:]|(?=\s+[A-Z]{2,}(?:\s|$)))")
 
 
 def section_number(text: str) -> tuple[int, ...] | None:
-    """The section number a heading prints, or None. Four forms: `N`, `Section N` (a dash or
-    colon after it), `N.N` and `N.N.N`. A bare `N` needs a following dash, colon or all-caps word,
-    so "2024 Annual Report" and "3 months" are not numbered."""
+    """The section number a heading prints, or None. Three forms: `N`, `Section N` (a dash or
+    colon after it) and `N.N` with up to six parts. `N.0` opens chapter N ("4.0 System Design",
+    over "4.1 ..."). A bare `N` needs a following dash, colon or all-caps word, so "2024 Annual
+    Report" and "3 months" are not numbered."""
     text = text.strip()
     if m := DOTTED.match(text):
-        return tuple(int(part) for part in m.group(1).split("."))
+        parts = tuple(int(part) for part in m.group(1).split("."))
+        return parts[:1] if len(parts) == 2 and parts[1] == 0 else parts
     if m := SECTION.match(text) or BARE.match(text):
         return (int(m.group(1)),)
     return None
