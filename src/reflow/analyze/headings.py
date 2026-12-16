@@ -771,7 +771,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "dot leaders: an index or table of contents entry"
     if CAPTION_BLOCK.match(text.lstrip()) or CAPTION_TITLE.match(text.lstrip()):
         # A caption at heading size is still a caption; it must not shift the heading levels
-        return None, "a caption: starts with Figure, Table or Chart and a number"
+        return None, "a caption: starts with Figure, Table, Chart or Equation and a number"
     if text.endswith(":") and (why := _index_evidence(block, blocks)) is not None:
         return None, f"ends with a colon and {why}"
     if _is_title_note(block, blocks):

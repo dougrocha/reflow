@@ -462,6 +462,15 @@ def test_a_sentence_that_mentions_a_table_or_figure_is_not_a_caption(tmp_path):
     assert [n.role for n in nodes] == [Role.P, Role.P, Role.CAPTION, Role.CAPTION]
 
 
+def test_the_title_of_an_equation_is_its_caption_though_it_is_set_as_a_heading(tmp_path):
+    # The EPA inventory titles 92 formulas so, at 12 pt over 10 pt text.
+    nodes = layout(tmp_path, [[body(100, "The method of the guidelines is used for every mine in the country."),
+                               (72, 130, 12, "Equation 3-1: Estimating Fugitive Emissions", "B"),
+                               body(160, "Total = emissions from drained and vented mines"),
+                               body(190, "Equation 3 gives the total of the emissions of every mine.")]])
+    assert [n.role for n in nodes] == [Role.P, Role.CAPTION, Role.P, Role.P]
+
+
 def test_the_figures_of_small_tables_do_not_set_the_body_size(tmp_path):
     # Census P60-273: tables of 7 pt figures hold more characters than the 9 pt prose, which must
     # not read as headings. Prose set smaller than a page's figures (a calendar's days) does not
