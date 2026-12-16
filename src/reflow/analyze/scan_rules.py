@@ -1034,6 +1034,14 @@ def _unread_number(page: _Page, rule: _Rule, hi: float) -> bool:
                     and 3 <= (g.y1 - g.y0) / SCALE <= 14 for g in page.glyphs))
 
 
+def _caption_below(line: Line, lo: float, hi: float, rule: _Rule) -> bool:
+    """A line under the stretch of a rule, its caption. Words may touch the rule (OCR draws a
+    line's box a hair tall); a mark that touches it is what OCR made of the drawing."""
+    drop = line.top - rule.at
+    return (drop <= ABOVE_GAP and (drop >= 0 or drop >= -TOL and _worded(line))
+            and line.x0 >= lo - 6 and line.x0 < hi)
+
+
 def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box] = ()
                 ) -> list[Candidate]:
     """The free stretches of rules with room to write above them: no box or band claims
@@ -1080,7 +1088,7 @@ def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box]
                 doubts.add(Doubt.TEXT_INSIDE)
             if caption is None and not any(
                     _caption_left(l, bbox, 2 * LEFT_GAP) or _caption_above(l, bbox)
-                    or 0 <= l.top - rule.at <= ABOVE_GAP and l.x0 >= lo - 6 and l.x0 < hi
+                    or _caption_below(l, lo, hi, rule)
                     for l in page.lines):
                 doubts.add(Doubt.NO_CAPTION)
             out.append(Candidate(number, Shape.UNDERLINE, bbox, doubts=frozenset(doubts)))

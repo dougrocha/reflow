@@ -233,6 +233,15 @@ def test_two_dashed_lines_to_write_on_are_no_box():
     assert [c.shape for c in page.propose()] == [Shape.UNDERLINE] * 2
 
 
+def test_a_caption_that_touches_its_line_still_names_it():
+    page = Page()
+    page.hline(122, 330, 200)
+    page.text("First name", 124, 199.7, x1=170)    # OCR draws the line's box a hair tall
+    page.hline(360, 560, 240)
+    page.text("Last name", 362, 244, x1=408)
+    assert [c.certain for c in only(page.propose(), Shape.UNDERLINE)] == [True, True]
+
+
 def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):
     for r in range(rows + 1):
         page.dashed(x[0], x[-1], top + height * r)
