@@ -310,6 +310,15 @@ def test_a_ring_in_a_sideways_label_is_no_circle():
     assert only(page.propose(), Shape.CIRCLE) == []
 
 
+@pytest.mark.parametrize("label_x, certain", [(108, True), (50, False)])
+def test_a_label_centred_over_a_square_names_it(label_x, certain):
+    page = Page()
+    for x in (110, 210):
+        page.box(x, 200, x + 10, 210)
+        page.text("Once", label_x + (x - 110), 189, x1=label_x + (x - 110) + 14)
+    assert [c.certain for c in only(page.propose(), Shape.SQUARE)] == [certain] * 2
+
+
 def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):
     for r in range(rows + 1):
         page.dashed(x[0], x[-1], top + height * r)

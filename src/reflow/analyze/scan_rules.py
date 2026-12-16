@@ -99,6 +99,7 @@ MULTILINE = 28.0        # pt: a blank at least this tall takes two handwritten l
 WRITE_ABOVE = 11.0      # pt: the space above an underline that is written in
 MIN_UNDERLINE = 18.0    # pt: the shortest underline, and the narrowest cell
 PREFIX = 12.0           # pt: the most of a box a caption printed into it may take ("$")
+HEADED_DROP = 6.0       # pt: a label centred over its checkbox ends at most this far above it
 CELL_INDENT = 8.0       # pt: a label printed in a cell of its own starts at most this far into it
 CAPTION_APART = 12.0    # pt: two captions under one rule are at least this far apart; a word space is not
 LONG_RULE = 0.6         # share of the page width: a rule this long may be a separator
@@ -558,6 +559,13 @@ def _captions(page: _Page, box: BBox) -> bool:
                for l in page.lines) or _labelled_left(page, box)
 
 
+def _headed(page: _Page, box: BBox) -> bool:
+    """Words centred just over the box, as the options of a question set side by side are."""
+    middle = (box[0] + box[2]) / 2
+    return any(_worded(line) and -TOL <= box[1] - line.bottom <= HEADED_DROP
+               and abs((line.x0 + line.x1) / 2 - middle) <= (box[2] - box[0]) / 2 for line in page.lines)
+
+
 def _labelled_cell(page: _Page, box: BBox) -> bool:
     """The box's left neighbour is a cell of its own with words at its start: the label of the
     row, however far short of the box it stops."""
@@ -625,7 +633,8 @@ def _squares_and_combs(page: _Page, boxes: list[_Box], number: int
                 doubts.add(Doubt.GRID_CELL)
             if box.ink > BLANK:
                 doubts.add(Doubt.INK_INSIDE)
-            if not any(_captions(page, b.bbox) for b in _with_neighbours(box, boxes)):
+            if not any(_captions(page, b.bbox) for b in _with_neighbours(box, boxes)) \
+                    and not _headed(page, box.bbox):
                 doubts.add(Doubt.NO_CAPTION)
             out.append(Candidate(number, Shape.SQUARE, box.bbox, doubts=frozenset(doubts)))
     spans = [_span(run) for run, _ in combs]
