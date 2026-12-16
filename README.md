@@ -33,3 +33,8 @@ doctor), and `reflow <command> --help` explains each option.
 its time. Before a merge, `scripts/gate` runs them all and `scripts/gate status HEAD` must exit 0.
 
 Issues and open work: https://github.com/dougrocha/reflow/issues
+
+## License
+
+The code is under the [MIT License](LICENSE). The sample PDFs are not: each keeps the terms listed in
+`samples/SOURCES.tsv` and `samples/robustness/MANIFEST.tsv`.
