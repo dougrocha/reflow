@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import json
 import os
 import pickle
 import shutil
@@ -459,6 +460,8 @@ class CachedRunner:
                 raise
 
         def write(tmp: Path, _) -> None:
+            if any(json.loads(f.read_text(encoding="utf-8")).get("timed_out") for f in evidence.iterdir()):
+                raise ValueError("OCR ran out of time on a page: a later run must read it again")
             (tmp / "evidence").mkdir(parents=True)
             shutil.copyfile(dst, tmp / WORKING_PDF)
             for f in evidence.iterdir():

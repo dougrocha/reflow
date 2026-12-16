@@ -27,6 +27,7 @@ from reflow.ingest.ocr import (
     make_runner,
     needs_ocr,
     ocr_pages,
+    record,
 )
 from reflow.ingest.pages import ingest
 from reflow.model import PageKind
@@ -208,6 +209,55 @@ def test_ocr_pages_failure_is_all_or_nothing(scans):
     assert "engine crashed" in result.failed[0]
     assert scans.read_bytes() == before
     assert not scans.with_suffix(".ocr.tmp").exists()
+
+
+class SlowRunner(FakeRunner):
+    """Grades its pages, but is stopped at its time limit on `slow`: as OCRmyPDF does, it writes
+    those with no text and reports success."""
+    grades = True
+
+    def __init__(self, *slow):
+        super().__init__()
+        self.slow = slow
+
+    def run(self, src, dst, plan, langs, evidence):
+        read = {n: page for n, page in plan.pages.items() if n not in self.slow}
+        super().run(src, dst, OcrPlan(read), langs, evidence)
+        for n in [*plan.pages, *plan.keep]:
+            if n in self.slow:
+                grade = ocr_trust.PageGrade(n, "redo", (2550, 3300), (), timed_out=True)
+                (evidence / f"{n}.json").write_text(json.dumps(grade.to_dict()))
+            else:
+                write_grade(evidence, n, "redo")
+
+
+def test_a_page_ocr_ran_out_of_time_on_is_listed_and_the_others_keep_their_text(scans):
+    doc = ingest(scans)
+    result = ocr_pages(scans, scan_plan(2, 4), SlowRunner(4))
+    assert (result.done, list(result.failed)) == ([2], [4])
+    assert "Recognized words" in page_text(scans, 2)
+    record(doc, result)
+    facts = {p.number: [(f.code, f.detail) for f in p.facts if f.code.startswith("ocr-")] for p in doc.pages}
+    assert [code for code, _ in facts[2]] == ["ocr-page"]
+    assert facts[4] == [("ocr-missing", "OCR ran out of time on this page, so its text was not read")]
+
+
+def test_a_kept_text_layer_is_not_graded_by_a_reading_that_never_finished(scans):
+    result = ocr_pages(scans, OcrPlan({2: OcrPage("no-text", "redo")}, keep=(3,)), SlowRunner(3))
+    assert (result.done, list(result.failed)) == ([2], [3])
+    assert sorted(ocr_trust.read_sidecar(scans).pages) == [2]
+
+
+@pytest.mark.parametrize("words, stopped, timed_out", [
+    ("", True, True), ("", False, False),   # a blank page is read in seconds
+    ("<span class='ocrx_word' id='w1' title='bbox 10 10 60 30; x_wconf 95'>Name</span>", True, False)])
+def test_only_a_page_with_no_word_after_the_whole_time_limit_was_not_read(tmp_path, words, stopped, timed_out):
+    image, hocr = tmp_path / "p.png", tmp_path / "000001_ocr_hocr.hocr"
+    Image.new("RGB", (200, 100), "white").save(image)
+    hocr.write_text(f"<html><body><div class='ocr_page'><span class='ocr_line' title='bbox 10 10 60 30'>{words}</span></div></body></html>")
+    grade = ocr_trust.grade_page(image, hocr, "redo", tmp_path, drop=False, stopped=stopped)
+    assert grade.timed_out is timed_out
+    assert ocr_trust.read_evidence(tmp_path / "1.json") == grade
 
 
 BOTH = OcrPlan({1: OcrPage("unreadable-text", "force"), 3: OcrPage("no-text", "redo"),
