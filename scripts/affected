@@ -173,7 +173,7 @@ AREAS = [
          files=("tests/test_affected.py", "tests/test_gate.py")),
     Area("verify-parallel checks", ("verify/parallel-conversion/**", "mise.toml", "mise.lock"),
          ("parallel",)),
-    Area("Prose", ("docs/**", ".gitignore")),
+    Area("Prose", ("docs/**", ".gitignore", "LICENSE")),
     Area("Label assist (opt-in)", ("src/reflow/analyze/label_assist.py",),
          ("unit", "eval-label", "eval-structure", "eval-scan")),
     Area("Structure assist (opt-in)", ("src/reflow/analyze/structure_assist.py",),

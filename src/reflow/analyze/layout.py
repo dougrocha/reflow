@@ -107,6 +107,7 @@ CONF_SIZE_HEADING = 0.8
 CONF_BOLD_HEADING = 0.6
 CONF_INK_HEADING = 0.5  # a heading seen only on a scan's page image (headings.ink_cue)
 CONF_COLUMNS = 0.7  # reading order on multi-column pages
+WIDE_LABEL = 0.9  # a control's label this share of the page's text width runs across its columns
 
 
 def _in_table(line: Line, table: TableData) -> bool:
@@ -246,7 +247,9 @@ def plan_page(page: PageContent, state: PlanState, page_tables: list[TableData],
                       [l for l in kept if not plan or id(l) not in plan.consumed])
     content = [l for l in lines if not _leaves_flow(l, page, figures)]
     ruled_boxes = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
-    ordered, columns = xy_cut(merge_list_markers(content), state.body * 1.2, ruled_boxes)
+    wide = _wide_labels(forms.labels, content)
+    ordered, columns = xy_cut(merge_list_markers(content) + wide, state.body * 1.2, ruled_boxes)
+    ordered = [line for line in ordered if not any(line is w for w in wide)]
     blocks = attach_continued(make_blocks(ordered, state.offsets, is_index_lines(ordered),
                                           Rhythm.of(ordered)),
                               [l for l in page.lines if id(l) in state.artifacts])
@@ -268,6 +271,16 @@ def plan_page(page: PageContent, state: PlanState, page_tables: list[TableData],
         if style := ranked_style(b, body, blocks, form, [w.bbox for w in page.widgets]):
             state.styles[style] += 1
     return ctx
+
+
+def _wide_labels(labels: list[Line], content: list[Line]) -> list[Line]:
+    """The labels the controls took that run across the whole text of the page. They still show
+    where its columns end: without "1 Name of entity/individual ..." over its box, a header in
+    three columns and the form below it look like one stretch of columns."""
+    if not content:
+        return []
+    width = max(line.x1 for line in content) - min(line.x0 for line in content)
+    return [line for line in labels if line.x1 - line.x0 >= WIDE_LABEL * width]
 
 
 def _find_tables(page: PageContent, state: PlanState, ruled: list[TableData],
@@ -359,7 +372,7 @@ def _page_nodes(ctx: PageContext, state: PlanState, levels: dict) -> list[Node]:
             node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")
     page_nodes, anchored = attach_figures(page_nodes, ctx.figures, page, owners)
     if plan and plan.flow:
-        page_nodes = place_flow(page_nodes, plan.flow, anchored)
+        page_nodes = place_flow(page_nodes, plan.flow, anchored, plan.left_labels)
     held = state.artifacts | ctx.label_turned
     page_nodes = place_rotated(page_nodes, rotated_nodes(page, held, analyze))
     page_nodes = fold_contents(page_nodes)

@@ -171,6 +171,19 @@ def test_an_ocr_hit_restores_the_pdf_and_its_word_evidence(tmp_path):
     assert inner.calls == 2 and (again / "1.json").exists()
 
 
+def test_an_ocr_run_that_ran_out_of_time_on_a_page_is_not_kept(tmp_path):
+    class SlowOnce(FakeRunner):
+        def run(self, src, dst, plan, langs, evidence) -> None:
+            super().run(src, dst, plan, langs, evidence)
+            (Path(evidence) / "2.json").write_text(json.dumps({"timed_out": self.calls == 1}))
+
+    pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    runner = CachedRunner(inner := SlowOnce(), root, pdf)
+    for n, runs in enumerate((1, 2, 2)):   # read again, and the whole reading is kept
+        runner.run(pdf, tmp_path / f"o{n}.pdf", PLAN, ("eng",), _evidence(tmp_path, f"e{n}"))
+        assert inner.calls == runs
+
+
 def test_the_ocr_key_changes_with_a_page_s_mode_or_reason(tmp_path):
     pdf, root = blank_pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     inner = FakeRunner()

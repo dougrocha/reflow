@@ -10,6 +10,15 @@
       "no_blank_runs": true
     },
     {
+      "contains_in_order": [
+        "If you have questions about the appeal or grievances process",
+        "please call BCBSAZ at 602-864-4400",
+        "Make sure that everything that shows why",
+        "Medical Records",
+        "attach the certification from your treating provider"
+      ]
+    },
+    {
       "fields": {
         "text": 14,
         "checkbox": 5
