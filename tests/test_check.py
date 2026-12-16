@@ -2,6 +2,7 @@
 import importlib.machinery
 import importlib.util
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -116,11 +117,17 @@ def test_a_suite_that_hangs_is_stopped_and_fails_the_run(tmp_path, monkeypatch, 
     assert any(line.startswith("check: engine") and "failed (exit 124)" in line for line in out)
     [log] = tmp_path.glob("*/1-engine.log")
     assert "still running after 0.5 s" in log.read_text()
-    # ... and what the suite started is gone with it (dead, if not yet reaped)
-    try:
-        state = Path(f"/proc/{mark.read_text().strip()}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except OSError:
-        state = "gone"
+    # ... and what the suite started is gone with it (dead, if not yet reaped). A killed process
+    # takes a moment to end on a busy machine; the sleep itself would last 300 s.
+    stat, state = Path(f"/proc/{mark.read_text().strip()}/stat"), ""
+    for _ in range(100):
+        try:
+            state = stat.read_text().rsplit(")", 1)[1].split()[0]
+        except OSError:
+            state = "gone"
+        if state in ("gone", "Z"):
+            break
+        time.sleep(0.1)
     assert state in ("gone", "Z")
 
 
