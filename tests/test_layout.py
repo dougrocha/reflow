@@ -462,6 +462,20 @@ def test_a_sentence_that_mentions_a_table_or_figure_is_not_a_caption(tmp_path):
     assert [n.role for n in nodes] == [Role.P, Role.P, Role.CAPTION, Role.CAPTION]
 
 
+def test_the_figures_of_small_tables_do_not_set_the_body_size(tmp_path):
+    # Census P60-273: tables of 7 pt figures hold more characters than the 9 pt prose, which must
+    # not read as headings. Prose set smaller than a page's figures (a calendar's days) does not
+    # lower the size either.
+    from reflow.analyze.headings import body_size
+    prose = [body(100 + 14 * i, "The median income of households did not change by a significant amount.") for i in range(6)]
+    small = [(72, 250 + 9 * i, 7, "12,345 67,890 23,456 78,901 34,567 89,012 45,678 90,123 56,789 01,234 67,890 12,345")
+             for i in range(40)]
+    large = [(72, 250 + 18 * i, 14, "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20") for i in range(25)]
+    for name, figures, size in (("small", small, 10), ("large", large, 14)):
+        pdf = make_text_pdf(tmp_path / f"{name}.pdf", [[*prose, *figures]])
+        assert body_size(list(extract_pages(pdf))) == size
+
+
 def test_join_wrapped_rejoins_urls_and_emails_and_leaves_prose_spaced():
     assert join_wrapped("www.example.", "com") == "www.example.com"
     assert join_wrapped("www.banner.", "health.com") == "www.banner.health.com"

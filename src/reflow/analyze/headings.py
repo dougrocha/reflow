@@ -115,11 +115,16 @@ def is_label_caps(text: str | None) -> bool:
 
 
 def body_size(pages: Iterable[PageContent]) -> float:
-    sizes: Counter[float] = Counter()
+    """The size most of a document's text is set in. The figures of its tables may be most of its
+    characters and are often set smaller than its prose (census P60-273: 7 pt beside 9 pt), so
+    this is the larger of two sizes: that of most characters and that of most letters."""
+    characters: Counter[float] = Counter()
+    letters: Counter[float] = Counter()
     for page in pages:
         for line in page.lines:
-            sizes[line.size] += len(line.text)
-    return sizes.most_common(1)[0][0] if sizes else 10.0
+            characters[line.size] += len(line.text)
+            letters[line.size] += sum(map(str.isalpha, line.text))
+    return max(count.most_common(1)[0][0] for count in (characters, letters)) if characters else 10.0
 
 
 # A page sets its paragraphs in a larger size than the document's body text when at least
