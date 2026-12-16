@@ -143,6 +143,16 @@ class LabelSearch(PlannerState):
         cy = (line.top + line.bottom) / 2
         return w.bbox[1] - 3 <= cy <= w.bbox[3] + 3 and self._walled(w, line)
 
+    def _on_next_row(self, w: Widget, line: Line) -> bool:
+        """The line is on the row of another box in `w`'s column, and nearer to that one. Rows
+        set tight ("AÑADIR", "ELIMINAR", "CAMBIAR", 6.5 pt apart) are within _row's slack of each
+        other."""
+        middle = (line.top + line.bottom) / 2
+        off = abs(centre(w.bbox)[1] - middle)
+        return any(v is not w and v.kind in ("checkbox", "radio") and _overlaps_x(v.bbox, w.bbox)
+                   and self._row(v, line) and abs(centre(v.bbox)[1] - middle) < off
+                   for v in self.widgets)
+
     def _in_form_grid(self, w: Widget) -> bool:
         cell = self.place.get(w.index)
         return cell is not None and self.tables[cell[0]].method == TableMethod.FORM_GRID
@@ -203,7 +213,7 @@ class LabelSearch(PlannerState):
         if w.index in self.option_labels:
             return self.option_labels[w.index]
         cands = [l for l in self.lines if self._free(l) and self._row(w, l)
-                 and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP]
+                 and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP and not self._on_next_row(w, l)]
         if cands:
             line = min(cands, key=lambda l: l.x0)
             if (w.detected is None or not (self._belongs_to_next(w, line) or self._takes_left(w))) \
