@@ -2,6 +2,8 @@
 scrub repairs the OCR text around the fields it explains."""
 
 
+from dataclasses import replace
+
 import pytest
 from PIL import Image, ImageDraw
 from prosepage import font, list_page, prose_page
@@ -184,6 +186,145 @@ def test_a_rule_drawn_as_a_run_of_dashes_is_one_underline():
     assert near(first.bbox, (128, 218, 330, 229), tol=3) and first.certain
 
 
+def test_a_dashed_rule_stops_at_the_column_divider_it_runs_up_to():
+    page = Page()
+    page.text("Month", 100, 192, x1=136)
+    page.dashed(140, 176, 199)
+    page.vline(180, 150, 250)
+    page.hline(186, 191, 199)    # the edge of an answer circle in the next column, level with it
+    page.text("Year", 100, 222, x1=136)
+    page.dashed(140, 176, 229)
+    month, year = only(page.propose(), Shape.UNDERLINE)
+    assert near(month.bbox, (140, 188, 176, 199), tol=3) and month.certain
+    assert near(year.bbox, (140, 218, 176, 229), tol=3) and year.certain
+
+
+def test_a_dashed_rule_just_above_a_printed_line_is_an_underline():
+    page = Page()
+    page.text("Age", 100, 192, x1=136)
+    page.dashed(140, 240, 199)
+    page.hline(72, 540, 202)     # the rule of the row, a few points under the line to write on
+    page.text("Year", 100, 232, x1=136)
+    page.dashed(140, 240, 239)
+    page.hline(72, 540, 242)
+    blanks = [c for c in only(page.propose(), Shape.UNDERLINE) if c.certain]
+    assert [near(c.bbox, b, tol=3) for c, b in zip(blanks, [(140, 188, 240, 199), (140, 228, 240, 239)],
+                                                     strict=True)] == [True, True]
+
+
+def test_a_box_with_dashed_edges_and_open_sides_is_one_field():
+    page = Page()
+    for top in (199, 259):
+        page.text("Print tribe", 60, top + 14, x1=108)
+        page.dashed(122, 160, top)                   # the top stops short, for a note
+        page.vdashed(122, top, top + 12)             # the left side, open below for an arrow
+        page.dashed(122, 285, top + 28)
+        page.vdashed(285, top + 17, top + 28)        # the right side, open above
+        page.hline(40, 572, top + 31)                # the rule of the form's row
+    boxes = page.propose()
+    assert [(c.shape, c.certain) for c in boxes] == [(Shape.CELL, True)] * 2
+    assert near(boxes[0].bbox, (122, 199, 285, 227), tol=3)
+    assert near(boxes[1].bbox, (122, 259, 285, 287), tol=3)
+
+
+def test_two_dashed_lines_to_write_on_are_no_box():
+    page = Page()
+    for label, y in (("Month", 199), ("Year", 224)):
+        page.text(label, 100, y - 7, x1=136)
+        page.dashed(140, 240, y)
+    assert [c.shape for c in page.propose()] == [Shape.UNDERLINE] * 2
+
+
+def test_a_caption_that_touches_its_line_still_names_it():
+    page = Page()
+    page.hline(122, 330, 200)
+    page.text("First name", 124, 199.7, x1=170)    # OCR draws the line's box a hair tall
+    page.hline(360, 560, 240)
+    page.text("Last name", 362, 244, x1=408)
+    assert [c.certain for c in only(page.propose(), Shape.UNDERLINE)] == [True, True]
+
+
+def test_a_dashed_line_with_two_captions_under_it_is_two_blanks():
+    page = Page()
+    page.dashed(90, 300, 200)
+    page.text("First name", 92, 204, x1=130)
+    page.text("Middle initial", 250, 204, x1=300)
+    first, middle = only(page.propose(), Shape.UNDERLINE)
+    assert near(first.bbox, (90, 189, 248, 200), tol=3) and first.certain
+    assert near(middle.bbox, (248, 189, 296, 200), tol=3) and middle.certain
+
+
+@pytest.mark.parametrize("dashed, figures", [(False, False), (True, True)])
+def test_words_under_a_solid_rule_and_figures_under_a_dashed_one_split_no_blank(dashed, figures):
+    page = Page()
+    (page.dashed if dashed else page.hline)(90, 300, 200)
+    page.text("10" if figures else "Amount", 92, 204, x1=130)
+    page.text("20" if figures else "Total", 250, 204, x1=300)
+    assert len(only(page.propose(), Shape.UNDERLINE)) == 1
+
+
+@pytest.mark.parametrize("label_wall, certain", [(36, True), (None, False)])
+def test_a_short_label_in_the_cell_to_the_left_names_the_blank(label_wall, certain):
+    page = Page()
+    for y in (200, 220, 240):
+        page.hline(36, 264, y)
+    page.vline(126, 200, 240)
+    page.vline(264, 200, 240)
+    if label_wall:
+        page.vline(label_wall, 200, 240)
+    for y in (206, 226):
+        page.text("Issuer", 40, y, x1=72)    # ends further from the blank than LEFT_GAP
+    assert [c.certain for c in page.propose() if c.bbox[0] > 120] == [certain] * 2
+
+
+def _ring_row(page, y, side=13):
+    """A thin ring `side` pixels across at the raster's own grid, with its label."""
+    x0, y0 = round(122 * S), round(y * S)
+    page.draw.ellipse([x0, y0, x0 + side - 1, y0 + side - 1], outline=0)
+    page.text("Married", 134, y, x1=165)
+
+
+def test_a_thin_ring_is_sampled_at_its_pixels_centres():
+    page = Page()
+    _ring_row(page, 200)
+    _ring_row(page, 220)
+    assert [c.certain for c in only(page.propose(), Shape.CIRCLE)] == [True, True]
+
+
+def test_a_small_shadowed_square_is_no_circle():
+    page = Page()
+    for y in (200, 220):    # a list's "❏", under the smallest checkbox side
+        x0, y0 = round(122 * S), round(y * S)
+        page.draw.rectangle([x0, y0, x0 + 11, y0 + 11], outline=0)
+        page.draw.rectangle([x0 + 9, y0 + 1, x0 + 11, y0 + 11], fill=0)
+        page.draw.rectangle([x0 + 1, y0 + 9, x0 + 11, y0 + 11], fill=0)
+        page.text("Publication 463", 134, y, x1=200)
+    assert only(page.propose(), Shape.CIRCLE) == []
+
+
+def test_a_ring_in_a_sideways_label_is_no_circle():
+    page = Page()
+    _ring_row(page, 200)
+    _ring_row(page, 220)
+    page.lines.append(replace(_helv("QuickStats", 120, 180, 132), bbox=(120, 180, 132, 240), rotated=True))
+    assert only(page.propose(), Shape.CIRCLE) == []
+
+
+@pytest.mark.parametrize("label_x, certain", [(108, True), (50, False)])
+def test_a_label_centred_over_a_square_names_it(label_x, certain):
+    page = Page()
+    for x in (110, 210):
+        page.box(x, 200, x + 10, 210)
+        page.text("Once", label_x + (x - 110), 189, x1=label_x + (x - 110) + 14)
+    assert [c.certain for c in only(page.propose(), Shape.SQUARE)] == [certain] * 2
+
+
+@pytest.mark.parametrize("name, size", [("sans", 20), ("dejavu", 18)])
+def test_the_round_counters_of_large_letters_are_no_checkboxes(name, size):
+    image, lines = _prose(name, size, marks=False)
+    assert [c.bbox for c in sr.propose(image, lines, 1) if c.shape is Shape.SQUARE and c.certain] == []
+
+
 def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):
     for r in range(rows + 1):
         page.dashed(x[0], x[-1], top + height * r)
@@ -200,6 +341,7 @@ def test_a_dashed_table_has_no_underline_fields():
     page.text("Food", 76, 243, x1=110)
     page.text("120", 240, 243, x1=260)
     assert only(page.propose(), Shape.UNDERLINE) == []
+    assert only(page.propose(), Shape.CELL) == []
 
 
 def test_a_faint_dotted_rule_is_one_underline():

@@ -2358,5 +2358,2213 @@
   "prompt_version": 2,
   "page": 1,
   "node": "1:623ed0353091"
+ },
+ "2739e0771ac238d2952cdfb000d5f08b0e08bd9d38fe8537a12b7a1e2b8013f7": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-0"
+ },
+ "c9d50af33cf1e72342e436afed744150c11b96853d1fbd52fc97d0a62d988dd1": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:6584c93b61c2"
+ },
+ "7cf6b448834a4201f73693f5186d9f9a69f444a0886912f88dd36cb3767042b5": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:82c98b0ba501"
+ },
+ "8f3f61305345ff81e85d1df4ef9732d10aa1fde1aea0df9c5463ec96f0e2b3d8": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:0f9e39c94a46"
+ },
+ "0ba22154bd68f1c1080be4ffdb4d16403de670a1b2952b6f4eaac5331ab6b06e": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:d280c9633e0c"
+ },
+ "4babe15d328dd6eea448d7baf233c16e7efd619c36c28f03f033352ad84537e9": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:5b3a974628f4"
+ },
+ "5e3f4e24f87199ac542d178db7c2bfc89277f389f482e4d4ca0dcb4fca339795": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:96a96f3d4174"
+ },
+ "3e0c8c56be82eda416663da693efe51c79d85d4a11ed0136a0bae0c2e8427a5e": {
+  "kind": "label",
+  "answer": "c4",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:ec0a0a7e4e22"
+ },
+ "45242a6c0a322fdf0e7d2f566b8160237c25b19fb85dd77f20e7bc5a4e413932": {
+  "kind": "label",
+  "answer": "c4",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:a9f3d8a3f731"
+ },
+ "fdec3d3655b97b1546206686a0ee7dcfec7656c2cc4b329285f5a5cc7d3d803c": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-0"
+ },
+ "458118db06f5d3013a44d9edf26e729a71694208bef9b7a1451fa67dfb4b55d1": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-1"
+ },
+ "085dca590a22dac34d1c0626e156b4f5113a77a9c3be5398b22fa0c59fdd4b5c": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-2"
+ },
+ "20d049444a6647331dadf59fe35ae04502dac3a638ef609ac5eca669f0ffe84d": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-3"
+ },
+ "6baf11df3403369a3e38095fe04f7e2af54f003313a0fd76a2edbc4ffc924bd5": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-4"
+ },
+ "dcfe717dec7c37d3141ab6f567d8fac07111a19a2179a1712ca7610e7d512c9d": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-5"
+ },
+ "db14939cc8a90c6e3fc850a31cfcc6981f8da51737bd6150a8b6cfe80987bf96": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-6"
+ },
+ "0352234229f41cf263278d9ece53d667281678b5b7b7a0acd8bb43f3d8793bc2": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-7"
+ },
+ "95e39cf7527ad9d6825cf1b2c6374faca36be2bf5f3ae1fc61678433978e09be": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-8"
+ },
+ "1330870c18145d6a3c8327144d57404638bf14d890773ec4b4be444495a6e9f8": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-9"
+ },
+ "db4b7bcd7375c4f543abc7cded1edf3911a1550a54e491095b86aa3f5aa0b4cf": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-10"
+ },
+ "0024bb88ed3cd2f17426983a3405a06ec869b50da4b97550642492c7b8b49aef": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-11"
+ },
+ "a2a5c7dcd1a8cfba42c9596305bc6490db873c19f3fb4e3d644022a713e60618": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-12"
+ },
+ "452fd958ebc2e73b2c8ea0116f0fe06ecd74395502c1a439c1f980757f5b371e": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-13"
+ },
+ "73194e4dbaa015be4ae69ef79a31668fdbff1798ca9a891f252ff6d4d7529d1c": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-14"
+ },
+ "4fe561ef62c8cef55b8dc2eb82ccf50ddb776308853dc592e3e983369a8add17": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 3,
+  "node": "s3-15"
+ },
+ "fc0635860f02c2c7ef669b02702a2829b0696312491f5ebae76238d84a1ded07": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 3,
+  "node": "s3-16"
+ },
+ "10ddb20f6f37e34ee76f7c57f7b14dc1fe318a23f4db5297be166299c0ca3ac3": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 3,
+  "node": "s3-17"
+ },
+ "ecda9a72afc6c1e3844311a167e7f01edb47a916e4064f88ca862aec7d372224": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:69533029f877"
+ },
+ "93c2475557de8556a9bf944208340bf1f8a0455437776ccc0521fb51e30cf6ca": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:d31e8c7db236"
+ },
+ "164d66db2fa09e85d2c059f17366966fd097398ae254c3a6595fae9ec56de6b4": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:8720dec53a68"
+ },
+ "458618c9499c32f2cdd706a9f48da844f88b75329974608cc77017329cd74edc": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:0d44623c37ae"
+ },
+ "5be8dda36c5c72c07ba3eca5162c6a36180b685bf8dfe0b2af7f85867e889f34": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:7c1572ded880"
+ },
+ "79989c6315aa6f62bdb1ed4770f5249f12e4071df3248b71c9011899d3bc260d": {
+  "kind": "label",
+  "answer": "c7",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:0e50ebfa1ab7"
+ },
+ "e3c065f6e9b00647caa46141be1559fcbdf2fc6ac3f311844b9886255d5a12d2": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:32361dea95b1"
+ },
+ "b3c8059955783fd06a0fd618d50204fb28c2d8976050892153c0d258d2ec8dce": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:fd01b75def01"
+ },
+ "118f6ca6e31c3d22f68e662bd9fee06cfe0565adea2c9c04c025bb62b0a7e7f9": {
+  "kind": "label",
+  "answer": "c7",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:77a8d5b2756a"
+ },
+ "3a440f28b05fad80435e714e0373f254cca1bdf692fbb085972e8e3bfc036b63": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:347d18d386cc"
+ },
+ "e2980010720131291f7fbbfbcf80cb21bf7331a2ff122aa837ab29a62a8df573": {
+  "kind": "label",
+  "answer": "c7",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:df5cc621fdfe"
+ },
+ "ace409db7616c9efb4452e69fd512dfd32868d3bf89e4bf9c796fdb9d5941518": {
+  "kind": "label",
+  "answer": "c2",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:9f1655c6640f"
+ },
+ "7ac56acc363af1c62953e030993c6d05d0b46b77b211f6dfb63a64913aeffbf1": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:61a20446533b"
+ },
+ "7de74ec54c17a77c62a67d419d6b5f2ed498e6f70f09e4763b724aa517793e2c": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:430722127332"
+ },
+ "c40f9f63eb6b755079bd54950897f495972f9a5120d8c051b52c0369bdefef0e": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:06b289fda800"
+ },
+ "14890b08c247ce0473530e400be9804ca92ee2029db9638698b558754db5cefc": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:6bcc3fbbebc5"
+ },
+ "173cc4fd6085fd1fdac5e0f5c8d1e4ff54e89a0b48429ee03bd1abc82bc04ac3": {
+  "kind": "label",
+  "answer": "c2",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:e8e7e63849c2"
+ },
+ "6b261879710c836b42dce731fb46ae683164d4809f7700fc74096b753bc782f1": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:220c1628416b"
+ },
+ "e6dd74b261818eb748e564d56c9b1972ac0176b53e5c65eb329dbc6bc39dccf5": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:67589a515116"
+ },
+ "139d60137d35c2e7d9e24dff4799c2886d5c0879557237017aa4d3fc7902e0b7": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:e599a13fb9a8"
+ },
+ "b56e579d70cbb65d1390d37bfee53f2132ac2e0cd08b009f889af62b01296139": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:cc91bed9d1b8"
+ },
+ "32c6e6ebd0b46bce0ceffdcf9ac4baa96b9479eb37a7da0e801c7a4540a41aff": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-0"
+ },
+ "393378abf45a45095e6585845490d28f4efcd55528be9ed786f30d84a78bc421": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-1"
+ },
+ "58ef5bdcc3036e77a92e0d8d4ae05255742abd955c223ddbc2219240230ef160": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-2"
+ },
+ "23bd7f19017ab2193715941d5f6a1138d55aaf27d84d305aefaf67a9d3167101": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-3"
+ },
+ "97b1ddd8ceb50f6da07b53037d9d6527a1d9cc67bdb70f20a4b291e146573651": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-4"
+ },
+ "03cae58baa3638f6df8c5ec0cafb42bb654abfdc4420066895c0a2e73717823e": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-5"
+ },
+ "a896401c6b5aadd78b5accc33d84096ea31b34e9399da4e8a1dd5b6f680a4aac": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-6"
+ },
+ "c0a3e642e1e1ea8e186941f014877f33a075345f1a04498147329c07cdb58ad1": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-7"
+ },
+ "8360305f2b834e047bfaa0555fb64cd17b7e63a2afe867d40eff499a987ccc35": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-8"
+ },
+ "93a2b535a217bc77fdd15e52fad1d1940a2ef7f127f98e855975ee73112c5189": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-9"
+ },
+ "0405be35ec01bcbcbaa1c3e95b6d6289f936284b73e3ab192c1b6c9b6f1f9440": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 3,
+  "node": "s3-10"
+ },
+ "6a6244a70b6fd5d85e87c50c95f7233775c3d3e70f04c03adb8e81c6f99be8e0": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 3,
+  "node": "s3-11"
+ },
+ "c43cf9a856805b860317ffa9b8f9d2b76337aa0ff8be7a3cfce772e999e52f4c": {
+  "kind": "label",
+  "answer": "c8",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:e303c37a8569"
+ },
+ "5ce4e2d6d1b2daf02b03698c646e67f4f2ca351f20917ef594c995089eca02f7": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:d3902a210080"
+ },
+ "93b846a2c2b2cf7c1aad2730abd1b4fa757a1bcdec1a0874f557f247c3eee3ea": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:78321469a6ed"
+ },
+ "a47b861e768385d7e493c7f99727bd836c264b19ddaded0c378900e8f6ebc8d3": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:f524a182e648"
+ },
+ "f9de3b42c4691c26f3e0d42ce02116be4a5c7398608b8b04f7aed20247fbe945": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:88e1404b983d"
+ },
+ "ebcd8c6f2f4c53d101f737701753f1f548f278f23053d527c29f7ab60a01fb9b": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:572df43324f9"
+ },
+ "d7c045259143db0ed370e8bdc7b173d5c0807873bc5fb6af441a6eedde4ff2da": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:dc4b1413048f"
+ },
+ "dcbc7f48894c5979964765489105e48d325d029c3f3dbff45cc9fcf1838495ad": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:ed29c2ac480c"
+ },
+ "ea8294764d22908ebb5dc370517e85c0d0d409d92d819e87f231506b61ae730a": {
+  "kind": "label",
+  "answer": "c4",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:ed4bddb3bb15"
+ },
+ "4b77cf5ad428ec60c589237ba1c6e8e94d289254657df4c19368556cd63d4c6f": {
+  "kind": "label",
+  "answer": "c5",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:2cb5af68e6e2"
+ },
+ "a8874f6e1782388e0d7967470c3003467ce6206fbaeba387132b05aa9ff5134f": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:62e995012db1"
+ },
+ "aec6a328161f614646086b528c16a8952cb4c2d2331903c8a0357b116153171f": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:585a77218830"
+ },
+ "2fb38bf062eb164d8797b0bc84ead6ee7ce9dbbd620b5b887210087b6950fcc8": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:a9f0a5916a09"
+ },
+ "53d6e5be38d374cff8e4fb24b946de08a09621ea74d3c8caed03f208eb7d9c16": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:f79f4544ad7b"
+ },
+ "8c5ecb61b7c5b45a4d014c9f0138aaf1f2a666c9f168e5f5de5913c700978804": {
+  "kind": "label",
+  "answer": "c4",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:3a13b5f3ae74"
+ },
+ "06f871c1eb08939e01530d52a84c218c555a50f019a6bbfd92fd2dc6a85a9a07": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:96113a9f4b5a"
+ },
+ "5d51a642d63003863b7dadde289c895603502ce6c5f4279b3b347072e07c7169": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 2,
+  "node": "2:d72e703dd852"
+ },
+ "9d05542ce64ee3040cef7b9076d0a0af672a811c6cfd26e880fd3e229651c55f": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:3b6fa3a6c023"
+ },
+ "e2df8848dfc53a8e2e0921f5a994771a94c9052ed90a97c97fc99bba6cab62cf": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:4a69ecfde1ed"
+ },
+ "ca3641c4bacdbd3bea404c670ce1162d64be205c885cb9319bf2805beabd5d38": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:e933c01ed185"
+ },
+ "df9c20bb8bfd6e2a5e2984a7e97b151fab67f36c1d158940dafcdd3a8623e801": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:585c6edd316d"
+ },
+ "3edf2793bd1a5cdb600d0a4247ef5e9c6f2ae4a9abeaecc50f23214010544d95": {
+  "kind": "label",
+  "answer": "c7",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:d09f3ad3e971"
+ },
+ "390bd09100ca47e7e6da532fb72b1199a26b0b8274a68360dc3f2de974c91e2e": {
+  "kind": "label",
+  "answer": "c5",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:de1f6a91a7b8"
+ },
+ "9d7704991fce754501391237d483a0c59db9f0ea774514e84668c8adf7fcda59": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:efc1e7f2fc02"
+ },
+ "2762b3d436d08dbce5405caf9904dbd5a7fbbe87ae2e2411709320c6a3dbeee0": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 3,
+  "node": "3:ed812dc8c065"
+ },
+ "22543f222c7f9253166972ce5c3923284125481188ed91fe1ddbe82eac1f9cd1": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-0"
+ },
+ "5daee859376c1fa64a3912afffa05d03d51fde103bd303d1fe16ef039f510659": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-1"
+ },
+ "99d551d74ef4b2d0251cadda38f626a985faafdc0762ca0d88ce9c644e9e8d16": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-2"
+ },
+ "4d6dee026a98ac98f6ac7b6489e456f8ddd708ec590ea7917525a08bd2040ea2": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-3"
+ },
+ "60e61fcc598fa4e849fc2070ff13d557190116e6272cfb8f932a42ab5376b317": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-4"
+ },
+ "7d7146c6510f1d2e101da3b3e6567d619a3db2313609ed4116535a94c69bb06e": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-5"
+ },
+ "747d314d1b10bd4cdcac3c214ca9b22ecf250fc429749bed4e48ea6344f50228": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-6"
+ },
+ "08aa30ba5655c7fa9c5d17d7daacdd860a6c074ca9c0bcbe1b7c805d0586d789": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-7"
+ },
+ "7ec9ef492e18f94dd49a83e5b05e8758c5b37e26f2d0fbcb87812c82f48373d5": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-8"
+ },
+ "92533265b51255abd802322d95a5192442471f6444bc269a2b0c7c586cf32ef5": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-9"
+ },
+ "6f6bfbdb63c8246864ca808ba3070de2720c15d600eb9fb2d8cc080f0ba33891": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-10"
+ },
+ "898f9264cbf8992367459a93e3a8a3ef33d6f132c0c51c5d2c3fd6f98de3c6ab": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-11"
+ },
+ "8e1da9918cb6aaff17afb0e2af81076bc19eabc81e514904487e61311ef5d507": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-12"
+ },
+ "307d6f377d4a25a084860892e868c8df250c12ec516b1a38b72156ee5972da81": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-13"
+ },
+ "5dd59afe776173a3e8afb11363fcb6c4885b60dab2c7779da0107764dc2245d6": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-14"
+ },
+ "f8b7f7112835f0252ca18ece5431c92dde9e8a16c78b7408be2a7bff50e31295": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-15"
+ },
+ "8f44cb246790ea1e4bc60a753c1fcc2cdc533e5a7b5650b3cd91d83fa1dc3160": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-16"
+ },
+ "9b4161fc806bb92d340d898bec7d9c2a442fb4299f708517722bfe622b59b956": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-17"
+ },
+ "33149f33496587018a136eba11455d048b7ae25e51614a6aea3c42e364c8470e": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-18"
+ },
+ "97a9ba74aa0c1c48a6b2c45c629201dd5cc427e7604a4c4addf2f5834668a41c": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-19"
+ },
+ "dfc105fc8b4068efffef4c7cb851c76b6951387fb11ad85a1202cc45cf065022": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-20"
+ },
+ "f842537febca7a768dad9f6276045e4533cf71d163c1662c72518a04ebe56e5d": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-21"
+ },
+ "6d003d7f76d8b39dcb16e177e61766ad285a1f2d154153f325931e29c738a779": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-22"
+ },
+ "ec6dcab9f75f74bfd4f21c7288add379940101c9adc2e39c106fe770dcfa2450": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-23"
+ },
+ "d082f09ab9a42c65d5a3de75cfca945966589c1effbab5e81fe6771122e7b2ed": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-24"
+ },
+ "7c41f5a18a3cc3c9119d7a9df05d349a17716e263281499262c389d20d5eb719": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-25"
+ },
+ "a2b96972456d800a8b2111c4223f99472fa05c2a840a02d6fd62da17dcec3db2": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-26"
+ },
+ "2340510ca21889905171c300c94b19d74698be44f391ce267b0e340bac5af1af": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-27"
+ },
+ "b8671ed3e2475b8d4843d6eaa987e12da2b337afaead8cc8d55407388e33d90c": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-28"
+ },
+ "039276b0563de607ca687a170e6597c4d8ffca2d87e1ac96a9aa364f5e5e6e94": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-29"
+ },
+ "3ac8e4e6800109e9276b88ea275db6a8f63c01dd03aa0bc748f4c1cc39123caa": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-30"
+ },
+ "91891fdcdb21fc5c3e6edc408714c2cf75276d41a141374c4bf17b01c92683b0": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-31"
+ },
+ "d4803481198ef1f9ee59a203fd08c6f6deddbe43ec593e638f638e7fcbe30da7": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-32"
+ },
+ "04bb2e6487e093db425dfaf200bc2791724199c0a70324dccb9f40935f9a9ef8": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-33"
+ },
+ "bba1b63f03cdfe66a4545cd9765a7876f4e8cafe3df0b149b003ccfe8651514b": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-34"
+ },
+ "bd2c4fdddda1f8e78f150ce1d52baea2cb8114e594b87fee0f5904d5b5de003c": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-35"
+ },
+ "d2362471d1fa593bae5a1c925acc66c8532468c94c9cc3b51fd7610b4136f06e": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-36"
+ },
+ "d7f6b96aa4951e540fd88c531d61b89c779ac79a6141c1c85dad9c3e2ffc8236": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-37"
+ },
+ "feb1f69740a7e7967e6f7edd3e05303f9f428184740a974d3a9b128de9ee1959": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-38"
+ },
+ "1ea7b349f3c9e6ba1eddf677ac3dad50c16e4743ae14891ec7cd2148b140f896": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-39"
+ },
+ "ff6a1753172b2d2d93822d485c5584f38b62b1e4fe8cc99518bdf13d9cc9875b": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-40"
+ },
+ "a3ab65fc0c1267dfe35b340e1a19b00f50adbcf65f8fcd7bedf3302f37ba4426": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-41"
+ },
+ "1c1230d8f12ad7c2ee9622d501acae360aa3d6884b065f1e719e6dcc2b4f70c3": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-42"
+ },
+ "a832bb1054965233a1691eb9202fa35075760f594700bd96f69674fe06d98439": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-43"
+ },
+ "5306d6518b9a1cf5b525fb1bbe4b8de31dc7c6412a88384b08ef66880f2ed24e": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-44"
+ },
+ "70470f2b8f764bdf542f8f64445d2b1148ad02ef521229ef3149d269934bd642": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-45"
+ },
+ "088652be79d1e433beb2d3585b78fa3f82420f6f453e0b407837ba1b59f03145": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-46"
+ },
+ "d4d8843cbbbb566d7df099741cbcb7cc4db175dca2927d1aafb0e2f642fa916a": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-47"
+ },
+ "61f4c6749ce17fddbafa4bc2150f23ae129d80457c4503a648af01d50e3f45d0": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-48"
+ },
+ "4d7de339e875ccd998f6a6c8f68320f21df87bf65b22bfba9699b6f1f66fa462": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-49"
+ },
+ "c235fc007bbc59d6e77b68d455f20dfc6129e949babe8274498b411846eb2744": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-50"
+ },
+ "a6f1715dacfa0ab88cf0cddd9ea345dac116e78e48ba32fe57095ecd6fdfe330": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-51"
+ },
+ "b056c4fa981b133f54b283274f8a229684623c70fd6304f3f766634675bf4cb2": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-52"
+ },
+ "d8bd348198babe839f6ef61c795fe7e96571a69ecc1f3d248d283a9cb490cd01": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-53"
+ },
+ "706a34946e75effc41c72ed60fdbacc6b801f1ede59c19bbd03a17b347e04912": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-54"
+ },
+ "c5d57bc1e46a82e5aeb190b14d17877ead3f3f3296a23fa74d36db9dce2b020b": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-55"
+ },
+ "7ffa836e73ad2839b53ffaee808956c4e272b4cb11b3ede6efaf1821220c134a": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-56"
+ },
+ "caed93e20fa8c605d9d3a0b1d1e90de4b866844fceed8e26a97155325840a093": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-57"
+ },
+ "3d7931b25553fc4dca4c5bd12fb7e9b9ca104d57a9335d54ae4f2d86c0d5c516": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-58"
+ },
+ "1f9fd1a236789d1ec9f6baed7ead72d4758dcb8c5f402e1029a9efb46f8ad398": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-59"
+ },
+ "d13fb17c4072e6792429d9c1ae6fc3dd6a5b02cabeaa25237eb1870aa8c41d15": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-60"
+ },
+ "0b8a8d86bf248bb1fd1a87d5a7697264f299a4ccc64c7a9dce5d2f99b042ff5a": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-61"
+ },
+ "ff49d7d05ddc2b5755712acf40b539143cda68e9871c81808193b4b57667097d": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-62"
+ },
+ "2d88fee6a8cc1a2c2eabc5fc875131077804ce5cfe91e5d666709a63b8e4d7f1": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-63"
+ },
+ "9f8d08f01a311a351b137e4f420f162b85667e35e25acea5d2e9eb8a7be739ea": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-64"
+ },
+ "02a59126762d6b0a6ebf098940a511c7772fd8215b4d2a8bdea1de7fc3ea8ea6": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-65"
+ },
+ "b1bd84aa10c3bdd3c3ed0b892b325b2859b7a7694067c5bd94555956c69241b8": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-66"
+ },
+ "62b8aa0b0d2433eb9e013a398953df2c7a67b0cf349fd5bbaa4d3a5263df5fbb": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-67"
+ },
+ "981265a5952e0a6360356e6bfd739fbb0b890522e018810e403e2684c7c2c0be": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-68"
+ },
+ "76a840b64ad661ddc76a6e31952030a9ecd0ec18b3c6b7ae940b03d2804f0b47": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-69"
+ },
+ "021fd23c827a9b22c17ec754eee8fdbb34b3df89179bd94f5be88b1fe16f7f8d": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-70"
+ },
+ "4c3b1e9c8a60f45310e07ec68578b8a21170b38ae14db9dfede1e2c00a85b6fd": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-71"
+ },
+ "b30f3fa6a70bf8984149a9a94c8ddc50f9b518e1ac3ffa66920e95767050968f": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-72"
+ },
+ "7ac29659d2689cfdf8c603148a39556fa3c0378f3ceb9bdf152f8bd4d56028a6": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-73"
+ },
+ "345256db1f97a5cee1ce2245103c95f425ce8fca9a5b8667a4062aaeadaecea0": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-74"
+ },
+ "36d61a18b92e75e4728d26c7edfe409344863895f415437d3a63caec7a482d92": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-75"
+ },
+ "6b920643d0b8dd05dbbd67779835b9c9444ec33bc96fa232141fab1a3cfedbe0": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-76"
+ },
+ "1d4484d6cc6c949bfe75e97655cb900f9e031da08b63f80278ed17c7721d62ae": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-77"
+ },
+ "fa1ac77182f7ee4124a6e5a549870931f7e754a34f7afe47817d34249f922f68": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-78"
+ },
+ "fe76fda016923c0fcb811737cb254af9bb4ba33c985e122677aff685d1ab8294": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-79"
+ },
+ "ad139b83408f7dcae8a5734fd9161595c71488ad8283e94fabfe92e5a9d4e746": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-80"
+ },
+ "72c28a65713a6c7742e9630969082ec5c15378725da417b2f87a9ad6121f97c4": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-81"
+ },
+ "3e83e81996c52059407b0b2f5fe3c3f290e5430a9da597a973fd15452fae3293": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-82"
+ },
+ "24039cafa315bde839c41e2eeb58d1bd5fe1bc44907b084b59d71cbb12f177ae": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-83"
+ },
+ "3a1bc08227ca9fc614c08be380089b522e324f46cc9c0ce74485eca1772ac6f8": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-84"
+ },
+ "76c0e922a69759737ad3c84a7c3eb36052c257009b8031c0bf99e5eb4ac0c482": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-85"
+ },
+ "00ff1d2726b27c7d651f950c95f71bd4bd0331bfb8821ba7e155a4433853e512": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-86"
+ },
+ "078207482a01f8af6604c1172267d08fd6d2f2e3cab1d1da6a0ff6125935269d": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-87"
+ },
+ "de876f707bb811e53f3735f5a6b386ef11cf3764afa6124a670971b4a70a0844": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-88"
+ },
+ "40a90fa5c4f325ba32a88f75e6f8d3f0246c5e874ddcf31cbe31354b2bc02d04": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-89"
+ },
+ "f553dd15e9a106f35c47a103487f0771baab514dc29a5169cd0dc70e359dca91": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-90"
+ },
+ "6d3992b9db23c2478ed4b62f19f4c3e0cbeca733097cbc9351d570aaee0c970d": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-91"
+ },
+ "7a27491234008fa0f40ecb0784a956f8d8b70a8a474a18570cdad6703ba549dd": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-92"
+ },
+ "b01b7de512804c6ccb67523b5850bbf6f9556d6d793c43631cb6d2628e12a118": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-93"
+ },
+ "8a89ed414589bee0b68a6d5b5f1f80f2a7905d683388ed2210149b951657c628": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-94"
+ },
+ "7d5930514ca3d73d98305fd4ebb7138b09dfd3add3ab81fa934efb14eae8f4ee": {
+  "kind": "label",
+  "answer": "c8",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:bb118d9802d0"
+ },
+ "589002a34cadecdf4bf31e086a6e6acbf2807b43babdacc87d44a47b94350385": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:8f7fdc4b25fd"
+ },
+ "42e4b53764713a9f563f1540de3786a7bbddbb397002af2911ff65c85aa2928b": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:8c4703c87a73"
+ },
+ "f3f0a066515cad0828cb38132d11ecdb43334a61838b7668cdc7f4fb791c664a": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:d096750ea873"
+ },
+ "10f10bc818e2931a019a7c40125bcb2f43e9d01a96decdc784810049d8d11609": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:f3fd6326f7b8"
+ },
+ "468732d4f48ca1f1087d9de2fa2b125bf9503e87eb114e6a99efb0a38e9a2f41": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:7117d43289ba"
+ },
+ "6d8d78010a6b5cb4872c15fa4bf0bba3dcbea29ca89fb1920ff7d029ffbbb36b": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:9ad4c585472a"
+ },
+ "bc93006dd840b346bf4d9e87f627b3fb228819b54d84c3f5bcc440f2da0fe1b3": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:1529222dc700"
+ },
+ "8665e2b983012aade5aac20ea27ddebf3388f07cd9137d772e6d7b9aeb16f4d0": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:708b1a77bed2"
+ },
+ "48b1169a7b5273afa01ef6fa1df852fadd3813dbf506ef464d970f3c06c7fc85": {
+  "kind": "label",
+  "answer": "c8",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:ad20f8771109"
+ },
+ "bb390bf08e715ee9d7074625f1c6f667b355951299d63a4ee21f34749e6dcca4": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:b49bf33c61fa"
+ },
+ "dfbf5cf0167c00140d1b243d95f731af1629383ee81a3ca349700b1e5056a707": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:6acf85b04444"
+ },
+ "a112a8d0a1bf3c7e5a3001be6a210f7fbd4a65ec0d8cd8bb67135afad32938d8": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:cec47bc2da28"
+ },
+ "d18b6d09b02c9ea2db55fec06aec46cfd8b3e576dfe884135b2b5d0e4b564448": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:9c52f55c65f3"
+ },
+ "6c17639fcc97eae1d53c8c2a0e4ef7f7c154e80a1b3b54dce4f432fc3f32e838": {
+  "kind": "label",
+  "answer": "c5",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:d3c56769d0af"
+ },
+ "6c0aebf415643526eff01cb2265fea2822e80fccdc4da236c59945328bf83530": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:ee8c43031e07"
+ },
+ "d7ebb15615bb0d91225b2e00c60279bd39e59c38b7a0dcd85fd0c0c43c9e6a26": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:42dff9b829a4"
+ },
+ "9acb1704f21dcee9951bd6f251c2c3d089678ad1b8d235f4293947e16db9708d": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:cbbf56bccc22"
+ },
+ "f3bb4e99e9528ed37ec50ff4e66be39ae78caaf1e7507c43e36117a7662b8ff9": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:7d36912b12fb"
+ },
+ "27bc8bb1dcaa2da7c424ef9729c5181bc55fc97adb61238cf46fa848621bcd5d": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:885680b0bd40"
+ },
+ "ad21fed5397ec953f5ef49338da006bca631db3c52997f90d46e3089c363876b": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:ddfabfb17424"
+ },
+ "26d57174e27b460ef3157ccb8709fb93f54026fe45532aeb6ff4bcde48bff0c4": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:c1008903f307"
+ },
+ "f62389393cf632ed58c19c354e7c349989e414ab5c0339cc83f0da11c080332b": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:3a2c4981729c"
+ },
+ "9f25dfa3cfc26b0008df9f8aede87d6492aae743f61bcad197690b29bc73f612": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:9197d4792fe0"
+ },
+ "fa27d03f0f16728686c657ea485cd1a2c7c0b3f83086630d60d6ec74cd04ea2d": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:6b00da7d633c"
+ },
+ "f10d55502114df1cf38539ec6bf6eaca7345ce975a4c9f33da1f7e00cacbbd2a": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-0"
+ },
+ "93aa6ed4e01d294e4fef263a93753df572eaf0e5efa3aaeb23f2746bda5f8551": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-1"
+ },
+ "bd4c6b77e6342bcdd08c92833664e48e8a45bf9542653f92163f7fb41de87d7f": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-2"
+ },
+ "5d4f235b60972c6f5760e9a7291bb3d81b3177b872b5979b226a510b4d1f266c": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-3"
+ },
+ "933c8bdcc94ea8d44cf2a9998a6d64392c22e2defeb9036dcf9dde836fef905b": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-4"
+ },
+ "78329433eb4025514aea66c4bdc7acc524301b19ffcbeb00b569700b3e46d68e": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-5"
+ },
+ "314cd75374edffe57eed5062ba462935a1f9f7b1ef5d8d4892050e25dbd8c10b": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-6"
+ },
+ "2b1048a190c830979aad11c2320b58a27b2fec779ac940697ac902d5c827c612": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-7"
+ },
+ "74eff874777ca9e3e86375d639728cdd3fb47da026e2722d3c40e6a582cf6d72": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-8"
+ },
+ "f68eddc734b0d975dcba319a5ad3bc09865ab125572ad96fa6fcae05b07f5e53": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-9"
+ },
+ "7bfee656ce50d4af9ea127478b33a7ddb8a4f9281e09227210a65cf38eb6ffeb": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-10"
+ },
+ "2a1c0d53646d83eaff467923867e98029a77a3953eef69ab85c2cb12b4ccf668": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-11"
+ },
+ "be7f028828c04d4c4e73a7340a9a5bd75c69f5ed3f1f4a44569cc19554d1b6a7": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-12"
+ },
+ "00eefbe8d3260a1d97afff3560bf2c4d433a7a0123c1dd33d828ea7c91585551": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-13"
+ },
+ "38c3b77f259d67e84b0d748ad90101bd5a88e1be7478e8d1ee798468c004a20d": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-14"
+ },
+ "6a0a8b5affe7cddc6365a7bbc26e0bdbcdcd7a783b4d08f5254c4dc20fec1ce9": {
+  "kind": "scan-field",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-15"
+ },
+ "9d055409526264909a21b1f4ea53489ea5c4eaca9b6c33756f9f8cfb8ccf0ea4": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-16"
+ },
+ "af4fbd67db225971812beed621848f43293ec7caa20d57702df47846f6e15867": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-17"
+ },
+ "113d965b08fc7f21f6ec90bf2cc1cd182b1b0d9a9a917998200182f1c1955c21": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-18"
+ },
+ "3a4c810082ad0e7072cdd527e2280d221f43905917107b05fa75cc2ed686d0db": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-19"
+ },
+ "8aa02cee8bb186d684e698369a5af9ed586fce33449fd523d74c3165e6f411e2": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-20"
+ },
+ "b6a176f3efe5de43584a3000a6d61fe7d08f3cebe79c2eb124822c9ba89f1827": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-21"
+ },
+ "14e1b4c66e54d513041d763cd009cda90165602f92c7b01895bad70742852e9a": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-22"
+ },
+ "2930ca733af85a08a80de38c9f40725cb7436006be65bae82718db2b11169869": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-23"
+ },
+ "f01318527da55127c01c44353612e3f677d31298698895c6f312d94d770af665": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-24"
+ },
+ "976beb43fc0957a4ed74dfba48bec02d0cf39e84edea10b3d8ce172ecc635802": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-25"
+ },
+ "0242a13bf95c09c7e5af1adefc71b53e3cf278a8cb8d619c3ec9be6b892eb4f5": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-26"
+ },
+ "6e47bae0dc056ed030371b877c0d3a434ad36a7d72f41daa0dca5b4dd894a662": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-27"
+ },
+ "47b12c6d5898c004f72812316031e2739d268dac964acbc08727c84f4f078111": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-28"
+ },
+ "0c6da41d1792780114b6b452d726bd0d9b3d2814b43b9abbd955f6bf15fd30af": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-29"
+ },
+ "e96f94ac4cc05374f19657c6bf26a16b1297343a510c5d3a71b2ede43a6179cf": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-30"
+ },
+ "dd3e7e7c3680047e9d704c9f802260b6e208d828c9b44679f4e7a4a8e2c3f56b": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-31"
+ },
+ "a394972f3ea529ee90f2527a24c1619981d76c3fe59d77a1bd7f89f2756fef42": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-32"
+ },
+ "96b3d9b4756ef7b420058799fcec378e2afa5ea2a68fb311a1e5bb462f2658c5": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-33"
+ },
+ "2bf49b6907774df3b1ff2a6afe044ec9bff4ec0922afbb28c1a2fea85510c5b6": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 1,
+  "node": "s1-34"
+ },
+ "24191c1b024cb589aa6f78a9779e4e87f6870619277ed820bdbad6d241a5e884": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-35"
+ },
+ "a1f5109e7fde4e6d253ba12c18de79a5d3cdb95038ddfae3b40ab5dd49a2bc01": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-36"
+ },
+ "9042a419173d8bc2d98a4b2d97dcea4511bbd4a82f2ff3b8997d3b51b1c4dfd9": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-37"
+ },
+ "c173da7dd9cd969e9f9f5079ecf4bfd5ae1d086f0a35f07af4523187740f8760": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-38"
+ },
+ "e73ef8119f1e183447f44350aad1870ca3f45b480fdc816ca670f9a326efae6c": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-39"
+ },
+ "acc8a049bc8992c699c513815f99221da88ad3d85a1e8cbdd205fd4939f9a30d": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-40"
+ },
+ "8b17725f1a07315572ed83cffc6d7a806e673ca130127e90cc290af2c6a3eb9f": {
+  "kind": "scan-field",
+  "answer": "checkbox",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-41"
+ },
+ "c191524cc245296b0317ac739165cc5e95d4dc79ae292fb01cb68620117b2614": {
+  "kind": "scan-field",
+  "answer": "field",
+  "model": "gemma4:e4b",
+  "prompt_version": 3,
+  "page": 2,
+  "node": "s2-42"
+ },
+ "d6f430fc087f5c928ff528ae6046d04be3147d1deb4b0a5163efc9324c64908c": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:d1712713e05c"
+ },
+ "e4ef737279a3981a5407452cf561f41adb4eec3dc6b5605eeee3412e13f02825": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:7baf74430973"
+ },
+ "3955624d6cdd134d0da8c4023bfd9f2ac4dc9881444a2652626cc5526686a804": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:1154a213b0d9"
+ },
+ "47e5b2393c81134bb529f9357a094659a227e485ab36328bfea2921a96924bb2": {
+  "kind": "label",
+  "answer": "c2",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:0b2dfc98cfb4"
+ },
+ "aa997492dafa6e45814349e8d00947c4439d5d294d488cb9edb710c00b751be8": {
+  "kind": "label",
+  "answer": "c2",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:2135d9d757d9"
+ },
+ "283429d1ca271536e2dcdee2b90b94e564c56fd59ad89c5967a7eeea4802c1c0": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:182d216d1a37"
+ },
+ "bbf0551b24447ffac4c814cf411fcfb5158c887fb7bb6ef2ace6d188ab3fcf92": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:c061a00d29ea"
+ },
+ "09958783d7224d9f624e83199888c9f4931af5a83b4f6219a4f6b9d42bd02895": {
+  "kind": "label",
+  "answer": "c2",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:252a04eccadc"
+ },
+ "4b5c4b1c46d7cf93c996f69200bd88380428617452b8799495f750a390520fa1": {
+  "kind": "label",
+  "answer": "c2",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:e468d79cce2f"
+ },
+ "e13d52b823ce74369bdc1efd7e4de45f396d19d16f8cb55b3fca67ff44c681c3": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 2,
+  "node": "2:3f9227fe710c"
+ },
+ "f5cbcea6ad53230a12cc1592baff25c5fc894dbc07abd8085745bccbe7cd0b4c": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 2,
+  "node": "2:2281974da30b"
+ },
+ "a1d77294e3291c6492f5fdce050ae36a628414328b1b2f7a7ef1889283648cd0": {
+  "kind": "label",
+  "answer": "c5",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 2,
+  "node": "2:3c8d8848798e"
+ },
+ "1f1c55eb2276b46aec356b3b5f1fdbf9776bf5e51f910f80d2b23cfed306c853": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 2,
+  "node": "2:3326b7ec63fa"
+ },
+ "1183e34b78194b7b35cb6460808138c2493439e7c1fd0854e2381157a6e3747a": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 2,
+  "node": "2:281d38c12d6a"
+ },
+ "473b39ccdb5dba1b6f8a74862e01f0449bbb514e20aa5ec116b50e0f6d30c46d": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 2,
+  "node": "2:3a0f885a77d7"
+ },
+ "e5d589256b405a2e6307cb05f7c684b50259b782f67162fd80622349269b0d4b": {
+  "kind": "label",
+  "answer": "c2",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 2,
+  "node": "2:0efaae5a0f8f"
+ },
+ "894633d01ac8b0c210ffcd7de89b5ddc163afb4ef68f62e100c67b4afc3504fe": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:6584c93b61c2"
+ },
+ "d33f88f6f16be5abb87e41f161ecb323ef8a50c1ead46a4c155237f2784ccbab": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:52e1468367ee"
+ },
+ "d387a19c07fc58672b68f1d9e991994ced5905d29a904175efd64b2c3845b5a2": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:d280c9633e0c"
+ },
+ "f64f7d50415c21421d90030738f40c9ddf73f19b05d6774a98351bc917940f12": {
+  "kind": "label",
+  "answer": "c3",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:8720dec53a68"
+ },
+ "74e3bdfaca6bd98e7d0318769a11b985ff6af66110286cae95f5e61858a789a0": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:f3ab631656ff"
+ },
+ "f8f0a4904956b7fd498839225546b3c70c722274a7a7989fb4daab9105bb0a25": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:572df43324f9"
+ },
+ "5b85f73cca74cf8ac8c8e2166657730cff18074bc104fa88357e1bf95445c437": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:ed29c2ac480c"
+ },
+ "92a5aab2ce76caaee55d1417d747f7685f20e5b200b17488028027408787dd8b": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:ed4bddb3bb15"
+ },
+ "ec5dfff1c6bf3920185ee053a902c69b28b7294781e95b8ca6621fd6bde0c42e": {
+  "kind": "label",
+  "answer": "c9",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:a9f0a5916a09"
+ },
+ "d18428a12a74eca57f2af831c5bef63c2d5fc1fcb2174edb6a0c91c738ab53a1": {
+  "kind": "label",
+  "answer": "c1",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:8c4703c87a73"
+ },
+ "c00884447e02a7ad5cfb76e983a00f73db572473dfa4ec95d8a9f81bd44da876": {
+  "kind": "label",
+  "answer": "none",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 1,
+  "node": "1:606ed426ceab"
+ },
+ "592e3d92a40247511b751384380949f65a736e96b61edd40e074bdc1a8510d2a": {
+  "kind": "label",
+  "answer": "c6",
+  "model": "gemma4:e4b",
+  "prompt_version": 2,
+  "page": 2,
+  "node": "2:2281974da30b"
  }
 }

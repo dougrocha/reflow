@@ -28,11 +28,11 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from PIL import ImageChops, ImageFilter
+from PIL import ImageChops, ImageDraw, ImageFilter
 from PIL.Image import Resampling, Transpose
 
 from reflow import geometry
-from reflow.analyze.constants import ABOVE_GAP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
+from reflow.analyze.constants import ABOVE_GAP, HEADED_DROP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
 from reflow.model import BBox
 
 if TYPE_CHECKING:
@@ -82,6 +82,8 @@ LEADER_NUMBER = 60.0    # pt: a dotted rule this close to a page number on its r
 LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
 DASH_PAD = 3.0          # pt: a dashed wall runs this far past its end dashes: a corner may fall in a gap
 DASH_CLEAR = 0.1        # ink share of the 3 pt beside a dashed rule's dashes: a letter's bar has a stem
+RULED_LINE = 30.0       # pt: a solid rule this long is a printed line, not a letter's stem or bar
+DASH_CORNER = 6.0       # pt: a dashed box's edges and the dashes of its corners meet within this
 TOL = 1.5               # pt: rules meet at a corner within this
 SQUARE_SIDE = (6.0, 16.0)  # pt: a checkbox's side; glyph counters stay under it
 COMB_WIDTH = (6.0, 30.0)   # pt: a comb box's width
@@ -97,6 +99,8 @@ MULTILINE = 28.0        # pt: a blank at least this tall takes two handwritten l
 WRITE_ABOVE = 11.0      # pt: the space above an underline that is written in
 MIN_UNDERLINE = 18.0    # pt: the shortest underline, and the narrowest cell
 PREFIX = 12.0           # pt: the most of a box a caption printed into it may take ("$")
+CELL_INDENT = 8.0       # pt: a label printed in a cell of its own starts at most this far into it
+CAPTION_APART = 12.0    # pt: two captions under one rule are at least this far apart; a word space is not
 LONG_RULE = 0.6         # share of the page width: a rule this long may be a separator
 MAX_RULE = 0.85         # share of the page width: a rule this long is one
 MIN_CERTAIN = 2         # a page with fewer certain candidates is not taken for a form
@@ -253,9 +257,10 @@ DASHES = _Chain(MIN_DASH, MAX_DASH, DASH_GAP, MIN_DASHES, DASH_FILL)
 DOTS = _Chain(MIN_DOT, MAX_DOT, DOT_GAP, MIN_DOTS, DOT_FILL)
 
 
-def _chains(marks: list[_Rule], how: _Chain, clear: Image) -> list[_Rule]:
+def _chains(marks: list[_Rule], how: _Chain, clear: Image, walls: Sequence[_Rule] = ()) -> list[_Rule]:
     """Each row of collinear marks that reads as one rule, as that rule. `clear` is the ink
-    image the bands beside the marks are checked on."""
+    image the bands beside the marks are checked on. No row runs on through one of `walls`, the
+    solid rules across it: past a column's divider the marks are another cell's."""
     chains: list[list[_Rule]] = []
     open_: dict[int, list[list[_Rule]]] = {}   # by the whole point its rows lie at
     for d in sorted((r for r in marks if r.hi - r.lo <= how.longest), key=lambda r: r.lo):
@@ -265,7 +270,8 @@ def _chains(marks: list[_Rule], how: _Chain, clear: Image) -> list[_Rule]:
                 open_[key] = [c for c in open_[key] if d.lo - c[-1].hi <= how.gap]
         near = [(abs(d.at - c[-1].at), key, c) for key in (row - 1, row, row + 1)
                 for c in open_.get(key, ())
-                if d.lo >= c[-1].hi - TOL and abs(d.at - c[-1].at) <= 0.8]
+                if d.lo >= c[-1].hi - TOL and abs(d.at - c[-1].at) <= 0.8
+                and not any(c[-1].hi - TOL < w.at < d.hi and w.spans(d.a, d.b) for w in walls)]
         if near:
             _, key, c = min(near, key=lambda n: n[0])
             open_[key].remove(c)
@@ -290,15 +296,23 @@ def _evenly(marks: list[_Rule]) -> bool:
     return sum(abs(n - round(n)) <= 0.25 for n, _ in steps) >= 0.7 * len(steps)
 
 
-def _dashed(bw: Image, solid: list[_Rule], short: list[_Rule], pad: float = 0.0
-            ) -> tuple[list[_Rule], list[_Rule]]:
+def _dashed(bw: Image, solid: list[_Rule], short: list[_Rule], pad: float = 0.0,
+            walls: Sequence[_Rule] = ()) -> tuple[list[_Rule], list[_Rule]]:
     """The horizontal rules, with each run of collinear dashes (MIN_DASHES or more, at most DASH_GAP apart,
     at least DASH_FILL ink) joined into one rule. A scan of a dashed rule drops dashes and
     renders the rest a hair under MIN_RULE, so the dashes are read on their own shorter minimum;
     dashes that join are replaced by the joined rule, and no rule of the solid pass is lost.
-    The joined rules run `pad` past their end dashes. Returns the rules and the joined ones
-    among them."""
-    joined = _chains(short, DASHES, bw)
+    The joined rules run `pad` past their end dashes. A dashed rule may run a few points from
+    a printed line (the edge of a dashed box along its cell's rule), so the long solid rules
+    are taken out of the image the dashes' surroundings are checked on; none of them, nor of
+    `walls`, is crossed. Returns the rules and the joined ones among them."""
+    clear = bw.copy()
+    paint = ImageDraw.Draw(clear)
+    for r in solid:
+        if r.hi - r.lo >= RULED_LINE:
+            paint.rectangle((round(r.lo * SCALE), round(r.a * SCALE),
+                             round(r.hi * SCALE) - 1, round(r.b * SCALE) - 1), fill=255)
+    joined = _chains(short, DASHES, clear, [w for w in walls if w.hi - w.lo >= RULED_LINE])
     if not joined:
         return solid, []
     joined = [r._replace(lo=r.lo - pad, hi=r.hi + pad) for r in joined]
@@ -362,7 +376,9 @@ class _Page:
         self.gray = image
         self.bw = image.point(lambda v: 0 if v < DARK else 255)
         self.width = image.width / SCALE
-        solid, self.dashed = _dashed(self.bw, _rules(self.bw), _rules(self.bw, MIN_DASH))
+        flipped = self.bw.transpose(Transpose.TRANSPOSE)
+        solid_v = _rules(flipped)
+        solid, self.dashed = _dashed(self.bw, _rules(self.bw), _rules(self.bw, MIN_DASH), walls=solid_v)
         self.dotted = [d for d in _dotted(image) if not any(
             abs(d.at - r.at) <= 1.5 and min(d.hi, r.hi) - max(d.lo, r.lo) >= 0.5 * (d.hi - d.lo)
             for r in solid)]
@@ -370,19 +386,18 @@ class _Page:
         # solid ones only.
         self.h = sorted(solid, key=lambda r: r.at)
         self.h_at = [r.at for r in self.h]
-        flipped = self.bw.transpose(Transpose.TRANSPOSE)
-        solid_v = _rules(flipped)
         self.v = sorted(solid_v, key=lambda r: r.at)
         self.v_at = [r.at for r in self.v]
         # Dashed verticals join too. They are walls only for the underlines' test of a frame or
         # a table (a box is made of solid rules), so a dashed table's borders are no underlines.
-        self.walls = sorted(_dashed(flipped, solid_v, _rules(flipped, MIN_DASH), DASH_PAD)[0],
-                            key=lambda r: r.at)
+        self.strokes = _rules(flipped, MIN_DASH)   # vertical, down to one dash
+        self.walls = sorted(_dashed(flipped, solid_v, self.strokes, DASH_PAD)[0], key=lambda r: r.at)
         self.walls_at = [r.at for r in self.walls]
         self.glyphs = _blobs(self.bw, round(MAX_LETTER * SCALE))
         circle = round(CIRCLE_D[1] * SCALE)
         self.blobs = [b for b in self.glyphs if b.x1 - b.x0 <= circle and b.y1 - b.y0 <= circle]
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
+        self.turned = [line for line in lines if line.rotated and _worded(line)]   # words set sideways
         self.leaders = [l for l in lines if not l.rotated and LEADER.fullmatch(l.text)]
 
     def ink(self, box: BBox) -> float:
@@ -543,6 +558,23 @@ def _captions(page: _Page, box: BBox) -> bool:
                for l in page.lines) or _labelled_left(page, box)
 
 
+def _headed(page: _Page, box: BBox) -> bool:
+    """Words centred just over the box, as the options of a question set side by side are."""
+    middle = (box[0] + box[2]) / 2
+    return any(_worded(line) and -TOL <= box[1] - line.bottom <= HEADED_DROP
+               and abs((line.x0 + line.x1) / 2 - middle) <= (box[2] - box[0]) / 2 for line in page.lines)
+
+
+def _labelled_cell(page: _Page, box: BBox) -> bool:
+    """The box's left neighbour is a cell of its own with words at its start: the label of the
+    row, however far short of the box it stops."""
+    walls = page.verticals(0, box[0], box[1] + TOL, box[3] - TOL)
+    if len(walls) < 2 or walls[-1] < box[0] - TOL:
+        return False
+    return any(_on_row(line, box) and _worded(line) and walls[-2] - TOL <= line.x0 <= walls[-2] + CELL_INDENT
+               and line.x1 <= walls[-1] + TOL for line in page.lines)
+
+
 def _with_neighbours(box: _Box, boxes: Sequence[_Box]) -> list[_Box]:
     """The box and the boxes of its row it runs on into: squares in a run of a few (grades 1 to
     8) take the label of the run, printed left of its first."""
@@ -557,6 +589,25 @@ def _with_neighbours(box: _Box, boxes: Sequence[_Box]) -> list[_Box]:
             and abs(_width(row[last + 1]) - _width(box)) <= 0.3 * _width(box):
         last += 1
     return row[first:last + 1]
+
+
+def _round_hole(page: _Page, box: BBox) -> bool:
+    """The clean space in a box is round, not square: the counter of a large letter. The
+    stroke around it is found from the middle outward, and a pixel inside each corner of the
+    rectangle it makes is looked at: paper in a square, ink where an "o" or an "e" curves."""
+    x0, y0, x1, y1 = _px(box)
+    mx, my = (x0 + x1) // 2, (y0 + y1) // 2
+
+    def last_paper(dx: int, dy: int) -> tuple[int, int]:
+        x, y = mx, my
+        while x0 <= x + dx < x1 and y0 <= y + dy < y1 and page.bw.getpixel((x + dx, y + dy)):
+            x, y = x + dx, y + dy
+        return x, y
+
+    left, right = last_paper(-1, 0)[0], last_paper(1, 0)[0]
+    top, bottom = last_paper(0, -1)[1], last_paper(0, 1)[1]
+    corners = ((x, y) for x in (left + 1, right - 1) for y in (top + 1, bottom - 1))
+    return sum(page.bw.getpixel(c) == 0 for c in corners) >= 2
 
 
 def _squares_and_combs(page: _Page, boxes: list[_Box], number: int
@@ -594,13 +645,17 @@ def _squares_and_combs(page: _Page, boxes: list[_Box], number: int
             if not (SQUARE_SIDE[0] <= min(w, h) and max(w, h) <= SQUARE_SIDE[1]
                     and max(w, h) <= 1.34 * min(w, h)):
                 continue
+            # A box with something in it may be ticked into its corners.
+            if box.ink <= BLANK and _round_hole(page, box.bbox):
+                continue
             used.add(box)
             doubts = set()
             if grid:
                 doubts.add(Doubt.GRID_CELL)
             if box.ink > BLANK:
                 doubts.add(Doubt.INK_INSIDE)
-            if not any(_captions(page, b.bbox) for b in _with_neighbours(box, boxes)):
+            if not any(_captions(page, b.bbox) for b in _with_neighbours(box, boxes)) \
+                    and not _headed(page, box.bbox):
                 doubts.add(Doubt.NO_CAPTION)
             out.append(Candidate(number, Shape.SQUARE, box.bbox, doubts=frozenset(doubts)))
     spans = [_span(run) for run, _ in combs]
@@ -638,8 +693,8 @@ def _on_ring(page: _Page, cx: float, cy: float, r: float) -> bool:
     for k in range(RING_POINTS):
         a = math.tau * k / RING_POINTS
         for dr in (-1, 0, 1):
-            x = round((cx + r * math.cos(a)) * SCALE + dr * math.cos(a))
-            y = round((cy + r * math.sin(a)) * SCALE + dr * math.sin(a))
+            x = round((cx + r * math.cos(a)) * SCALE + dr * math.cos(a) - 0.5)
+            y = round((cy + r * math.sin(a)) * SCALE + dr * math.sin(a) - 0.5)
             if x0 <= x < x1 and y0 <= y < y1 and page.gray.getpixel((x, y)) <= cut:
                 hits += 1
                 break
@@ -770,11 +825,14 @@ def _circles(page: _Page, number: int) -> list[Candidate]:
         # the limit in points.
         if (w + h) / 2 < CIRCLE_D[0] * SCALE:
             continue
+        # A ring leaves its box's corners blank; a small square inks them.
+        if sum(page.bw.getpixel((x, y)) == 0 for x in (b.x0, b.x1 - 1) for y in (b.y0, b.y1 - 1)) >= 2:
+            continue
         cx, cy = (b.x0 + b.x1) / 2 / SCALE, (b.y0 + b.y1) / 2 / SCALE
         r = (w + h) / 4 / SCALE
         bbox = (cx - r, cy - r, cx + r, cy + r)
-        if not _on_ring(page, cx, cy, r - 0.5):
-            continue
+        if not _on_ring(page, cx, cy, r - 0.5) or any(geometry.centre_in(bbox, line.bbox) for line in page.turned):
+            continue   # open, or a letter of a sideways label (a chart's "Q")
         inner = page.ink((cx - 0.5 * r, cy - 0.5 * r, cx + 0.5 * r, cy + 0.5 * r))
         sides = (page.ink((bbox[0] - 1.5, bbox[1] + 1, bbox[0] - 0.3, bbox[3] - 1)),
                  page.ink((bbox[2] + 0.3, bbox[1] + 1, bbox[2] + 1.5, bbox[3] - 1)))
@@ -797,6 +855,63 @@ def _circles(page: _Page, number: int) -> list[Candidate]:
         if not (_captions(page, bbox) or any(_caption_above(l, bbox) for l in page.lines)):
             doubts.add(Doubt.NO_CAPTION)
         out.append(Candidate(number, Shape.CIRCLE, bbox, doubts=frozenset(doubts)))
+    return out
+
+
+def _dashed_corner(page: _Page, x: float, y: float, down: bool) -> bool:
+    """A vertical dashed edge leaves the corner (x, y), downward or upward: two dashes in one
+    column, the first at the corner and the second a gap shorter than a dash past it. One
+    stroke alone is a letter's stem."""
+    dashes = [s for s in page.strokes if s.hi - s.lo <= MAX_DASH and abs(s.at - x) <= DASH_CORNER]
+    for first in dashes:
+        if not -TOL <= (first.lo - y if down else y - first.hi) <= DASH_CORNER:
+            continue
+        for second in dashes:
+            gap = second.lo - first.hi if down else first.lo - second.hi
+            if abs(second.at - first.at) <= 1.0 and 0 < gap < first.hi - first.lo:
+                return True
+    return False
+
+
+def _dashed_boxes(page: _Page, claims: _Claims, number: int) -> list[Candidate]:
+    """Boxes with dashed edges: a dashed rule under another that starts at the same x, with a
+    dashed edge running down from the top one's left end and up from the bottom one's right
+    end. The sides may be left open (for an arrow into the box) and the top may stop short, so
+    two corners on a diagonal are what tells a box from two dashed lines to write on. The area
+    to write in is under whatever is printed in the box; both edges are claimed from the
+    underlines."""
+    out: list[Candidate] = []
+    for bottom in page.dashed:
+        top = max((t for t in page.dashed
+                   if MIN_STRIP <= bottom.at - t.at <= MAX_CELL and abs(t.lo - bottom.lo) <= DASH_CORNER
+                   and t.hi <= bottom.hi + DASH_CORNER), key=lambda t: t.at, default=None)
+        if top is None or not _dashed_corner(page, top.lo, top.at, down=True) \
+                or not _dashed_corner(page, bottom.hi, bottom.at, down=False) \
+                or _dashed_corner(page, top.lo, top.at, down=False) \
+                or _dashed_corner(page, bottom.hi, bottom.at, down=True) \
+                or page.sides(top.lo + DASH_CORNER, bottom.hi - DASH_CORNER, top.at + TOL, bottom.at - TOL,
+                              dashed=True):
+            continue   # edges that run on past the corners, or a divider inside: a dashed table
+        x0, x1 = min(top.lo, bottom.lo), bottom.hi
+        box = (x0, top.at, x1, bottom.at)
+        within = [line for line in page.lines if geometry.overlap(line.bbox, _inset(box, DASH_CORNER)) > 0]
+        if any(not geometry.centre_in(line.bbox, box) for line in within):
+            continue   # text runs through an edge: the "edges" are rows of that text
+        area = (x0, max([top.at, *(line.bottom for line in within)]), x1, bottom.at)
+        if area[3] - area[1] < MIN_STRIP:
+            continue
+        ink = page.ink(_inset(area, 1.5))
+        if ink > FILLED:
+            continue
+        claims.setdefault(top, []).append((top.lo, top.hi))
+        claims.setdefault(bottom, []).append((bottom.lo, bottom.hi))
+        doubts = set()
+        if ink > BLANK:
+            doubts.add(Doubt.INK_INSIDE)
+        if not any(_caption_above(line, area) or _caption_left(line, area) for line in page.lines):
+            doubts.add(Doubt.NO_CAPTION)
+        out.append(Candidate(number, Shape.CELL, area, multiline=area[3] - area[1] >= MULTILINE,
+                             doubts=frozenset(doubts)))
     return out
 
 
@@ -828,7 +943,7 @@ def _blank_boxes(page: _Page, boxes: list[_Box], used: set[_Box], number: int
         if ink > BLANK:
             doubts.add(Doubt.INK_INSIDE)
         if caption is None and not any(_caption_above(l, area) or _caption_left(l, area)
-                                       for l in page.lines):
+                                       for l in page.lines) and not _labelled_cell(page, area):
             doubts.add(Doubt.NO_CAPTION)
         if _in_table(box, boxes, page):
             doubts.add(Doubt.GRID_CELL)
@@ -965,6 +1080,34 @@ def _unread_number(page: _Page, rule: _Rule, hi: float) -> bool:
                     and 3 <= (g.y1 - g.y0) / SCALE <= 14 for g in page.glyphs))
 
 
+def _caption_below(line: Line, lo: float, hi: float, rule: _Rule) -> bool:
+    """A line under the stretch of a rule, its caption. Words may touch the rule (OCR draws a
+    line's box a hair tall); a mark that touches it is what OCR made of the drawing."""
+    drop = line.top - rule.at
+    return (drop <= ABOVE_GAP and (drop >= 0 or drop >= -TOL and _worded(line))
+            and line.x0 >= lo - 6 and line.x0 < hi)
+
+
+def _per_caption(page: _Page, rule: _Rule, lo: float, hi: float) -> list[tuple[float, float]]:
+    """The stretches of a line to write on with several captions in a row under it ("First
+    name", then "Middle initial"), one blank each: a stretch runs up to where the next caption
+    starts. Only dashed and dotted rules are split: several words under a solid one head a
+    table's columns or a footer's. A caption past another printed rule names what is under
+    that one, and figures are a chart's scale, not captions."""
+    if rule not in page.dashed and rule not in page.dotted:
+        return [(lo, hi)]
+    below = sorted((line for line in page.lines if _caption_below(line, lo, hi, rule) and _worded(line)
+                    and any(c.isalpha() for c in line.text)
+                    and not any(r.lo < line.x1 and r.hi > line.x0
+                                for r in page.horizontals(rule.b + TOL, line.top))),
+                   key=lambda line: line.x0)
+    edges = [lo, *(b.x0 - 2 for a, b in pairwise(below)
+                   if b.x0 - a.x1 >= CAPTION_APART and abs(b.top - a.top) <= TOL * 2), hi]
+    if any(b - a < MIN_UNDERLINE for a, b in pairwise(edges)):
+        return [(lo, hi)]
+    return list(pairwise(edges))
+
+
 def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box] = ()
                 ) -> list[Candidate]:
     """The free stretches of rules with room to write above them: no box or band claims
@@ -972,7 +1115,9 @@ def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box]
     rule makes it the top of a table, a black bar the edge of a label)."""
     out: list[Candidate] = []
     for rule in [*page.h, *page.dotted]:
-        for lo, hi in _unclaimed(rule, claims.get(rule, [])):
+        stretches = [piece for stretch in _unclaimed(rule, claims.get(rule, []))
+                     for piece in _per_caption(page, rule, *stretch)]
+        for lo, hi in stretches:
             length = hi - lo
             if length < MIN_UNDERLINE or length > MAX_RULE * page.width \
                     or _leads_to(page, rule, hi, boxes):
@@ -1011,7 +1156,7 @@ def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box]
                 doubts.add(Doubt.TEXT_INSIDE)
             if caption is None and not any(
                     _caption_left(l, bbox, 2 * LEFT_GAP) or _caption_above(l, bbox)
-                    or 0 <= l.top - rule.at <= ABOVE_GAP and l.x0 >= lo - 6 and l.x0 < hi
+                    or _caption_below(l, lo, hi, rule)
                     for l in page.lines):
                 doubts.add(Doubt.NO_CAPTION)
             out.append(Candidate(number, Shape.UNDERLINE, bbox, doubts=frozenset(doubts)))
@@ -1094,7 +1239,13 @@ def _propose(scan: _Page, page: int) -> list[Candidate]:
         for rule in (box.top, box.bottom):
             claims.setdefault(rule, []).append((box.bbox[0], box.bbox[2]))
     found += _cells(scan, boxes, claims, page)
+    dashed = _dashed_boxes(scan, claims, page)
     found += _underlines(scan, claims, page, boxes)
+    # A blank that is half in a dashed box, or on the rule its cell is ruled with just under
+    # it, is the box's own blank cut short or run past it.
+    under = [(d.bbox[0], d.bbox[1], d.bbox[2], d.bbox[3] + DASH_CORNER) for d in dashed]
+    found = dashed + [c for c in found if c.shape not in (Shape.CELL, Shape.UNDERLINE)
+                      or not any(_inside(c.bbox, box, 0.5) for box in under)]
     # One place, one candidate: the surest, then the most specific shape.
     kept: list[Candidate] = []
     for c in sorted(found, key=lambda c: (len(c.doubts), _RANK[c.shape])):

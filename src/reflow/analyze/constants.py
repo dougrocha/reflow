@@ -59,6 +59,7 @@ OPTION_MARKER = re.compile(r"[\uf000-\uf8ff" + BULLET_GLYPHS + "]")  # what star
 # the scan detector, analyze.scan_rules, which places its boxes by the same reach).
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it
 LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
+HEADED_DROP = 6.0  # a label centred over its checkbox ends at most this far above it
 RIGHT_GAP = 24.0  # a checkbox's label starts at most this far right of it
 HANG = 16.0  # in a form grid's box, the second line of a caption may be indented this far
 
