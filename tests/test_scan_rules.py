@@ -2,6 +2,8 @@
 scrub repairs the OCR text around the fields it explains."""
 
 
+from dataclasses import replace
+
 import pytest
 from PIL import Image, ImageDraw
 from prosepage import font, list_page, prose_page
@@ -273,6 +275,39 @@ def test_a_short_label_in_the_cell_to_the_left_names_the_blank(label_wall, certa
     for y in (206, 226):
         page.text("Issuer", 40, y, x1=72)    # ends further from the blank than LEFT_GAP
     assert [c.certain for c in page.propose() if c.bbox[0] > 120] == [certain] * 2
+
+
+def _ring_row(page, y, side=13):
+    """A thin ring `side` pixels across at the raster's own grid, with its label."""
+    x0, y0 = round(122 * S), round(y * S)
+    page.draw.ellipse([x0, y0, x0 + side - 1, y0 + side - 1], outline=0)
+    page.text("Married", 134, y, x1=165)
+
+
+def test_a_thin_ring_is_sampled_at_its_pixels_centres():
+    page = Page()
+    _ring_row(page, 200)
+    _ring_row(page, 220)
+    assert [c.certain for c in only(page.propose(), Shape.CIRCLE)] == [True, True]
+
+
+def test_a_small_shadowed_square_is_no_circle():
+    page = Page()
+    for y in (200, 220):    # a list's "❏", under the smallest checkbox side
+        x0, y0 = round(122 * S), round(y * S)
+        page.draw.rectangle([x0, y0, x0 + 11, y0 + 11], outline=0)
+        page.draw.rectangle([x0 + 9, y0 + 1, x0 + 11, y0 + 11], fill=0)
+        page.draw.rectangle([x0 + 1, y0 + 9, x0 + 11, y0 + 11], fill=0)
+        page.text("Publication 463", 134, y, x1=200)
+    assert only(page.propose(), Shape.CIRCLE) == []
+
+
+def test_a_ring_in_a_sideways_label_is_no_circle():
+    page = Page()
+    _ring_row(page, 200)
+    _ring_row(page, 220)
+    page.lines.append(replace(_helv("QuickStats", 120, 180, 132), bbox=(120, 180, 132, 240), rotated=True))
+    assert only(page.propose(), Shape.CIRCLE) == []
 
 
 def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):

@@ -397,6 +397,7 @@ class _Page:
         circle = round(CIRCLE_D[1] * SCALE)
         self.blobs = [b for b in self.glyphs if b.x1 - b.x0 <= circle and b.y1 - b.y0 <= circle]
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
+        self.turned = [line for line in lines if line.rotated and _worded(line)]   # words set sideways
         self.leaders = [l for l in lines if not l.rotated and LEADER.fullmatch(l.text)]
 
     def ink(self, box: BBox) -> float:
@@ -662,8 +663,8 @@ def _on_ring(page: _Page, cx: float, cy: float, r: float) -> bool:
     for k in range(RING_POINTS):
         a = math.tau * k / RING_POINTS
         for dr in (-1, 0, 1):
-            x = round((cx + r * math.cos(a)) * SCALE + dr * math.cos(a))
-            y = round((cy + r * math.sin(a)) * SCALE + dr * math.sin(a))
+            x = round((cx + r * math.cos(a)) * SCALE + dr * math.cos(a) - 0.5)
+            y = round((cy + r * math.sin(a)) * SCALE + dr * math.sin(a) - 0.5)
             if x0 <= x < x1 and y0 <= y < y1 and page.gray.getpixel((x, y)) <= cut:
                 hits += 1
                 break
@@ -794,11 +795,14 @@ def _circles(page: _Page, number: int) -> list[Candidate]:
         # the limit in points.
         if (w + h) / 2 < CIRCLE_D[0] * SCALE:
             continue
+        # A ring leaves its box's corners blank; a small square inks them.
+        if sum(page.bw.getpixel((x, y)) == 0 for x in (b.x0, b.x1 - 1) for y in (b.y0, b.y1 - 1)) >= 2:
+            continue
         cx, cy = (b.x0 + b.x1) / 2 / SCALE, (b.y0 + b.y1) / 2 / SCALE
         r = (w + h) / 4 / SCALE
         bbox = (cx - r, cy - r, cx + r, cy + r)
-        if not _on_ring(page, cx, cy, r - 0.5):
-            continue
+        if not _on_ring(page, cx, cy, r - 0.5) or any(geometry.centre_in(bbox, line.bbox) for line in page.turned):
+            continue   # open, or a letter of a sideways label (a chart's "Q")
         inner = page.ink((cx - 0.5 * r, cy - 0.5 * r, cx + 0.5 * r, cy + 0.5 * r))
         sides = (page.ink((bbox[0] - 1.5, bbox[1] + 1, bbox[0] - 0.3, bbox[3] - 1)),
                  page.ink((bbox[2] + 0.3, bbox[1] + 1, bbox[2] + 1.5, bbox[3] - 1)))
