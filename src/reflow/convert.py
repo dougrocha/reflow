@@ -76,6 +76,7 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
                 output.start_page_images(run)       # on the pool; nothing else is running
             else:
                 backbone = pipeline.read_pages(run, providers)
+                run.state.pages_carried = reuse.carry_images(run)
                 output.start_page_images(run)       # on the pool, while the serial passes run
                 model = pipeline.finish(run, backbone, providers)
             site = output.publish(run, model)       # every file the renderer derives

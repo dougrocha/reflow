@@ -564,7 +564,7 @@ class RunState:
     early: threading.Thread | None = None       # analyze.prefetch: the tag tree and links read
     parse: threading.Thread | None = None       # analyze.prefetch: the pages they ask the reader for
     page_images: PageImages | None = None       # output.start_page_images; publish collects them
-    pages_carried: bool = False                 # saved.Reuse.restore: the stage holds the previous output's page images
+    pages_carried: bool = False                 # saved.Reuse (restore, carry_images): the stage holds the previous output's page images
     missing: MissingReport | None = None        # ingest.text_trust.flag_missing; saved.Reuse.close reads its failed pages
 
 

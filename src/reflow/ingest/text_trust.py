@@ -33,6 +33,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
+from concurrent.futures import Executor
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -48,6 +49,7 @@ from reflow.ingest import witness
 from reflow.ingest.ocr import MIN_LETTER_SHARE, letter_share
 from reflow.model import BBox, Document, Fact, Node, PageKind, Role, Source
 from reflow.pdfobjects import INVISIBLE, SOFT_BREAK, private_use, to_top_left
+from reflow.pool import submit_runs
 from reflow.tessdata import data_digest
 
 __all__ = ["CODES", "POLICY", "TrustReport", "Judgment", "judge_page", "preflight", "identity"]
@@ -122,10 +124,14 @@ class TrustReport:
     unavailable: dict[int, Unavailable] = field(default_factory=dict)   # page -> why
 
 
-def census(page: pdfium.PdfPage, invisible: bool = False) -> list[CensusChar]:
+NO_BOX: BBox = (0.0, 0.0, 0.0, 0.0)
+
+
+def census(page: pdfium.PdfPage, invisible: bool = False, boxes: bool = True) -> list[CensusChar]:
     """The page's characters in pdfium's order (spaces included; render mode 3 only when
-    `invisible`): text, font name, map error, box. One FFI call per character and one font read
-    per text object."""
+    `invisible`): text, font name, map error, box. One font read per text object. A box costs
+    more than the rest of a character and only `layer_lines` reads it: without `boxes` every
+    box is NO_BOX, which is all `judge_page` needs."""
     textpage = page.get_textpage()
     buf = ctypes.create_string_buffer(256)
     fonts: dict[int, tuple[str, bool]] = {}
@@ -137,7 +143,7 @@ def census(page: pdfium.PdfPage, invisible: bool = False) -> list[CensusChar]:
             if not obj:   # a space or break pdfium generated: kept, it parts words and lines
                 ch = chr(code) if code < 0x110000 else " "
                 if ch.isspace():
-                    out.append(CensusChar(ch, "", False, (0.0, 0.0, 0.0, 0.0)))
+                    out.append(CensusChar(ch, "", False, NO_BOX))
                 continue
             key = ctypes.cast(obj, ctypes.c_void_p).value or 0
             if key not in fonts:
@@ -151,7 +157,7 @@ def census(page: pdfium.PdfPage, invisible: bool = False) -> list[CensusChar]:
             if hidden and not invisible:
                 continue
             ch = chr(code) if code < 0x110000 else "�"
-            box = to_top_left(page, textpage.get_charbox(i))
+            box = to_top_left(page, textpage.get_charbox(i)) if boxes else NO_BOX
             out.append(CensusChar(ch, name, bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage.raw, i)),
                                   box))
     finally:
@@ -397,20 +403,49 @@ def identity() -> dict[str, object]:
             "data": {m: data_digest((m,)) for m in models}}
 
 
-def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: bool = True,
-              reader=None) -> TrustReport:
+PARALLEL_MIN_PAGES = 24   # shorter documents are judged here: a hand-off costs more than it saves
+RUNS_PER_JOB = 8          # runs of pages per worker, to even out pages that cost more than others
+
+
+def _judge_run(working: Path, numbers: Sequence[int], mixed: frozenset[int], lang: str,
+               fonts: FontCensus) -> list[tuple[int, Judgment, list[LayerLine]]]:
+    """(page, its judgment, the lines of its layer when it is suspect) of the pages `numbers`,
+    without the mixed pages replacement OCR reads again (ingest.ocr.needs_ocr). Runs in a pool
+    worker, or here under pdfium's lock."""
+    out = []
+    pdf = pdfium.PdfDocument(working)
+    try:
+        for n in numbers:
+            page = pdf[n - 1]
+            try:
+                chars = census(page, invisible=n in mixed, boxes=False)
+                if n in mixed and letter_share("".join(c.ch for c in chars)) < MIN_LETTER_SHARE:
+                    continue
+                judged = judge_page(chars, lang, fonts, n)
+                lines = layer_lines(census(page, invisible=n in mixed)) if judged.suspect else []
+            finally:
+                page.close()
+            out.append((n, judged, lines))
+    finally:
+        pdf.close()
+    return out
+
+
+def preflight(doc: Document, working: Path, *, lock, executor=None, jobs: int = 1,
+              enabled: bool = True, reader=None) -> TrustReport:
     """Judge the text layer of the document's BORN_DIGITAL pages, and of its MIXED pages whose
     text replacement OCR keeps (a letter share of MIN_LETTER_SHARE or more: their visible text,
     and an invisible layer someone else's OCR made), witness the suspect ones, and write the
     facts (module docstring) onto those pages. `enabled` False (--ocr none) witnesses
-    nothing, so a suspect page is unavailable. `lock` is the pdfium lock: held while this
+    nothing, so a suspect page is unavailable. A long document's pages are judged on `executor`
+    (a pool of `jobs` workers), in runs. `lock` is the pdfium lock: held while this
     reads the working copy here, released while the witness tasks run on `executor`, and held
     around them when there is none (a serial run renders in this process). `reader`, when given, makes
     the witness's page reader (witness.read_pages `read`; the stage cache's when it is on), and is
     called only when a page is witnessed."""
     report = TrustReport()
     numbers = [p.number for p in doc.pages if p.kind in (PageKind.BORN_DIGITAL, PageKind.MIXED)]
-    mixed = {p.number for p in doc.pages if p.kind is PageKind.MIXED}
+    mixed = frozenset(p.number for p in doc.pages if p.kind is PageKind.MIXED)
     if not numbers:
         return report
     lang = str(doc.meta.get("lang") or "")
@@ -418,22 +453,17 @@ def preflight(doc: Document, working: Path, *, lock, executor=None, enabled: boo
     with lock:
         with pikepdf.open(working) as pk:
             fonts = font_census(pk)
-        pdf = pdfium.PdfDocument(working)
-        try:
-            for n in numbers:
-                page = pdf[n - 1]
-                try:
-                    chars = census(page, invisible=n in mixed)
-                finally:
-                    page.close()
-                if n in mixed and letter_share("".join(c.ch for c in chars)) < MIN_LETTER_SHARE:
-                    continue   # replacement OCR reads this page again (ingest.ocr.needs_ocr)
-                judged = judge_page(chars, lang, fonts, n)
-                report.judged[n] = judged
-                if judged.suspect:
-                    lines[n] = layer_lines(chars)
-        finally:
-            pdf.close()
+        if executor is None or len(numbers) < PARALLEL_MIN_PAGES:
+            judged_pages = _judge_run(working, numbers, mixed, lang, fonts)
+        else:
+            size = max(1, -(-len(numbers) // (max(jobs, 1) * RUNS_PER_JOB)))
+            judged_pages = [page for run in submit_runs(
+                executor, _judge_run, [(working, numbers[i:i + size], mixed, lang, fonts)
+                                       for i in range(0, len(numbers), size)]) for page in run]
+    for n, judged, layer in judged_pages:
+        report.judged[n] = judged
+        if judged.suspect:
+            lines[n] = layer
     if not lines:
         return report
     langs = witness.languages(lang)
@@ -692,8 +722,9 @@ def _ink(page: pdfium.PdfPage, boxes: Sequence[BBox]) -> tuple[int, BBox | None]
 
 def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, lock,
                  covers: Callable[[Node], bool] = lambda figure: False,
-                 skip: frozenset[int] | set[int] = frozenset(), enabled: bool = True
-                 ) -> MissingReport:
+                 skip: frozenset[int] | set[int] = frozenset(), enabled: bool = True,
+                 executor: Executor | None = None,
+                 reader: Callable[[witness.Read], tuple[witness.WitnessWord, ...]] | None = None) -> MissingReport:
     """Flag the words printed on a BORN_DIGITAL page that its transcript lacks: "words-missing"
     (above) with the boxes of the missing words. Runs after the alt text exists (pipeline.finish),
     so a figure counts as covered only when `covers` says so (the pipeline passes
@@ -710,8 +741,8 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
     transcript's words beyond the layer's own, one occurrence each: one surviving "100" covers
     one missing "100", not three. A word another page misses at the same place is a running
     mark (`_running`), not reported. `lock` is the pdfium lock, held while this reads the
-    working copy and released while Tesseract reads. Running again replaces this pass's
-    facts."""
+    working copy and released while Tesseract reads the pages on `executor` (the run's pool), each
+    through `reader` when given (the stage cache's). Running again replaces this pass's facts."""
     report = MissingReport()
     for info in doc.pages:
         info.facts = [f for f in info.facts if f.code != FACT_MISSING]
@@ -760,21 +791,24 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
                     page.close()
         finally:
             pdf.close()
+    order = sorted(images)
+    readings = dict(zip(order, witness.read_images(
+        [witness.Read(images[n][1], langs, sparse=True) for n in order], executor=executor,
+        reader=reader), strict=True))
     for n in numbers:
         boxes, drawn = layer[n]
         if n in witnessed:
             read = [w for w in witnessed[n] if not any(geometry.intersects(w.box, b) for b in boxes)]
         elif n in images:
-            (x, y, _, _), image = images[n]
-            try:
-                read = [witness.WitnessWord(w.text, (round(w.box[0] + x, 2), round(w.box[1] + y, 2),
-                                                     round(w.box[2] + x, 2), round(w.box[3] + y, 2)),
-                                            w.conf)
-                        for w in witness.read_image(image, langs, sparse=True)]
-            except Exception as error:  # noqa: BLE001 - an unread page is unassessed, never fatal
+            (x, y, _, _), got = images[n][0], readings[n]
+            if isinstance(got, Exception):   # an unread page is unassessed, never fatal
                 report.unavailable[n] = Unavailable(WhyNot.OCR_FAILED,
-                                                    f"{type(error).__name__}: {error}")
+                                                    f"{type(got).__name__}: {got}")
                 continue
+            read = [witness.WitnessWord(w.text, (round(w.box[0] + x, 2), round(w.box[1] + y, 2),
+                                                 round(w.box[2] + x, 2), round(w.box[3] + y, 2)),
+                                        w.conf)
+                    for w in got]
         else:
             read = []
         report.assessed.append(n)

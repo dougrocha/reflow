@@ -20,15 +20,17 @@ This module imports neither the trust module nor reflow.ingest.ocr.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
-from concurrent.futures import Executor
+from collections.abc import Callable, Sequence
+from concurrent.futures import BrokenExecutor, Executor
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -122,7 +124,7 @@ def read_image(image, langs: tuple[str, ...], scale: float = SCALE, sparse: bool
     order). Raises on any failure."""
     with tempfile.TemporaryDirectory(prefix="reflow-witness-") as tmp:
         png = Path(tmp) / "page.png"
-        image.save(png)
+        image.save(png, compress_level=1)   # the same pixels, read once and deleted
         env = {**os.environ, "OMP_THREAD_LIMIT": "1"}
         done = subprocess.run(["tesseract", str(png), "stdout", "-l", "+".join(langs),
                                "--dpi", str(round(72 * scale)),
@@ -133,6 +135,57 @@ def read_image(image, langs: tuple[str, ...], scale: float = SCALE, sparse: bool
         tail = " | ".join((done.stderr or "").strip().splitlines()[-2:])
         raise RuntimeError(f"tesseract exited {done.returncode}: {tail}")
     return parse_tsv(done.stdout, scale)
+
+
+@dataclass(frozen=True)
+class Read:
+    """One image to read: `read_image`'s arguments."""
+    image: object
+    langs: tuple[str, ...]
+    scale: float = SCALE
+    sparse: bool = False
+
+    def key(self) -> tuple:
+        """What its reading depends on: the pixels and how they are read."""
+        image = self.image
+        return (hashlib.sha256(image.tobytes()).hexdigest(), image.size, image.mode,   # type: ignore[attr-defined]
+                self.langs, self.scale, self.sparse)
+
+
+def read_one(read: Read) -> tuple[WitnessWord, ...]:
+    return read_image(read.image, read.langs, read.scale, read.sparse)
+
+
+def read_images(reads: Sequence[Read], *, executor: Executor | None = None,
+                reader: Callable[[Read], tuple[WitnessWord, ...]] | None = None
+                ) -> list[tuple[WitnessWord, ...] | Exception]:
+    """Each image's words, or the error its reading raised, in the order given. Images with the
+    same pixels, read the same way, are read once. Each is one task on `executor`, the run's pool,
+    so its Tesseract process counts in the machine's budget (reflow.budget); without a pool they
+    are read here, one after another. `reader` (`read_one` by default; a module function or a
+    partial of one, for the pool's workers) may read through the stage cache
+    (reflow.prepare.image_reader). A pool that broke is the run's failure, not an image's: it
+    raises."""
+    keys = [r.key() for r in reads]
+    first: dict[tuple, Read] = {}
+    for key, r in zip(keys, reads, strict=True):
+        first.setdefault(key, r)
+
+    one = reader or read_one
+    asked: list[Callable[[], tuple[WitnessWord, ...]]]
+    if executor is None or len(first) == 1:
+        asked = [partial(one, r) for r in first.values()]
+    else:
+        asked = [executor.submit(one, r).result for r in first.values()]
+    got: dict[tuple, tuple[WitnessWord, ...] | Exception] = {}
+    for key, ask in zip(first, asked, strict=True):
+        try:
+            got[key] = ask()
+        except BrokenExecutor:
+            raise
+        except Exception as error:  # noqa: BLE001 - the caller records or drops it, never fatal
+            got[key] = error
+    return [got[k] for k in keys]
 
 
 def witness_page(working: Path, number: int, langs: tuple[str, ...],
