@@ -142,6 +142,22 @@ def test_a_caption_left_of_its_box_is_taken_with_the_lines_it_goes_on_from(last,
     assert node.text == taken
 
 
+def test_a_centred_line_over_a_wrapped_question_stays_before_it():
+    # The question goes into the legend of the boxes at its end, so it no longer keeps the line
+    # printed over it in place; that line must not land inside the sentence after the boxes.
+    nodes = _analysed(
+        [Widget(1, 0, "checkbox", (110, 583, 120, 593), name="a"), Widget(1, 1, "checkbox", (186, 583, 196, 593), name="b")],
+        [_line("If you have questions about the appeal process or need help to prepare it,", (115, 531, 497, 543)),
+         _line("please call us at 555-0100.", (199, 545, 413, 557)),
+         _line("Make sure that everything that shows why you believe we should pay the claim is here,", (54, 570, 532, 582)),
+         _line("including:", (54, 583, 100, 595)), _line("Records", (123, 583, 170, 595)),
+         _line("Letters. You may", (199, 583, 300, 595)), _line("attach the certification from your doctor.", (54, 596, 431, 608))])
+    texts = [n.text for n in nodes if n.text]
+    [legend] = [t for t in texts if t.endswith("including:")]
+    assert legend.startswith("Make sure that")
+    assert max(i for i, t in enumerate(texts) if "please call us" in t) < texts.index(legend)
+
+
 def test_a_box_at_the_end_of_a_numbered_question_is_named_by_all_of_it():
     lines = [_line("3b If you checked \u201cPartnership\u201d on line 3a,", (62, 246, 434, 254)),
              _line("and you are providing this form to a trust, check", (74, 255, 434, 263)),

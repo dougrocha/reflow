@@ -11,7 +11,7 @@ from reflow.extract.forms import Widget
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
-from reflow.model import Node
+from reflow.model import BBox, Node
 from reflow.text_quality import squash
 
 STACK_GAP = 3.0  # lines this close, left-aligned, are one label
@@ -44,6 +44,7 @@ class FormPlan:
     consumed: set[int] = field(default_factory=set)  # id() of flow lines that became labels
     cells: dict[tuple[int, int, int], list[Node]] = field(default_factory=dict)
     flow: list[Node] = field(default_factory=list)  # fields and groups that sit in the text flow
+    left_labels: dict[int, BBox] = field(default_factory=dict)  # id() of a node in `flow`: the box of the label taken left of it
 
 
 def _trim_markers(after: list[str]) -> list[str]:

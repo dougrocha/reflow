@@ -132,3 +132,14 @@ def test_a_heading_is_read_before_the_boxes_right_of_it_and_after_the_box_it_tou
     part, enter = _node(Role.H3, (41, 347, 262, 359), "Part I"), _node(Role.P, (36, 364, 402, 411), "Enter your TIN")
     account, ssn = _node(Role.FIELD, (59, 334, 576, 348)), _node(Role.FIELD, (418, 372, 461, 396))
     assert place_flow([part, enter], [account, ssn]) == [account, part, ssn, enter]
+
+
+def test_a_line_over_a_label_is_read_before_the_boxes_that_took_it():
+    """A centred line stands over a two-line question whose boxes are at the left of its second
+    line: no part of the line is over the boxes, so only the label's own box tells the order."""
+    from reflow.analyze.form_place import place_flow
+    from reflow.model import Role
+    help_line, phone = _node(Role.P, (115, 531, 497, 544), "If you have questions"), _node(Role.P, (199, 545, 413, 558), "please call")
+    attach, boxes = _node(Role.P, (54, 596, 431, 609), "attach the certification"), _node(Role.GROUP, (94, 583, 196, 595))
+    label = {id(boxes): (54, 570, 532, 595)}
+    assert place_flow([help_line, phone, attach], [boxes], (), label) == [help_line, phone, boxes, attach]

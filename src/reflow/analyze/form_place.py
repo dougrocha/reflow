@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from reflow.model import HEADING_ROLES, BBox, Node, Role
 
@@ -19,14 +19,18 @@ def _share_x(a: BBox, b: BBox) -> bool:
     return min(a[2], b[2]) > max(a[0], b[0])
 
 
-def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node] = ()) -> list[Node]:
+def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node] = (),
+               left_labels: Mapping[int, BBox] | None = None) -> list[Node]:
     """Put fields and groups into the page's nodes, in reading order. Each goes after the last
     node above it in its column (or before the first below it); controls on one row keep their
     left-to-right order. A control whose column is read after the rest of its row goes after the
     text over it ("Exempt payee code" under "4 Exemptions", beside the boxes of line 3a): the
     nodes between its row and that text run on below the row. An item that would come right after
     an `anchored` figure (a signature, placed directly before the line it signs) goes before the
-    figure instead."""
+    figure instead. `left_labels` holds the box of each label taken left of its control, by
+    the id() of the item that took it: the text printed over that label is read before the item,
+    also where none of it is over the item's own box ("3 Seniors age 65 or older ..." over the
+    words of line 3a, whose box is at the right edge of the page)."""
     placed: list[Node] = []
     later: list[Node] = []  # the controls placed in a column read after the rest of their row
     for item in sorted(items, key=lambda n: (round(_box(n)[1] / 4), _box(n)[0])):
@@ -49,6 +53,9 @@ def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node
             below = [i for i, _, b in in_column if b[1] >= top]
             # Controls already placed above (or on the row of) this one come before it.
             above += [nodes.index(n) for n in before if _box(n)[1] <= top + 4]
+            if label := (left_labels or {}).get(id(item)):
+                above += [i for i, n in enumerate(nodes) if n.bbox and _share_x(n.bbox, label)
+                          and n.bbox[3] <= label[1] + 1]
             # So does a heading over it that starts left of it: "Part I", over the whole form, before
             # the number boxes at the right of its first row.
             above += [i for i, n in enumerate(nodes) if n.role in HEADING_ROLES and n.bbox

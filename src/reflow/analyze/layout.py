@@ -372,7 +372,7 @@ def _page_nodes(ctx: PageContext, state: PlanState, levels: dict) -> list[Node]:
             node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")
     page_nodes, anchored = attach_figures(page_nodes, ctx.figures, page, owners)
     if plan and plan.flow:
-        page_nodes = place_flow(page_nodes, plan.flow, anchored)
+        page_nodes = place_flow(page_nodes, plan.flow, anchored, plan.left_labels)
     held = state.artifacts | ctx.label_turned
     page_nodes = place_rotated(page_nodes, rotated_nodes(page, held, analyze))
     page_nodes = fold_contents(page_nodes)
