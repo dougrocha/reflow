@@ -163,7 +163,7 @@ def read_images(reads: Sequence[Read], *, jobs: int = 1,
     time. `reader` (`read_one` by default) may read through the stage cache
     (reflow.prepare.image_reader)."""
     keys = [r.key() for r in reads]
-    first = {}
+    first: dict[tuple, Read] = {}
     for key, r in zip(keys, reads, strict=True):
         first.setdefault(key, r)
 
