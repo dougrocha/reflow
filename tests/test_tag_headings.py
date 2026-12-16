@@ -60,6 +60,15 @@ def test_tagged_headings_set_role_and_level():
     assert methods.facts[-1].code == "tag-heading" and methods.facts[-1].data["was"] == "p"
 
 
+def test_a_block_the_tags_make_a_heading_is_no_longer_listed_as_not_one():
+    # Publication 17 p95 and p112: the layout kept a name of a grid as text and asked for a look.
+    nodes, tags = believed_tree()
+    nodes[1].attrs["warn"] = nodes[2].attrs["warn"] = "demoted-heading"
+    evidence.tag_headings(doc_of(nodes), tags)
+    assert nodes[2].role == Role.H2 and "warn" not in nodes[2].attrs
+    assert nodes[1].role == Role.P and nodes[1].attrs["warn"] == "demoted-heading"
+
+
 def test_a_line_that_continues_a_list_item_is_not_a_heading_even_in_a_tree_not_believed():
     nodes = [block(Role.H2, f"Head {i}", 30 * i) for i in range(4)] + [
         block(Role.H4, "different from 2019 (Figure 9).", 200),

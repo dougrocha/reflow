@@ -197,6 +197,8 @@ def apply_outline(nodes: list[Node], edits: Sequence[OutlineEdit], *, relevel: b
                 _join(list(edit.join))
                 gone.update(id(p) for p in edit.join[1:])
             edit.node.role = edit.role
+            if edit.role in HEADING_ROLES and edit.node.attrs.get("warn") == "demoted-heading":
+                del edit.node.attrs["warn"]     # the tags settled what it asked a reviewer
             if edit.plain:
                 drop_emphasis(edit.node)
             if edit.fact is not None:
