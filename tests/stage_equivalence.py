@@ -100,15 +100,16 @@ class Exclusion:
 
 
 def _without_ocr_stamps(data: bytes) -> bytes:
-    """The PDF without the trailer /ID, ModDate, the XMP dates, and with each page's /OCR-<random>
+    """The PDF without the trailer /ID, its dates (docinfo and XMP), and with each page's /OCR-<random>
     XObjects renamed in page order."""
     with pikepdf.open(io.BytesIO(data)) as pdf:
         if "/ID" in pdf.trailer:
             del pdf.trailer["/ID"]
-        if "/ModDate" in pdf.docinfo:
-            del pdf.docinfo["/ModDate"]
+        for key in ("/ModDate", "/CreationDate"):   # the second only when the source has none to keep
+            if key in pdf.docinfo:
+                del pdf.docinfo[key]
         with pdf.open_metadata(set_pikepdf_as_editor=False, update_docinfo=False) as meta:
-            for key in ("xmp:ModifyDate", "xmp:MetadataDate"):
+            for key in ("xmp:ModifyDate", "xmp:MetadataDate", "xmp:CreateDate"):
                 if key in meta:
                     del meta[key]
         for i, page in enumerate(pdf.pages):
@@ -140,7 +141,7 @@ def _without_pdf_digest(data: bytes) -> bytes:
 # compares working.pdf byte for byte, since qpdf's copy is the same bytes each time.
 OCR_NOISE = (
     Exclusion(WORKING_PDF,
-              "ocrmypdf stamps each run's copy with a new second /ID, ModDate and XMP dates, and "
+              "ocrmypdf stamps each run's copy with a new second /ID and new dates, and "
               "names each page's text layer XObject /OCR-<random>", _without_ocr_stamps),
     Exclusion(OCR_WORDS,
               "pdf_sha256 is the digest of working.pdf, which differs as above",

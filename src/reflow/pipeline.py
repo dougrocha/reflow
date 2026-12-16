@@ -220,7 +220,7 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     with run.step("figure_text"):           # lettering's alt, a text image's lines
         figure_text.read_figures(run.doc, run.working, lock=run.workers.pdfium,
                                  enabled=opts.engine_info.needs_ocr and opts.ocr != "none",
-                                 jobs=run.workers.jobs, reader=image_reader(opts, run.pdf))
+                                 executor=run.workers.pool, reader=image_reader(opts, run.pdf))
     described = enrich.describe(run, providers.alt)   # figure crops + alt text
     providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:
@@ -233,7 +233,7 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
             run.doc, run.working, run.trust, lock=run.workers.pdfium,
             covers=page_integrity.covers_words, skip=frozenset(run.ocr.plan.pages),
             enabled=opts.engine_info.needs_ocr and opts.ocr != "none",
-            jobs=run.workers.jobs, reader=image_reader(opts, run.pdf))
+            executor=run.workers.pool, reader=image_reader(opts, run.pdf))
     items = decide(run)                     # a reviewer's decisions, then the review queue
     facts = ModelFacts(
         ocr=run.ocr, alt_text={"provider": described.provider, **described.stats},

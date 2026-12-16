@@ -27,9 +27,10 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
-from concurrent.futures import Executor, ThreadPoolExecutor
+from concurrent.futures import BrokenExecutor, Executor
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -155,30 +156,35 @@ def read_one(read: Read) -> tuple[WitnessWord, ...]:
     return read_image(read.image, read.langs, read.scale, read.sparse)
 
 
-def read_images(reads: Sequence[Read], *, jobs: int = 1,
+def read_images(reads: Sequence[Read], *, executor: Executor | None = None,
                 reader: Callable[[Read], tuple[WitnessWord, ...]] | None = None
                 ) -> list[tuple[WitnessWord, ...] | Exception]:
     """Each image's words, or the error its reading raised, in the order given. Images with the
-    same pixels, read the same way, are read once. Up to `jobs` Tesseract processes run at a
-    time. `reader` (`read_one` by default) may read through the stage cache
-    (reflow.prepare.image_reader)."""
+    same pixels, read the same way, are read once. Each is one task on `executor`, the run's pool,
+    so its Tesseract process counts in the machine's budget (reflow.budget); without a pool they
+    are read here, one after another. `reader` (`read_one` by default; a module function or a
+    partial of one, for the pool's workers) may read through the stage cache
+    (reflow.prepare.image_reader). A pool that broke is the run's failure, not an image's: it
+    raises."""
     keys = [r.key() for r in reads]
     first: dict[tuple, Read] = {}
     for key, r in zip(keys, reads, strict=True):
         first.setdefault(key, r)
 
-    def one(r: Read) -> tuple[WitnessWord, ...] | Exception:
-        try:
-            return (reader or read_one)(r)
-        except Exception as error:  # noqa: BLE001 - the caller records or drops it, never fatal
-            return error
-
-    if jobs <= 1 or len(first) <= 1:
-        done = [one(r) for r in first.values()]
+    one = reader or read_one
+    asked: list[Callable[[], tuple[WitnessWord, ...]]]
+    if executor is None or len(first) == 1:
+        asked = [partial(one, r) for r in first.values()]
     else:
-        with ThreadPoolExecutor(max_workers=min(jobs, len(first))) as pool:
-            done = list(pool.map(one, first.values()))
-    got = dict(zip(first, done, strict=True))
+        asked = [executor.submit(one, r).result for r in first.values()]
+    got: dict[tuple, tuple[WitnessWord, ...] | Exception] = {}
+    for key, ask in zip(first, asked, strict=True):
+        try:
+            got[key] = ask()
+        except BrokenExecutor:
+            raise
+        except Exception as error:  # noqa: BLE001 - the caller records or drops it, never fatal
+            got[key] = error
     return [got[k] for k in keys]
 
 

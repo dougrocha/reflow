@@ -33,6 +33,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
+from concurrent.futures import Executor
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -722,8 +723,8 @@ def _ink(page: pdfium.PdfPage, boxes: Sequence[BBox]) -> tuple[int, BBox | None]
 def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, lock,
                  covers: Callable[[Node], bool] = lambda figure: False,
                  skip: frozenset[int] | set[int] = frozenset(), enabled: bool = True,
-                 jobs: int = 1, reader: Callable[[witness.Read], tuple[witness.WitnessWord, ...]]
-                 | None = None) -> MissingReport:
+                 executor: Executor | None = None,
+                 reader: Callable[[witness.Read], tuple[witness.WitnessWord, ...]] | None = None) -> MissingReport:
     """Flag the words printed on a BORN_DIGITAL page that its transcript lacks: "words-missing"
     (above) with the boxes of the missing words. Runs after the alt text exists (pipeline.finish),
     so a figure counts as covered only when `covers` says so (the pipeline passes
@@ -740,8 +741,8 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
     transcript's words beyond the layer's own, one occurrence each: one surviving "100" covers
     one missing "100", not three. A word another page misses at the same place is a running
     mark (`_running`), not reported. `lock` is the pdfium lock, held while this reads the
-    working copy and released while Tesseract reads, up to `jobs` pages at a time, each through
-    `reader` when given (the stage cache's). Running again replaces this pass's facts."""
+    working copy and released while Tesseract reads the pages on `executor` (the run's pool), each
+    through `reader` when given (the stage cache's). Running again replaces this pass's facts."""
     report = MissingReport()
     for info in doc.pages:
         info.facts = [f for f in info.facts if f.code != FACT_MISSING]
@@ -792,7 +793,7 @@ def flag_missing(doc: Document, working: Path, trust: TrustReport | None, *, loc
             pdf.close()
     order = sorted(images)
     readings = dict(zip(order, witness.read_images(
-        [witness.Read(images[n][1], langs, sparse=True) for n in order], jobs=jobs,
+        [witness.Read(images[n][1], langs, sparse=True) for n in order], executor=executor,
         reader=reader), strict=True))
     for n in numbers:
         boxes, drawn = layer[n]

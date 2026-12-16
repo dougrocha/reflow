@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Sequence
+from concurrent.futures import Executor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -223,12 +224,12 @@ def _transcribe(node: Node, read: Sequence[witness.WitnessWord],
     return True
 
 
-def read_figures(doc: Document, working: Path, *, lock, enabled: bool, jobs: int = 1,
+def read_figures(doc: Document, working: Path, *, lock, enabled: bool, executor: Executor | None = None,
                  reader: Callable[[witness.Read], tuple[witness.WitnessWord, ...]] | None = None
                  ) -> dict[str, int]:
     """Read the lettering figures and the text images (see the module). `lock` is the pdfium
-    lock, held while the pages render and released while Tesseract reads, up to `jobs` crops at
-    a time, each through `reader` when given (the stage cache's). Returns the counts:
+    lock, held while the pages render and released while Tesseract reads the crops on
+    `executor` (the run's pool), each through `reader` when given (the stage cache's). Returns the counts:
     lettering named and removed, text images transcribed."""
     todo = _jobs(doc)
     stats = {"named": 0, "removed": 0, "transcribed": 0}
@@ -240,7 +241,7 @@ def read_figures(doc: Document, working: Path, *, lock, enabled: bool, jobs: int
 
     cropped = [job for job in todo if id(job.node) in crops]
     got = witness.read_images([witness.Read(_padded(crops.pop(id(job.node))), langs or (), job.scale)
-                               for job in cropped], jobs=jobs, reader=reader)
+                               for job in cropped], executor=executor, reader=reader)
     read = {id(job.node): _placed(job, words) for job, words in zip(cropped, got, strict=True)
             if not isinstance(words, Exception)}   # an unread region keeps what it had, never fatal
     readings = [read.get(id(job.node), ()) for job in todo]
