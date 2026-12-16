@@ -48,6 +48,36 @@ def test_true_running_header_is_dropped():
         "running header or footer, repeats on 40 pages"] * 40
 
 
+def part_pages(heads):
+    """One page per head, "Rule 8" for 8: the head in the top margin, body text under it."""
+    return document(len(heads), lambda n: [line(n, 74, f"{heads[n - 1]}", size=9, bold=True),
+                                           line(n, 300, "Body text of the part.")])
+
+
+def test_the_running_head_of_numbered_parts_is_dropped_whatever_its_number():
+    # The Federal Rules print the page's rule at its top. A long rule repeats it, and the
+    # supplemental rules at the back start again from 1.
+    numbers = [8, 9, 9, 10, 11, 12, 12, 13, "16.1", 17, 17, 18, 23, 26, 26, 26, 27, 30, 45, 81, 1, 2]
+    heads = [f"Rule {n}" for n in numbers]
+    pages = part_pages(heads)
+    for head in heads:
+        assert set(reason_of(pages, head)) == {"running header or footer, repeats on 22 pages"}, head
+
+
+def test_section_titles_that_appear_once_each_are_kept():
+    # A code of conduct opens each page with its section's title: "SECTION 1" … "SECTION 13".
+    heads = [f"SECTION {n}" for n in range(1, 14)]
+    pages = part_pages(heads)
+    assert [reason_of(pages, head) for head in heads] == [[None]] * 13
+
+
+def test_suite_numbers_at_the_top_of_a_directorys_columns_are_kept():
+    # Suites repeat, in no order: parts of addresses, not of the document.
+    suites = [f"Suite {n}" for n in (100, 210, 5, 100, 320, 110, 2, 210, 400, 5, 150, 120, 330, 7, 300, 100)]
+    pages = part_pages(suites)
+    assert all(reason_of(pages, suite) == [None] * suites.count(suite) for suite in suites)
+
+
 def test_true_page_number_is_dropped():
     # A folio alone on its row, at the bottom of each page, following the page index.
     def build(n):
