@@ -321,6 +321,39 @@ def test_fw9_classification_boxes_share_the_printed_question(tmp_path):
     assert fields["f1-11"]["text"].startswith(whole[0]) and fields["f1-11"]["text"].endswith(whole[1])
 
 
+def _scanned(index, kind, box):
+    return Widget(1, index, kind, box, name=f"s{index}", detected=Detection(DetectionSource.RULES, "square"))
+
+
+def test_a_scanned_checkbox_takes_the_words_centred_over_it():
+    # A scanned form sets its options side by side, each label over its square; the words far
+    # left on the squares' row ("1 2 3 4", another question's) named both.
+    lines = [_line("1 2 3 4", (250, 490, 300, 500)), _line("Once", (342, 475, 367, 485)),
+             _line("More than", (438, 464, 485, 474)), _line("once", (450, 475, 473, 485))]
+    boxes = [_scanned(0, "checkbox", (349, 489, 360, 500)), _scanned(1, "checkbox", (456, 489, 467, 500))]
+    nodes = [n for top in _plan(boxes, lines).flow for n in top.walk() if n.role == Role.FIELD]
+    assert [n.text for n in nodes] == ["Once", "More than once"]
+
+
+def test_the_label_of_the_box_above_does_not_name_the_scanned_box_under_it():
+    lines = [_line("Widowed", (91, 100, 125, 108))]
+    boxes = [_scanned(0, "checkbox", (80, 100, 88, 108)), _scanned(1, "checkbox", (104, 112, 112, 120))]
+    nodes = {n.attrs["fid"]: n for top in _plan(boxes, lines).flow for n in top.walk() if n.role == Role.FIELD}
+    assert nodes["f1-0"].text == "Widowed"
+    assert not nodes["f1-1"].text and "Widowed" not in nodes["f1-1"].attrs.get("aria", "")
+
+
+def test_a_scanned_blank_takes_the_short_label_of_the_cell_left_of_it():
+    # "Issuing Authority" on a scanned Form I-9 stops 60 pt short of the blank, in a cell of its own.
+    lines = [_line("Issuing Authority", (28, 453, 78, 463))]
+    blank = _scanned(0, "text", (126, 450, 264, 468))
+    [node] = _plan([blank], lines).flow
+    assert node.attrs["aria"] == "Issuing Authority"
+    # Past another blank on the row the words are that blank's, not this one's.
+    nodes = _plan([blank, _scanned(1, "text", (278, 450, 320, 467))], lines).flow
+    assert "Issuing Authority" not in (nodes[1].text or "", nodes[1].attrs.get("aria"))
+
+
 def test_a_caption_that_belongs_to_the_next_row_is_not_taken_by_the_field_above():
     lines = [_line("Phone", (72, 118, 110, 128))]
     widgets = [Widget(1, 0, "text", (72, 100, 292, 114), name="a"),
