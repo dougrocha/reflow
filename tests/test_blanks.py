@@ -94,3 +94,41 @@ def test_a_right_column_field_stays_in_its_column():
     below = Node(Role.P, page=1, bbox=(320, 150, 580, 161), text="right below")
     right = Node(Role.FIELD, page=1, bbox=(320, 100, 580, 111), attrs={"kind": "text"})
     assert place_flow([first, last, below], [right]) == [first, last, right, below]
+
+
+def _node(role, bbox, text=None):
+    from reflow.model import Node
+    return Node(role, page=1, bbox=bbox, text=text, attrs={"kind": "text"} if text is None else {})
+
+
+def test_fields_under_a_box_that_is_read_after_their_row_stay_with_it():
+    """Form W-9: box 4 stands beside lines 3a to 5, and is read after them. Its two fields are on
+    the rows of line 3a's own boxes, and go under the words of box 4, in order."""
+    from reflow.analyze.form_place import place_flow
+    from reflow.model import Role
+    note, line_3b = _node(Role.P, (86, 204, 444, 227), "Note:"), _node(Role.P, (62, 246, 434, 272), "3b")
+    box_4, applies = _node(Role.P, (458, 158, 567, 183), "4 Exemptions"), _node(Role.P, (465, 251, 565, 268), "(Applies")
+    llc, payee = _node(Role.FIELD, (418, 192, 446, 203)), _node(Role.FIELD, (544, 192, 576, 204))
+    other, fatca = _node(Role.FIELD, (162, 228, 446, 240)), _node(Role.FIELD, (501, 228, 576, 240))
+    assert place_flow([note, line_3b, box_4, applies], [llc, payee, other, fatca]) == [
+        llc, note, other, line_3b, box_4, payee, fatca, applies]
+
+
+def test_fields_under_different_words_of_one_row_stay_side_by_side():
+    """The words over the second field are read after the first field, but nothing below the row
+    is read between them: it is one row, not a column of its own."""
+    from reflow.analyze.form_place import place_flow
+    from reflow.model import Role
+    left, right = _node(Role.P, (72, 493, 228, 508), "Patient"), _node(Role.P, (400, 493, 550, 508), "Guardian")
+    a, b, c = (_node(Role.FIELD, (x, 520, x + 150, 535)) for x in (72, 400, 560))
+    assert place_flow([left, right], [a, b, c]) == [left, a, b, c, right]
+
+
+def test_a_heading_is_read_before_the_boxes_right_of_it_and_after_the_box_it_touches():
+    """Form W-9: "Part I" heads the number boxes at the right, and its line box reaches one point
+    into box 7 over it."""
+    from reflow.analyze.form_place import place_flow
+    from reflow.model import Role
+    part, enter = _node(Role.H3, (41, 347, 262, 359), "Part I"), _node(Role.P, (36, 364, 402, 411), "Enter your TIN")
+    account, ssn = _node(Role.FIELD, (59, 334, 576, 348)), _node(Role.FIELD, (418, 372, 461, 396))
+    assert place_flow([part, enter], [account, ssn]) == [account, part, ssn, enter]

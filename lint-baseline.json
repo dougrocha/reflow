@@ -305,7 +305,6 @@
   "src/reflow/analyze/form_groups.py arg-type": 1,
   "src/reflow/analyze/form_groups.py index": 4,
   "src/reflow/analyze/form_groups.py misc": 1,
-  "src/reflow/analyze/form_place.py index": 6,
   "src/reflow/analyze/form_plan.py arg-type": 5,
   "src/reflow/analyze/form_plan.py assignment": 1,
   "src/reflow/analyze/form_plan.py index": 3,
