@@ -221,7 +221,9 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
         figure_text.read_figures(run.doc, run.working, lock=run.workers.pdfium,
                                  enabled=opts.engine_info.needs_ocr and opts.ocr != "none",
                                  executor=run.workers.pool, reader=image_reader(opts, run.pdf))
-    described = enrich.describe(run, providers.alt)   # figure crops + alt text
+    described = enrich.describe(            # figure crops + alt text
+        run, providers.alt, ocr=opts.engine_info.needs_ocr and opts.ocr != "none",
+        reader=image_reader(opts, run.pdf))
     providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:
         page_integrity.flag_empty(run.doc, run.working)

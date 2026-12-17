@@ -1,0 +1,139 @@
+"""A chart's draft holds only labels printed inside it (analyze.figure_labels). No model runs."""
+import threading
+
+import pikepdf
+import pytest
+from pikepdf import Dictionary, Name
+
+from reflow.analyze import figure_labels
+from reflow.analyze.figure_labels import Printed, draft, find, parse_labels
+from reflow.ingest import witness
+from reflow.model import Node, Role
+
+BOX = (100.0, 100.0, 400.0, 300.0)
+
+
+def line(text, x, y, size=8.0):
+    """The words of `text` set from x at height y, half a size apart."""
+    out = []
+    for word in text.split():
+        wide = 0.5 * size * len(word)
+        out.append(Printed(word, (x, y, x + wide, y + size)))
+        x += wide + 0.5 * size
+    return out
+
+
+WORDS = [*line("Revenue by year", 180, 105), *line("0 20 40", 105, 200), *line("Year", 240, 270),
+         *line("Property tax", 130, 285), *line("Sales tax", 230, 285)]
+
+
+def labels(**kw):
+    return parse_labels({"type": "bar chart", "legend": ["Property tax", "Sales tax"], **kw})
+
+
+def test_a_draft_lists_the_printed_labels_and_says_the_values_are_not_described():
+    alt, description = draft(labels(x_axis="Year", title="Revenue by year"), [WORDS], BOX)
+    assert alt == "Chart with labels including Property tax; Sales tax."
+    assert description == ("Horizontal axis: Year. Labels include Property tax; Sales tax. "
+                           "The values are not described.")
+
+
+@pytest.mark.parametrize("answer", [
+    {"legend": ["Property tax", "Income tax"]},          # one entry is not printed
+    {"legend": ["Property tax"]},                        # one label does not describe a chart
+    {"legend": ["Property tax", "Property tax"]},
+    {"legend": ["Property Sales", "tax tax"]},           # its words are not next to each other
+    {"legend": ["Property tax", "Sales tax 40%"]},       # a value
+    {"legend": []},
+    {"legend": "Property tax"},                          # a field of the wrong shape
+    {"type": "table"},
+    {"type": "map"},
+    {"type": "hologram"},
+])
+def test_a_chart_whose_labels_do_not_all_hold_has_no_draft(answer):
+    assert isinstance(draft(labels(**answer), [WORDS], BOX), str)
+
+
+def test_each_reading_is_checked_on_its_own_and_none_is_no_draft():
+    half, other = line("Property tax", 130, 285), line("Sales tax", 230, 285)
+    assert isinstance(draft(labels(), [half, other], BOX), str)
+    assert isinstance(draft(labels(), [[], [*half, *other]], BOX), tuple)
+    assert isinstance(draft(labels(), [], BOX), str)
+
+
+def test_an_axis_name_that_does_not_hold_is_left_out_and_the_labels_stay():
+    for wrong in ("Month", "0 20 40", "Property tax"):    # not printed, ticks, beside another label
+        _, description = draft(labels(x_axis=wrong), [WORDS], BOX)
+        assert "axis" not in description
+    upright = Printed("Dollars", (102, 150, 110, 190))
+    _, description = draft(labels(y_axis="Dollars"), [[*WORDS, upright]], BOX)
+    assert description.startswith("Vertical axis: Dollars.")
+
+
+def test_a_label_the_crop_may_have_cut_is_not_printed_in_full():
+    cut = [*line("Property tax", 130, 285), *line("Sales tax", 364.1, 285)]   # ends at the edge
+    assert isinstance(draft(labels(), [cut], BOX), str)
+
+
+def test_footnote_marks_are_left_out_because_the_models_miscount_them():
+    alt, _ = draft(labels(legend=["Property tax***", "Sales tax†"]), [WORDS], BOX)
+    assert alt == "Chart with labels including Property tax; Sales tax."
+
+
+def test_find_reads_wrapped_and_joined_words():
+    wrapped = [*line("Wages and", 110, 110), *line("salaries", 110, 119)]
+    assert find("Wages and salaries", wrapped)
+    assert find("June 30, 2023", [*line("June", 110, 110), *line("30,2023", 130, 110)])
+    assert not find("salaries Wages", wrapped)
+
+
+def test_a_long_list_is_cut_between_labels_in_the_alt_only():
+    names = [f"Category number {c}" for c in "abcdefghij"]
+    words = [w for i, n in enumerate(names) for w in line(n, 110, 110 + 18 * i)]
+    alt, description = draft(labels(legend=names), [words], BOX)
+    assert len(alt) <= figure_labels.MAX_SENTENCE and alt.endswith(".")
+    assert "Category number j" not in alt and "Category number j" in description
+
+
+def chart_pdf(path):
+    """One page with a frame, two labels inside it and one line of text outside."""
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=font))
+    page.Contents = pdf.make_stream(
+        b"BT /F1 10 Tf 72 720 Td (Outside words) Tj ET\n100 492 300 200 re S\n"
+        b"BT /F1 10 Tf 130 500 Td (Property tax) Tj ET\nBT /F1 10 Tf 250 500 Td (Sales tax) Tj ET\n")
+    pdf.save(path)
+    return path
+
+
+def test_read_words_takes_the_layer_inside_the_box_and_keeps_it_when_ocr_fails(tmp_path):
+    node = Node(Role.FIGURE, page=1, bbox=BOX, id="f")
+    pdf = chart_pdf(tmp_path / "c.pdf")
+    read = figure_labels.read_words(pdf, [node], None, lock=threading.RLock())
+    assert [[w.text for w in words] for words in read["f"]] == [["Property", "tax", "Sales", "tax"]]
+    assert isinstance(draft(labels(), read["f"], BOX), tuple)
+
+    def broken(_read):
+        raise RuntimeError("tesseract exited 1")
+    assert len(figure_labels.read_words(pdf, [node], ("eng",), lock=threading.RLock(),
+                                        reader=broken)["f"]) == 1
+
+
+def test_read_words_places_ocr_words_of_figures_out_of_page_order(tmp_path):
+    with pikepdf.open(chart_pdf(tmp_path / "c.pdf")) as pdf:
+        pdf.pages.append(pdf.pages[0])
+        pdf.save(tmp_path / "two.pdf")
+    later = Node(Role.FIGURE, page=2, bbox=BOX, id="later")
+    first = Node(Role.FIGURE, page=1, bbox=(100, 100, 200, 200), id="first")
+    seen = []
+
+    def reader(read):
+        seen.append(read.sparse)
+        return (witness.WitnessWord(f"w{read.image.width}", (2.0, 2.0, 12.0, 10.0), 90.0),)
+    got = figure_labels.read_words(tmp_path / "two.pdf", [later, first], ("eng",),
+                                   lock=threading.RLock(), reader=reader)
+    assert seen == [True, True]
+    assert got["later"][1] == [Printed("w1216", (100.0, 100.0, 110.0, 108.0))]
+    assert got["first"][1] == [Printed("w416", (100.0, 100.0, 110.0, 108.0))]

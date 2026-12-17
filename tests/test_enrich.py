@@ -274,6 +274,65 @@ def test_every_provider_leaves_a_withheld_figure_missing_alt_even_from_the_cache
          "description": answer["description"], "uncertain": False}]
 
 
+LABELS_ANSWER = {"type": "bar chart", "title": "Per cent", "x_axis": "", "y_axis": "",
+                 "legend": ["Property", "Sales"], "columns": []}
+
+
+class LabelClient:
+    """Answers the description, then the question about the labels, and counts the questions."""
+    cache_id = "m"
+
+    def __init__(self, labels):
+        self.labels, self.asked = labels, 0
+
+    def ask(self, system, prompt, image, schema, max_tokens):
+        from reflow.analyze.vision import ProviderError, Reply
+        self.asked += 1
+        answer = self.labels if "legend" in schema["properties"] else CHART_ANSWER
+        if isinstance(answer, ProviderError):
+            raise answer
+        return Reply(json.dumps(answer))
+
+
+def drafted_chart(tmp_path, client, words=("Property", "Sales"), cache=None):
+    from reflow.analyze.figure_labels import Printed
+    fig = figure("")
+    doc, images = setup(tmp_path, fig)
+    read = [Printed(w, (1.0, 1.0 + 4 * i, 5.0, 3.0 + 4 * i)) for i, w in enumerate(words)]
+    stats = enrich_figures(doc, images, enrich.ModelProvider("ollama", client), cache_path=cache,
+                           read_words=lambda nodes: {n.id: [read] for n in nodes})
+    return doc, fig, stats
+
+
+def test_a_chart_is_drafted_from_its_labels_and_never_from_the_models_prose(tmp_path):
+    client, cache = LabelClient(LABELS_ANSWER), tmp_path / "cache.json"
+    for described, cached in ((1, 0), (0, 1)):
+        doc, fig, stats = drafted_chart(tmp_path, client, cache=cache)
+        assert (stats["described"], stats["cached"], stats["withheld"]) == (described, cached, 0)
+        assert fig.attrs["alt"] == "Chart with labels including Property; Sales."
+        assert fig.attrs["description"] == "Labels include Property; Sales. The values are not described."
+        assert fig.attrs["warn"] == "suggested-description" and "needs" not in fig.attrs
+        (item,) = [i for i in review_items(doc) if i["id"] == fig.id]
+        assert (item["severity"], item["warn"]) == ("warning", "ai-drafted")
+    assert client.asked == 2                   # both answers come from the cache the second time
+
+
+@pytest.mark.parametrize("words, asked", [(("Property",), 2), ((), 1)])
+def test_a_chart_whose_labels_are_not_printed_in_it_stays_missing_alt(tmp_path, words, asked):
+    client = LabelClient(LABELS_ANSWER)
+    _, fig, stats = drafted_chart(tmp_path, client, words)
+    assert stats["withheld"] == 1 and client.asked == asked
+    assert fig.attrs == {"needs": "alt"}
+    assert [f.code for f in fig.facts] == ["draft-withheld"]
+
+
+def test_a_failed_question_about_the_labels_leaves_the_chart_missing_alt(tmp_path):
+    from reflow.analyze.vision import ProviderError
+    _, fig, stats = drafted_chart(tmp_path, LabelClient(ProviderError("server gone")))
+    assert (stats["failed"], stats["described"]) == (1, 0) and "server gone" in stats["errors"][0]
+    assert fig.attrs == {"needs": "alt"} and not fig.facts
+
+
 def test_a_dismissal_answers_the_draft_the_reviewer_saw_and_no_other(tmp_path):
     def drafted(alt):
         fig = figure("")

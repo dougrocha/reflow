@@ -9,10 +9,12 @@ Anthropic API with the user's own key (the crops leave the machine), or `local` 
 (Qwen3-VL-8B through torch/transformers, the docling extra, ~17 GB of VRAM; analyze.local_model). Suggestions are a
 starting point for manual review, not a finished result: every suggested figure is still listed
 in review.json as a warning to check. A model's drafts about charts, tables and other pictures
-went wrong about one time in four (a misread number, an invented name), so a draft is kept only
-for a figure the model calls a photo, and only when it states no number, date, quotation or name
-the page does not hold (`withheld`). Every other figure keeps its "alt text missing" error for a
-person to answer, exactly as with `--alt-text none`.
+went wrong about one time in four (a misread number, an invented name), so its words are kept only
+for a figure the model calls a photo, and only when they state no number, date, quotation or name
+the page does not hold (`withheld`). For a chart the model is asked once more, for its printed
+labels, and the draft lists those found inside the figure and no values (analyze.figure_labels).
+Every other figure keeps its "alt text missing" error for a person to answer, exactly as with
+`--alt-text none`.
 
 Each figure is described from its cropped image plus context: its caption and the
 nearest preceding heading and paragraph. Suggestions are cached in the output directory
@@ -33,6 +35,7 @@ from pathlib import Path
 from typing import Literal, Protocol, overload
 
 from reflow import geometry
+from reflow.analyze import figure_labels
 from reflow.analyze.anchors import crop_sha
 from reflow.analyze.assist import Transcription, name_with, transcribe_with
 from reflow.analyze.local_model import LocalModel
@@ -44,6 +47,7 @@ from reflow.analyze.vision import (
     first_json_object,
 )
 from reflow.extract.crops import render_figures
+from reflow.ingest import witness
 from reflow.model import (Document, HEADING_ROLES, Node, PageInfo, Role, Source, figure_role,
                           is_model_text, mark_ai_draft)
 from reflow.names import ALT_CACHE, FIGURES_DIR
@@ -137,6 +141,8 @@ class Provider(Protocol):
     workers: int  # parallel requests
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult: ...
+
+    def labels(self, image: bytes, media_type: str) -> dict: ...
 
     def close(self) -> None: ...
 
@@ -267,6 +273,9 @@ class NoneProvider:
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
         raise ProviderError("no provider")
 
+    def labels(self, image: bytes, media_type: str) -> dict:
+        raise ProviderError("no provider")
+
     def close(self) -> None:
         pass
 
@@ -289,6 +298,13 @@ class ModelProvider:
                                 ctx.as_text() + "\n\nAnswer with the JSON object only.",
                                 VisionImage(image, media_type), SCHEMA, self.max_tokens)
         return parse_answer(reply.text, reply.truncated)
+
+    def labels(self, image: bytes, media_type: str) -> dict:
+        """The model's copy of a chart's printed labels, for figure_labels.parse_labels."""
+        reply = self.client.ask(figure_labels.LABEL_PROMPT, "Answer with the JSON object only.",
+                                VisionImage(image, media_type), figure_labels.LABEL_SCHEMA,
+                                self.max_tokens)
+        return first_json_object(reply.text)
 
     def transcribe(self, image: bytes, media_type: str, told: str = "") -> Transcription:
         return transcribe_with(self.client, image, media_type, told=told)
@@ -606,7 +622,8 @@ def withheld(result: AltResult, ctx: FigureContext) -> str | None:
     """Why a draft is not kept, or None when it is. On the alt-text benchmark's figures
     (docs/alt-text-bench-figures.csv), qwen3-vl:8b and gemma4:e4b drafted a wrong number, name
     or label for about one in three charts, tables, diagrams, maps, logos and text images, and
-    for one in twenty (qwen) to one in ten (gemma) photos. So a draft is kept only when:
+    for one in twenty (qwen) to one in ten (gemma) photos. A chart gets a draft of its checked
+    labels instead (`label_draft`). Any other draft is kept only when:
 
     - the model calls the figure a photo (`DRAFT_KINDS`) and describes it: "decorative" is
       never a model's answer to keep, since it hides the figure from a screen reader;
@@ -617,7 +634,7 @@ def withheld(result: AltResult, ctx: FigureContext) -> str | None:
     Nothing is edited. A withheld draft leaves the figure as it was before drafting: missing
     alt text, an error a person answers. The same rule runs for every provider."""
     if result.kind not in DRAFT_KINDS:
-        return f"the model called the figure {result.kind!r}, and only photos are drafted"
+        return f"the model called the figure {result.kind!r}, and only photos and charts are drafted"
     if result.decorative:
         return "the model called the figure decorative, which a person decides"
     if result.uncertain:
@@ -638,10 +655,37 @@ def cache_key(image: bytes, ctx: FigureContext, provider: Provider) -> str:
     return h.hexdigest()
 
 
+# The words printed in each figure, by its id (figure_labels.read_words)
+type ReadWords = Callable[[list[Node]], dict[str, list[list[figure_labels.Printed]]]]
+
+
+def label_key(image: bytes, provider: Provider) -> str:
+    h = hashlib.sha256(image)
+    h.update(f"\0{provider.cache_id}\0labels\0{figure_labels.LABELS_VERSION}".encode())
+    return h.hexdigest()
+
+
+def label_draft(node: Node, image: bytes, media_type: str, provider: Provider, cache: dict,
+                words: list[list[figure_labels.Printed]]) -> tuple[AltResult | str, bool]:
+    """A chart's draft from its checked labels, or why there is none, and whether the model's
+    answer came from the cache. The model is not asked about a figure with no words to check."""
+    if not node.bbox or not any(words):
+        return "no printed words were read in the chart, so its labels cannot be checked", False
+    key = label_key(image, provider)
+    if not (cached := key in cache):
+        cache[key] = provider.labels(image, media_type)
+    drafted = figure_labels.draft(figure_labels.parse_labels(cache[key]), words, node.bbox)
+    if isinstance(drafted, str):
+        return drafted, cached
+    return AltResult("chart", False, *drafted, uncertain=False), cached
+
+
 def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
                    cache_path: Path | None = None,
-                   on_progress: Callable[[int, int], None] | None = None) -> dict:
-    """Draft only figures flagged as missing alt text, preserving authored descriptions."""
+                   on_progress: Callable[[int, int], None] | None = None,
+                   read_words: ReadWords | None = None) -> dict:
+    """Draft only figures flagged as missing alt text, preserving authored descriptions. Charts
+    are drafted from their labels when `read_words` can check them, and withheld without it."""
     stats: dict = {"described": 0, "decorative": 0, "cached": 0, "failed": 0, "withheld": 0,
                    "errors": []}
     if isinstance(provider, NoneProvider):
@@ -676,6 +720,12 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
         except ProviderError as e:
             return node, key, e, False
 
+    def withhold(node: Node, why: str) -> None:
+        # fail closed: the figure keeps its alt-missing error, and no model's words
+        node.fact(WITHHELD, Source.HEURISTIC, f"A model's draft was not kept: {why}.")
+        stats["withheld"] += 1
+
+    charts: list[Node] = []
     done = 0
     with ThreadPoolExecutor(max_workers=max(1, provider.workers)) as pool:
         # each job in a copy of this context, so the GPU lease's wait reaches the step's timing
@@ -691,14 +741,31 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
             # the one boundary every answer crosses, fresh or replayed from the cache; the
             # cache keeps the model's answer whole, so a change of rule needs no new question
             cache[key] = asdict(result)
+            if read_words is not None and result.kind == "chart" and not result.decorative:
+                charts.append(node)
+                continue
             if (why := withheld(result, contexts[node.id])) is not None:
-                # fail closed: the figure keeps its alt-missing error, and no model's words
-                node.fact(WITHHELD, Source.HEURISTIC, f"A model's draft was not kept: {why}.")
-                stats["withheld"] += 1
+                withhold(node, why)
                 continue
             apply_result(node, ground(result, contexts[node.id]), provider.confidence)
             stats["cached" if cached else "described"] += 1
             stats["decorative"] += result.decorative
+
+    words = read_words(charts) if read_words is not None and charts else {}
+    for node in charts:
+        path = images[node.id]
+        try:
+            drafted, cached = label_draft(node, path.read_bytes(), _media_type(path), provider,
+                                          cache, words.get(node.id, []))
+        except ProviderError as e:
+            stats["failed"] += 1
+            stats["errors"].append(f"{node.id}: {e}")
+            continue
+        if isinstance(drafted, str):
+            withhold(node, drafted)
+            continue
+        apply_result(node, drafted, provider.confidence)
+        stats["cached" if cached else "described"] += 1
 
     if cache_path:
         cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -714,9 +781,12 @@ class Described:
     errors: list[str] = field(default_factory=list)
 
 
-def describe(run: Run, provider: Provider) -> Described:
+def describe(run: Run, provider: Provider, *, ocr: bool = False,
+             reader: Callable[[witness.Read], tuple[witness.WitnessWord, ...]] | None = None
+             ) -> Described:
     """Crop every FIGURE with a bbox to stage/FIGURES_DIR (pdfium, under run.workers.pdfium),
-    then enrich_figures with `provider` and the carried alt-text cache. The alt attributes
+    then enrich_figures with `provider` and the carried alt-text cache. A chart's labels are
+    checked against the text layer and, with `ocr`, Tesseract's reading through `reader`. The alt attributes
     land on the nodes; the files are returned for the renderer. The one pass besides publish
     that writes files, because the crops must exist before alt text runs."""
 
@@ -731,10 +801,18 @@ def describe(run: Run, provider: Provider) -> Described:
         n.attrs["crop_sha"] = crop_sha((out / files[n.id][0]).read_bytes())
     label = f"Describing figures ({provider.name})"
     crops = {i: out / f[0] for i, f in files.items()}
+    langs = witness.languages(str(run.doc.meta.get("lang") or "")) \
+        if ocr and witness.available() else None
+
+    def read_words(figures: list[Node]) -> dict[str, list[list[figure_labels.Printed]]]:
+        return figure_labels.read_words(run.working, figures, langs, lock=run.workers.pdfium,
+                                        executor=run.workers.pool, reader=reader)
+
     with run.step("alt_text"):
         skipped = mark_roles(run.doc, crops)          # never sent to a model
         stats = enrich_figures(run.doc, crops, provider, cache_path=run.stage / ALT_CACHE,
-                               on_progress=lambda d, n: run.progress(label, d, n))
+                               on_progress=lambda d, n: run.progress(label, d, n),
+                               read_words=read_words)
         store_roles(run.doc)
     stats["skipped"] = sum(skipped.values())
     errors = stats.pop("errors")

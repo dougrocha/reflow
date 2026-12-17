@@ -158,9 +158,10 @@ class Options:
             'review.json: ollama (a local Ollama server, nothing leaves the machine), '
             "anthropic (the Anthropic API with your ANTHROPIC_API_KEY: each figure's crop and"
             ' nearby text leave the machine), or local (an on-device model in this process: '
-            'GPU, docling extra). Only a figure the model calls a photo is drafted, and a draft '
-            'that states a number, date, quotation or name its context lacks is dropped: that '
-            'figure stays missing alt text. Answers are cached in alt-text-cache.json.'),
+            'GPU, docling extra). A photo is described, unless the draft states a number, date, '
+            'quotation or name its context lacks. A chart gets a list of its printed labels, '
+            'each found inside it, and no values. Every other figure stays missing alt text. '
+            'Answers are cached in alt-text-cache.json.'),
     )   # providers.ALT_TEXT_PROVIDERS: none | local | ollama | anthropic
     alt_text_model: str | None = option(
         None,
