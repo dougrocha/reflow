@@ -92,6 +92,24 @@ def test_a_dismissed_warning_is_gone_from_review_json_and_listed_in_the_ledger(t
     assert (out / "document.json").read_text() != (first / "document.json").read_text()
 
 
+def test_the_ledger_holds_its_text_as_published(tmp_path, spanish):
+    """A record made when the queue still held the text as read keeps its words in the store."""
+    pdf, _ = spanish
+    path = tmp_path / "s.jsonl"
+    kit.new_store(path, "a")
+    kit.append(path, kit.record(
+        "f" * 64, "correct", now="80110",
+        target={"anchor": {"page": 1, "bbox": [72, 72, 300, 90], "text_sha": "a" * 16,
+                           "crop_sha": "", "hint": ""},
+                "range": {"was": "\uf0b78011\x07O", "before": "CO ", "after": "", "rule": "zip-digit"}}))
+    out = tmp_path / "out"
+    convert(pdf, out, page_images=False, decisions=path)
+    [orphan] = json.loads((out / DECISIONS_LEDGER).read_text(encoding="utf-8"))["orphaned"]
+    assert (orphan["was"], orphan["now"]) == ("8011 O", "80110")
+    kept = json.loads((out / "document.json").read_text(encoding="utf-8"))["meta"]["decisions"]
+    assert kept["ledger"]["orphaned"][0]["was"] == "\uf0b78011\x07O"   # the model keeps the record's
+
+
 # -- convert-many --------------------------------------------------------------------------------
 
 

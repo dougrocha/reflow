@@ -28,6 +28,7 @@ from reflow.names import (
     PAGES_DIR,
     VERSIONED,
 )
+from reflow.published import published_json
 from reflow.render.pages import render_pages
 from reflow.render.pages import start_page_images as start_images
 from reflow.render.passages import write_passages
@@ -230,7 +231,7 @@ def publish(run: Run, model: Model) -> SiteStats:
         write_page_layouts(doc, stage)
         if (ledger := doc.decisions_ledger) is not None:
             (stage / DECISIONS_LEDGER).write_text(
-                json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
+                json.dumps(published_json(ledger), ensure_ascii=False, indent=1), encoding="utf-8")
         run.progress("Writing HTML", 0, None)
         site = render_html(doc, doc.root.attrs["title"], stage, figures=model.figures,
                            labels={p.number: p.label for p in doc.pages},

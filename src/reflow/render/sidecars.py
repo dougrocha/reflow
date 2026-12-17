@@ -17,6 +17,8 @@ Sidecar shape (one file per page; keys short, like the manifest):
      "labels": {fact code: review label, for the codes this page's facts use},
      "review": [item ids on the page]}
 
+Its strings are written as published (reflow.published), as the review queue's are.
+
 The trace (`trace/NNNN.json`) stays separate: it is the heuristic engine's own record and
 is written only by that engine; the sidecar is engine-neutral.
 """
@@ -31,6 +33,7 @@ from reflow.analyze.confidence import CODES
 from reflow.analyze.sections import heading_of, section_region
 from reflow.model import Document, Role
 from reflow.names import LAYOUT_DIR
+from reflow.published import published_json
 
 TEXT_LIMIT = 200
 INSPECTOR_ATTRS = ("why", "method", "rows", "columns", "header_rows", "needs", "warn",
@@ -100,7 +103,7 @@ def write_page_layouts(doc: Document, out_dir: Path) -> int:
     for info in doc.pages:
         sidecar = page_sidecar(doc, info.number, grouped)
         path = out_dir / sidecar_name(info.number)
-        path.write_text(json.dumps(sidecar, separators=(",", ":"), ensure_ascii=False),
-                        encoding="utf-8")
+        path.write_text(json.dumps(published_json(sidecar), separators=(",", ":"),
+                                   ensure_ascii=False), encoding="utf-8")
         count += 1
     return count

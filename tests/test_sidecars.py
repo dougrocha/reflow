@@ -1,6 +1,8 @@
 
+import json
+
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
-from reflow.render.sidecars import page_sidecar
+from reflow.render.sidecars import page_sidecar, write_page_layouts
 
 
 def _doc() -> Document:
@@ -39,3 +41,18 @@ def test_review_lists_only_nodes_with_a_severity_fact():
     assert page_sidecar(_doc(), 2)["review"] == []
 
 
+
+
+def test_a_written_sidecar_holds_its_text_as_published(tmp_path):
+    node = Node(Role.P, page=1, bbox=(72, 80, 300, 100), text="\uf0b7 Fee\x07sche\x02dule",
+                attrs={"why": "a\x07b"},
+                facts=[Fact("unicode-errors", Source.HEURISTIC, "lost \uf0b7 here", {"was": "\uf0b7x"})])
+    doc = Document(root=Node(Role.DOC, children=[node]),
+                   pages=[PageInfo(number=1, width=612, height=792)])
+    assert write_page_layouts(doc, tmp_path) == 1
+    [written] = json.loads((tmp_path / "layout" / "0001.json").read_text(encoding="utf-8"))["nodes"]
+    assert (written["id"], written["text"], written["attrs"]) == (
+        node.id, " Fee schedule", {"why": "a b"})
+    assert written["facts"][0]["detail"] == "lost  here"
+    assert written["facts"][0]["data"] == {"was": "x"}
+    assert node.text == "\uf0b7 Fee\x07sche\x02dule"   # the model keeps what was read
