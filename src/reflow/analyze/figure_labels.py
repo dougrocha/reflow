@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pypdfium2 as pdfium  # type: ignore[import-untyped]
@@ -78,6 +78,8 @@ DASHES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2212"} 
 MARKS = frozenset("-+~\u00b1\u2213\u2248\u00d7@\u00a9\u00ae\u00a2\u00b0")
 LINES = frozenset("=\u2014")      # and these always
 UNPAINTED = frozenset({INVISIBLE, 7})   # text render modes that draw nothing: hidden, clip only
+RING = 3                # pixels around a word's box where its paper is looked for
+HUE = 90                # of one channel, 0 to 255: two words' inks this far apart are two labels
 INK = 16                # grey levels: a word that changes its page by no more does not show
 EDGE = 0.5              # points: a word this close to the box's edge may be cut by it
 # a value, not a name: money, a percentage, a thousands group or a decimal
@@ -91,6 +93,7 @@ class Printed:
     text: str
     box: BBox
     sure: bool = True
+    colour: tuple[int, int, int] | None = field(default=None, compare=False)   # of its ink
 
     @property
     def upright(self) -> bool:
@@ -251,6 +254,9 @@ def _skips(run: list[Printed], words: Sequence[Printed]) -> bool:
 
 
 def _block(run: list[Printed]) -> bool:
+    inks = [w.colour for w in run if w.colour]
+    if any(max(abs(x - y) for x, y in zip(a, b, strict=True)) > HUE for a in inks for b in inks):
+        return False                    # two labels told apart by colour, as legends are
     lines: list[list[Printed]] = []
     for w in run:
         if lines and abs(w.box[1] - lines[-1][-1].box[1]) < 0.5 * max(1.0, _high(w.box)):
@@ -349,12 +355,35 @@ PAD = 8
 BREAKS = "\ufffe\x00\x02\xad"   # characters pdfium puts where a word is broken
 
 
-def _render(page):
+def _render(page, mode: str = "L"):
     bitmap = page.render(scale=READ_SCALE)
     try:
-        return bitmap.to_pil().convert("L")
+        return bitmap.to_pil().convert(mode)
     finally:
         bitmap.close()
+
+
+def _coloured(words: list[Printed], rgb, at: tuple[int, int] = (0, 0)) -> list[Printed]:
+    """The words, each with the colour of its ink in `rgb`, the page rendered at READ_SCALE (or the
+    part of it from pixel `at`): the pixels of its box farthest from its paper, the commonest colour of a ring just outside it."""
+    out = []
+    for w in words:
+        x0, y0, x1, y1 = (round(v * READ_SCALE) - at[i % 2] for i, v in enumerate(w.box))
+        x0, y0 = min(max(0, x0), rgb.width - 1), min(max(0, y0), rgb.height - 1)
+        crop = rgb.crop((x0, y0, max(x0 + 1, x1), max(y0 + 1, y1)))
+        counts = crop.getcolors(crop.width * crop.height)
+        ring = [rgb.getpixel((min(max(0, x), rgb.width - 1), min(max(0, y), rgb.height - 1)))
+                for x in range(x0 - RING, x1 + RING + 1, 2) for y in (y0 - RING, y1 + RING)]
+        ring += [rgb.getpixel((min(max(0, x), rgb.width - 1), min(max(0, y), rgb.height - 1)))
+                 for y in range(y0 - RING, y1 + RING + 1, 2) for x in (x0 - RING, x1 + RING)]
+        paper = max(set(ring), key=ring.count)
+        far = [(max(abs(c - p) for c, p in zip(px, paper, strict=True)), n, px) for n, px in counts]
+        most = max(d for d, _, _ in far)
+        ink = [(n, px) for d, n, px in far if d >= 0.7 * most] if most > INK else []
+        total = sum(n for n, _ in ink)
+        colour = tuple(round(sum(n * px[i] for n, px in ink) / total) for i in range(3)) if ink else None
+        out.append(replace(w, colour=colour))
+    return out
 
 
 def _text_ink(page, textpage, grey):
@@ -451,6 +480,7 @@ def read_words(working: Path, figures: Sequence[tuple[Node, BBox]], langs: tuple
     placed = [(n, box, n.page) for n, box in figures if n.page]
     out: dict[str, list[list[Printed]]] = {}
     reads: list[witness.Read] = []
+    pictures: list = []          # each read's figure in colour, and the pixel it starts at
     with lock:
         pdf = pdfium.PdfDocument(working)
         try:
@@ -458,14 +488,17 @@ def read_words(working: Path, figures: Sequence[tuple[Node, BBox]], langs: tuple
                 page = pdf[number - 1]
                 textpage = page.get_textpage()
                 try:
-                    grey = _render(page)
+                    rgb = _render(page, "RGB")
+                    grey = rgb.convert("L")
                     ink = _text_ink(page, textpage, grey)
                     for n, box, at in placed:
                         if at != number:
                             continue
-                        out[n.id] = [_layer(page, textpage, box, ink)]
+                        out[n.id] = [_coloured(_layer(page, textpage, box, ink), rgb)]
                         if langs is not None:
-                            crop = grey.crop([max(0, round(v * READ_SCALE)) for v in box])
+                            pixels = [max(0, round(v * READ_SCALE)) for v in box]
+                            crop = grey.crop(pixels)
+                            pictures.append((rgb.crop(pixels), (pixels[0], pixels[1])))
                             reads.append(witness.Read(ImageOps.expand(crop, PAD, 255), langs,
                                                       READ_SCALE, sparse=True))
                 finally:
@@ -476,10 +509,11 @@ def read_words(working: Path, figures: Sequence[tuple[Node, BBox]], langs: tuple
     if reads:
         got = witness.read_images(reads, executor=executor, reader=reader)
         in_order = sorted(placed, key=lambda p: p[2])   # as the pages were read
-        for (n, box, _), words in zip(in_order, got, strict=True):
+        for (n, box, _), words, (picture, at) in zip(in_order, got, pictures, strict=True):
             if isinstance(words, Exception):
                 continue
             dx, dy = box[0] - PAD / READ_SCALE, box[1] - PAD / READ_SCALE
-            out[n.id].append([Printed(w.text, (w.box[0] + dx, w.box[1] + dy,
-                                               w.box[2] + dx, w.box[3] + dy)) for w in words])
+            out[n.id].append(_coloured([Printed(w.text, (w.box[0] + dx, w.box[1] + dy,
+                                                         w.box[2] + dx, w.box[3] + dy))
+                                        for w in words], picture, at))
     return out

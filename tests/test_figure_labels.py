@@ -84,6 +84,24 @@ def test_a_footnote_mark_is_part_of_the_label_and_copied_as_printed():
         assert isinstance(draft(labels(legend=wrong), [words], BOX), str)
 
 
+def test_two_labels_set_one_above_the_other_in_two_colours_are_two(tmp_path):
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=font))
+    page.Contents = pdf.make_stream(
+        b"100 492 300 200 re S\n1 0 0 rg BT /F1 10 Tf 130 600 Td (Previous) Tj ET\n"
+        b"0.5 g BT /F1 10 Tf 130 588 Td (Estimates) Tj ET\n"
+        b"0 g BT /F1 10 Tf 250 500 Td (National accounts) Tj ET\n")
+    pdf.save(tmp_path / "two.pdf")
+    node = Node(Role.FIGURE, page=1, bbox=BOX, id="f")
+    for langs in (None, ("eng",)):
+        read = figure_labels.read_words(tmp_path / "two.pdf", [(node, BOX)], langs, lock=threading.RLock())
+        for words in read["f"]:
+            assert not find("Previous Estimates", words)
+            assert find("Previous", words) and find("Estimates", words)
+
+
 def test_find_reads_wrapped_and_joined_words():
     wrapped = [*line("Wages and", 110, 110), *line("salaries", 110, 119)]
     assert find("Wages and salaries", wrapped)
