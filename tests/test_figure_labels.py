@@ -42,6 +42,7 @@ def test_a_draft_lists_the_printed_labels_and_says_the_values_are_not_described(
     {"legend": ["Property tax", "Income tax"]},          # one entry is not printed
     {"legend": ["Property tax"]},                        # one label does not describe a chart
     {"legend": ["Property tax", "Property tax"]},
+    {"legend": ["Property tax", "PROPERTY TAX"]},        # one label, printed once
     {"legend": ["Property Sales", "tax tax"]},           # its words are not next to each other
     {"legend": ["Property tax", "Sales tax 40%"]},       # a value
     {"legend": []},
@@ -98,13 +99,16 @@ def test_a_long_list_is_cut_between_labels_in_the_alt_only():
 @pytest.mark.parametrize("printed, copied, held", [
     ("<65 years", "<65 years", True), ("<65 years", ">65 years", False),
     ("2030 NDC", "-2030 NDC", False), ("\u22122030 NDC", "-2030 NDC", True),
-    ("25-75th share", "25-75th share", True)])
-def test_a_sign_the_model_adds_or_turns_is_not_printed(printed, copied, held):
+    ("25-75th share", "25-75th share", True), ("-5 to 10 degrees", "5 to -10 degrees", False),
+    ("< 65 years", "65 years", False), ("<=65 years", "<65 years", False),
+    ("Capacity in MW", "Capacity MW", False), ("Capacity in MW", "Capacity in MW", True)])
+def test_a_sign_or_a_word_the_model_adds_moves_or_drops_is_not_printed(printed, copied, held):
     assert bool(find(copied, line(printed, 110, 110))) is held
 
 
-def test_a_row_of_ticks_is_no_axis_name():
-    _, description = draft(labels(x_axis="10M 100M 1B"), [[*WORDS, *line("10M 100M 1B", 200, 230)]], BOX)
+@pytest.mark.parametrize("ticks", ["10M 100M 1B", "10 M 100 M 1 B", "Sales 50%"])
+def test_a_row_of_ticks_or_a_value_is_no_axis_name(ticks):
+    _, description = draft(labels(x_axis=ticks), [[*WORDS, *line(ticks, 200, 230)]], BOX)
     assert "axis" not in description
 
 
@@ -115,19 +119,20 @@ def test_a_list_holding_anything_but_text_is_no_list():
 def test_a_box_that_leaves_the_page_is_checked_where_the_page_ends():
     page = PageInfo(1, 612, 792)
     assert figure_labels.on_page((-150, -5, 700, 900), page) == (0, 0, 612, 792)
+    assert figure_labels.on_page((620, 100, 700, 200), page) is None
     cut = [*line("Property tax", 130, 285), *line("Sales tax", 576, 285)]   # runs off the page
     assert isinstance(draft(labels(), [cut], figure_labels.on_page((100, 100, 700, 300), page)), str)
 
 
-def chart_pdf(path, mode=0):
-    """One page with a frame, two labels inside it (text render mode `mode`) and one line of
-    text outside."""
+def chart_pdf(path, mode=0, before=b""):
+    """One page with a frame, two labels inside it (text render mode `mode`, after the
+    operators `before`) and one line of text outside."""
     pdf = pikepdf.new()
     font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica))
     page = pdf.add_blank_page(page_size=(612, 792))
     page.Resources = Dictionary(Font=Dictionary(F1=font))
     page.Contents = pdf.make_stream(
-        b"BT /F1 10 Tf 72 720 Td (Outside words) Tj ET\n100 492 300 200 re S\n"
+        b"BT /F1 10 Tf 72 720 Td (Outside words) Tj ET\n100 492 300 200 re S\n" + before +
         b"BT %d Tr /F1 10 Tf 130 500 Td (Property tax) Tj ET\n"
         b"BT %d Tr /F1 10 Tf 250 500 Td (Sales tax) Tj ET\n" % (mode, mode))
     pdf.save(path)
@@ -170,7 +175,11 @@ def test_text_the_page_does_not_show_proves_no_label(tmp_path):
 
     def layer(pdf):
         return figure_labels.read_words(pdf, [(node, BOX)], None, lock=threading.RLock())["f"]
+    assert len(layer(chart_pdf(tmp_path / "shown.pdf"))[0]) == 4
     assert layer(chart_pdf(tmp_path / "hidden.pdf", mode=3)) == [[]]
+    assert layer(chart_pdf(tmp_path / "clip.pdf", mode=7)) == [[]]
+    assert layer(chart_pdf(tmp_path / "white.pdf", before=b"1 g\n")) == [[]]
+    assert layer(chart_pdf(tmp_path / "clipped.pdf", before=b"0 0 10 10 re W n\n")) == [[]]
     with pikepdf.open(chart_pdf(tmp_path / "c.pdf")) as pdf:
         pdf.pages[0].obj.CropBox = pikepdf.Array([-50, 0, 612, 792])   # past the media box
         pdf.save(tmp_path / "crop.pdf")

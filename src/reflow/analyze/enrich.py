@@ -58,7 +58,7 @@ from reflow.text_quality import squash
 # node id → (file name under names.FIGURES_DIR, width, height)
 type Figures = dict[str, tuple[str, int, int]]
 
-PROMPT_VERSION = 3  # part of the cache key: bump with any change to the prompt or parsing
+PROMPT_VERSION = 4  # part of the cache key: bump with any change to the prompt or parsing
 
 KINDS = ["photo", "logo", "chart", "diagram", "map", "table", "text", "other"]
 # Kinds whose suggested description especially needs checking (noted in review.json).
@@ -260,7 +260,7 @@ def parse_answer(text: str, truncated: bool = False) -> AltResult:
         value = json.loads(f'"{alt.group(1)}"')
     except json.JSONDecodeError as e:
         raise ProviderError(f"cut-off answer has a bad alt string: {e}") from e
-    if re.search(r'"decorative"\s*:\s*"?true', text, re.I):
+    if re.search(r'"decorative"\s*:\s*"?\s*true', text, re.I):
         raise ProviderError("cut-off answer calls the image decorative and describes it")
     kind = re.search(r'"kind"\s*:\s*"(\w+)"', text)
     return parse_result({"kind": kind.group(1) if kind else "other", "decorative": False,
@@ -757,8 +757,8 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
             stats["decorative"] += result.decorative
 
     pages = {p.number: p for p in doc.pages}
-    boxed = [(n, figure_labels.on_page(n.bbox, pages[n.page]))
-             for n in charts if n.bbox and n.page in pages]
+    boxed = [(n, box) for n in charts if n.bbox and n.page in pages
+             and (box := figure_labels.on_page(n.bbox, pages[n.page])) is not None]
     for node in charts:
         if not any(node is n for n, _ in boxed):
             withhold(node, "the chart has no place on a page, so its labels cannot be checked")

@@ -333,11 +333,21 @@ def test_a_failed_question_about_the_labels_leaves_the_chart_missing_alt(tmp_pat
     assert fig.attrs == {"needs": "alt"} and not fig.facts
 
 
-def test_a_cut_off_answer_that_said_decorative_is_not_read_as_a_description():
+@pytest.mark.parametrize("said", ['true', '" true "'])
+def test_a_cut_off_answer_that_said_decorative_is_not_read_as_a_description(said):
     from reflow.analyze.vision import ProviderError
     with pytest.raises(ProviderError):
-        enrich.parse_answer('{"kind": "chart", "decorative": true, "alt": "Sales by year.", "desc',
+        enrich.parse_answer('{"kind": "chart", "decorative": ' + said + ', "alt": "Sales by year.", "desc',
                             truncated=True)
+
+
+def test_a_chart_off_the_page_is_withheld_and_never_read(tmp_path):
+    fig = figure("")
+    fig.bbox = (700, 100, 800, 300)
+    doc, images = setup(tmp_path, fig)
+    stats = enrich_figures(doc, images, enrich.ModelProvider("ollama", LabelClient(LABELS_ANSWER)),
+                           read_words=lambda figures: pytest.fail("read a chart off the page"))
+    assert stats["withheld"] == 1 and fig.attrs == {"needs": "alt"}
 
 
 def test_a_decorative_chart_is_withheld_for_being_decorative():

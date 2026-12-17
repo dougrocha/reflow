@@ -68,7 +68,11 @@ MAX_LABELS = 12
 WORD_GAP = 1.2          # of a line's height: a wider gap is between two labels, not two words
 LINE_STEP = 2.0         # of a line's height: a wrapped label's next line starts within this
 # what `_key` drops and a reader must not lose: "<65" is not ">65", nor "-2030" "2030"
-SIGN = re.compile(r"[<>\u2264\u2265]|(?<=\d)\.(?=\d)|(?<![\w)])[-\u2212\u2013](?=\d)")
+SIGN = re.compile(r"[<>\u2264\u2265=]|(?<=\d)\.(?=\d)|(?<![\w)])[-\u2212\u2013](?=\d)")
+# set apart from its number, `find` would drop one; not "=", which OCR reads a legend's line as
+LONE_SIGNS = frozenset("<>\u2264\u2265")
+UNPAINTED = frozenset({INVISIBLE, 7})   # text render modes that draw nothing: hidden, clip only
+INK = 16                # grey levels: a word's box this even shows no word
 FOOTNOTE = "*\u2020\u2021 "
 EDGE = 0.5              # points: a word this close to the box's edge may be cut by it
 # a value, not a name: money, a percentage, a thousands group or a decimal
@@ -163,11 +167,39 @@ def find(label: str, words: Sequence[Printed]) -> list[list[Printed]]:
         open_ = longer[:200]
     # a label set in two lines is one block: its second line reaches under its first
     return [run for _, run in runs if _block(run)
-            and _signs(label) == _signs(" ".join(w.text for w in run))]
+            and _signed(label) == _signed(" ".join(w.text for w in run))
+            and not _skips(run, words)]
 
 
-def _signs(text: str) -> list[str]:
-    return ["-" if s in "\u2212\u2013" else s for s in SIGN.findall(text)]
+def _signed(text: str) -> str:
+    """The label's letters and digits, with its signs where they stand."""
+    out, at = "", 0
+    for m in SIGN.finditer(text):
+        out += _key(text[at:m.start()]) + ("-" if m.group() in "\u2212\u2013" else m.group())
+        at = m.end()
+    return out + _key(text[at:])
+
+
+def _skips(run: list[Printed], words: Sequence[Printed]) -> bool:
+    """Whether a word is printed between two of the run's on one line ("Capacity in MW" is not
+    "Capacity MW"), or a sign stands alone before one of them ("< 65")."""
+    own = {id(w) for w in run}
+    for w in words:
+        if id(w) in own or w.upright:
+            continue
+        sign = w.text in LONE_SIGNS
+        if not sign and not _key(w.text):
+            continue
+        for a, b in zip([None, *run], run, strict=False):
+            level = abs(w.box[1] + w.box[3] - b.box[1] - b.box[3]) < _high(b.box)
+            if not level or b.upright:
+                continue
+            if sign and 0 <= b.box[0] - w.box[0] and b.box[0] - w.box[2] < WORD_GAP * _high(b.box):
+                return True
+            if a is not None and a.box[0] < w.box[0] < b.box[0] \
+                    and abs(a.box[1] - b.box[1]) < 0.5 * _high(b.box):
+                return True
+    return False
 
 
 def _block(run: list[Printed]) -> bool:
@@ -203,16 +235,19 @@ def _beside(run: Sequence[Printed], words: Sequence[Printed]) -> list[Printed]:
 
 
 def _labels(entries: Sequence[str], words: Sequence[Printed], box: BBox) -> bool:
-    if not 2 <= len(entries) <= MAX_LABELS or len(set(entries)) < len(entries):
+    if not 2 <= len(entries) <= MAX_LABELS or len({_key(e) for e in entries}) < len(entries):
         return False
     return all(any(c.isalpha() for c in e) and not VALUE.search(e)
                and any(_whole(r, box) for r in find(e, words)) for e in entries)
 
 
 def _axis(name: str, words: Sequence[Printed], box: BBox, upright: bool) -> bool:
-    if len(name.split()) > MAX_AXIS_WORDS or not any(
-            any(c.isalpha() for c in w) and not any(c.isdigit() for c in w) for w in name.split()):
-        return False         # no name, or a row of ticks ("10M 100M 1B")
+    parts = name.split()
+    if len(parts) > MAX_AXIS_WORDS or VALUE.search(name) \
+            or sum(any(c.isdigit() for c in w) for w in parts) > 1 \
+            or not any(sum(c.isalpha() for c in w) > 1 and not any(c.isdigit() for c in w)
+                       for w in parts):
+        return False         # no name, a value, or a row of ticks ("10M 100M 1B")
     for run in find(name, words):
         if not _whole(run, box):
             continue
@@ -266,8 +301,9 @@ PAD = 8
 BREAKS = "\ufffe\x00\x02\xad"   # characters pdfium puts where a word is broken
 
 
-def _layer(page, box: BBox) -> list[Printed]:
-    """The text layer's visible words whose middle lies in `box`, in page points. No words when
+def _layer(page, box: BBox, grey) -> list[Printed]:
+    """The text layer's words whose middle lies in `box`, in page points, that show in `grey`,
+    the page rendered at READ_SCALE. No words when
     the page's crop box is not the box pdfium renders (it reaches past the media box): its words
     would be placed beside the picture's."""
     if any(abs(a - b) > 0.01 for a, b in zip(page.get_cropbox(), page.get_bbox(), strict=True)):
@@ -276,11 +312,17 @@ def _layer(page, box: BBox) -> list[Printed]:
     words: list[Printed] = []
     text, at = "", None
 
+    def shows(b: BBox) -> bool:
+        x0, y0, x1, y1 = (round(v * READ_SCALE) for v in b)
+        x0, y0 = min(max(0, x0), grey.width - 1), min(max(0, y0), grey.height - 1)
+        low, high = grey.crop((x0, y0, max(x0 + 1, x1), max(y0 + 1, y1))).getextrema()
+        return high - low > INK
+
     def flush() -> None:
         nonlocal text, at
         if text and at is not None:
             x, y = (at[0] + at[2]) / 2, (at[1] + at[3]) / 2
-            if box[0] - 1 <= x <= box[2] + 1 and box[1] - 1 <= y <= box[3] + 1:
+            if box[0] - 1 <= x <= box[2] + 1 and box[1] - 1 <= y <= box[3] + 1 and shows(at):
                 words.append(Printed(text, at))
         text, at = "", None
 
@@ -288,7 +330,7 @@ def _layer(page, box: BBox) -> list[Printed]:
         for i in range(textpage.count_chars()):
             ch = chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i))
             obj = pdfium_c.FPDFText_GetTextObject(textpage.raw, i)
-            hidden = obj and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == INVISIBLE
+            hidden = obj and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) in UNPAINTED
             if ch.isspace() or ch in BREAKS or hidden:   # an OCR layer is not what is printed
                 flush()
                 continue
@@ -306,9 +348,12 @@ def _layer(page, box: BBox) -> list[Printed]:
     return words
 
 
-def on_page(box: BBox, page: PageInfo) -> BBox:
-    """The part of a figure's box on its page: what its crop shows, and whose edge may cut a label."""
-    return (max(0.0, box[0]), max(0.0, box[1]), min(page.width, box[2]), min(page.height, box[3]))
+def on_page(box: BBox, page: PageInfo) -> BBox | None:
+    """The part of a figure's box on its page: what its crop shows, and whose edge may cut a label.
+    None when it lies off the page."""
+    x0, y0 = max(0.0, box[0]), max(0.0, box[1])
+    x1, y1 = min(page.width, box[2]), min(page.height, box[3])
+    return (x0, y0, x1, y1) if x0 < x1 and y0 < y1 else None
 
 
 def read_words(working: Path, figures: Sequence[tuple[Node, BBox]], langs: tuple[str, ...] | None, *, lock,
@@ -327,20 +372,18 @@ def read_words(working: Path, figures: Sequence[tuple[Node, BBox]], langs: tuple
             for number in sorted({page for _, _, page in placed}):
                 page = pdf[number - 1]
                 try:
-                    grey = None
-                    if langs is not None:
-                        bitmap = page.render(scale=READ_SCALE)
-                        try:
-                            grey = bitmap.to_pil().convert("L")
-                        finally:
-                            bitmap.close()
+                    bitmap = page.render(scale=READ_SCALE)
+                    try:
+                        grey = bitmap.to_pil().convert("L")
+                    finally:
+                        bitmap.close()
                     for n, box, at in placed:
                         if at != number:
                             continue
-                        out[n.id] = [_layer(page, box)]
-                        if grey is not None:
+                        out[n.id] = [_layer(page, box, grey)]
+                        if langs is not None:
                             crop = grey.crop([max(0, round(v * READ_SCALE)) for v in box])
-                            reads.append(witness.Read(ImageOps.expand(crop, PAD, 255), langs or (),
+                            reads.append(witness.Read(ImageOps.expand(crop, PAD, 255), langs,
                                                       READ_SCALE, sparse=True))
                 finally:
                     page.close()
