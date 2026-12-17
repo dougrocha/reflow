@@ -31,8 +31,8 @@ import pypdfium2.raw as pdfium_c  # type: ignore[import-untyped]
 from PIL import ImageOps
 
 from reflow.ingest import witness
-from reflow.model import BBox, Node
-from reflow.pdfobjects import to_top_left
+from reflow.model import BBox, Node, PageInfo
+from reflow.pdfobjects import INVISIBLE, to_top_left
 from reflow.text_quality import squash
 
 CHARTS = ["bar chart", "stacked bar chart", "line chart", "pie chart", "area chart",
@@ -67,6 +67,8 @@ MAX_AXIS_WORDS = 8
 MAX_LABELS = 12
 WORD_GAP = 1.2          # of a line's height: a wider gap is between two labels, not two words
 LINE_STEP = 2.0         # of a line's height: a wrapped label's next line starts within this
+# what `_key` drops and a reader must not lose: "<65" is not ">65", nor "-2030" "2030"
+SIGN = re.compile(r"[<>\u2264\u2265]|(?<=\d)\.(?=\d)|(?<![\w)])[-\u2212\u2013](?=\d)")
 FOOTNOTE = "*\u2020\u2021 "
 EDGE = 0.5              # points: a word this close to the box's edge may be cut by it
 # a value, not a name: money, a percentage, a thousands group or a decimal
@@ -108,8 +110,9 @@ def parse_labels(data: dict) -> Labels:
 
     def texts(name: str) -> tuple[str, ...]:
         value = data.get(name)
-        items = value if isinstance(value, list) else []
-        return tuple(s for v in items if isinstance(v, str) and (s := _unmarked(v)))
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            return ()
+        return tuple(s for v in value if (s := _unmarked(v)))
     return Labels(text("type"), text("x_axis"), text("y_axis"), texts("legend"))
 
 
@@ -159,7 +162,12 @@ def find(label: str, words: Sequence[Printed]) -> list[list[Printed]]:
                     (runs if at + n == len(keys) else longer).append((at + n, [*run, w]))
         open_ = longer[:200]
     # a label set in two lines is one block: its second line reaches under its first
-    return [run for _, run in runs if _block(run)]
+    return [run for _, run in runs if _block(run)
+            and _signs(label) == _signs(" ".join(w.text for w in run))]
+
+
+def _signs(text: str) -> list[str]:
+    return ["-" if s in "\u2212\u2013" else s for s in SIGN.findall(text)]
 
 
 def _block(run: list[Printed]) -> bool:
@@ -202,8 +210,9 @@ def _labels(entries: Sequence[str], words: Sequence[Printed], box: BBox) -> bool
 
 
 def _axis(name: str, words: Sequence[Printed], box: BBox, upright: bool) -> bool:
-    if not name or len(name.split()) > MAX_AXIS_WORDS or not any(c.isalpha() for c in name):
-        return False
+    if len(name.split()) > MAX_AXIS_WORDS or not any(
+            any(c.isalpha() for c in w) and not any(c.isdigit() for c in w) for w in name.split()):
+        return False         # no name, or a row of ticks ("10M 100M 1B")
     for run in find(name, words):
         if not _whole(run, box):
             continue
@@ -258,7 +267,11 @@ BREAKS = "\ufffe\x00\x02\xad"   # characters pdfium puts where a word is broken
 
 
 def _layer(page, box: BBox) -> list[Printed]:
-    """The text layer's words whose middle lies in `box`, in page points."""
+    """The text layer's visible words whose middle lies in `box`, in page points. No words when
+    the page's crop box is not the box pdfium renders (it reaches past the media box): its words
+    would be placed beside the picture's."""
+    if any(abs(a - b) > 0.01 for a, b in zip(page.get_cropbox(), page.get_bbox(), strict=True)):
+        return []
     textpage = page.get_textpage()
     words: list[Printed] = []
     text, at = "", None
@@ -274,7 +287,9 @@ def _layer(page, box: BBox) -> list[Printed]:
     try:
         for i in range(textpage.count_chars()):
             ch = chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i))
-            if ch.isspace() or ch in BREAKS:
+            obj = pdfium_c.FPDFText_GetTextObject(textpage.raw, i)
+            hidden = obj and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == INVISIBLE
+            if ch.isspace() or ch in BREAKS or hidden:   # an OCR layer is not what is printed
                 flush()
                 continue
             b = to_top_left(page, textpage.get_charbox(i, loose=True))
@@ -291,14 +306,19 @@ def _layer(page, box: BBox) -> list[Printed]:
     return words
 
 
-def read_words(working: Path, figures: Sequence[Node], langs: tuple[str, ...] | None, *, lock,
+def on_page(box: BBox, page: PageInfo) -> BBox:
+    """The part of a figure's box on its page: what its crop shows, and whose edge may cut a label."""
+    return (max(0.0, box[0]), max(0.0, box[1]), min(page.width, box[2]), min(page.height, box[3]))
+
+
+def read_words(working: Path, figures: Sequence[tuple[Node, BBox]], langs: tuple[str, ...] | None, *, lock,
                executor: Executor | None = None,
                reader: Callable[[witness.Read], tuple[witness.WitnessWord, ...]] | None = None
                ) -> dict[str, list[list[Printed]]]:
     """Each figure's printed words by its id, read twice: the text layer's, and Tesseract's of
     its picture as scattered words (none without `langs`, and none for a picture it could not
-    read). `lock` is pdfium's, released while Tesseract reads on `executor`."""
-    placed = [(n, n.bbox, n.page) for n in figures if n.bbox and n.page]
+    read). The boxes are `on_page`. `lock` is pdfium's, released while Tesseract reads on `executor`."""
+    placed = [(n, box, n.page) for n, box in figures if n.page]
     out: dict[str, list[list[Printed]]] = {}
     reads: list[witness.Read] = []
     with lock:
@@ -310,8 +330,10 @@ def read_words(working: Path, figures: Sequence[Node], langs: tuple[str, ...] | 
                     grey = None
                     if langs is not None:
                         bitmap = page.render(scale=READ_SCALE)
-                        grey = bitmap.to_pil().convert("L")
-                        bitmap.close()
+                        try:
+                            grey = bitmap.to_pil().convert("L")
+                        finally:
+                            bitmap.close()
                     for n, box, at in placed:
                         if at != number:
                             continue

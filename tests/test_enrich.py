@@ -300,7 +300,7 @@ def drafted_chart(tmp_path, client, words=("Property", "Sales"), cache=None):
     doc, images = setup(tmp_path, fig)
     read = [Printed(w, (1.0, 1.0 + 4 * i, 5.0, 3.0 + 4 * i)) for i, w in enumerate(words)]
     stats = enrich_figures(doc, images, enrich.ModelProvider("ollama", client), cache_path=cache,
-                           read_words=lambda nodes: {n.id: [read] for n in nodes})
+                           read_words=lambda figures: {n.id: [read] for n, _ in figures})
     return doc, fig, stats
 
 
@@ -331,6 +331,28 @@ def test_a_failed_question_about_the_labels_leaves_the_chart_missing_alt(tmp_pat
     _, fig, stats = drafted_chart(tmp_path, LabelClient(ProviderError("server gone")))
     assert (stats["failed"], stats["described"]) == (1, 0) and "server gone" in stats["errors"][0]
     assert fig.attrs == {"needs": "alt"} and not fig.facts
+
+
+def test_a_cut_off_answer_that_said_decorative_is_not_read_as_a_description():
+    from reflow.analyze.vision import ProviderError
+    with pytest.raises(ProviderError):
+        enrich.parse_answer('{"kind": "chart", "decorative": true, "alt": "Sales by year.", "desc',
+                            truncated=True)
+
+
+def test_a_decorative_chart_is_withheld_for_being_decorative():
+    assert "decorative" in enrich.withheld(AltResult("chart", True, "", "", False), ctx(""))
+
+
+def test_only_the_local_model_is_told_the_types_it_has_no_schema_for():
+    told = {}
+    for name in ("local", "ollama"):
+        client = LabelClient(LABELS_ANSWER)
+        ask = client.ask
+        client.ask = lambda system, prompt, *a, name=name, ask=ask: (
+            told.update({name: prompt}), ask(system, prompt, *a))[1]
+        enrich.ModelProvider(name, client).labels(b"", "image/png")
+    assert "pie chart" in told["local"] and "pie chart" not in told["ollama"]
 
 
 def test_a_dismissal_answers_the_draft_the_reviewer_saw_and_no_other(tmp_path):

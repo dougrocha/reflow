@@ -1,25 +1,37 @@
-# Keeping chart and table drafts (#50): what was tried, and why nothing changed
+# Drafting charts from their labels (#50): what was measured
 
-Three sets of figures, listed in `alt-text-heldout-figures.csv`, were each committed before any
-draft of them was made. Drafts came from `qwen3-vl:8b` and `gemma4:e4b` on local Ollama. One grader
-(an AI agent) compared each kept draft with its picture. Wrong means a false number, name, label,
-relation, trend or type, or a title that is not the title. The bar, also set first: at most 5% of
-kept drafts wrong, both models pooled.
+What ships: a chart is drafted as a list of its printed labels, each found inside it, with no
+values, title or type (`reflow.analyze.figure_labels`). Tables stay withheld.
+
+Five sets of figures, listed in `alt-text-heldout-figures.csv`, were each committed before any draft
+of them was made. Drafts came from `qwen3-vl:8b` and `gemma4:e4b` on local Ollama. Wrong means a false
+number, name, label, relation, trend or type, or a title that is not the title; a tie between wrong
+and misleading counts as wrong. The bar, set before the first set was drafted: at most 5% of kept
+drafts wrong, both models pooled.
 
 | Rule | Set | Kept | Wrong |
 |---|---|---|---|
-| Shipped: photos only | all | 0 charts or tables | 0 |
+| Photos only (before) | all | 0 charts or tables | 0 |
 | Whole draft, if its numbers, names and quotations are printed in the figure or near it | 1 | 75 | 21 (28%) |
+| Table crop extended up to its headings | 1 | 4 more | 2 |
 | Labels only, checked for presence and place; no values | 1 | 61 | 5 (8%) |
-| Table crop extended up to its headings, for tables that rule dropped | 1 | 4 more | 2 |
-| Labels only, stricter title and chart type | 2 | 112 | 5 (4.5%), or 6 (5.4%) with one borderline title |
-| Labels only, no chart type, title of two words | 3 | 80 | 14 (17.5%), or 8 (10%) if a unit line may be a title |
+| The same, stricter title and chart type | 2 | 112 | 5 (4.5%), or 6 (5.4%) with one borderline title |
+| The same, no chart type, title of two words | 3 | 80 | 14 (17.5%) |
+| The same, no title: charts | 4 | 77 | 4 (5.2%) |
+| The same, no title: tables | 4 | 7 | 3 |
+| **Charts only, footnote marks left out (shipped)** | 5 | 163 of 368 | 5 (3.1%) |
 
+- Each failed rule was changed by taking a claim away, then measured on new documents. Five tries at
+  one bar make a lucky pass likelier than one try would, so read the last row with that in mind.
 - Of the 21 wrong whole drafts, 14 put a real value on the wrong label. Presence does not catch that.
-- Set 2 is not a pass: 22 of its 112 are pages of one table. Counted once per model, 5 of 92 (5.4%) are wrong.
-- All 14 wrong drafts in set 3 have a false title: the axis unit ("Per cent") or a legend entry.
-- Set 3 has no tables, so it says nothing about them.
-
-A lead, not a result: under the last rule, none of the 124 chart drafts without a title (all three
-sets) was seen to be wrong. That was noticed after grading. A rule that never states a title needs a
-fourth set from new documents before it can ship.
+- Set 2 was not taken as a pass: 22 of its 112 drafts are pages of one table.
+- Sets 1 to 3 had one grader, an AI agent that also wrote the rules. Sets 4 and 5 were graded blind by
+  three models (Claude Opus, GPT Sol, Gemini) that saw only the pictures and the drafts; a draft is
+  wrong when two of them say so. No person has graded any.
+- Code review then tightened the checks (signs must match, ticks are no axis name, hidden text proves
+  nothing). On set 5 that changed only two drafts, both among the 5 wrong ones. The table keeps the
+  number measured before it.
+- The documents are almost all in English, mostly reports and papers, and `--alt-text local` and
+  `anthropic` were not measured. The kept drafts are thin: they name what a chart shows, and a person
+  must still add what it says.
+- A chart with several panels may have the labels of only some of them listed.

@@ -8,7 +8,7 @@ from pikepdf import Dictionary, Name
 from reflow.analyze import figure_labels
 from reflow.analyze.figure_labels import Printed, draft, find, parse_labels
 from reflow.ingest import witness
-from reflow.model import Node, Role
+from reflow.model import Node, PageInfo, Role
 
 BOX = (100.0, 100.0, 400.0, 300.0)
 
@@ -95,15 +95,41 @@ def test_a_long_list_is_cut_between_labels_in_the_alt_only():
     assert "Category number j" not in alt and "Category number j" in description
 
 
-def chart_pdf(path):
-    """One page with a frame, two labels inside it and one line of text outside."""
+@pytest.mark.parametrize("printed, copied, held", [
+    ("<65 years", "<65 years", True), ("<65 years", ">65 years", False),
+    ("2030 NDC", "-2030 NDC", False), ("\u22122030 NDC", "-2030 NDC", True),
+    ("25-75th share", "25-75th share", True)])
+def test_a_sign_the_model_adds_or_turns_is_not_printed(printed, copied, held):
+    assert bool(find(copied, line(printed, 110, 110))) is held
+
+
+def test_a_row_of_ticks_is_no_axis_name():
+    _, description = draft(labels(x_axis="10M 100M 1B"), [[*WORDS, *line("10M 100M 1B", 200, 230)]], BOX)
+    assert "axis" not in description
+
+
+def test_a_list_holding_anything_but_text_is_no_list():
+    assert isinstance(draft(labels(legend=["Property tax", "Sales tax", 2024]), [WORDS], BOX), str)
+
+
+def test_a_box_that_leaves_the_page_is_checked_where_the_page_ends():
+    page = PageInfo(1, 612, 792)
+    assert figure_labels.on_page((-150, -5, 700, 900), page) == (0, 0, 612, 792)
+    cut = [*line("Property tax", 130, 285), *line("Sales tax", 576, 285)]   # runs off the page
+    assert isinstance(draft(labels(), [cut], figure_labels.on_page((100, 100, 700, 300), page)), str)
+
+
+def chart_pdf(path, mode=0):
+    """One page with a frame, two labels inside it (text render mode `mode`) and one line of
+    text outside."""
     pdf = pikepdf.new()
     font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica))
     page = pdf.add_blank_page(page_size=(612, 792))
     page.Resources = Dictionary(Font=Dictionary(F1=font))
     page.Contents = pdf.make_stream(
         b"BT /F1 10 Tf 72 720 Td (Outside words) Tj ET\n100 492 300 200 re S\n"
-        b"BT /F1 10 Tf 130 500 Td (Property tax) Tj ET\nBT /F1 10 Tf 250 500 Td (Sales tax) Tj ET\n")
+        b"BT %d Tr /F1 10 Tf 130 500 Td (Property tax) Tj ET\n"
+        b"BT %d Tr /F1 10 Tf 250 500 Td (Sales tax) Tj ET\n" % (mode, mode))
     pdf.save(path)
     return path
 
@@ -111,13 +137,13 @@ def chart_pdf(path):
 def test_read_words_takes_the_layer_inside_the_box_and_keeps_it_when_ocr_fails(tmp_path):
     node = Node(Role.FIGURE, page=1, bbox=BOX, id="f")
     pdf = chart_pdf(tmp_path / "c.pdf")
-    read = figure_labels.read_words(pdf, [node], None, lock=threading.RLock())
+    read = figure_labels.read_words(pdf, [(node, BOX)], None, lock=threading.RLock())
     assert [[w.text for w in words] for words in read["f"]] == [["Property", "tax", "Sales", "tax"]]
     assert isinstance(draft(labels(), read["f"], BOX), tuple)
 
     def broken(_read):
         raise RuntimeError("tesseract exited 1")
-    assert len(figure_labels.read_words(pdf, [node], ("eng",), lock=threading.RLock(),
+    assert len(figure_labels.read_words(pdf, [(node, BOX)], ("eng",), lock=threading.RLock(),
                                         reader=broken)["f"]) == 1
 
 
@@ -132,8 +158,20 @@ def test_read_words_places_ocr_words_of_figures_out_of_page_order(tmp_path):
     def reader(read):
         seen.append(read.sparse)
         return (witness.WitnessWord(f"w{read.image.width}", (2.0, 2.0, 12.0, 10.0), 90.0),)
-    got = figure_labels.read_words(tmp_path / "two.pdf", [later, first], ("eng",),
+    got = figure_labels.read_words(tmp_path / "two.pdf", [(n, n.bbox) for n in (later, first)], ("eng",),
                                    lock=threading.RLock(), reader=reader)
     assert seen == [True, True]
     assert got["later"][1] == [Printed("w1216", (100.0, 100.0, 110.0, 108.0))]
     assert got["first"][1] == [Printed("w416", (100.0, 100.0, 110.0, 108.0))]
+
+
+def test_text_the_page_does_not_show_proves_no_label(tmp_path):
+    node = Node(Role.FIGURE, page=1, bbox=BOX, id="f")
+
+    def layer(pdf):
+        return figure_labels.read_words(pdf, [(node, BOX)], None, lock=threading.RLock())["f"]
+    assert layer(chart_pdf(tmp_path / "hidden.pdf", mode=3)) == [[]]
+    with pikepdf.open(chart_pdf(tmp_path / "c.pdf")) as pdf:
+        pdf.pages[0].obj.CropBox = pikepdf.Array([-50, 0, 612, 792])   # past the media box
+        pdf.save(tmp_path / "crop.pdf")
+    assert layer(tmp_path / "crop.pdf") == [[]]

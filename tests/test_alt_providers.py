@@ -87,3 +87,36 @@ def test_a_withheld_draft_leaves_the_figure_a_missing_alt_error_to_the_end(
     index = (out / "index.html").read_text()
     assert answer["alt"] not in index and "no description yet" in index
     assert "ai-draft" not in index
+
+
+@pytest.mark.parametrize("ocr", [True, False])
+def test_a_chart_that_is_a_picture_is_drafted_only_when_ocr_reads_its_labels(
+        monkeypatch, tmp_path, ocr):
+    from reflow.ingest import witness
+    labels = {"type": "bar chart", "title": "", "x_axis": "", "y_axis": "",
+              "legend": ["Pumps", "Tanks"], "columns": []}
+
+    def send(request, timeout=None, loopback=False):
+        asked = json.loads(request.data)
+        answer = labels if "legend" in json.dumps(asked.get("format")) else {**ANSWER, "kind": "chart"}
+        return io.BytesIO(json.dumps({"message": {"content": json.dumps(answer)}}).encode())
+
+    def read(image, langs, scale=4.0, sparse=False):
+        return tuple(witness.WitnessWord(w, (20.0, y, 50.0, y + 8), 95.0)
+                     for w, y in (("Pumps", 20.0), ("Tanks", 40.0))) if sparse else ()
+    monkeypatch.setattr("reflow.analyze.vision.send", send)
+    monkeypatch.setattr(witness, "read_image", read)
+    monkeypatch.setattr(witness, "available", lambda: True)
+    monkeypatch.setattr(witness, "languages", lambda lang: ("eng",))
+    out = tmp_path / "out"
+    result = CliRunner().invoke(app, [
+        "convert", str(photo_pdf(tmp_path / "p.pdf")), "-o", str(out), "--alt-text", "ollama",
+        "--jobs", "1", "--no-page-images", *([] if ocr else ["--ocr", "none"])])
+    assert result.exit_code == 0, result.output
+    doc = Document.from_json((out / "document.json").read_text())
+    figure = next(n for n in doc.root.walk() if n.role == Role.FIGURE)
+    if ocr:
+        assert figure.attrs["alt"] == "Chart with labels including Pumps; Tanks."
+        assert figure.attrs["provenance"] == "ai-drafted"
+    else:
+        assert "alt" not in figure.attrs and figure.attrs["needs"] == "alt"

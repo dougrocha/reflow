@@ -48,7 +48,7 @@ from reflow.analyze.vision import (
 )
 from reflow.extract.crops import render_figures
 from reflow.ingest import witness
-from reflow.model import (Document, HEADING_ROLES, Node, PageInfo, Role, Source, figure_role,
+from reflow.model import (BBox, Document, HEADING_ROLES, Node, PageInfo, Role, Source, figure_role,
                           is_model_text, mark_ai_draft)
 from reflow.names import ALT_CACHE, FIGURES_DIR
 from reflow.providers import ALT_TEXT_MODELS, ALT_TEXT_PROVIDERS
@@ -260,6 +260,8 @@ def parse_answer(text: str, truncated: bool = False) -> AltResult:
         value = json.loads(f'"{alt.group(1)}"')
     except json.JSONDecodeError as e:
         raise ProviderError(f"cut-off answer has a bad alt string: {e}") from e
+    if re.search(r'"decorative"\s*:\s*"?true', text, re.I):
+        raise ProviderError("cut-off answer calls the image decorative and describes it")
     kind = re.search(r'"kind"\s*:\s*"(\w+)"', text)
     return parse_result({"kind": kind.group(1) if kind else "other", "decorative": False,
                          "alt": value, "description": "", "uncertain": True})
@@ -301,7 +303,10 @@ class ModelProvider:
 
     def labels(self, image: bytes, media_type: str) -> dict:
         """The model's copy of a chart's printed labels, for figure_labels.parse_labels."""
-        reply = self.client.ask(figure_labels.LABEL_PROMPT, "Answer with the JSON object only.",
+        told = "Answer with the JSON object only."
+        if self.name == "local":    # it has no schema to hold its answer to
+            told = f"type is one of: {', '.join(figure_labels.TYPES)}.\n{told}"
+        reply = self.client.ask(figure_labels.LABEL_PROMPT, told,
                                 VisionImage(image, media_type), figure_labels.LABEL_SCHEMA,
                                 self.max_tokens)
         return first_json_object(reply.text)
@@ -633,10 +638,10 @@ def withheld(result: AltResult, ctx: FigureContext) -> str | None:
 
     Nothing is edited. A withheld draft leaves the figure as it was before drafting: missing
     alt text, an error a person answers. The same rule runs for every provider."""
-    if result.kind not in DRAFT_KINDS:
-        return f"the model called the figure {result.kind!r}, and only photos and charts are drafted"
     if result.decorative:
         return "the model called the figure decorative, which a person decides"
+    if result.kind not in DRAFT_KINDS:
+        return f"the model called the figure {result.kind!r}, and only photos and charts are drafted"
     if result.uncertain:
         return "the model was not sure of its description"
     if ground(replace(result, uncertain=False), ctx).uncertain:
@@ -656,7 +661,7 @@ def cache_key(image: bytes, ctx: FigureContext, provider: Provider) -> str:
 
 
 # The words printed in each figure, by its id (figure_labels.read_words)
-type ReadWords = Callable[[list[Node]], dict[str, list[list[figure_labels.Printed]]]]
+type ReadWords = Callable[[list[tuple[Node, BBox]]], dict[str, list[list[figure_labels.Printed]]]]
 
 
 def label_key(image: bytes, provider: Provider) -> str:
@@ -665,16 +670,16 @@ def label_key(image: bytes, provider: Provider) -> str:
     return h.hexdigest()
 
 
-def label_draft(node: Node, image: bytes, media_type: str, provider: Provider, cache: dict,
+def label_draft(box: BBox, image: bytes, media_type: str, provider: Provider, cache: dict,
                 words: list[list[figure_labels.Printed]]) -> tuple[AltResult | str, bool]:
     """A chart's draft from its checked labels, or why there is none, and whether the model's
     answer came from the cache. The model is not asked about a figure with no words to check."""
-    if not node.bbox or not any(words):
+    if not any(words):
         return "no printed words were read in the chart, so its labels cannot be checked", False
     key = label_key(image, provider)
     if not (cached := key in cache):
         cache[key] = provider.labels(image, media_type)
-    drafted = figure_labels.draft(figure_labels.parse_labels(cache[key]), words, node.bbox)
+    drafted = figure_labels.draft(figure_labels.parse_labels(cache[key]), words, box)
     if isinstance(drafted, str):
         return drafted, cached
     return AltResult("chart", False, *drafted, uncertain=False), cached
@@ -751,11 +756,17 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
             stats["cached" if cached else "described"] += 1
             stats["decorative"] += result.decorative
 
-    words = read_words(charts) if read_words is not None and charts else {}
+    pages = {p.number: p for p in doc.pages}
+    boxed = [(n, figure_labels.on_page(n.bbox, pages[n.page]))
+             for n in charts if n.bbox and n.page in pages]
     for node in charts:
+        if not any(node is n for n, _ in boxed):
+            withhold(node, "the chart has no place on a page, so its labels cannot be checked")
+    words = read_words(boxed) if read_words is not None and boxed else {}
+    for node, box in boxed:
         path = images[node.id]
         try:
-            drafted, cached = label_draft(node, path.read_bytes(), _media_type(path), provider,
+            drafted, cached = label_draft(box, path.read_bytes(), _media_type(path), provider,
                                           cache, words.get(node.id, []))
         except ProviderError as e:
             stats["failed"] += 1
@@ -804,7 +815,7 @@ def describe(run: Run, provider: Provider, *, ocr: bool = False,
     langs = witness.languages(str(run.doc.meta.get("lang") or "")) \
         if ocr and witness.available() else None
 
-    def read_words(figures: list[Node]) -> dict[str, list[list[figure_labels.Printed]]]:
+    def read_words(figures: list[tuple[Node, BBox]]) -> dict[str, list[list[figure_labels.Printed]]]:
         return figure_labels.read_words(run.working, figures, langs, lock=run.workers.pdfium,
                                         executor=run.workers.pool, reader=reader)
 
