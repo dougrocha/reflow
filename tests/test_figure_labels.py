@@ -79,6 +79,9 @@ def test_a_label_the_crop_may_have_cut_is_not_printed_in_full():
 def test_footnote_marks_are_left_out_because_the_models_miscount_them():
     alt, _ = draft(labels(legend=["Property tax***", "Sales tax†"]), [WORDS], BOX)
     assert alt == "Chart with labels including Property tax; Sales tax."
+    words = [*line("FX swap** 3-month", 110, 110), *line("Repo rate*", 110, 130)]
+    alt, _ = draft(labels(legend=["FX swap* 3-month", "Repo rate*"]), [words], BOX)
+    assert alt == "Chart with labels including FX swap 3-month; Repo rate."
 
 
 def test_find_reads_wrapped_and_joined_words():
@@ -117,6 +120,8 @@ def test_a_long_list_is_cut_between_labels_in_the_alt_only():
     ("Lead (mg/L)", "Lead (mg L)", False), ("Lead (mg/L)", "Lead (mg/L)", True),
     ("HER2\u2212 patients", "HER2 patients", False), ("HER2\u2212 patients", "HER2- patients", True),
     ("ER\u2212 patients", "ER patients", False), ("Cost (\u20b9crore)", "Cost (crore)", False),
+    ("P(A|B)", "P(AB)", False), ("P(A|B)", "P(A|B)", True), ("P(A | B)", "P(A B)", False),
+    ("C:N ratio", "CN ratio", False), ("| Property tax", "Property tax", True),
     ("@ Biomass", "Biomass", True), ("\u20ac million", "million", False),
     ("<= 65 years", "<= 65 years", True),
     ("\u2014 2020 target", "2020 target", True), ("Light-Duty Trucks", "Light-duty trucks", True),

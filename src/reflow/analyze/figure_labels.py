@@ -68,16 +68,17 @@ MAX_LABELS = 12
 WORD_GAP = 1.2          # of a line's height: a wider gap is between two labels, not two words
 LINE_STEP = 2.0         # of a line's height: a wrapped label's next line starts within this
 # The only characters a copy may add, lose or change: any other is part of what a label says
-# ("<65", "±5", "mg/L", "₹crore"). A point, comma, colon or dash counts at a digit, and a dash
-# that ends a word ("HER2-").
+# ("<65", "±5", "mg/L", "₹crore"). A point, comma, colon or dash counts at a digit, a dash
+# where it ends a word ("HER2-"), and the JOINS inside one ("C:N", "P(A|B)").
 PLAIN = frozenset("\"'`\u2018\u2019\u201c\u201d()[]{};|_!?\u2026\u2022\u00b7*\u2020\u2021.,:-")
+JOINS = frozenset(".,:;|!?*\u2020\u2021")
 DASHES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2212"} | {"\u223c": "~"})
 # printed alone, these are a legend's line or a point's mark as OCR reads it, unless at a number
 MARKS = frozenset("-+~\u00b1\u2213\u2248\u00d7@\u00a9\u00ae\u00a2\u00b0")
 LINES = frozenset("=\u2014")      # and these always
 UNPAINTED = frozenset({INVISIBLE, 7})   # text render modes that draw nothing: hidden, clip only
 INK = 16                # grey levels: a word that changes its page by no more does not show
-FOOTNOTE = "*\u2020\u2021 "
+FOOTNOTE = re.compile(r"(?:(?<!\S)[*\u2020\u2021]+|[*\u2020\u2021]+(?!\S))")   # at either end of a word
 EDGE = 0.5              # points: a word this close to the box's edge may be cut by it
 # a value, not a name: money, a percentage, a thousands group or a decimal
 VALUE = re.compile(r"[$€£]\s?\d|\d\s?%|\d,\d{3}|\d\.\d")
@@ -109,7 +110,7 @@ class Labels:
 def _unmarked(text: str) -> str:
     """A label without its footnote marks: the models miscount them ("***" for "**"), and
     `find` cannot tell, since it reads no punctuation."""
-    return squash(squash(text).strip(FOOTNOTE))
+    return squash(FOOTNOTE.sub("", text))
 
 
 def parse_labels(data: dict) -> Labels:
@@ -178,7 +179,7 @@ def find(label: str, words: Sequence[Printed]) -> list[list[Printed]]:
 
 def _signed(text: str) -> str:
     """What a label says: all its characters but spaces and the PLAIN ones that change nothing."""
-    text = " ".join(text.casefold().translate(DASHES).split())
+    text = " ".join(_unmarked(text).casefold().translate(DASHES).split())
     out = ""
     for m in re.finditer(r"\S", text):
         c, before, rest = m.group(), text[:m.start()], text[m.end():]
@@ -187,7 +188,8 @@ def _signed(text: str) -> str:
             if c == "-":
                 ends = before[-1:].isalnum() and not rest[:1].strip()
                 number = number or ends or before.rstrip()[-1:].isdigit()
-            if c not in ".,:-" or not number:
+            inside = c in JOINS and before[-1:].strip() and rest[:1].strip()
+            if not inside and (c not in ".,:-" or not number):
                 continue
         out += c
     return out
@@ -203,6 +205,9 @@ def _as_printed(label: str, run: list[Printed], words: Sequence[Printed]) -> boo
             continue
         mark = set(w.text.translate(DASHES)) <= MARKS
         if not mark and not _signed(w.text):
+            if w.text == "|" and any(_level(a, b) and _level(w, b) and a.box[0] < w.box[0] < b.box[0]
+                                     for a, b in zip(run, run[1:], strict=False)):
+                return False             # "P(A | B)", or the rule between two columns
             continue
         for n, b in enumerate(run):
             key = _key(b.text)
