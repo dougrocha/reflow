@@ -56,7 +56,7 @@ export function TranscriptPanel({
       .then(async (manifest) => {
         const chunk = chunkFor(manifest, page);
         if (!chunk) throw new Error(`no chunk holds page ${page}`);
-        const pages = await loadChunkPages(base, chunk.href, ctrl.signal);
+        const pages = await loadChunkPages(base, chunk.href, ctrl.signal, manifest.version);
         if (!ctrl.signal.aborted) {
           setLoaded({ page, html: pages.get(page) ?? "", lang: manifest.lang, dir: manifest.dir });
         }
