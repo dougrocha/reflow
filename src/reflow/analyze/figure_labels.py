@@ -68,10 +68,12 @@ MAX_LABELS = 12
 WORD_GAP = 1.2          # of a line's height: a wider gap is between two labels, not two words
 LINE_STEP = 2.0         # of a line's height: a wrapped label's next line starts within this
 # what `_key` drops and a reader must not lose: "<65" is not ">65", nor "-2030" "2030"
-SIGN = re.compile(r"[<>\u2264\u2265=]|(?<=\d)\.(?=\d)|(?<![\w)])[-\u2212\u2013](?=\d)")
+# ("±5" is not "5", "1/2" not "12", "2×" not "2")
+SIGN = re.compile(r"[<>\u2264\u2265=\u2260\u00b1\u2213~\u223c\u2248\u00d7\u00f7]|(?<=\d)[.:/](?=\d)"
+                  r"|(?<![\w)])[-\u2212\u2013](?=\d)|(?<=\d)[-\u2212\u2013](?=\d)")
 # set apart from its word, `find` would drop one; not "=", which OCR reads a legend's line as
 LONE_SIGNS = frozenset(("<", ">", "\u2264", "\u2265", "<=", ">="))
-NUMBER_SIGNS = frozenset("+\u00b1~\u2248")     # the same, but only beside a number: charts mark points so
+NUMBER_SIGNS = frozenset("+\u00b1\u2213~\u223c\u2248")     # the same, but only beside a number: charts mark points so
 # a minus set apart from its number ("- 5 degrees"), but not the dash of a range ("2010 - 2020")
 MINUS = frozenset("-\u2212\u2013")
 APART = re.compile(r"(^|[^\d\s]\s+)[-\u2212\u2013]\s+(?=\d)")
@@ -136,7 +138,7 @@ def _high(b: BBox) -> float:
 
 def _key(text: str) -> str:
     """A word as two readers of it agree: no case, no punctuation around or inside it."""
-    return "".join(c for c in text.casefold() if c.isalnum() or c in "%#&$+")
+    return "".join(c for c in text.casefold() if c.isalnum() or c in "%#&$+\u20ac\u00a3\u00a5\u2030")
 
 
 def _after(a: Printed, b: Printed) -> bool:

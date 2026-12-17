@@ -107,6 +107,9 @@ def test_a_long_list_is_cut_between_labels_in_the_alt_only():
     ("- 5 degrees", "5 degrees", False), ("- 5 degrees", "-5 degrees", True),
     ("5 degrees", "- 5 degrees", False), ("<= 65 years", "65 years", False),
     ("+ 5 degrees", "5 degrees", False), ("+ 5 degrees", "+ 5 degrees", True),
+    ("\u00b15 \u00b0C", "5 \u00b0C", False), ("\u00b15 \u00b0C", "\u00b15 \u00b0C", True), ("~5 years", "5 years", False),
+    ("1/2 dose", "12 dose", False), ("2\u00d7 rate", "2 rate", False), ("10-20 years", "1020 years", False),
+    ("2010\u20132020", "2010-2020", True), ("\u20ac billion", "\u00a3 billion", False),
     ("Aged 65 +", "Aged 65", False), ("+ Property tax", "Property tax", True)])
 def test_a_sign_or_a_word_the_model_adds_moves_or_drops_is_not_printed(printed, copied, held):
     assert bool(find(copied, line(printed, 110, 110))) is held
