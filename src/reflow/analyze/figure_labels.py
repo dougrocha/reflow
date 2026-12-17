@@ -370,6 +370,7 @@ def _coloured(words: list[Printed], rgb, at: tuple[int, int] = (0, 0)) -> list[P
     for w in words:
         x0, y0, x1, y1 = (round(v * READ_SCALE) - at[i % 2] for i, v in enumerate(w.box))
         x0, y0 = min(max(0, x0), rgb.width - 1), min(max(0, y0), rgb.height - 1)
+        x1, y1 = min(x1, rgb.width), min(y1, rgb.height)      # past the edge, Pillow pads black
         crop = rgb.crop((x0, y0, max(x0 + 1, x1), max(y0 + 1, y1)))
         counts = crop.getcolors(crop.width * crop.height)
         ring = [rgb.getpixel((min(max(0, x), rgb.width - 1), min(max(0, y), rgb.height - 1)))

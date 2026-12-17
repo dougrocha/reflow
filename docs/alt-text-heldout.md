@@ -28,10 +28,12 @@ drafts wrong, both models pooled.
 - Sets 1 to 3 had one grader, an AI agent that also wrote the rules. Sets 4 and 5 were graded blind by
   three models (Claude Opus, GPT Sol, Gemini) that saw only the pictures and the drafts; a draft is
   wrong when two of them say so. No person has graded any.
-- Code review then tightened the checks: signs must match, no printed word may be skipped, ticks and
-  values are no axis name, footnote marks are kept as printed ("PaLM 2-S*" is a name), and text the page does not show proves nothing. Set 5 then keeps 151, 2 of
-  them wrong: three of the 5 wrong drafts lose the false claim, and ten right ones are dropped. The
-  table keeps the numbers measured before that, since the changes were made after seeing them.
+- Code review then tightened the checks: every symbol must match, no printed word may be skipped,
+  ticks and values are no axis name, footnote marks are kept as printed ("PaLM 2-S*" is a name),
+  lines of two colours are two labels, and text the page does not show proves nothing. Set 5 then
+  keeps 151, 2 of them wrong: three of the 5 wrong drafts lose the false claim, and ten right ones
+  are dropped. The table keeps the numbers measured before that, since the changes were made after
+  seeing them.
 - The documents are almost all in English, mostly reports and papers, and `--alt-text local` and
   `anthropic` were not measured. The kept drafts are thin: they name what a chart shows, and a person
   must still add what it says.
