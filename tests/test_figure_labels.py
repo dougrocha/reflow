@@ -110,7 +110,17 @@ def test_a_long_list_is_cut_between_labels_in_the_alt_only():
     ("\u00b15 \u00b0C", "5 \u00b0C", False), ("\u00b15 \u00b0C", "\u00b15 \u00b0C", True), ("~5 years", "5 years", False),
     ("1/2 dose", "12 dose", False), ("2\u00d7 rate", "2 rate", False), ("10-20 years", "1020 years", False),
     ("2010\u20132020", "2010-2020", True), ("\u20ac billion", "\u00a3 billion", False),
-    ("Aged 65 +", "Aged 65", False), ("+ Property tax", "Property tax", True)])
+    ("% Passenger Cars", "Passenger Cars", False), ("\u2260 0 ppm", "0 ppm", False),
+    ("Dose 2,5 mg", "Dose 25 mg", False), ("Dose .5 mg", "Dose 5 mg", False),
+    ("rate 1e\u22123", "rate 1e3", False), ("Group 1 \u2013 2 months", "Group 1, 2 months", False),
+    ("Group 1 \u2013 2 months", "Group 1-2 months", False),      # other words: a safe loss
+    ("Lead (mg/L)", "Lead (mg L)", False), ("Lead (mg/L)", "Lead (mg/L)", True),
+    ("HER2\u2212 patients", "HER2 patients", False), ("HER2\u2212 patients", "HER2- patients", True),
+    ("ER\u2212 patients", "ER patients", False), ("Cost (\u20b9crore)", "Cost (crore)", False),
+    ("@ Biomass", "Biomass", True), ("\u20ac million", "million", False),
+    ("<= 65 years", "<= 65 years", True),
+    ("\u2014 2020 target", "2020 target", True), ("Light-Duty Trucks", "Light-duty trucks", True),
+    ("\u201cOther\u201d costs", "Other costs", True), ("Aged 65 +", "Aged 65", False), ("+ Property tax", "Property tax", True)])
 def test_a_sign_or_a_word_the_model_adds_moves_or_drops_is_not_printed(printed, copied, held):
     assert bool(find(copied, line(printed, 110, 110))) is held
 

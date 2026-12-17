@@ -67,16 +67,14 @@ MAX_AXIS_WORDS = 8
 MAX_LABELS = 12
 WORD_GAP = 1.2          # of a line's height: a wider gap is between two labels, not two words
 LINE_STEP = 2.0         # of a line's height: a wrapped label's next line starts within this
-# what `_key` drops and a reader must not lose: "<65" is not ">65", nor "-2030" "2030"
-# ("±5" is not "5", "1/2" not "12", "2×" not "2")
-SIGN = re.compile(r"[<>\u2264\u2265=\u2260\u00b1\u2213~\u223c\u2248\u00d7\u00f7]|(?<=\d)[.:/](?=\d)"
-                  r"|(?<![\w)])[-\u2212\u2013](?=\d)|(?<=\d)[-\u2212\u2013](?=\d)")
-# set apart from its word, `find` would drop one; not "=", which OCR reads a legend's line as
-LONE_SIGNS = frozenset(("<", ">", "\u2264", "\u2265", "<=", ">="))
-NUMBER_SIGNS = frozenset("+\u00b1\u2213~\u223c\u2248")     # the same, but only beside a number: charts mark points so
-# a minus set apart from its number ("- 5 degrees"), but not the dash of a range ("2010 - 2020")
-MINUS = frozenset("-\u2212\u2013")
-APART = re.compile(r"(^|[^\d\s]\s+)[-\u2212\u2013]\s+(?=\d)")
+# The only characters a copy may add, lose or change: any other is part of what a label says
+# ("<65", "±5", "mg/L", "₹crore"). A point, comma, colon or dash counts at a digit, and a dash
+# that ends a word ("HER2-").
+PLAIN = frozenset("\"'`\u2018\u2019\u201c\u201d()[]{};|_!?\u2026\u2022\u00b7*\u2020\u2021.,:-")
+DASHES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2212"} | {"\u223c": "~"})
+# printed alone, these are a legend's line or a point's mark as OCR reads it, unless at a number
+MARKS = frozenset("-+~\u00b1\u2213\u2248\u00d7@\u00a9\u00ae\u00a2\u00b0")
+LINES = frozenset("=\u2014")      # and these always
 UNPAINTED = frozenset({INVISIBLE, 7})   # text render modes that draw nothing: hidden, clip only
 INK = 16                # grey levels: a word that changes its page by no more does not show
 FOOTNOTE = "*\u2020\u2021 "
@@ -175,50 +173,60 @@ def find(label: str, words: Sequence[Printed]) -> list[list[Printed]]:
         open_ = longer[:200]
     # a label set in two lines is one block: its second line reaches under its first
     return [run for _, run in runs if _block(run)
-            and _signed(label) == _signed(_text(run, words))
-            and not _skips(run, words) and not _drops_sign(run, words)]
+            and not _skips(run, words) and _as_printed(label, run, words)]
 
 
-def _text(run: list[Printed], words: Sequence[Printed]) -> str:
-    """The run as printed, with any minus that stands alone before one of its words."""
-    lone = [w for w in words if w.text in MINUS]
-    return " ".join(f"- {b.text}" if any(_level(w, b) and 0 <= b.box[0] - w.box[0]
-                                         and b.box[0] - w.box[2] < WORD_GAP * _high(b.box)
-                                         for w in lone) else b.text for b in run)
+def _signed(text: str) -> str:
+    """What a label says: all its characters but spaces and the PLAIN ones that change nothing."""
+    text = " ".join(text.casefold().translate(DASHES).split())
+    out = ""
+    for m in re.finditer(r"\S", text):
+        c, before, rest = m.group(), text[:m.start()], text[m.end():]
+        if c in PLAIN:
+            number = rest.lstrip()[:1].isdigit()
+            if c == "-":
+                ends = before[-1:].isalnum() and not rest[:1].strip()
+                number = number or ends or before.rstrip()[-1:].isdigit()
+            if c not in ".,:-" or not number:
+                continue
+        out += c
+    return out
+
+
+def _as_printed(label: str, run: list[Printed], words: Sequence[Printed]) -> bool:
+    """Whether the label says what is printed at its run, with the symbols that stand alone
+    beside the run's words."""
+    own = {id(w) for w in run}
+    beside: dict[int, list[Printed]] = {}      # by the place in the run they stand before
+    for w in words:
+        if id(w) in own or any(c.isalnum() for c in w.text) or set(w.text) <= LINES:
+            continue
+        mark = set(w.text.translate(DASHES)) <= MARKS
+        if not mark and not _signed(w.text):
+            continue
+        for n, b in enumerate(run):
+            key = _key(b.text)
+            if b.upright:        # which way it reads is not known: the label must hold the symbol
+                gap = max(w.box[1], b.box[1]) - min(w.box[3], b.box[3])
+                if b.box[0] < (w.box[0] + w.box[2]) / 2 < b.box[2] and gap < WORD_GAP * _wide(b.box) \
+                        and not (w.sure and (mark or _signed(w.text) in _signed(label))):
+                    return False
+            elif _level(w, b):
+                gap = WORD_GAP * _high(b.box)
+                left = w.box[0] <= b.box[0] < w.box[2] + gap and (not mark or key[:1].isdigit())
+                right = b.box[0] <= w.box[0] < b.box[2] + gap and (not mark or key[-1:].isdigit())
+                if left or right:
+                    beside.setdefault(n if left else n + 1, []).append(w)
+                    break
+    said: list[Printed] = []
+    for n in range(len(run) + 1):
+        said += [*sorted(beside.get(n, []), key=lambda w: w.box[0]), *run[n:n + 1]]
+    return all(w.sure for w in said) and _signed(label) == _signed(" ".join(w.text for w in said))
 
 
 def _level(a: Printed, b: Printed) -> bool:
     """Whether the two stand on one line."""
     return abs(a.box[1] + a.box[3] - b.box[1] - b.box[3]) < _high(b.box)
-
-
-def _signed(text: str) -> str:
-    """The label's letters and digits, with its signs where they stand."""
-    text = APART.sub(r"\1-", text)
-    out, at = "", 0
-    for m in SIGN.finditer(text):
-        out += _key(text[at:m.start()]) + ("-" if m.group() in "\u2212\u2013" else m.group())
-        at = m.end()
-    return out + _key(text[at:])
-
-
-def _drops_sign(run: list[Printed], words: Sequence[Printed]) -> bool:
-    """Whether a sign the label does not have stands alone beside one of its words: "< 65", or
-    "+ 5" and "65 +" at a number."""
-    own = {id(w) for w in run}
-    for w in words:
-        number = w.text in NUMBER_SIGNS
-        if id(w) in own or not (number or w.text in LONE_SIGNS or not w.sure and w.text in MINUS):
-            continue
-        for b in run:
-            gap, key = WORD_GAP * _high(b.box), _key(b.text)
-            if not _level(w, b):
-                continue
-            if w.box[0] <= b.box[0] < w.box[2] + gap and (not number or key[:1].isdigit()):
-                return True
-            if number and b.box[0] <= w.box[0] < b.box[2] + gap and key[-1:].isdigit():
-                return True
-    return False
 
 
 def _skips(run: list[Printed], words: Sequence[Printed]) -> bool:
@@ -276,7 +284,7 @@ def _beside(run: Sequence[Printed], words: Sequence[Printed]) -> list[Printed]:
 
 
 def _labels(entries: Sequence[str], words: Sequence[Printed], box: BBox) -> bool:
-    if not 2 <= len(entries) <= MAX_LABELS or len({_key(e) for e in entries}) < len(entries):
+    if not 2 <= len(entries) <= MAX_LABELS or len({_signed(e) for e in entries}) < len(entries):
         return False
     return all(any(c.isalpha() for c in e) and not VALUE.search(e)
                and any(_whole(r, box) for r in find(e, words)) for e in entries)
