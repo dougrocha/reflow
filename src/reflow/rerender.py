@@ -18,7 +18,7 @@ from pathlib import Path
 from reflow import budget, identity, saved
 from reflow.convert import Summary, convert
 from reflow.names import DOCUMENT_JSON, ORIGINAL_PDF
-from reflow.run import Options, Progress, with_device
+from reflow.run import Options, OptionsError, Progress, with_device
 
 # The options a caller can say a full conversion would run with (`reflow rerender --source`):
 # the ones docs:build sets (REFLOW_ENGINE, REFLOW_ALT_TEXT).
@@ -75,7 +75,7 @@ def _expected(record: dict, recorded: dict, source: Path, options: dict[str, str
     """Raise CannotRerender when a full conversion of `source` with `options` (the flags it would
     be given; an option not given is Options' default) is not the conversion recorded."""
     if not source.is_file():
-        raise ValueError(f"{source} is not a file")
+        raise OptionsError(f"{source} is not a file")
     if source.name != Path(record["source"]["name"]).name:
         raise CannotRerender("pdf", f"the conversion was of {record['source']['name']}, "
                              f"not {source.name}")
@@ -94,16 +94,17 @@ def rerender(out: Path, store: Path, *, stage_cache: Path | None = None, jobs: i
              options: dict[str, str] | None = None) -> Summary:
     """Replay `store` on the conversion in `out`. With `source`, it runs only when a full
     conversion of that PDF with `options` (EXPECTED's keys; one not given is Options' default)
-    would be the conversion recorded. Raises NoConversion, CannotRerender, ValueError (the store
+    would be the conversion recorded. Raises NoConversion, CannotRerender, OptionsError (the store
     or the source is not a readable file, or `out` holds foreign files). With a `lease`
     (reflow.budget) the render's page workers hold slots only while they run."""
     out, store = Path(out), Path(store)
     if not store.is_file() or not os.access(store, os.R_OK):
-        raise ValueError(f"{store} is not a readable file")
+        raise OptionsError(f"{store} is not a readable file")
     if options and source is None:
-        raise ValueError("options are checked only against a source")
+        raise OptionsError("options are checked only against a source")
     if options and (extra := set(options) - set(EXPECTED)):
-        raise ValueError(f"only {', '.join(EXPECTED)} are checked, not {', '.join(sorted(extra))}")
+        raise OptionsError(f"only {', '.join(EXPECTED)} are checked, "
+                           f"not {', '.join(sorted(extra))}")
     record = saved.read_record(out)
     original = out / ORIGINAL_PDF
     if record is None or not (out / DOCUMENT_JSON).is_file() or not original.is_file():

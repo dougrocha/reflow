@@ -336,6 +336,26 @@ def test_a_folder_without_a_record_or_a_store_that_is_not_a_file_exits_2(built, 
                                     str(built[3])]).exit_code == 2
 
 
+def test_a_valueerror_from_inside_the_rerender_is_not_reported_as_bad_input(
+        built, tmp_path, monkeypatch):
+    out = fresh_out(built, tmp_path)
+
+    def broken(*_):
+        raise ValueError("node p1: spans or marks but no text")
+    monkeypatch.setattr(da, "apply", broken)
+    args = ["rerender", str(out), "--decisions", str(built[3]), "--progress-json"]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 1, result.output
+    assert type(result.exception) is ValueError   # surfaced, with its traceback
+    assert "ValueError: node p1" in result.stdout   # and on the progress channel
+
+    # what the caller got wrong is still exit 2
+    assert CliRunner().invoke(app, [*args, "--source", str(tmp_path / "no.pdf")]).exit_code == 2
+    assert CliRunner().invoke(app, [*args, "--engine", "heuristic"]).exit_code == 2
+    (out / "notes.txt").write_text("someone's own file")
+    assert CliRunner().invoke(app, args).exit_code == 2
+
+
 def test_a_failure_during_the_replay_leaves_the_output_and_no_stage(
         built, tmp_path, monkeypatch):
     out = fresh_out(built, tmp_path)

@@ -427,7 +427,8 @@ def rerender(
     the conversion) and renders the site again, with the options the conversion recorded. It
     runs only when a full conversion would build the same model: the same converter code, tool
     versions, options and PDF. Else it changes nothing and exits 4, naming what moved.
-    Exits 2 when OUT_DIR holds no conversion or the decisions file is not readable."""
+    Exits 2 when OUT_DIR holds no conversion, or files a conversion didn't write, or when the
+    decisions file or --source is not readable. Any other error exits 1."""
     from reflow.rerender import CannotRerender, NoConversion, rerender as replay
     emit = JsonProgress()
 
@@ -446,7 +447,7 @@ def rerender(
             summary = replay(out_dir, decisions, stage_cache=stage_cache,
                              jobs=lease.cap(jobs), lease=lease, on_progress=on_progress,
                              source=source, options=expected)
-    except (NoConversion, ValueError) as e:
+    except (NoConversion, OptionsError) as e:
         say(progress_lines.FAILED, str(out_dir), f"{type(e).__name__}: {e}")
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2)
