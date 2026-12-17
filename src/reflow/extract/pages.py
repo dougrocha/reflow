@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from reflow.extract.forms import Widget
 from reflow.extract.images import Icon, page_images_and_icons
 from reflow.extract.lines import Line
 from reflow.extract.ocrwords import PageWords, bind_words, unreadable_layer
+from reflow.extract.pdfiumstate import fresh_start, read_fonts
 from reflow.extract.scan import PageScan, scan_page
 from reflow.extract.text import page_lines
 from reflow.ingest.ocr_trust import read_sidecar
@@ -47,17 +49,23 @@ class PageContent:
     plumber: object | None = field(default=None, repr=False, compare=False)
 
 
-def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterator[PageContent]:
+def extract_pages(path: Path, first: int = 1, last: int | None = None,
+                  lock: AbstractContextManager | None = None) -> Iterator[PageContent]:
     """Yield each page's lines, image boxes, icons and drawings, in page order.
 
     `first` and `last` (1-based, inclusive) select a run of pages; every page is extracted on
     its own, with no state carried from one to the next, so a page's content is the same
-    whichever run it is extracted in."""
+    whichever run it is extracted in. That holds for the boxes too, because pdfium's font state is
+    the same at the start of every run and the fonts are read before any page is rendered (see
+    reflow.extract.pdfiumstate).
+    `lock` is the one the process's threads hold around pdfium calls, when there are others."""
     grades = read_sidecar(path).pages   # the OCR word grades, read once per call
+    fresh_start(lock)
     doc = pdfium.PdfDocument(path)
     glyphs = GlyphNames(path)
     try:
         stop = len(doc) if last is None else min(last, len(doc))
+        read_fonts(doc, range(max(first, 1) - 1, stop))
         for i in range(max(first, 1) - 1, stop):
             page = doc[i]
             try:

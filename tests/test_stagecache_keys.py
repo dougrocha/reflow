@@ -286,6 +286,7 @@ ALLOWED = {
         "reflow/extract/fonts.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
         "reflow/extract/images.py", "reflow/extract/lines.py", "reflow/extract/ocrwords.py",
         "reflow/extract/pagecontent.py", "reflow/extract/pages.py", "reflow/extract/parallel.py",
+        "reflow/extract/pdfiumstate.py",
         "reflow/extract/redraws.py", "reflow/extract/rtl.py", "reflow/extract/rulings.py", "reflow/extract/scan.py",
         "reflow/extract/tables/__init__.py", "reflow/extract/tables/cells.py",
         "reflow/extract/tables/ruled.py", "reflow/extract/text.py", "reflow/extract/weights.py",

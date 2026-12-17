@@ -13,7 +13,7 @@ import math
 import re
 import statistics
 from collections.abc import Iterable, Sequence
-from contextlib import ExitStack, closing
+from contextlib import AbstractContextManager, ExitStack, closing
 from pathlib import Path
 
 import pdfplumber
@@ -26,6 +26,7 @@ from reflow.extract import fonts, pagecontent
 from reflow.extract.chars import control, font_size
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.lines import SOFT_HYPHEN, join_lines, minus_signs
+from reflow.extract.pdfiumstate import fresh_start, read_fonts
 from reflow.extract.grid import JOIN_GAP, find_ruled_tables, shown_edges, wider_rule_groups
 from reflow.extract.redraws import Redraws
 from reflow.leaders import LEADER
@@ -83,12 +84,15 @@ def candidate_pages(drawings_by_page: dict[int, list[Drawing]]) -> list[int]:
 
 
 def find_tables(path: Path, pages: Iterable[int],
-                contents: dict[int, pagecontent.PlumberPage] | None = None
-                ) -> dict[int, list[TableData]]:
+                contents: dict[int, pagecontent.PlumberPage] | None = None,
+                lock: AbstractContextManager | None = None) -> dict[int, list[TableData]]:
     """The ruled tables on these pages. pdfplumber parses each page here (the cost of table
     finding); with a `contents` dict, the same parse also fills it with the page's
-    PageContent for the tag tree and the links, so no later reader parses the page again."""
+    PageContent for the tag tree and the links, so no later reader parses the page again.
+    `lock` is the pdfium lock of a process with other threads (see extract_pages)."""
     found: dict[int, list[TableData]] = {}
+    pages = list(pages)
+    fresh_start(lock)   # the cell text is read as the page text is (reflow.extract.pdfiumstate)
     with pdfplumber.open(path) as pdf, ExitStack() as stack:
         text_pdf = None
         for n in pages:
@@ -104,6 +108,7 @@ def find_tables(path: Path, pages: Iterable[int],
                     complete = _complete_open_sides(page, table, edges)
                     if text_pdf is None:
                         text_pdf = stack.enter_context(pdfium.PdfDocument(path))
+                        read_fonts(text_pdf, (k - 1 for k in pages))
                     if hidden is None:
                         hidden = _Hidden.of(text_pdf, n, page)
                     # pdfium reads a turned page unturned, so its boxes are not the grid's.

@@ -61,6 +61,14 @@ def test_an_unchanged_node_matches_exactly_and_the_range_is_located():
     assert TEXT[got.start:got.end] == "8011O" and (got.start, got.end) == (14, 19)
 
 
+def test_a_right_edge_that_moves_under_a_point_still_matches_exactly():
+    # What the same PDF's right edge did from one --jobs run to the next (issue #69): the node
+    # id, which hashes the box, changed, and the decision still found its node.
+    for dw in (-0.75, -0.2, 0.2, 0.75):
+        got = da.match(doc_of(ocr(box=shifted(BOX, dw=dw), ident=f"p1-moved{dw}")), correct(ocr()))
+        assert isinstance(got, Target) and got.tier == Tier.EXACT, dw
+
+
 def test_a_box_moved_past_three_points_with_the_same_text_is_moved():
     got = da.match(doc_of(ocr(box=shifted(BOX, dy=4.0))), correct(ocr()))
     assert isinstance(got, Target) and got.tier == Tier.MOVED

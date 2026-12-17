@@ -8,7 +8,8 @@ dataclasses. The parent concatenates the chunks in page order; every cross-page 
 serial in the parent.
 
 Workers are started with "spawn": pdfium keeps process-wide state (library init, font
-caches) that is not safe to inherit across fork.
+caches) that is not safe to inherit across fork. A chunk also starts pdfium over, so its fonts
+measure as they do in a new process whatever the worker did before (extract.pdfiumstate).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import math
 import multiprocessing
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from concurrent.futures import Executor, ProcessPoolExecutor
 from pathlib import Path
 
@@ -45,10 +47,12 @@ def chunk_ranges(page_count: int, size: int | None = None, jobs: int = 1
     return [(first, min(first + size - 1, page_count)) for first in range(1, page_count + 1, size)]
 
 
-def extract_chunk(path: Path, first: int, last: int
+def extract_chunk(path: Path, first: int, last: int, lock: AbstractContextManager | None = None
                   ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
-    """Extract pages first..last and find the ruled tables on those that have rules."""
-    pages = list(extract_pages(path, first, last))
+    """Extract pages first..last and find the ruled tables on those that have rules. `lock` is
+    the pdfium lock of a process that has other threads, so only the serial run in the parent
+    has one (see extract_pages)."""
+    pages = list(extract_pages(path, first, last, lock))
     # Form widgets are read in a pass of their own, so a document with no form is untouched.
     widgets = read_widgets(path, first, last)
     for p in pages:
@@ -56,7 +60,7 @@ def extract_chunk(path: Path, first: int, last: int
     candidates = ruled_pages(path, candidate_pages({p.number: p.drawings for p in pages}))
     # find_tables opens the whole PDF in pdfplumber: skip that for a run with no ruled pages.
     contents: dict[int, PlumberPage] = {}
-    tables = find_tables(path, candidates, contents) if candidates else {}
+    tables = find_tables(path, candidates, contents, lock) if candidates else {}
     for p in pages:
         p.plumber = contents.get(p.number)
     return pages, tables
@@ -70,7 +74,8 @@ def extract_document(path: Path, page_count: int, *, jobs: int = 1,
                      chunk_pages: int | None = CHUNK_PAGES,
                      executor: Executor | None = None,
                      weights: list[int] | None = None,
-                     on_pages: Callable[[int], None] | None = None
+                     on_pages: Callable[[int], None] | None = None,
+                     lock: AbstractContextManager | None = None
                      ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
     """All pages' content and ruled tables, in page order.
 
@@ -79,9 +84,10 @@ def extract_document(path: Path, page_count: int, *, jobs: int = 1,
     `chunk_pages` None the chunk size follows `jobs` (see chunk_ranges).
     With `weights` (page_weights) and no `chunk_pages`, the chunks are cut by weight and the
     heaviest is submitted first; the caller computes them, since reading them takes the GIL
-    from any thread that is running. `on_pages(n)` is called with the page count of each chunk as it is collected."""
+    from any thread that is running. `on_pages(n)` is called with the page count of each chunk as it is collected.
+    `lock` is the process's pdfium lock, for the serial run, which shares the process with other threads."""
     if executor is None:
-        pages, tables = extract_chunk(path, 1, page_count)
+        pages, tables = extract_chunk(path, 1, page_count, lock)
         if on_pages:
             on_pages(len(pages))
         return pages, tables
