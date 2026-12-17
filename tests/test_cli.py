@@ -15,6 +15,33 @@ def test_inspect_needs_password(tmp_path):
     assert runner.invoke(app, ["inspect", str(path), "--password", "pw"]).exit_code == 0
 
 
+def test_inspect_lists_the_empty_pages_and_those_with_only_a_page_number(tmp_path):
+    from conftest import make_text_pdf
+    number = (300, 750, 10)
+    pdf = make_text_pdf(tmp_path / "doc.pdf", [
+        [(72, 60, 12, "Report 2024"), (*number, "1")],
+        [(*number, "2")],
+        [],
+        [(*number, "Page 4 of 7")],
+        [(*number, "iv")],
+        [(72, 60, 12, "2024"), (*number, "6")],   # two numbers are text
+        [],
+    ])
+    result = runner.invoke(app, ["inspect", str(pdf)])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert "Pages by kind: only a page number 3, born_digital 2, empty 2" in lines
+    assert "Empty pages: 3, 7" in lines
+    assert "Pages with only a page number: 2, 4, 5" in lines
+
+
+def test_inspect_names_no_empty_pages_when_there_are_none(tmp_path):
+    pdf = make_pdf(tmp_path / "doc.pdf", ["text", "scan"], password="pw")
+    result = runner.invoke(app, ["inspect", str(pdf), "--password", "pw"])
+    assert "Pages by kind: born_digital 1, scanned 1" in result.output.splitlines()
+    assert "Empty pages" not in result.output and "only a page number" not in result.output
+
+
 def test_convert_not_a_pdf_exits_1_with_a_readable_message(tmp_path):
     junk = tmp_path / "junk.pdf"
     junk.write_text("not a pdf")

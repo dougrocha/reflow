@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Annotated
 
 import pikepdf
+import pypdfium2 as pdfium  # type: ignore[import-untyped]
 import typer
 from rich.console import Console
 from rich.markup import escape as escape_markup
@@ -25,6 +26,7 @@ from rich.table import Table
 from typer.core import TyperCommand
 
 from reflow import budget, progress_lines
+from reflow.analyze.artifacts import PAGE_NUMBER
 from reflow.analyze.vision import ProviderUnavailable
 from reflow.checks.doctor import probes
 from reflow.checks.report import to_html as audit_html
@@ -32,9 +34,10 @@ from reflow.checks.report import to_markdown as audit_markdown
 from reflow.checks.source import audit as run_audit
 from reflow.convert import DocResult, Summary, convert_many
 from reflow.convert import convert as run_convert
+from reflow.ingest.classify import SCANNED_MIN_COVERAGE
 from reflow.ingest.ocr import OcrUnavailable
 from reflow.ingest.pages import ingest
-from reflow.model import Document
+from reflow.model import Document, PageKind
 from reflow.names import PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON
 from reflow.prepare import RestrictedPdf, SourceUnreadable
 from reflow.render.pagenames import page_count_text
@@ -160,7 +163,22 @@ def inspect(
     if as_json:
         print(doc.to_json())
     elif not output:
-        _print_summary(doc)
+        _print_summary(doc, _number_only_pages(pdf, password, doc))
+
+
+def _number_only_pages(pdf: Path, password: str, doc: Document) -> list[int]:
+    """The pages whose only text is a page number ("12", "Page 12 of 40", "iv") and that no large
+    image fills: empty pages, but for the number (ingest.classify)."""
+    found = []
+    with pdfium.PdfDocument(pdf, password=password or None) as source:
+        for info in doc.pages:
+            if (info.kind is not PageKind.BORN_DIGITAL or info.char_count > 30   # too long for one
+                    or info.image_coverage >= SCANNED_MIN_COVERAGE):
+                continue
+            textpage = source[info.number - 1].get_textpage()
+            if PAGE_NUMBER.match(textpage.get_text_range().strip()):
+                found.append(info.number)
+    return found
 
 
 def _declared(field: dataclasses.Field) -> pyinspect.Parameter:
@@ -596,7 +614,7 @@ def convert_many_cmd(
         raise typer.Exit(1)
 
 
-def _print_summary(doc: Document) -> None:
+def _print_summary(doc: Document, number_only: list[int]) -> None:
     m = doc.meta
     console = Console()
 
@@ -623,8 +641,14 @@ def _print_summary(doc: Document) -> None:
         table.add_row("Repair warnings", f"[yellow]{m['repair_warnings']}[/yellow]")
     console.print(table)
 
-    kinds = Counter(p.kind.value for p in doc.pages)
+    kinds = Counter("only a page number" if p.number in number_only else p.kind.value
+                    for p in doc.pages)
     console.print("Pages by kind: " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()))
+    empty = [p.number for p in doc.pages if p.kind is PageKind.EMPTY]
+    for label, numbers in (("Empty pages", empty),
+                           ("Pages with only a page number", number_only)):
+        if numbers:
+            console.print(f"{label}: " + ", ".join(map(str, numbers)))
 
 
 _STATUS_STYLE = {"pass": "green", "fail": "red", "warn": "yellow", "skip": "dim"}
