@@ -342,6 +342,7 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
     if s.figures and a["provider"] != "none":
         console.print(f"Suggested alt text ({a['provider']}): {a['described']} drafted, "
                       f"{a['cached']} from cache, {a['decorative']} marked decorative, "
+                      f"{a.get('withheld', 0)} not kept (still missing alt text), "
                       f"{a['failed']} failed, {a.get('skipped', 0)} skipped as needing no "
                       "description")
     for e in s.alt_text_errors[:5]:

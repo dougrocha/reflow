@@ -51,29 +51,32 @@ CHART = AltResult("chart", False, "Line chart of training error by depth",
 DECOR = AltResult("other", True, "", "", False)
 
 
-def test_suggestions_are_applied_and_every_one_is_flagged_for_checking(tmp_path):
+def test_a_photo_draft_is_applied_and_flagged_and_the_rest_are_withheld(tmp_path):
     photo, chart, decor = figure("Photo"), figure("Figure 1. Error"), figure("Border")
     doc, images = setup(tmp_path, photo, chart, decor)
     provider = FakeProvider({"Photo": PHOTO, "Figure 1. Error": CHART, "Border": DECOR})
     stats = enrich_figures(doc, images, provider)
-    assert (stats["described"], stats["decorative"], stats["failed"]) == (3, 1, 0)
+    assert (stats["described"], stats["decorative"], stats["withheld"], stats["failed"]) == (1, 0, 2, 0)
 
     assert photo.attrs["alt"] == PHOTO.alt and "needs" not in photo.attrs
     assert photo.source == Source.LLM and photo.attrs["warn"] == "suggested-alt"
-    assert chart.attrs["description"] == CHART.description
-    assert chart.attrs["warn"] == "suggested-description"
-    assert decor.attrs["decorative"] is True and decor.attrs["alt"] == ""
+    # a withheld draft leaves the figure as it was: no words from the model, still missing alt
+    for withheld in (chart, decor):
+        assert withheld.attrs == {"needs": "alt"} and withheld.source != Source.LLM
+        assert [f.code for f in withheld.facts] == ["draft-withheld"]
     assert provider.calls[0].heading == "Results" and provider.calls[0].paragraph == "Error drops from 56 to 20 layers."
 
-    review = {r["id"]: r["severity"] for r in review_items(doc)}
-    assert review == {photo.id: "warning", chart.id: "warning", decor.id: "warning"}
+    review = {r["id"]: (r["severity"], r["needs"], r["warn"]) for r in review_items(doc)}
+    assert review == {photo.id: ("warning", None, "ai-drafted"),
+                      chart.id: ("error", "alt", None), decor.id: ("error", "alt", None)}
 
     figs = {n.id: ("x.webp", 10, 10) for n in (photo, chart, decor)}
     render_html(doc, "T", tmp_path, figures=figs, page_widths=(800,))
     index = (tmp_path / "index.html").read_text()
     assert f'alt="{PHOTO.alt}"' in index
-    assert 'alt=""' in index
-    assert "<details data-generated><summary>Image description</summary><p>Two lines;" in index
+    assert CHART.alt not in index and CHART.description not in index
+    # captioned, so the caption speaks and the alt is only the kind; nothing is hidden
+    assert index.count('alt="Figure"') == 2 and 'data-figure="decorative"' not in index
 
 
 # --- the guard, the model route, grounding and the figures that need no description ----
@@ -200,3 +203,101 @@ def test_a_models_transcription_is_never_the_context_a_draft_is_checked_against(
     assert figure_headings(doc) == {}
 
 
+
+
+# --- what is withheld, for every provider, fresh or from the cache -------------------------------
+
+def photo(alt, description="", **kw):
+    return AltResult(kw.pop("kind", "photo"), kw.pop("decorative", False), alt, description,
+                     kw.pop("uncertain", False))
+
+
+@pytest.mark.parametrize("draft, context, kept", [
+    (photo("Staff checking a mosquito trap."), "", True),
+    (photo("Aerial view of a plant.", "Tanks and pipes beside a river."), "", True),
+    (photo("Bar chart of calls by year.", kind="chart"), "", False),        # only photos
+    (photo("A pie chart of revenue.", kind="other"), "", False),
+    (photo("A logo.", kind="logo"), "", False),
+    (photo("", decorative=True), "", False),                                  # a person decides
+    (photo("Staff checking a trap.", uncertain=True), "", False),
+    (photo("A sign that reads “Lake County”."), "", False),                   # quotes the picture
+    (photo("A sign that reads “Lake County”."), "Lake County", True),
+    (photo("A crowd of 1,200 people."), "", False),                           # a number it lacks
+    (photo("A crowd of 1,200 people."), "Attendance was 1200.", True),
+    (photo("Taken on March 3, 2024."), "", False),                            # a date it lacks
+    (photo("A sign for the Lake County district."), "", False),               # a name it lacks
+    (photo("A sign for the Lake County district."), "Photo: Lake County crew", True),
+    (photo("A woman holds a banner for GFOA."), "", False),                   # an acronym
+    (photo("Two people. Near a river."), "", True),                           # sentence starts
+    (photo("Staff.", "A man wears a jacket reading 'San Mateo County'."), "", False),
+    (photo("Three people and 2 dogs"), "", True),                             # no figure to check
+])
+def test_withheld_keeps_only_photo_drafts_that_state_nothing_the_page_lacks(draft, context, kept):
+    assert (enrich.withheld(draft, ctx(context)) is None) is kept
+
+
+class AnswerClient:
+    """A vision client that gives one answer, as the Ollama, Anthropic and local clients do."""
+    cache_id = "m"
+
+    def __init__(self, answer):
+        self.answer = answer
+
+    def ask(self, system, prompt, image, schema, max_tokens):
+        from reflow.analyze.vision import Reply
+        return Reply(json.dumps(self.answer))
+
+
+CHART_ANSWER = {"kind": "chart", "decorative": False, "alt": "Revenue by year, 2024 highest.",
+                "description": "Bars for 2023 and 2024.", "uncertain": False}
+SIGN_ANSWER = {"kind": "photo", "decorative": False, "alt": "A truck beside a sign for Lake County.",
+               "description": "", "uncertain": False}
+
+
+@pytest.mark.parametrize("name", ["ollama", "anthropic", "local"])
+@pytest.mark.parametrize("answer", [CHART_ANSWER, SIGN_ANSWER], ids=["chart", "invented-name"])
+def test_every_provider_leaves_a_withheld_figure_missing_alt_even_from_the_cache(
+        tmp_path, name, answer):
+    provider = enrich.ModelProvider(name, AnswerClient(answer))
+    cache = tmp_path / "alt-text-cache.json"
+    for run in ("fresh", "cached"):
+        fig = figure("")
+        doc, images = setup(tmp_path, fig)
+        stats = enrich_figures(doc, images, provider, cache_path=cache)
+        assert (stats["withheld"], stats["described"], stats["cached"]) == (1, 0, 0), run
+        assert fig.attrs == {"needs": "alt"} and "provenance" not in fig.attrs
+        (item,) = [i for i in review_items(doc) if i["id"] == fig.id]
+        assert (item["severity"], item["needs"]) == ("error", "alt")
+    # the cache keeps the model's answer whole, so a looser rule later needs no new question
+    assert list(json.loads(cache.read_text()).values()) == [
+        {"kind": answer["kind"], "decorative": False, "alt": answer["alt"],
+         "description": answer["description"], "uncertain": False}]
+
+
+def test_a_dismissal_answers_the_draft_the_reviewer_saw_and_no_other(tmp_path):
+    def drafted(alt):
+        fig = figure("")
+        doc, images = setup(tmp_path, fig)
+        enrich_figures(doc, images, FakeProvider({"": photo(alt)}))
+        return doc, fig
+
+    first, fig = drafted("A truck beside a tank.")
+    (item,) = [i for i in review_items(first) if i["id"] == fig.id]
+    dismissed = [{"finding": f["id"]} for f in item["findings"]]
+    assert dismissed
+    again, fig = drafted("A truck beside a tank.")
+    again.meta["decisions"] = {"ledger": {"dismissed": dismissed}}
+    assert review_items(again) == []                # the same draft: the reviewer's word stands
+    other, fig = drafted("A crane beside a river.")
+    other.meta["decisions"] = {"ledger": {"dismissed": dismissed}}
+    assert [i["id"] for i in review_items(other)] == [fig.id]   # a different draft is reviewed again
+
+
+def test_a_figure_labelled_ai_drafted_without_its_fact_is_still_queued():
+    from reflow.analyze.direct_html import page_nodes
+    nodes, _ = page_nodes('<figure><img alt="A bar chart of 2024 revenue" '
+                          'data-box="100 100 400 300"></figure>', 1, (612, 792))
+    doc = Document(root=Node(Role.DOC, children=nodes), pages=[PageInfo(1, 612, 792)],
+                   meta={"lang": "en"})
+    doc.ensure_unique_ids()
+    assert [(i["id"], i["warn"]) for i in review_items(doc)] == [(nodes[0].id, "ai-drafted")]

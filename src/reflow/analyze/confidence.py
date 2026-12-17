@@ -24,7 +24,7 @@ from typing import Literal
 from reflow import geometry
 from reflow.analyze.constants import SPLIT_SOFT, UNHELD_WHY, reading_order_why
 from reflow.extract.tables.cells import TableMethod
-from reflow.model import Document, Fact, Node, Role, Source, code_of
+from reflow.model import AI_DRAFTED, Document, Fact, Node, Role, Source, code_of, is_ai_draft
 
 Severity = Literal["error", "warning"]
 
@@ -174,6 +174,8 @@ CODES: dict[str, CodeSpec] = {
     "extract-forbidden": CodeSpec("The PDF forbids text extraction", 0.0, "error", "doc"),
     # alt text drafts (enrich.py)
     "ai-drafted": CodeSpec("AI-drafted, not reviewed", 0.0, "warning"),
+    # a draft enrich did not keep (analyze.enrich.withheld): the figure stays alt-missing, an error
+    "draft-withheld": CodeSpec("A model's draft alt text was not kept", 0.0, None),
     "label-assisted": CodeSpec("Form control named by AI from the printed captions, to check",
                                0.0, "warning"),
     "field-assisted": CodeSpec("Form field found on a scanned page by AI, to check",
@@ -346,6 +348,8 @@ def legacy_facts(node: Node) -> list[Fact]:
         if warn not in CODES:
             raise KeyError(f"unknown attrs['warn'] value: {warn!r}")
         add(warn)
+    if is_ai_draft(node):   # a draft a pass labelled but left without its fact is still queued
+        add(AI_DRAFTED, "AI-drafted, not reviewed")
     if node.role == Role.TABLE:
         if attrs.get("method") == TableMethod.ALIGNED:
             add("aligned-table", why[0] if why else "")

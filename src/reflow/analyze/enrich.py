@@ -8,7 +8,11 @@ Ollama server (providers.ALT_TEXT_MODELS; documents never leave the machine), `a
 Anthropic API with the user's own key (the crops leave the machine), or `local` in this process
 (Qwen3-VL-8B through torch/transformers, the docling extra, ~17 GB of VRAM; analyze.local_model). Suggestions are a
 starting point for manual review, not a finished result: every suggested figure is still listed
-in review.json as a warning to check.
+in review.json as a warning to check. A model's drafts about charts, tables and other pictures
+went wrong about one time in four (a misread number, an invented name), so a draft is kept only
+for a figure the model calls a photo, and only when it states no number, date, quotation or name
+the page does not hold (`withheld`). Every other figure keeps its "alt text missing" error for a
+person to answer, exactly as with `--alt-text none`.
 
 Each figure is described from its cropped image plus context: its caption and the
 nearest preceding heading and paragraph. Suggestions are cached in the output directory
@@ -467,11 +471,20 @@ DECORATIVE_REASONS = {
 }
 
 
+def draft_digest(node: Node, result: AltResult) -> str:
+    """A short hash of what a draft says and the picture it was drafted for."""
+    body = json.dumps([node.attrs.get("crop_sha", ""), result.kind, result.decorative,
+                       result.alt, result.description], ensure_ascii=False)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+
+
 def apply_result(node: Node, result: AltResult, confidence: float) -> None:
     node.attrs.pop("needs", None)
     node.attrs.pop("warn", None)
     node.attrs.update(alt=result.alt, decorative=result.decorative, kind=result.kind)
-    mark_ai_draft(node)
+    # the digest makes a reviewer's dismissal answer this draft only: a later run's different
+    # draft is a different finding
+    mark_ai_draft(node, "AI-drafted, not reviewed", draft=draft_digest(node, result))
     node.facts = [f for f in node.facts if f.code != "alt-missing"]
     if result.description and not result.decorative:
         node.attrs["description"] = result.description
@@ -570,6 +583,55 @@ def ground(result: AltResult, ctx: FigureContext) -> AltResult:
     return result if ok else replace(result, uncertain=True)
 
 
+# --- withheld drafts: what a person must answer, not a model ------------------------------
+
+WITHHELD = "draft-withheld"   # a fact: why a model's draft was not kept (confidence.CODES)
+DRAFT_KINDS = frozenset({"photo"})   # the kinds whose draft is kept; see `withheld`
+WORD = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*")
+CAPITAL = re.compile(r"(?<![\w'’-])[A-Z][A-Za-z]+(?:['’-][A-Za-z]+)*")
+
+
+def _names(text: str) -> list[str]:
+    """The words of `text` that name something: a capital letter inside a sentence ("Lake
+    County", "GFOA"). The first word of a sentence or clause is not one."""
+    out = []
+    for m in CAPITAL.finditer(text):
+        before = text[:m.start()].rstrip(" ")
+        if before and before[-1] not in ".!?:;(\u2014\u2013\"“”" and len(m.group(0)) > 1:
+            out.append(m.group(0))
+    return out
+
+
+def withheld(result: AltResult, ctx: FigureContext) -> str | None:
+    """Why a draft is not kept, or None when it is. On the alt-text benchmark's figures
+    (docs/alt-text-bench-figures.csv), qwen3-vl:8b and gemma4:e4b drafted a wrong number, name
+    or label for about one in three charts, tables, diagrams, maps, logos and text images, and
+    for one in twenty (qwen) to one in ten (gemma) photos. So a draft is kept only when:
+
+    - the model calls the figure a photo (`DRAFT_KINDS`) and describes it: "decorative" is
+      never a model's answer to keep, since it hides the figure from a screen reader;
+    - it did not say it was unsure;
+    - it states no number, date or quotation the document's own words around the figure lack
+      (`ground`), and names no person, place or label that they lack.
+
+    Nothing is edited. A withheld draft leaves the figure as it was before drafting: missing
+    alt text, an error a person answers. The same rule runs for every provider."""
+    if result.kind not in DRAFT_KINDS:
+        return f"the model called the figure {result.kind!r}, and only photos are drafted"
+    if result.decorative:
+        return "the model called the figure decorative, which a person decides"
+    if result.uncertain:
+        return "the model was not sure of its description"
+    if ground(replace(result, uncertain=False), ctx).uncertain:
+        return "it states a number, date or quotation that the page around the figure lacks"
+    context = {w.casefold() for w in WORD.findall(
+        " ".join((ctx.caption, ctx.heading, ctx.paragraph, ctx.printed_nearby)))}
+    draft = f"{result.alt} {result.description}"
+    if unknown := [n for n in _names(draft) if n.casefold() not in context]:
+        return f"it names {unknown[0]!r}, which the page around the figure lacks"
+    return None
+
+
 def cache_key(image: bytes, ctx: FigureContext, provider: Provider) -> str:
     h = hashlib.sha256(image)
     h.update(f"\0{provider.cache_id}\0{PROMPT_VERSION}\0{ctx.as_text()}".encode())
@@ -580,7 +642,8 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
                    cache_path: Path | None = None,
                    on_progress: Callable[[int, int], None] | None = None) -> dict:
     """Draft only figures flagged as missing alt text, preserving authored descriptions."""
-    stats = {"described": 0, "decorative": 0, "cached": 0, "failed": 0, "errors": []}
+    stats: dict = {"described": 0, "decorative": 0, "cached": 0, "failed": 0, "withheld": 0,
+                   "errors": []}
     if isinstance(provider, NoneProvider):
         return stats
     cache: dict[str, dict] = {}
@@ -625,9 +688,15 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
                 stats["failed"] += 1
                 stats["errors"].append(f"{node.id}: {result}")
                 continue
-            # the one boundary every answer crosses, fresh or replayed from the cache
-            apply_result(node, ground(result, contexts[node.id]), provider.confidence)
+            # the one boundary every answer crosses, fresh or replayed from the cache; the
+            # cache keeps the model's answer whole, so a change of rule needs no new question
             cache[key] = asdict(result)
+            if (why := withheld(result, contexts[node.id])) is not None:
+                # fail closed: the figure keeps its alt-missing error, and no model's words
+                node.fact(WITHHELD, Source.HEURISTIC, f"A model's draft was not kept: {why}.")
+                stats["withheld"] += 1
+                continue
+            apply_result(node, ground(result, contexts[node.id]), provider.confidence)
             stats["cached" if cached else "described"] += 1
             stats["decorative"] += result.decorative
 

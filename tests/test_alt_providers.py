@@ -62,3 +62,28 @@ def test_alt_text_model_reaches_the_ollama_request(monkeypatch, tmp_path, comman
     drafted = [i for i in review if i.get("alt") == ANSWER["alt"]]
     assert [(i["warn"], i["needs"]) for i in drafted] == [("ai-drafted", None)]
     assert not any(i.get("needs") == "alt" for i in review)
+
+
+@pytest.mark.parametrize("answer", [
+    {**ANSWER, "kind": "chart", "alt": "A bar chart of pump hours by year."},
+    {**ANSWER, "alt": "A pump beside a tank in 2019."},
+], ids=["not-a-photo", "number-the-page-lacks"])
+def test_a_withheld_draft_leaves_the_figure_a_missing_alt_error_to_the_end(
+        monkeypatch, tmp_path, answer):
+    fake = FakeHttp({"message": {"content": json.dumps(answer)}})
+    monkeypatch.setattr("reflow.analyze.vision.send", fake)
+    out = tmp_path / "out"
+    result = CliRunner().invoke(app, ["convert", str(photo_pdf(tmp_path / "p.pdf")), "-o", str(out),
+                                     "--alt-text", "ollama", "--jobs", "1", "--no-page-images"])
+    assert result.exit_code == 0, result.output
+    assert "1 not kept" in " ".join(result.output.split())
+    doc = Document.from_json((out / "document.json").read_text())
+    figure = next(n for n in doc.root.walk() if n.role == Role.FIGURE)
+    assert not {"alt", "provenance", "kind", "warn", "decorative"} & set(figure.attrs)
+    assert figure.attrs["needs"] == "alt"
+    review = json.loads((out / "review.json").read_text())
+    assert [(i["id"], i["severity"], i["needs"]) for i in review if i["id"] == figure.id] == [
+        (figure.id, "error", "alt")]
+    index = (out / "index.html").read_text()
+    assert answer["alt"] not in index and "no description yet" in index
+    assert "ai-draft" not in index

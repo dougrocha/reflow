@@ -21,6 +21,14 @@ says what this machine has.
 `reflow --help` lists the commands (convert, convert-many, rerender, audit, verify, inspect, review,
 doctor), and `reflow <command> --help` explains each option.
 
+## Alt text drafts (off by default)
+
+`--alt-text ollama|local|anthropic` has a vision model draft alt text. Only a figure the model calls
+a photo is drafted, and a draft that states a number, date, quotation or name the page does not
+hold is dropped. Every other figure stays "alt text missing" in `review.json`, as with no
+`--alt-text`. A draft that is kept is labelled AI-drafted and listed for a person to check; no
+draft counts as reviewed until someone decides.
+
 ## Run the site
 
     cd web && bun install
