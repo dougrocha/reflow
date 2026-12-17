@@ -3,7 +3,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { listJobs } from "./record";
 import { BuildStore } from "./store";
-import { FakeProcs, removeDir, tempDir } from "./testkit";
+import { FakeProcs, fakeSpawn, removeDir, tempDir } from "./testkit";
 
 // Each change to the build record starts a Python lock helper, which can take seconds on a busy machine.
 setDefaultTimeout(30_000);
@@ -106,6 +106,23 @@ describe("recover (after a restart)", () => {
     await store.recover();
     expect((await store.get(ui.job.id))?.state).toBe("queued");
     expect((await store.get(cli.job.id))?.state).toBe("interrupted");
+  });
+});
+
+describe("a job whose runner has not handed it to a child yet", () => {
+  test("is held while the runner is alive in the store's own process table", async () => {
+    const runner = procs.add(700);
+    const { job } = await store.enqueue("fw9", "ui", { state: "running", runnerPid: runner.pid, runnerStart: runner.start });
+    expect(await store.holds(job)).toBe(true);
+    procs.alive.delete(700);
+    expect(await store.holds(job)).toBe(false);
+  });
+
+  test("records the runner's start time from the same process table", async () => {
+    procs.add(process.pid, 4242);
+    const { job } = await store.enqueue("fw9", "ui");
+    await store.dispatch(1, fakeSpawn(procs, { failToStart: true }).spawn);
+    expect(await store.get(job.id)).toMatchObject({ state: "failed", runnerPid: process.pid, runnerStart: 4242 });
   });
 });
 

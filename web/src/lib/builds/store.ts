@@ -121,7 +121,7 @@ export class BuildStore {
     const ref = scriptRef(job);
     if (ref) return this.procs.isBuild(ref, job.id, job.who);
     return job.runnerPid !== null && job.runnerStart !== null
-      && realProcs.isAlive({ pid: job.runnerPid, start: job.runnerStart });
+      && this.procs.isAlive({ pid: job.runnerPid, start: job.runnerStart });
   }
 
   private async claimHolder(slug: string): Promise<string | null> {
@@ -203,7 +203,7 @@ export class BuildStore {
           continue;
         }
         if (action === "cancel") { await this.change(job.id, { state: "cancelled" }); continue; }
-        await this.change(job.id, { state: "running", startedAt: this.now(), runnerPid: process.pid, runnerStart: await realProcs.start(process.pid) });
+        await this.change(job.id, { state: "running", startedAt: this.now(), runnerPid: process.pid, runnerStart: await this.procs.start(process.pid) });
         try {
           const child = spawn(job);
           if (child.pid === undefined) {
