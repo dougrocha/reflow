@@ -105,7 +105,9 @@ def test_a_long_list_is_cut_between_labels_in_the_alt_only():
     ("< 65 years", "65 years", False), ("<=65 years", "<65 years", False),
     ("Capacity in MW", "Capacity MW", False), ("Capacity in MW", "Capacity in MW", True),
     ("- 5 degrees", "5 degrees", False), ("- 5 degrees", "-5 degrees", True),
-    ("5 degrees", "- 5 degrees", False)])
+    ("5 degrees", "- 5 degrees", False), ("<= 65 years", "65 years", False),
+    ("+ 5 degrees", "5 degrees", False), ("+ 5 degrees", "+ 5 degrees", True),
+    ("Aged 65 +", "Aged 65", False), ("+ Property tax", "Property tax", True)])
 def test_a_sign_or_a_word_the_model_adds_moves_or_drops_is_not_printed(printed, copied, held):
     assert bool(find(copied, line(printed, 110, 110))) is held
 
@@ -209,6 +211,11 @@ def test_text_the_page_does_not_show_proves_no_label(tmp_path):
     assert not find("<65 years", layer(chart_pdf(tmp_path / "sign.pdf", before=sign))[0])
     half = b"q 135.9 515 100 20 re W n BT /F1 10 Tf 130 520 Td (>65 years) Tj ET Q\n"    # no ">"
     assert not find(">65 years", layer(chart_pdf(tmp_path / "half.pdf", before=half))[0])
+    kerned = b"q 135.5 515 100 20 re W n BT /F1 10 Tf 130 520 Td [(>) 45 (65 years)] TJ ET Q\n"
+    assert not find(">65 years", layer(chart_pdf(tmp_path / "kern.pdf", before=kerned))[0])
+    outside = (b"BT /F1 10 Tf 50 Tz 98.25 520 Td (-) Tj ET\n"
+               b"BT /F1 10 Tf 100 Tz 102 520 Td (5 degrees) Tj ET\n")
+    assert not find("-5 degrees", layer(chart_pdf(tmp_path / "out.pdf", before=outside))[0])
     twice = b"BT /F1 10 Tf 130.3 500 Td (Property tax) Tj ET\n"                 # bold by two strokes
     assert find("Property tax", layer(chart_pdf(tmp_path / "bold.pdf", before=twice))[0])
     with pikepdf.open(chart_pdf(tmp_path / "c.pdf")) as pdf:

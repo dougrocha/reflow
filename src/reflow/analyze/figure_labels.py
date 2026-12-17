@@ -69,8 +69,9 @@ WORD_GAP = 1.2          # of a line's height: a wider gap is between two labels,
 LINE_STEP = 2.0         # of a line's height: a wrapped label's next line starts within this
 # what `_key` drops and a reader must not lose: "<65" is not ">65", nor "-2030" "2030"
 SIGN = re.compile(r"[<>\u2264\u2265=]|(?<=\d)\.(?=\d)|(?<![\w)])[-\u2212\u2013](?=\d)")
-# set apart from its number, `find` would drop one; not "=", which OCR reads a legend's line as
-LONE_SIGNS = frozenset("<>\u2264\u2265")
+# set apart from its word, `find` would drop one; not "=", which OCR reads a legend's line as
+LONE_SIGNS = frozenset(("<", ">", "\u2264", "\u2265", "<=", ">="))
+NUMBER_SIGNS = frozenset("+\u00b1~\u2248")     # the same, but only beside a number: charts mark points so
 # a minus set apart from its number ("- 5 degrees"), but not the dash of a range ("2010 - 2020")
 MINUS = frozenset("-\u2212\u2013")
 APART = re.compile(r"(^|[^\d\s]\s+)[-\u2212\u2013]\s+(?=\d)")
@@ -173,7 +174,7 @@ def find(label: str, words: Sequence[Printed]) -> list[list[Printed]]:
     # a label set in two lines is one block: its second line reaches under its first
     return [run for _, run in runs if _block(run)
             and _signed(label) == _signed(_text(run, words))
-            and not _skips(run, words)]
+            and not _skips(run, words) and not _drops_sign(run, words)]
 
 
 def _text(run: list[Printed], words: Sequence[Printed]) -> str:
@@ -199,26 +200,37 @@ def _signed(text: str) -> str:
     return out + _key(text[at:])
 
 
-def _skips(run: list[Printed], words: Sequence[Printed]) -> bool:
-    """Whether a word is printed between two of the run's ("Capacity in MW" is not "Capacity MW"),
-    on their line or where the label wraps, or a sign stands alone before one of them ("< 65")."""
+def _drops_sign(run: list[Printed], words: Sequence[Printed]) -> bool:
+    """Whether a sign the label does not have stands alone beside one of its words: "< 65", or
+    "+ 5" and "65 +" at a number."""
     own = {id(w) for w in run}
     for w in words:
-        if id(w) in own or w.upright:
+        number = w.text in NUMBER_SIGNS
+        if id(w) in own or not (number or w.text in LONE_SIGNS or not w.sure and w.text in MINUS):
             continue
-        sign = w.text in LONE_SIGNS or not w.sure and w.text in MINUS
-        if not sign and not _key(w.text):
+        for b in run:
+            gap, key = WORD_GAP * _high(b.box), _key(b.text)
+            if not _level(w, b):
+                continue
+            if w.box[0] <= b.box[0] < w.box[2] + gap and (not number or key[:1].isdigit()):
+                return True
+            if number and b.box[0] <= w.box[0] < b.box[2] + gap and key[-1:].isdigit():
+                return True
+    return False
+
+
+def _skips(run: list[Printed], words: Sequence[Printed]) -> bool:
+    """Whether a word is printed between two of the run's ("Capacity in MW" is not "Capacity MW"),
+    on their line or where the label wraps."""
+    own = {id(w) for w in run}
+    for w in words:
+        if id(w) in own or w.upright or not _key(w.text):
             continue
-        for a, b in zip([None, *run], run, strict=False):
-            if b.upright:
+        for a, b in zip(run, run[1:], strict=False):
+            if a.upright or b.upright:
                 continue
             gap = WORD_GAP * _high(b.box)
-            if sign:
-                if _level(w, b) and 0 <= b.box[0] - w.box[0] and b.box[0] - w.box[2] < gap:
-                    return True
-            elif a is None or a.upright:
-                continue
-            elif _level(a, b):
+            if _level(a, b):
                 if _level(w, b) and a.box[0] < w.box[0] < b.box[0]:
                     return True
             elif (_level(w, a) and a.box[0] < w.box[0] and w.box[0] - a.box[2] < gap
@@ -384,7 +396,9 @@ def _layer(page, textpage, box: BBox, ink) -> list[Printed]:
         nonlocal text, at
         if text and at is not None:
             x, y = (at[0] + at[2]) / 2, (at[1] + at[3]) / 2
-            if box[0] - 1 <= x <= box[2] + 1 and box[1] - 1 <= y <= box[3] + 1 and any(shown):
+            edge = 1 if _key(text) else 0    # a sign outside the picture is not the label's
+            if box[0] - edge <= x <= box[2] + edge and box[1] - edge <= y <= box[3] + edge \
+                    and any(shown):
                 words.append(Printed(text, at, all(shown)))
         text, at = "", None
         shown.clear()
@@ -402,7 +416,8 @@ def _layer(page, textpage, box: BBox, ink) -> list[Printed]:
             if b[0] - at[2] > 0.3 * high or abs(b[1] - at[1]) > 0.6 * high:
                 flush()
         text += ch
-        shown.append(shows(b))
+        # its tight box: the loose one reaches into the next character's ink
+        shown.append(shows(to_top_left(page, textpage.get_charbox(i))))
         at = b if at is None else (min(at[0], b[0]), min(at[1], b[1]),
                                    max(at[2], b[2]), max(at[3], b[3]))
     flush()
