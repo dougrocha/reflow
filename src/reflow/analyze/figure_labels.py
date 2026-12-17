@@ -69,16 +69,16 @@ WORD_GAP = 1.2          # of a line's height: a wider gap is between two labels,
 LINE_STEP = 2.0         # of a line's height: a wrapped label's next line starts within this
 # The only characters a copy may add, lose or change: any other is part of what a label says
 # ("<65", "±5", "mg/L", "₹crore"). A point, comma, colon or dash counts at a digit, a dash
-# where it ends a word ("HER2-"), and the JOINS inside one ("C:N", "P(A|B)").
-PLAIN = frozenset("\"'`\u2018\u2019\u201c\u201d()[]{};|_!?\u2026\u2022\u00b7*\u2020\u2021.,:-")
-JOINS = frozenset(".,:;|!?*\u2020\u2021")
+# where it ends a word ("HER2-"), and the JOINS inside one ("C:N", "P(A|B)"). A
+# footnote mark counts too: "PaLM 2-S*" names another model than "PaLM 2-S".
+PLAIN = frozenset("\"'`\u2018\u2019\u201c\u201d()[]{};|_!?\u2026\u2022\u00b7.,:-")
+JOINS = frozenset(".,:;|!?")
 DASHES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2212"} | {"\u223c": "~"})
 # printed alone, these are a legend's line or a point's mark as OCR reads it, unless at a number
 MARKS = frozenset("-+~\u00b1\u2213\u2248\u00d7@\u00a9\u00ae\u00a2\u00b0")
 LINES = frozenset("=\u2014")      # and these always
 UNPAINTED = frozenset({INVISIBLE, 7})   # text render modes that draw nothing: hidden, clip only
 INK = 16                # grey levels: a word that changes its page by no more does not show
-FOOTNOTE = re.compile(r"(?:(?<!\S)[*\u2020\u2021]+|[*\u2020\u2021]+(?!\S))")   # at either end of a word
 EDGE = 0.5              # points: a word this close to the box's edge may be cut by it
 # a value, not a name: money, a percentage, a thousands group or a decimal
 VALUE = re.compile(r"[$€£]\s?\d|\d\s?%|\d,\d{3}|\d\.\d")
@@ -107,23 +107,17 @@ class Labels:
     legend: tuple[str, ...]
 
 
-def _unmarked(text: str) -> str:
-    """A label without its footnote marks: the models miscount them ("***" for "**"), and
-    `find` cannot tell, since it reads no punctuation."""
-    return squash(FOOTNOTE.sub("", text))
-
-
 def parse_labels(data: dict) -> Labels:
     """A model's JSON answer as Labels; a field of the wrong shape is empty."""
     def text(name: str) -> str:
         value = data.get(name)
-        return _unmarked(value) if isinstance(value, str) else ""
+        return squash(value) if isinstance(value, str) else ""
 
     def texts(name: str) -> tuple[str, ...]:
         value = data.get(name)
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             return ()
-        return tuple(s for v in value if (s := _unmarked(v)))
+        return tuple(s for v in value if (s := squash(v)))
     return Labels(text("type"), text("x_axis"), text("y_axis"), texts("legend"))
 
 
@@ -179,7 +173,7 @@ def find(label: str, words: Sequence[Printed]) -> list[list[Printed]]:
 
 def _signed(text: str) -> str:
     """What a label says: all its characters but spaces and the PLAIN ones that change nothing."""
-    text = " ".join(_unmarked(text).casefold().translate(DASHES).split())
+    text = " ".join(text.casefold().translate(DASHES).split())
     out = ""
     for m in re.finditer(r"\S", text):
         c, before, rest = m.group(), text[:m.start()], text[m.end():]

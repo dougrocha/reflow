@@ -76,12 +76,12 @@ def test_a_label_the_crop_may_have_cut_is_not_printed_in_full():
     assert isinstance(draft(labels(), [cut], BOX), str)
 
 
-def test_footnote_marks_are_left_out_because_the_models_miscount_them():
-    alt, _ = draft(labels(legend=["Property tax***", "Sales tax†"]), [WORDS], BOX)
-    assert alt == "Chart with labels including Property tax; Sales tax."
-    words = [*line("FX swap** 3-month", 110, 110), *line("Repo rate*", 110, 130)]
-    alt, _ = draft(labels(legend=["FX swap* 3-month", "Repo rate*"]), [words], BOX)
-    assert alt == "Chart with labels including FX swap 3-month; Repo rate."
+def test_a_footnote_mark_is_part_of_the_label_and_copied_as_printed():
+    words = [*line("FX swap** 3-month", 110, 110), *line("PaLM 2-S*", 110, 130)]
+    alt, _ = draft(labels(legend=["FX swap** 3-month", "PaLM 2-S*"]), [words], BOX)
+    assert alt == "Chart with labels including FX swap** 3-month; PaLM 2-S*."
+    for wrong in (["FX swap* 3-month", "PaLM 2-S*"], ["FX swap** 3-month", "PaLM 2-S"]):
+        assert isinstance(draft(labels(legend=wrong), [words], BOX), str)
 
 
 def test_find_reads_wrapped_and_joined_words():

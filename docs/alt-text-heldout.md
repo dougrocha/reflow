@@ -19,7 +19,7 @@ drafts wrong, both models pooled.
 | The same, no chart type, title of two words | 3 | 80 | 14 (17.5%) |
 | The same, no title: charts | 4 | 77 | 4 (5.2%) |
 | The same, no title: tables | 4 | 7 | 3 |
-| **Charts only, footnote marks left out (shipped, before the checks review added)** | 5 | 163 of 368 the models called charts | 5 (3.1%) |
+| **Charts only, footnote marks left out (as measured; review then tightened it)** | 5 | 163 of 368 the models called charts | 5 (3.1%) |
 
 - Each failed rule was changed by taking a claim away, then measured on new documents. Five tries at
   one bar make a lucky pass likelier than one try would, so read the last row with that in mind.
@@ -29,8 +29,8 @@ drafts wrong, both models pooled.
   three models (Claude Opus, GPT Sol, Gemini) that saw only the pictures and the drafts; a draft is
   wrong when two of them say so. No person has graded any.
 - Code review then tightened the checks: signs must match, no printed word may be skipped, ticks and
-  values are no axis name, and text the page does not show proves nothing. Set 5 then keeps 153, 2 of
-  them wrong: three of the 5 wrong drafts lose the false claim, and eight right ones are dropped. The
+  values are no axis name, footnote marks are kept as printed ("PaLM 2-S*" is a name), and text the page does not show proves nothing. Set 5 then keeps 151, 2 of
+  them wrong: three of the 5 wrong drafts lose the false claim, and ten right ones are dropped. The
   table keeps the numbers measured before that, since the changes were made after seeing them.
 - The documents are almost all in English, mostly reports and papers, and `--alt-text local` and
   `anthropic` were not measured. The kept drafts are thin: they name what a chart shows, and a person
