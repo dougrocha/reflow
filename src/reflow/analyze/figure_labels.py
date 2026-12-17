@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pypdfium2 as pdfium  # type: ignore[import-untyped]
 import pypdfium2.raw as pdfium_c  # type: ignore[import-untyped]
-from PIL import ImageOps
+from PIL import ImageChops, ImageOps
 
 from reflow.ingest import witness
 from reflow.model import BBox, Node, PageInfo
@@ -71,8 +71,11 @@ LINE_STEP = 2.0         # of a line's height: a wrapped label's next line starts
 SIGN = re.compile(r"[<>\u2264\u2265=]|(?<=\d)\.(?=\d)|(?<![\w)])[-\u2212\u2013](?=\d)")
 # set apart from its number, `find` would drop one; not "=", which OCR reads a legend's line as
 LONE_SIGNS = frozenset("<>\u2264\u2265")
+# a minus set apart from its number ("- 5 degrees"), but not the dash of a range ("2010 - 2020")
+MINUS = frozenset("-\u2212\u2013")
+APART = re.compile(r"(^|[^\d\s]\s+)[-\u2212\u2013]\s+(?=\d)")
 UNPAINTED = frozenset({INVISIBLE, 7})   # text render modes that draw nothing: hidden, clip only
-INK = 16                # grey levels: a word's box this even shows no word
+INK = 16                # grey levels: a word that changes its page by no more does not show
 FOOTNOTE = "*\u2020\u2021 "
 EDGE = 0.5              # points: a word this close to the box's edge may be cut by it
 # a value, not a name: money, a percentage, a thousands group or a decimal
@@ -167,12 +170,26 @@ def find(label: str, words: Sequence[Printed]) -> list[list[Printed]]:
         open_ = longer[:200]
     # a label set in two lines is one block: its second line reaches under its first
     return [run for _, run in runs if _block(run)
-            and _signed(label) == _signed(" ".join(w.text for w in run))
+            and _signed(label) == _signed(_text(run, words))
             and not _skips(run, words)]
+
+
+def _text(run: list[Printed], words: Sequence[Printed]) -> str:
+    """The run as printed, with any minus that stands alone before one of its words."""
+    lone = [w for w in words if w.text in MINUS]
+    return " ".join(f"- {b.text}" if any(_level(w, b) and 0 <= b.box[0] - w.box[0]
+                                         and b.box[0] - w.box[2] < WORD_GAP * _high(b.box)
+                                         for w in lone) else b.text for b in run)
+
+
+def _level(a: Printed, b: Printed) -> bool:
+    """Whether the two stand on one line."""
+    return abs(a.box[1] + a.box[3] - b.box[1] - b.box[3]) < _high(b.box)
 
 
 def _signed(text: str) -> str:
     """The label's letters and digits, with its signs where they stand."""
+    text = APART.sub(r"\1-", text)
     out, at = "", 0
     for m in SIGN.finditer(text):
         out += _key(text[at:m.start()]) + ("-" if m.group() in "\u2212\u2013" else m.group())
@@ -181,8 +198,8 @@ def _signed(text: str) -> str:
 
 
 def _skips(run: list[Printed], words: Sequence[Printed]) -> bool:
-    """Whether a word is printed between two of the run's on one line ("Capacity in MW" is not
-    "Capacity MW"), or a sign stands alone before one of them ("< 65")."""
+    """Whether a word is printed between two of the run's ("Capacity in MW" is not "Capacity MW"),
+    on their line or where the label wraps, or a sign stands alone before one of them ("< 65")."""
     own = {id(w) for w in run}
     for w in words:
         if id(w) in own or w.upright:
@@ -191,13 +208,21 @@ def _skips(run: list[Printed], words: Sequence[Printed]) -> bool:
         if not sign and not _key(w.text):
             continue
         for a, b in zip([None, *run], run, strict=False):
-            level = abs(w.box[1] + w.box[3] - b.box[1] - b.box[3]) < _high(b.box)
-            if not level or b.upright:
+            if b.upright:
                 continue
-            if sign and 0 <= b.box[0] - w.box[0] and b.box[0] - w.box[2] < WORD_GAP * _high(b.box):
-                return True
-            if a is not None and a.box[0] < w.box[0] < b.box[0] \
-                    and abs(a.box[1] - b.box[1]) < 0.5 * _high(b.box):
+            gap = WORD_GAP * _high(b.box)
+            if sign:
+                if _level(w, b) and 0 <= b.box[0] - w.box[0] and b.box[0] - w.box[2] < gap:
+                    return True
+            elif a is None or a.upright:
+                continue
+            elif _level(a, b):
+                if _level(w, b) and a.box[0] < w.box[0] < b.box[0]:
+                    return True
+            elif (_level(w, a) and a.box[0] < w.box[0] and w.box[0] - a.box[2] < gap
+                  or _level(w, b) and w.box[0] < b.box[0] and b.box[0] - w.box[2] < gap
+                  or a.box[3] <= (w.box[1] + w.box[3]) / 2 <= b.box[1]
+                  and min(a.box[2], w.box[2]) > max(a.box[0], w.box[0])):
                 return True
     return False
 
@@ -243,11 +268,11 @@ def _labels(entries: Sequence[str], words: Sequence[Printed], box: BBox) -> bool
 
 def _axis(name: str, words: Sequence[Printed], box: BBox, upright: bool) -> bool:
     parts = name.split()
-    if len(parts) > MAX_AXIS_WORDS or VALUE.search(name) \
+    if not parts or len(parts) > MAX_AXIS_WORDS or VALUE.search(name) or _key(parts[0]).isdigit() \
             or sum(any(c.isdigit() for c in w) for w in parts) > 1 \
             or not any(sum(c.isalpha() for c in w) > 1 and not any(c.isdigit() for c in w)
                        for w in parts):
-        return False         # no name, a value, or a row of ticks ("10M 100M 1B")
+        return False         # no name, a value ("100 kg"), or a row of ticks
     for run in find(name, words):
         if not _whole(run, box):
             continue
@@ -301,22 +326,37 @@ PAD = 8
 BREAKS = "\ufffe\x00\x02\xad"   # characters pdfium puts where a word is broken
 
 
-def _layer(page, box: BBox, grey) -> list[Printed]:
-    """The text layer's words whose middle lies in `box`, in page points, that show in `grey`,
-    the page rendered at READ_SCALE. No words when
-    the page's crop box is not the box pdfium renders (it reaches past the media box): its words
+def _render(page):
+    bitmap = page.render(scale=READ_SCALE)
+    try:
+        return bitmap.to_pil().convert("L")
+    finally:
+        bitmap.close()
+
+
+def _text_ink(page, textpage, grey):
+    """What the page's text alone adds to `grey`, its render: hidden, clipped, covered or clear
+    text adds nothing, whatever is drawn behind it. It switches the page's text off, and a
+    `textpage` opened after that would read none."""
+    for i in range(textpage.count_chars()):
+        if obj := pdfium_c.FPDFText_GetTextObject(textpage.raw, i):
+            pdfium_c.FPDFPageObj_SetIsActive(obj, False)
+    return ImageChops.difference(grey, _render(page))
+
+
+def _layer(page, textpage, box: BBox, ink) -> list[Printed]:
+    """The text layer's words whose middle lies in `box`, in page points, that show in `ink`
+    (`_text_ink`). No words when the page's crop box is not the box pdfium renders (it reaches past the media box): its words
     would be placed beside the picture's."""
     if any(abs(a - b) > 0.01 for a, b in zip(page.get_cropbox(), page.get_bbox(), strict=True)):
         return []
-    textpage = page.get_textpage()
     words: list[Printed] = []
     text, at = "", None
 
     def shows(b: BBox) -> bool:
         x0, y0, x1, y1 = (round(v * READ_SCALE) for v in b)
-        x0, y0 = min(max(0, x0), grey.width - 1), min(max(0, y0), grey.height - 1)
-        low, high = grey.crop((x0, y0, max(x0 + 1, x1), max(y0 + 1, y1))).getextrema()
-        return high - low > INK
+        x0, y0 = min(max(0, x0), ink.width - 1), min(max(0, y0), ink.height - 1)
+        return ink.crop((x0, y0, max(x0 + 1, x1), max(y0 + 1, y1))).getextrema()[1] > INK
 
     def flush() -> None:
         nonlocal text, at
@@ -326,25 +366,22 @@ def _layer(page, box: BBox, grey) -> list[Printed]:
                 words.append(Printed(text, at))
         text, at = "", None
 
-    try:
-        for i in range(textpage.count_chars()):
-            ch = chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i))
-            obj = pdfium_c.FPDFText_GetTextObject(textpage.raw, i)
-            hidden = obj and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) in UNPAINTED
-            if ch.isspace() or ch in BREAKS or hidden:   # an OCR layer is not what is printed
+    for i in range(textpage.count_chars()):
+        ch = chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i))
+        obj = pdfium_c.FPDFText_GetTextObject(textpage.raw, i)
+        hidden = obj and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) in UNPAINTED
+        if ch.isspace() or ch in BREAKS or hidden:   # an OCR layer is not what is printed
+            flush()
+            continue
+        b = to_top_left(page, textpage.get_charbox(i, loose=True))
+        if at is not None:
+            high = max(1.0, _high(at))
+            if b[0] - at[2] > 0.3 * high or abs(b[1] - at[1]) > 0.6 * high:
                 flush()
-                continue
-            b = to_top_left(page, textpage.get_charbox(i, loose=True))
-            if at is not None:
-                high = max(1.0, _high(at))
-                if b[0] - at[2] > 0.3 * high or abs(b[1] - at[1]) > 0.6 * high:
-                    flush()
-            text += ch
-            at = b if at is None else (min(at[0], b[0]), min(at[1], b[1]),
-                                       max(at[2], b[2]), max(at[3], b[3]))
-        flush()
-    finally:
-        textpage.close()
+        text += ch
+        at = b if at is None else (min(at[0], b[0]), min(at[1], b[1]),
+                                   max(at[2], b[2]), max(at[3], b[3]))
+    flush()
     return words
 
 
@@ -371,21 +408,20 @@ def read_words(working: Path, figures: Sequence[tuple[Node, BBox]], langs: tuple
         try:
             for number in sorted({page for _, _, page in placed}):
                 page = pdf[number - 1]
+                textpage = page.get_textpage()
                 try:
-                    bitmap = page.render(scale=READ_SCALE)
-                    try:
-                        grey = bitmap.to_pil().convert("L")
-                    finally:
-                        bitmap.close()
+                    grey = _render(page)
+                    ink = _text_ink(page, textpage, grey)
                     for n, box, at in placed:
                         if at != number:
                             continue
-                        out[n.id] = [_layer(page, box, grey)]
+                        out[n.id] = [_layer(page, textpage, box, ink)]
                         if langs is not None:
                             crop = grey.crop([max(0, round(v * READ_SCALE)) for v in box])
                             reads.append(witness.Read(ImageOps.expand(crop, PAD, 255), langs,
                                                       READ_SCALE, sparse=True))
                 finally:
+                    textpage.close()
                     page.close()
         finally:
             pdf.close()

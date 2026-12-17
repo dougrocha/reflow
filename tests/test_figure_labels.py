@@ -86,6 +86,8 @@ def test_find_reads_wrapped_and_joined_words():
     assert find("Wages and salaries", wrapped)
     assert find("June 30, 2023", [*line("June", 110, 110), *line("30,2023", 130, 110)])
     assert not find("salaries Wages", wrapped)
+    assert not find("Wages salaries", wrapped)            # "and" ends the first line
+    assert not find("Wages paid", [*line("Wages", 110, 110), *line("and paid", 110, 119)])
 
 
 def test_a_long_list_is_cut_between_labels_in_the_alt_only():
@@ -101,12 +103,20 @@ def test_a_long_list_is_cut_between_labels_in_the_alt_only():
     ("2030 NDC", "-2030 NDC", False), ("\u22122030 NDC", "-2030 NDC", True),
     ("25-75th share", "25-75th share", True), ("-5 to 10 degrees", "5 to -10 degrees", False),
     ("< 65 years", "65 years", False), ("<=65 years", "<65 years", False),
-    ("Capacity in MW", "Capacity MW", False), ("Capacity in MW", "Capacity in MW", True)])
+    ("Capacity in MW", "Capacity MW", False), ("Capacity in MW", "Capacity in MW", True),
+    ("- 5 degrees", "5 degrees", False), ("- 5 degrees", "-5 degrees", True),
+    ("5 degrees", "- 5 degrees", False)])
 def test_a_sign_or_a_word_the_model_adds_moves_or_drops_is_not_printed(printed, copied, held):
     assert bool(find(copied, line(printed, 110, 110))) is held
 
 
-@pytest.mark.parametrize("ticks", ["10M 100M 1B", "10 M 100 M 1 B", "Sales 50%"])
+def test_the_dash_of_a_range_is_no_minus():
+    years = [Printed("2010", (110, 110, 126, 118)), Printed("-", (127, 110, 130, 118)),
+             Printed("2020", (131, 110, 147, 118))]
+    assert find("2010 - 2020", years)
+
+
+@pytest.mark.parametrize("ticks", ["10M 100M 1B", "10 M 100 M 1 B", "Sales 50%", "100 kg"])
 def test_a_row_of_ticks_or_a_value_is_no_axis_name(ticks):
     _, description = draft(labels(x_axis=ticks), [[*WORDS, *line(ticks, 200, 230)]], BOX)
     assert "axis" not in description
@@ -180,6 +190,9 @@ def test_text_the_page_does_not_show_proves_no_label(tmp_path):
     assert layer(chart_pdf(tmp_path / "clip.pdf", mode=7)) == [[]]
     assert layer(chart_pdf(tmp_path / "white.pdf", before=b"1 g\n")) == [[]]
     assert layer(chart_pdf(tmp_path / "clipped.pdf", before=b"0 0 10 10 re W n\n")) == [[]]
+    ruled = b"0.5 G 110 503 m 390 503 l S\n"              # a gridline behind the words is not them
+    assert len(layer(chart_pdf(tmp_path / "ruled.pdf", before=ruled))[0]) == 4
+    assert layer(chart_pdf(tmp_path / "r.pdf", before=ruled + b"0 0 10 10 re W n\n")) == [[]]
     with pikepdf.open(chart_pdf(tmp_path / "c.pdf")) as pdf:
         pdf.pages[0].obj.CropBox = pikepdf.Array([-50, 0, 612, 792])   # past the media box
         pdf.save(tmp_path / "crop.pdf")
