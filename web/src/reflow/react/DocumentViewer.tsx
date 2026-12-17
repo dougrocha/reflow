@@ -21,6 +21,7 @@ import { useSidebarSections } from "./sidebar-sections";
 import { findSpot, focusWhenPossible, spotOf, type FocusSpot } from "./sidebar-focus";
 import { shortcutFor, typingIn } from "./shortcuts";
 import { trackReadingPage } from "./page-at-line";
+import { cachedLoad } from "./load-cache";
 import { record, type TypedValues } from "./form-values";
 import { Sidebar, sidebarLabel } from "./ViewerSidebar";
 import { PageJump } from "./PageJump";
@@ -205,7 +206,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const markDone = useRef(0);
   const markSeq = useRef(0);
   const intent = useRef<SwitchIntent | null>(null);
-  const sourceCache = useRef(new Map<number, Promise<PageSource | null>>());
+  const sourceCache = useRef(new Map<number, Promise<PageSource>>());
   const asideRef = useRef<HTMLElement>(null);
   const pageInputRef = useRef<HTMLInputElement>(null);
   const pickedFromSheet = useRef(false);
@@ -388,14 +389,12 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     say(`Finding ${text} on page ${page}…`);
     let region: SourceRegion | null = null;
     try {
-      let pending = sourceCache.current.get(page);
-      if (!pending) {
-        pending = fetch(pageSourceUrl(page)).then((r) => (r.ok ? (r.json() as Promise<PageSource>) : null));
-        sourceCache.current.set(page, pending);
-        pending.catch(() => sourceCache.current.delete(page));
-      }
-      const layout = await pending;
-      region = layout ? sectionRegion(layout, nodeId) : null;
+      // A failed reply (not OK, no connection, not JSON) is not kept: the next ask tries again.
+      const layout = await cachedLoad(sourceCache.current, page, () => fetch(pageSourceUrl(page)).then((r) => {
+        if (!r.ok) throw new Error(`The page layout could not be read (${r.status}).`);
+        return r.json() as Promise<PageSource>;
+      }));
+      region = sectionRegion(layout, nodeId);
     } catch { /* the page shows without an outline */ }
     // Committed before the view switches, so the switch finds the overlay in place.
     flushSync(() => setShown({ origin: "heading", items: [{ page, nodeId, text, region }], active: 0 }));
