@@ -76,6 +76,7 @@ MINUS = frozenset("-\u2212\u2013")
 APART = re.compile(r"(^|[^\d\s]\s+)[-\u2212\u2013]\s+(?=\d)")
 UNPAINTED = frozenset({INVISIBLE, 7})   # text render modes that draw nothing: hidden, clip only
 INK = 16                # grey levels: a word that changes its page by no more does not show
+UNSURE = "#"            # stands for a word that shows in part, or lies on another: it names nothing
 FOOTNOTE = "*\u2020\u2021 "
 EDGE = 0.5              # points: a word this close to the box's edge may be cut by it
 # a value, not a name: money, a percentage, a thousands group or a decimal
@@ -344,6 +345,25 @@ def _text_ink(page, textpage, grey):
     return ImageChops.difference(grey, _render(page))
 
 
+def _apart(words: list[Printed]) -> list[Printed]:
+    """The words, with UNSURE for two different ones set on the same spot (a label covered and
+    set again): the ink there may be either's."""
+    order = sorted(range(len(words)), key=lambda i: words[i].box[0])
+    unsure: set[int] = set()
+    for n, i in enumerate(order):
+        a = words[i]
+        for j in order[n + 1:]:
+            b = words[j]
+            if b.box[0] >= a.box[2]:
+                break
+            wide = min(a.box[2], b.box[2]) - b.box[0]
+            high = min(a.box[3], b.box[3]) - max(a.box[1], b.box[1])
+            least = min(_wide(a.box) * _high(a.box), _wide(b.box) * _high(b.box))
+            if high > 0 and wide * high > 0.3 * least and _key(a.text) != _key(b.text):
+                unsure |= {i, j}
+    return [Printed(UNSURE, w.box) if i in unsure else w for i, w in enumerate(words)]
+
+
 def _layer(page, textpage, box: BBox, ink) -> list[Printed]:
     """The text layer's words whose middle lies in `box`, in page points, that show in `ink`
     (`_text_ink`). No words when the page's crop box is not the box pdfium renders (it reaches past the media box): its words
@@ -352,6 +372,7 @@ def _layer(page, textpage, box: BBox, ink) -> list[Printed]:
         return []
     words: list[Printed] = []
     text, at = "", None
+    shown: list[bool] = []       # whether each letter and digit of `text` left ink
 
     def shows(b: BBox) -> bool:
         x0, y0, x1, y1 = (round(v * READ_SCALE) for v in b)
@@ -362,9 +383,11 @@ def _layer(page, textpage, box: BBox, ink) -> list[Printed]:
         nonlocal text, at
         if text and at is not None:
             x, y = (at[0] + at[2]) / 2, (at[1] + at[3]) / 2
-            if box[0] - 1 <= x <= box[2] + 1 and box[1] - 1 <= y <= box[3] + 1 and shows(at):
-                words.append(Printed(text, at))
+            if box[0] - 1 <= x <= box[2] + 1 and box[1] - 1 <= y <= box[3] + 1 and (
+                    any(shown) if shown else shows(at)):
+                words.append(Printed(text if all(shown) else UNSURE, at))
         text, at = "", None
+        shown.clear()
 
     for i in range(textpage.count_chars()):
         ch = chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i))
@@ -379,10 +402,12 @@ def _layer(page, textpage, box: BBox, ink) -> list[Printed]:
             if b[0] - at[2] > 0.3 * high or abs(b[1] - at[1]) > 0.6 * high:
                 flush()
         text += ch
+        if ch.isalnum():
+            shown.append(shows(b))
         at = b if at is None else (min(at[0], b[0]), min(at[1], b[1]),
                                    max(at[2], b[2]), max(at[3], b[3]))
     flush()
-    return words
+    return _apart(words)
 
 
 def on_page(box: BBox, page: PageInfo) -> BBox | None:

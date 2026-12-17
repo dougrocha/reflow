@@ -193,6 +193,14 @@ def test_text_the_page_does_not_show_proves_no_label(tmp_path):
     ruled = b"0.5 G 110 503 m 390 503 l S\n"              # a gridline behind the words is not them
     assert len(layer(chart_pdf(tmp_path / "ruled.pdf", before=ruled))[0]) == 4
     assert layer(chart_pdf(tmp_path / "r.pdf", before=ruled + b"0 0 10 10 re W n\n")) == [[]]
+    cut = chart_pdf(tmp_path / "cut.pdf", before=b"0 0 146 792 re W n\n")     # "Prop" shows
+    assert [w.text for w in layer(cut)[0]] == [figure_labels.UNSURE]
+    old = (b"BT /F1 10 Tf 130 500 Td (Income tax) Tj ET\n"      # covered, and another set over it
+           b"1 g 125 495 100 15 re f 0 g\n")
+    over = layer(chart_pdf(tmp_path / "over.pdf", before=old))
+    assert not find("Income tax", over[0]) and find("Sales tax", over[0])
+    twice = b"BT /F1 10 Tf 130.3 500 Td (Property tax) Tj ET\n"                 # bold by two strokes
+    assert find("Property tax", layer(chart_pdf(tmp_path / "bold.pdf", before=twice))[0])
     with pikepdf.open(chart_pdf(tmp_path / "c.pdf")) as pdf:
         pdf.pages[0].obj.CropBox = pikepdf.Array([-50, 0, 612, 792])   # past the media box
         pdf.save(tmp_path / "crop.pdf")
