@@ -68,6 +68,27 @@ def test_convert_many_cli_prints_the_traceback_of_a_failed_document(tmp_path):
     assert "in prepare" in r.output
 
 
+def test_a_long_encrypted_document_gets_its_own_page_workers(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import reflow.convert as convert_module
+    jobs = {}
+
+    def record(pdf, out_dir, page_jobs, *_):
+        jobs[pdf.name] = page_jobs
+        return convert_module.DocResult(pdf, out_dir)
+
+    monkeypatch.setattr(convert_module, "BIG_PAGES", 2)
+    monkeypatch.setattr(convert_module, "_convert_in_process", record)
+    monkeypatch.setattr(convert_module, "ProcessPoolExecutor",
+                        lambda max_workers, mp_context: ThreadPoolExecutor(max_workers))
+    pdfs = [make_pdf(tmp_path / "long.pdf", ["text"] * 3, password="pw"),
+            make_pdf(tmp_path / "short.pdf", ["text"] * 2, password="pw"),
+            make_pdf(tmp_path / "open.pdf", ["text"] * 3)]
+    convert_many([(p, tmp_path / p.stem) for p in pdfs], jobs=4, isolate=True, password="pw")
+    assert jobs == {"long.pdf": 4, "short.pdf": 1, "open.pdf": 4}
+
+
 def test_a_worker_that_dies_fails_only_the_document_it_was_on(tmp_path, monkeypatch):
     import dying_worker
 

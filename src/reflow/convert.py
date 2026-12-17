@@ -297,7 +297,7 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
 
     def pages(pdf: Path) -> int:
         try:
-            with pikepdf.open(pdf) as doc:
+            with pikepdf.open(pdf, password=options.get("password", "")) as doc:
                 return len(doc.pages)
         except Exception:  # noqa: BLE001 - convert reports the real error
             return 0
