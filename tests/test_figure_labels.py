@@ -116,6 +116,11 @@ def test_the_dash_of_a_range_is_no_minus():
     assert find("2010 - 2020", years)
 
 
+def test_a_minus_that_may_not_show_proves_neither_sign():
+    words = [Printed("-", (110, 110, 113, 118), sure=False), *line("5 degrees", 116, 110)]
+    assert not find("-5 degrees", words) and not find("5 degrees", words)
+
+
 @pytest.mark.parametrize("ticks", ["10M 100M 1B", "10 M 100 M 1 B", "Sales 50%", "100 kg"])
 def test_a_row_of_ticks_or_a_value_is_no_axis_name(ticks):
     _, description = draft(labels(x_axis=ticks), [[*WORDS, *line(ticks, 200, 230)]], BOX)
@@ -194,11 +199,16 @@ def test_text_the_page_does_not_show_proves_no_label(tmp_path):
     assert len(layer(chart_pdf(tmp_path / "ruled.pdf", before=ruled))[0]) == 4
     assert layer(chart_pdf(tmp_path / "r.pdf", before=ruled + b"0 0 10 10 re W n\n")) == [[]]
     cut = chart_pdf(tmp_path / "cut.pdf", before=b"0 0 146 792 re W n\n")     # "Prop" shows
-    assert [w.text for w in layer(cut)[0]] == [figure_labels.UNSURE]
+    assert [(w.text, w.sure) for w in layer(cut)[0]] == [("Property", False)]
     old = (b"BT /F1 10 Tf 130 500 Td (Income tax) Tj ET\n"      # covered, and another set over it
            b"1 g 125 495 100 15 re f 0 g\n")
     over = layer(chart_pdf(tmp_path / "over.pdf", before=old))
     assert not find("Income tax", over[0]) and find("Sales tax", over[0])
+    sign = (b"BT /F1 10 Tf 130 520 Td (<65 years) Tj ET\n1 g 125 515 100 15 re f 0 g\n"
+            b"BT /F1 10 Tf 130 520 Td (>65 years) Tj ET\n")
+    assert not find("<65 years", layer(chart_pdf(tmp_path / "sign.pdf", before=sign))[0])
+    half = b"q 135.9 515 100 20 re W n BT /F1 10 Tf 130 520 Td (>65 years) Tj ET Q\n"    # no ">"
+    assert not find(">65 years", layer(chart_pdf(tmp_path / "half.pdf", before=half))[0])
     twice = b"BT /F1 10 Tf 130.3 500 Td (Property tax) Tj ET\n"                 # bold by two strokes
     assert find("Property tax", layer(chart_pdf(tmp_path / "bold.pdf", before=twice))[0])
     with pikepdf.open(chart_pdf(tmp_path / "c.pdf")) as pdf:
