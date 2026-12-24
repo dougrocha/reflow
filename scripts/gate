@@ -16,8 +16,8 @@ on. Commit the change, run the gate on the PR's head through scripts/long-run (i
 and merge only when `scripts/gate status <head>` exits 0.
 
 The checks run in lanes, side by side, and one after another within a lane: the web checks, lint,
-the evals (one process each), and the rest, which take the machine's worker budget and would only
-split it. --serial runs one check at a time. No test may depend on how busy the machine is
+the evals (each converts in one process), and the rest, which take the machine's worker budget and
+would only split it. --serial runs one check at a time. No test may depend on how busy the machine is
 (tests/conftest.py says how): the lanes were once taken out because the web suite's timing tests
 failed beside the Python checks, and those tests are gone. A check that passes with --serial and
 fails without it has such a test: fix the test.
@@ -114,7 +114,10 @@ def run(serial: bool = False) -> int:
                                     stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
             running.add(proc)
         code = proc.wait()
-        status = read_status(folder / slug / "status")
+        try:
+            status = read_status(folder / slug / "status")
+        except OSError:   # long-run ended before it wrote one: not a pass, and the lane goes on
+            status = {"state": "no status"}
         with lock:
             running.discard(proc)
             entries[n - 1] = {"name": name, "command": command, "state": status.get("state"),
@@ -156,6 +159,9 @@ def run(serial: bool = False) -> int:
     # broke before recording it.
     passed = (not interrupted and not plan.unknown
               and all(e is not None and e["state"] == "passed" for e in entries))
+    record["checks"] = [e or {"name": name, "command": command, "state": "not run", "exit": None,
+                              "wall": None, "run": None}
+                        for (_, name, command, _), e in zip(checks, entries, strict=True)]
     record.update(state="complete", result="passed" if passed else "failed",
                   ended=datetime.datetime.now().isoformat(timespec="seconds"))
     write_json(folder / "record.json", record)
@@ -163,10 +169,8 @@ def run(serial: bool = False) -> int:
         print(f"gate: no rule in scripts/affected for {', '.join(plan.unknown)}", file=sys.stderr)
     for c in record["checks"]:
         if c["state"] != "passed":
-            print(f"gate: {c['name']} {c['state']}; see {c['run']}/summary", file=sys.stderr)
-    for (_, name, _, _), e in zip(checks, entries, strict=True):
-        if e is None:
-            print(f"gate: {name} not run", file=sys.stderr)
+            see = f"; see {c['run']}/summary" if c["run"] else ""
+            print(f"gate: {c['name']} {c['state']}{see}", file=sys.stderr)
     print(f"gate: {record['result']} on {commit[:12]}")
     return 130 if interrupted else 0 if passed else 1
 

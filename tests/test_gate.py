@@ -115,8 +115,23 @@ def test_ctrl_c_stops_the_running_check_and_starts_no_other(setup, interrupt, tm
     finally:
         end.touch()
     r = record(tmp_path)
-    assert r["result"] == "failed" and [c["name"] for c in r["checks"]] == ["unit tests"]
+    assert r["result"] == "failed" and r["checks"][0]["state"] != "passed"
+    assert [(c["name"], c["state"]) for c in r["checks"][1:]] == [("verify-parallel", "not run")]
     assert "verify-parallel not run" in capsys.readouterr().err
+
+
+def test_a_check_that_leaves_no_status_fails_and_its_lane_goes_on(setup, tmp_path, monkeypatch):
+    setup.commands = [("unit tests", "true"), ("verify-parallel", "true")]
+    read = gate.read_status
+
+    def read_status(path):
+        if path.parent.name.startswith("1-"):
+            raise FileNotFoundError(path)
+        return read(path)
+
+    monkeypatch.setattr(gate, "read_status", read_status)
+    assert gate.main([]) == 1
+    assert [c["state"] for c in record(tmp_path)["checks"]] == ["no status", "passed"]
 
 
 def test_an_interrupted_run_is_not_a_pass_though_its_checks_passed(setup, interrupt, tmp_path,
