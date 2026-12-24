@@ -3,6 +3,7 @@ import importlib.machinery
 import importlib.util
 import json
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -86,26 +87,56 @@ def test_serial_runs_one_check_at_a_time(setup, tmp_path):
     assert gate.main(["--serial"]) == 0
 
 
-def test_ctrl_c_ends_the_gate_and_starts_no_further_check(setup, tmp_path, monkeypatch, capsys):
-    """The interrupt reaches the gate while it waits; the running check ends only after it."""
+@pytest.fixture
+def interrupt(monkeypatch):
+    """`interrupt(path)`: Ctrl-C reaches the gate alone, the first time it waits once `path`
+    exists. Returns the event set when it does."""
+    def when(path: Path) -> threading.Event:
+        sent = threading.Event()
+
+        def sleep(seconds):
+            if not sent.is_set() and path.exists():
+                sent.set()
+                raise KeyboardInterrupt
+            time.sleep(seconds)
+
+        monkeypatch.setattr(gate, "time", SimpleNamespace(sleep=sleep))
+        return sent
+    return when
+
+
+def test_ctrl_c_stops_the_running_check_and_starts_no_other(setup, interrupt, tmp_path, capsys):
     started, end = tmp_path / "started", tmp_path / "end"
     setup.commands = [("unit tests", f"touch '{started}'; until [ -e '{end}' ]; do sleep 0.05; done"),
                       ("verify-parallel", "true")]
-    interrupts = []
-
-    def sleep(seconds):
-        if interrupts:
-            end.touch()
-        elif started.exists():
-            interrupts.append(1)
-            raise KeyboardInterrupt
-        time.sleep(seconds)
-
-    monkeypatch.setattr(gate, "time", SimpleNamespace(sleep=sleep))
-    assert gate.main([]) == 130
+    interrupt(started)
+    try:
+        assert gate.main([]) == 130   # the check itself would wait for `end` for good
+    finally:
+        end.touch()
     r = record(tmp_path)
     assert r["result"] == "failed" and [c["name"] for c in r["checks"]] == ["unit tests"]
     assert "verify-parallel not run" in capsys.readouterr().err
+
+
+def test_an_interrupted_run_is_not_a_pass_though_its_checks_passed(setup, interrupt, tmp_path,
+                                                                   monkeypatch):
+    setup.commands = [("unit tests", "true")]
+    passed = tmp_path / "passed"
+    sent = interrupt(passed)
+    write_json = gate.write_json
+
+    def write(path, data):
+        write_json(path, data)
+        if data["checks"] and not sent.is_set():   # the check has passed; its lane ends after Ctrl-C
+            passed.touch()
+            assert sent.wait(30)
+
+    monkeypatch.setattr(gate, "write_json", write)
+    assert gate.main([]) == 130
+    r = record(tmp_path)
+    assert [c["state"] for c in r["checks"]] == ["passed"] and r["result"] == "failed"
+    assert gate.main(["status"]) == 1
 
 def test_no_record_and_a_run_in_progress_are_not_a_pass(setup, tmp_path, capsys):
     assert gate.main(["status"]) == 1

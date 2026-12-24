@@ -100,19 +100,25 @@ def run(serial: bool = False) -> int:
 
     entries: list[dict | None] = [None] * len(checks)   # in the plan's order; None: not run
     lock = threading.Lock()
-    stop = threading.Event()   # Ctrl-C: each lane ends its running check and starts no other
+    running: set[subprocess.Popen] = set()
+    stop = threading.Event()   # Ctrl-C: the running checks are stopped and no other starts
 
     def check(n: int, name: str, command: str) -> None:
         slug = f"{n}-" + re.sub(r"[^\w.-]+", "-", name).strip("-")
         with lock:
+            if stop.is_set():
+                return
             print(f"gate: {name}: {command}", flush=True)
-        done = subprocess.run([str(REPO / "scripts/long-run"), "--into", str(folder / slug), slug,
-                               "--", "bash", "-c", command], cwd=REPO,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+            proc = subprocess.Popen([str(REPO / "scripts/long-run"), "--into", str(folder / slug),
+                                     slug, "--", "bash", "-c", command], cwd=REPO,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+            running.add(proc)
+        code = proc.wait()
         status = read_status(folder / slug / "status")
         with lock:
+            running.discard(proc)
             entries[n - 1] = {"name": name, "command": command, "state": status.get("state"),
-                              "exit": done.returncode, "wall": status.get("wall"),
+                              "exit": code, "wall": status.get("wall"),
                               "run": str(folder / slug)}
             record["checks"] = [e for e in entries if e is not None]
             print(f"gate: {name}: {status.get('state')} after {status.get('wall')}", flush=True)
@@ -120,8 +126,6 @@ def run(serial: bool = False) -> int:
 
     def work(numbered: list[tuple[int, str, str]]) -> None:
         for c in numbered:
-            if stop.is_set():
-                return
             check(*c)
 
     lanes: dict[str, list[tuple[int, str, str]]] = {}
@@ -140,13 +144,18 @@ def run(serial: bool = False) -> int:
         for t in threads:
             t.start()
         wait()
-    except KeyboardInterrupt:   # the running checks got the SIGINT too: long-run records them killed
+    except KeyboardInterrupt:
         interrupted = True
-        stop.set()
+        with lock:
+            stop.set()
+            for proc in running:   # a SIGINT sent to the gate alone does not reach them
+                proc.terminate()   # long-run stops the check's processes and records it killed
         wait()
 
-    # A check with no entry (interrupted, or its lane broke before recording it) is not a pass.
-    passed = not plan.unknown and all(e is not None and e["state"] == "passed" for e in entries)
+    # An interrupted run is not a pass, nor is a check with no entry: it never ran, or its lane
+    # broke before recording it.
+    passed = (not interrupted and not plan.unknown
+              and all(e is not None and e["state"] == "passed" for e in entries))
     record.update(state="complete", result="passed" if passed else "failed",
                   ended=datetime.datetime.now().isoformat(timespec="seconds"))
     write_json(folder / "record.json", record)
