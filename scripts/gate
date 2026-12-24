@@ -2,7 +2,7 @@
 """The local gate, in place of CI: run every check that scripts/affected prints for a commit, and
 keep a record of the results keyed by the commit, so whoever merges its PR can check it.
 
-    scripts/gate                   run the checks of HEAD's change from main; the tree must be clean
+    scripts/gate [--serial]        run the checks of HEAD's change from main; the tree must be clean
     scripts/gate status [<rev>]    the record of <rev> (default HEAD); exit 0 only if it passed
 
 A run is ~/.cache/reflow/gate/<commit>/<time>/ (REFLOW_GATE_DIR moves it), with
@@ -13,9 +13,14 @@ scripts/affected has no rule for fails the gate: add the rule, then run the gate
 
 There is no hosted CI, and there will be none: this gate, on this machine, is what a merge rests
 on. Commit the change, run the gate on the PR's head through scripts/long-run (it takes minutes),
-and merge only when `scripts/gate status <head>` exits 0. The checks run one after another, not
-side by side: beside the Python checks, the web suite's timing tests (process signals, the corpus
-budget) fail under their load.
+and merge only when `scripts/gate status <head>` exits 0.
+
+The checks run in lanes, side by side, and one after another within a lane: the web checks, lint,
+the evals (one process each), and the rest, which take the machine's worker budget and would only
+split it. --serial runs one check at a time. No test may depend on how busy the machine is
+(tests/conftest.py says how): the lanes were once taken out because the web suite's timing tests
+failed beside the Python checks, and those tests are gone. A check that passes with --serial and
+fails without it has such a test: fix the test.
 """
 from __future__ import annotations
 
@@ -27,6 +32,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -62,7 +69,16 @@ def write_json(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
-def run() -> int:
+def lane(command: str) -> str:
+    """The lane a check runs in. Checks in one lane run one after another; the lanes run at once."""
+    if command.startswith("cd web"):
+        return "web"
+    if "scripts/lint" in command:
+        return "lint"
+    return "eval" if "scripts/eval_" in command else "main"
+
+
+def run(serial: bool = False) -> int:
     if dirty := git("status", "--porcelain"):
         print(f"gate: the tree has changes that are not committed:\n{dirty}\n"
               "Commit them first, so the record describes the commit.", file=sys.stderr)
@@ -82,20 +98,55 @@ def run() -> int:
     write_json(folder / "record.json", record)
     print(f"gate: {commit[:12]}, {len(checks)} check(s), record in {folder}", flush=True)
 
-    for n, (_, name, command, _) in enumerate(checks, 1):
+    entries: list[dict | None] = [None] * len(checks)   # in the plan's order; None: not run
+    lock = threading.Lock()
+    stop = threading.Event()   # Ctrl-C: each lane ends its running check and starts no other
+
+    def check(n: int, name: str, command: str) -> None:
         slug = f"{n}-" + re.sub(r"[^\w.-]+", "-", name).strip("-")
-        print(f"gate: {name}: {command}", flush=True)
+        with lock:
+            print(f"gate: {name}: {command}", flush=True)
         done = subprocess.run([str(REPO / "scripts/long-run"), "--into", str(folder / slug), slug,
                                "--", "bash", "-c", command], cwd=REPO,
                               stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
         status = read_status(folder / slug / "status")
-        record["checks"].append({"name": name, "command": command, "state": status.get("state"),
-                                 "exit": done.returncode, "wall": status.get("wall"),
-                                 "run": str(folder / slug)})
-        print(f"gate: {name}: {status.get('state')} after {status.get('wall')}", flush=True)
-        write_json(folder / "record.json", record)
+        with lock:
+            entries[n - 1] = {"name": name, "command": command, "state": status.get("state"),
+                              "exit": done.returncode, "wall": status.get("wall"),
+                              "run": str(folder / slug)}
+            record["checks"] = [e for e in entries if e is not None]
+            print(f"gate: {name}: {status.get('state')} after {status.get('wall')}", flush=True)
+            write_json(folder / "record.json", record)
 
-    passed = not plan.unknown and all(c["state"] == "passed" for c in record["checks"])
+    def work(numbered: list[tuple[int, str, str]]) -> None:
+        for c in numbered:
+            if stop.is_set():
+                return
+            check(*c)
+
+    lanes: dict[str, list[tuple[int, str, str]]] = {}
+    for n, (_, name, command, _) in enumerate(checks, 1):
+        lanes.setdefault("main" if serial else lane(command), []).append((n, name, command))
+    threads = [threading.Thread(target=work, args=(numbered,)) for numbered in lanes.values()]
+    for t in threads:
+        t.start()
+
+    # Wait by polling, not join(): a join that Ctrl-C interrupts can return early the next time,
+    # and the record would then be written while a check still runs.
+    def wait() -> None:
+        while any(t.is_alive() for t in threads):
+            time.sleep(0.1)
+
+    interrupted = False
+    try:
+        wait()
+    except KeyboardInterrupt:   # the running checks got the SIGINT too: long-run records them killed
+        interrupted = True
+        stop.set()
+        wait()
+
+    # A check with no entry (interrupted, or its lane broke before recording it) is not a pass.
+    passed = not plan.unknown and all(e is not None and e["state"] == "passed" for e in entries)
     record.update(state="complete", result="passed" if passed else "failed",
                   ended=datetime.datetime.now().isoformat(timespec="seconds"))
     write_json(folder / "record.json", record)
@@ -104,8 +155,11 @@ def run() -> int:
     for c in record["checks"]:
         if c["state"] != "passed":
             print(f"gate: {c['name']} {c['state']}; see {c['run']}/summary", file=sys.stderr)
+    for (_, name, _, _), e in zip(checks, entries, strict=True):
+        if e is None:
+            print(f"gate: {name} not run", file=sys.stderr)
     print(f"gate: {record['result']} on {commit[:12]}")
-    return 0 if passed else 1
+    return 130 if interrupted else 0 if passed else 1
 
 
 def status(rev: str) -> int:
@@ -137,10 +191,10 @@ def main(argv: list[str]) -> int:
         return 0
     if argv[:1] == ["status"] and len(argv) <= 2:
         return status(argv[1] if len(argv) == 2 else "HEAD")
-    if argv:
+    if argv not in ([], ["--serial"]):
         print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
         return 2
-    return run()
+    return run(serial=argv == ["--serial"])
 
 
 if __name__ == "__main__":

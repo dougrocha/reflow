@@ -3,6 +3,7 @@ import importlib.machinery
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -63,6 +64,47 @@ def test_one_failing_check_fails_the_gate_and_the_rest_still_run(setup, tmp_path
     assert [(c["state"], c["exit"]) for c in r["checks"]] == [("failed", 3), ("passed", 0)]
     assert gate.main(["status", "HEAD"]) == 1
 
+
+def test_the_lanes_run_at_once_and_the_record_keeps_the_plan_s_order(setup, tmp_path):
+    """The first check of the plan passes only if each other lane's check runs while it waits."""
+    lanes = ["web", "lint", "eval"]
+    wait = (f"cd '{tmp_path}'; for i in $(seq 300); do [ -e web ] && [ -e lint ] && [ -e eval ] "
+            "&& exit 0; sleep 0.1; done; exit 1")
+    touch = {name: f"touch '{tmp_path / name}'" for name in lanes}
+    setup.commands = [("unit tests", wait), ("web unit tests", f"cd web && {touch['web']}"),
+                      ("ruff and mypy", f"{touch['lint']} # scripts/lint"),
+                      ("scan-field eval", f"{touch['eval']} # scripts/eval_scan_fields.py")]
+    assert gate.main([]) == 0
+    assert [c["name"] for c in record(tmp_path)["checks"]] == [name for name, _ in setup.commands]
+
+
+def test_serial_runs_one_check_at_a_time(setup, tmp_path):
+    """The web check passes only if the check before it has ended."""
+    done = tmp_path / "done"
+    setup.commands = [("unit tests", f"sleep 0.5; touch '{done}'"),
+                      ("web unit tests", f"cd web && [ -e '{done}' ]")]
+    assert gate.main(["--serial"]) == 0
+
+
+def test_ctrl_c_ends_the_gate_and_starts_no_further_check(setup, tmp_path, monkeypatch, capsys):
+    """The interrupt reaches the gate while it waits; the running check ends only after it."""
+    end = tmp_path / "end"
+    setup.commands = [("unit tests", f"until [ -e '{end}' ]; do sleep 0.05; done"),
+                      ("verify-parallel", "true")]
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 1:
+            raise KeyboardInterrupt
+        end.touch()
+        time.sleep(seconds)
+
+    monkeypatch.setattr(gate, "time", SimpleNamespace(sleep=sleep))
+    assert gate.main([]) == 130
+    r = record(tmp_path)
+    assert r["result"] == "failed" and [c["name"] for c in r["checks"]] == ["unit tests"]
+    assert "verify-parallel not run" in capsys.readouterr().err
 
 def test_no_record_and_a_run_in_progress_are_not_a_pass(setup, tmp_path, capsys):
     assert gate.main(["status"]) == 1

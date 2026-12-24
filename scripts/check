@@ -23,7 +23,7 @@ otherwise hold the run for good.
 It needs no commit and works from any worktree: the commands use the main checkout's venv, and
 a web suite first installs web/'s packages when the worktree has none (as scripts/worktree-setup
 does). In repeated runs the lanes passed as reliably as --serial, and saved about a fifth. It
-does not replace scripts/gate, the merge gate, which runs the same checks one after another on a
+does not replace scripts/gate, the merge gate, which runs the same checks in lanes of its own on a
 commit and keeps a record of them.
 """
 from __future__ import annotations
