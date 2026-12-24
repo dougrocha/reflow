@@ -88,16 +88,17 @@ def test_serial_runs_one_check_at_a_time(setup, tmp_path):
 
 def test_ctrl_c_ends_the_gate_and_starts_no_further_check(setup, tmp_path, monkeypatch, capsys):
     """The interrupt reaches the gate while it waits; the running check ends only after it."""
-    end = tmp_path / "end"
-    setup.commands = [("unit tests", f"until [ -e '{end}' ]; do sleep 0.05; done"),
+    started, end = tmp_path / "started", tmp_path / "end"
+    setup.commands = [("unit tests", f"touch '{started}'; until [ -e '{end}' ]; do sleep 0.05; done"),
                       ("verify-parallel", "true")]
-    sleeps = []
+    interrupts = []
 
     def sleep(seconds):
-        sleeps.append(seconds)
-        if len(sleeps) == 1:
+        if interrupts:
+            end.touch()
+        elif started.exists():
+            interrupts.append(1)
             raise KeyboardInterrupt
-        end.touch()
         time.sleep(seconds)
 
     monkeypatch.setattr(gate, "time", SimpleNamespace(sleep=sleep))

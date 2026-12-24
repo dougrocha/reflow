@@ -128,8 +128,6 @@ def run(serial: bool = False) -> int:
     for n, (_, name, command, _) in enumerate(checks, 1):
         lanes.setdefault("main" if serial else lane(command), []).append((n, name, command))
     threads = [threading.Thread(target=work, args=(numbered,)) for numbered in lanes.values()]
-    for t in threads:
-        t.start()
 
     # Wait by polling, not join(): a join that Ctrl-C interrupts can return early the next time,
     # and the record would then be written while a check still runs.
@@ -139,6 +137,8 @@ def run(serial: bool = False) -> int:
 
     interrupted = False
     try:
+        for t in threads:
+            t.start()
         wait()
     except KeyboardInterrupt:   # the running checks got the SIGINT too: long-run records them killed
         interrupted = True
