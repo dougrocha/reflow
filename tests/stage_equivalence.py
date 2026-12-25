@@ -349,14 +349,17 @@ def _digest(path: Path) -> str:
 # --------------------------------------------------------------------------- running conversions
 
 def edited_tree(stage: Stage, dest: Path) -> Path:
-    """A copy of src/ (without __pycache__) whose `stage` entry module ends with one more
-    comment: behaviour is the same, and the bytes the stage's key hashes are not."""
+    """A copy of src/ whose `stage` entry module ends with one more comment: behaviour is the
+    same, and the bytes the stage's key hashes are not."""
     return _edited(EDITED_MODULE[stage].relative_to(SRC), f"\n# stage-equivalence: edits {stage.value}\n", dest)
 
 
 def _edited(rel: Path, text: str, dest: Path) -> Path:
     tree = dest / "src"
-    shutil.copytree(SRC / "reflow", tree / "reflow", ignore=shutil.ignore_patterns("__pycache__"))
+    # With the compiled files, so a child does not compile the package again: copytree keeps the
+    # modification times they are checked by, and the edited file's size no longer matches its own.
+    # Another process may be writing one: its temporary file (*.pyc.<number>) can go at any time.
+    shutil.copytree(SRC / "reflow", tree / "reflow", ignore=shutil.ignore_patterns("*.pyc.*"))
     (tree / rel).write_bytes((tree / rel).read_bytes() + text.encode())
     return tree
 
