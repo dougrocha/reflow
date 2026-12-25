@@ -209,9 +209,15 @@ def _obj(d: Mapping[str, Any], key: str) -> Mapping[str, Any]:
 
 
 def _number(v: object) -> float:
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
         raise _Bad("not a finite number")
-    return float(v)
+    try:
+        n = float(v)
+    except OverflowError:
+        n = math.inf
+    if not math.isfinite(n):
+        raise _Bad("not a finite number")
+    return n
 
 
 def _anchor(d: Mapping[str, Any], *, text: bool) -> Anchor:
