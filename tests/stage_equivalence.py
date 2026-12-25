@@ -531,14 +531,16 @@ class Subject:
 
     def check_invalidation(self, stage: Stage) -> Verdict:
         """Edit `stage`'s module: it must miss, the stages it reads from must hit, and the
-        output must equal an uncached conversion by the edited code. The stages after it are
-        not constrained: their keys hold its artifact, which may be the same bytes again."""
+        output must equal the uncached conversion. The edit is a comment, so the unedited code's
+        one is the reference for every stage: an edited tree that published something else would
+        fail here. The stages after it are not constrained: their keys hold its artifact, which
+        may be the same bytes again."""
         what = f"{self.pdf.name}: {EDITED_MODULE[stage].relative_to(SRC)} edited"
+        self._shared()
         if stage not in self.primed.stages:
             return Verdict(what, (Problem(Code.NOT_EXERCISED, stage.value),), ())
         run = self._fresh(f"edit-{stage.value}")
         tree = edited_tree(stage, run)
-        convert_in_child(self.pdf, run / "uncached", tree=tree, stage_root=None)
         root = self._root_copy(run)
         if stage is not Stage.MODEL:   # else the saved model, which no edit upstream touches here
             shutil.rmtree(root / Stage.MODEL.value, ignore_errors=True)
@@ -549,8 +551,8 @@ class Subject:
         except ConversionFailed as e:
             return Verdict(what, (Problem(Code.CONVERSION_FAILED, str(e)),), ())
         events = StageEvents.between(before, snapshot(root))
-        comparison = compare_outputs(run / "uncached", run / "out", noise_of(run / "uncached"),
-                                     ("uncached (edited)", "cached (edited)"), CACHED_ONLY)
+        comparison = compare_outputs(self.uncached, run / "out", noise_of(self.uncached),
+                                     ("uncached", "cached (edited)"), CACHED_ONLY)
         problems = []
         if stage not in events.miss:
             problems.append(Problem(Code.NO_MISS, f"{stage.value} was served from the cache"))
