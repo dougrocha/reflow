@@ -96,6 +96,7 @@ export type RawSidecar = {
     facts?: { code: string; source: string; detail?: string; data?: Record<string, unknown> }[];
   })[];
   sections?: PageSidecar["sections"];
+  orders?: PageSidecar["orders"];
   labels?: Record<string, string>;
 };
 
@@ -117,6 +118,7 @@ export function pageFrom(input: Stamp & { sidecar: RawSidecar | null; trace: Ins
       width: raw.w,
       height: raw.h,
       sections: raw.sections ?? [],
+      orders: raw.orders ?? null,
       nodes: raw.nodes.map((node): InspectNode => ({
         ...node,
         text: node.text ?? "",

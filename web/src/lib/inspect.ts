@@ -1,6 +1,7 @@
 // Shared types and look of the inspector. A plain module: the server page computes these, and
 // the client workspace draws them.
 
+import type { PageOrder } from "@/lib/decisions/reading-order";
 import type { TableInfo } from "@/lib/decisions/types";
 import type { ReviewItem } from "@/lib/review";
 
@@ -31,6 +32,7 @@ export type PageSidecar = {
   height: number;
   nodes: InspectNode[];
   sections: InspectSection[];
+  orders: PageOrder[] | null;
 };
 
 // What the line pass saw on the page (trace.json): every text line, why it was dropped if it
@@ -96,4 +98,23 @@ const FALLBACK = { label: "Other", color: "#be185d", on: true };
 
 export function styleFor(role: string): { label: string; color: string; on: boolean } {
   return ROLE_STYLE[role] ?? { ...FALLBACK, label: role };
+}
+
+/** A role the style table does not name ("field") reads as a word, not as code. */
+export function sentence(label: string): string {
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+const NAME_CHARS = 50;
+
+export function blockName(nodes: InspectNode[], id: string): string | null {
+  const at = nodes.findIndex((n) => n.id === id);
+  const node = nodes[at];
+  if (!node) return null;
+  const inside = (n: InspectNode) => n.bbox.every((v, i) => (i < 2 ? v >= node.bbox[i]! - 1 : v <= node.bbox[i]! + 1));
+  const words = node.role === "figure" ? String(node.attrs.alt ?? "")
+    : node.text || nodes.slice(at + 1).find((n) => n.text && inside(n))?.text || "";
+  const label = sentence(styleFor(node.role).label);
+  if (!words) return label;
+  return `${label}: ${words.length > NAME_CHARS ? `${words.slice(0, words.lastIndexOf(" ", NAME_CHARS) + 1 || NAME_CHARS).trimEnd()}…` : words}`;
 }

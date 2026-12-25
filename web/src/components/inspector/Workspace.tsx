@@ -10,7 +10,7 @@ import { usePersisted } from "@/lib/storage";
 import type { BuildInfo } from "@/lib/build-info";
 import type { VariantTab } from "@/lib/variants/view";
 
-import { shownIssue, styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@/lib/inspect";
+import { blockName, shownIssue, styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@/lib/inspect";
 import { PagePanel } from "./PagePanel";
 import { nextScale, TEXT_SCALES, TranscriptPanel } from "./TranscriptPanel";
 import { DetailsPanel } from "./DetailsPanel";
@@ -20,6 +20,7 @@ import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
 import { DEFAULT_LAYOUT, LAYOUT_KEY, migrateLayout, validLayout } from "./layout-state";
 import { DockLayout } from "./DockLayout";
 import { plural } from "@/lib/format";
+import { placesOf, type PageOrder } from "@/lib/decisions/reading-order";
 import { inspectUrl } from "@/lib/urls";
 import { useMediaQuery } from "@/lib/media";
 import { typingIn } from "@/reflow/react/shortcuts";
@@ -43,6 +44,7 @@ type WorkspaceProps = {
   height: number;
   image: PageImageSet;
   nodes: InspectNode[];
+  orders: PageOrder[] | null;
   trace: InspectTrace | null;
   selectedId: string | null;
   review: ReviewBar;
@@ -60,7 +62,7 @@ type WorkspaceProps = {
 };
 
 export function InspectorWorkspace(props: WorkspaceProps) {
-  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, rev, supersedes, build, variants } = props;
+  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, orders, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, rev, supersedes, build, variants } = props;
   const router = useRouter();
 
   const [layout, setLayout] = usePersisted(LAYOUT_KEY, DEFAULT_LAYOUT, validLayout);
@@ -137,14 +139,15 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const selectedNode = nodes.find((n) => n.id === selected) ?? null;
   const pageIssue = shownIssue(review.pageIssues, selected);
   const decide = useMemo(() => ({
-    slug, rev, supersedes,
+    slug, rev, supersedes, nodes, orders,
     // An orphaned decision is replaced by deciding on one of the page's other issues.
     redecide: review.pageIssues.filter((i) => i.item.role !== "decision" && (i.item.suggestions?.length || i.item.role === "figure"))
       .map((i) => ({ label: i.label, href: i.href })),
     tables: nodes.filter((n) => n.role === "table").map((n, i) => ({
       label: `Table ${i + 1}${n.table ? `, ${plural(n.table.grid.rows, "row")}` : ""}`, href: inspectUrl({ slug, page, item: n.id }),
     })),
-  }), [slug, rev, supersedes, review.pageIssues, nodes, page]);
+    blocks: nodes.filter((n) => orders && placesOf(orders, n.id)).map((n) => ({ label: blockName(nodes, n.id)!, href: inspectUrl({ slug, page, item: n.id }) })),
+  }), [slug, rev, supersedes, review.pageIssues, nodes, orders, page]);
   const issueSeverity = pageIssue ? (pageIssue.error ? "error" : "warning") : null;
   const suggestions = useMemo(() => pageIssue?.suggestions ?? [], [pageIssue]);
 
