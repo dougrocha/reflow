@@ -199,15 +199,12 @@ def set_headers(table: Node, header_rows: int, row_labels: bool) -> None:
     rows = _rows(table)
     owner, placed = _place(rows)
     width = max((c for _, c in owner), default=-1) + 1
-    band_end = header_rows
     for r, c, cell in placed:
         cell.attrs.pop("id", None)
         cell.attrs.pop("headers", None)
         if r >= header_rows and int(cell.attrs.get("colspan", 1)) == width > 1:
-            if r == band_end:
-                band_end += 1
-                if "scope" not in cell.attrs:
-                    cell.role = Role.TD
+            if r == header_rows and "scope" not in cell.attrs:
+                cell.role = Role.TD
             continue
         label = r >= header_rows and row_labels and c == 0 and bool(_words(cell))
         cell.role = Role.TH if r < header_rows or label else Role.TD

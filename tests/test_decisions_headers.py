@@ -190,6 +190,16 @@ def test_a_title_row_the_reviewer_says_is_no_header_leaves_the_head(tmp_path):
     assert "<thead>" not in rendered(doc, tmp_path)
 
 
+def test_only_the_group_label_right_under_the_header_rows_becomes_data(tmp_path):
+    node = table([cell(Role.TH, "Item"), cell(Role.TH, "Cost")],
+                 [cell(Role.TH, "Books", colspan=2)], [cell(Role.TH, "Used", colspan=2)],
+                 [cell(Role.TD, "Atlas"), cell(Role.TD, "3")])
+    doc = build(node)
+    da.apply(doc, store(tmp_path, headers(node, 1, True)))
+    assert shape(node) == [[TH, TH], [TD], [TH], [ROW, TD]]
+    assert len(lxml_html.fromstring(rendered(doc, tmp_path)).xpath("//thead/tr")) == 1
+
+
 def test_the_later_of_two_decisions_on_a_table_wins_and_its_undo_brings_the_first_back(tmp_path):
     node = plans()
     doc = build(node)
