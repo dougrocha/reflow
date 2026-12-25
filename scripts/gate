@@ -16,7 +16,7 @@ on. Commit the change, run the gate on the PR's head through scripts/long-run (i
 and merge only when `scripts/gate status <head>` exits 0.
 
 The checks run in lanes, side by side, and one after another within a lane: the web checks, lint,
-the evals (each converts in one process), and the rest, which take the machine's worker budget and
+the evals (they take no workers from the machine's budget), and the rest, which take that budget and
 would only split it. --serial runs one check at a time. No test may depend on how busy the machine is
 (tests/conftest.py says how): the lanes were once taken out because the web suite's timing tests
 failed beside the Python checks, and those tests are gone. A check that passes with --serial and
