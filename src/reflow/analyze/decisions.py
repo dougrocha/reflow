@@ -65,11 +65,17 @@ class Kind(StrEnum):
     PROPOSAL = "proposal"
     FONT_MAP = "font-map"
     TABLE_HEADERS = "table-headers"
+    MOVE_BLOCK = "move-block"
 
 
 class Verdict(StrEnum):
     ACCEPT = "accept"
     REJECT = "reject"
+
+
+class Side(StrEnum):
+    BEFORE = "before"
+    AFTER = "after"
 
 
 
@@ -173,10 +179,30 @@ class TableHeaders(Base):
     supersedes: str | None = None
 
 
+@dataclass(frozen=True)
+class BlockRef:
+    anchor: Anchor
+    sha: str        # block_order.block_sha
+
+
+@dataclass(frozen=True, kw_only=True)
+class MoveBlock(Base):
+    kind: ClassVar[Kind] = Kind.MOVE_BLOCK
+    block: BlockRef
+    beside: BlockRef
+    side: Side
+    supersedes: str | None = None
+
+    @property
+    def anchor(self) -> Anchor:
+        return self.block.anchor
+
+
 Record = (Correct | Keep | AltText | Dismiss | Undo | Reattach | ProposalVerdict | FontMapVerdict
-          | TableHeaders)
+          | TableHeaders | MoveBlock)
 TextDecision = Correct | Keep
-Stackable = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict | TableHeaders
+Stackable = (Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict | TableHeaders
+             | MoveBlock)
 
 
 @dataclass(frozen=True)
@@ -256,6 +282,11 @@ def _range(d: Mapping[str, Any]) -> Range:
     r = _obj(d, "range")
     return Range(_str(r, "was", empty=False), _str(r, "before"), _str(r, "after"),
                  _str(r, "rule"))
+
+
+def _block(d: Mapping[str, Any], key: str) -> BlockRef:
+    b = _obj(d, key)
+    return BlockRef(_anchor(b, text=not _obj(b, "anchor").get("crop_sha")), _hex(b, "sha", _HEX16, 16))
 
 
 def _supersedes(d: Mapping[str, Any]) -> str | None:
@@ -345,6 +376,14 @@ def parse_record(obj: Mapping[str, Any]) -> Parsed:
                 return TableHeaders(**base, anchor=_anchor(_obj(obj, "target"), text=True),
                                     table=grid, header_rows=header_rows, row_labels=labels,
                                     supersedes=_supersedes(obj))
+            case Kind.MOVE_BLOCK:
+                block, beside, side = _block(obj, "block"), _block(obj, "beside"), obj.get("side")
+                if block.anchor.page != beside.anchor.page:
+                    raise _Bad("block and beside must be on one page")
+                if not isinstance(side, str) or side not in {x.value for x in Side}:
+                    raise _Bad("side must be before or after")
+                return MoveBlock(**base, block=block, beside=beside, side=Side(side),
+                                 supersedes=_supersedes(obj))
     except _Bad as e:
         return Invalid(ident, str(e))
     raise AssertionError(kind)   # pragma: no cover
@@ -500,13 +539,16 @@ def _family(rec: Stackable) -> list[tuple]:
             # The place, not the grid: a later decision on a table that changed replaces the old one.
             a = rec.anchor
             return [("table-headers", rec.pdf, a.page, *map(_round_half_up, a.bbox))]
+        case MoveBlock():
+            a = rec.anchor
+            return [("move-block", rec.pdf, a.page, *map(_round_half_up, a.bbox))]
 
 
 def _kin(rec: Stackable) -> type | tuple[type, ...] | None:
     """What a `supersedes` of this record may name."""
     if isinstance(rec, (Correct, Keep)):
         return (Correct, Keep)
-    if isinstance(rec, (AltText, TableHeaders)):
+    if isinstance(rec, (AltText, TableHeaders, MoveBlock)):
         return type(rec)
     return None
 
@@ -545,7 +587,7 @@ def fold(snapshot: Snapshot) -> Fold:
         elif isinstance(rec, Undo):
             target = seen.get(rec.of)
             if not isinstance(target, (Correct, Keep, AltText, Dismiss, ProposalVerdict,
-                                       FontMapVerdict, TableHeaders)):
+                                       FontMapVerdict, TableHeaders, MoveBlock)):
                 invalid.append(Invalid(rec.id, "undo names no earlier decision"))
             elif target.id not in undone:
                 undone.add(target.id)

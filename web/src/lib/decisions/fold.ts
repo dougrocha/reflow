@@ -22,13 +22,14 @@ function family(rec: DecisionRecord): string[] {
     case "font-map": return [JSON.stringify(["font-map", rec.pdf, rec.map])];
     // The place, not the grid: a later decision on a table that changed replaces the old one.
     case "table-headers": return [JSON.stringify(["table-headers", rec.pdf, rec.anchor.page, ...rec.anchor.bbox.map(roundHalfUp)])];
+    case "move-block": return [JSON.stringify(["move-block", rec.pdf, rec.block.anchor.page, ...rec.block.anchor.bbox.map(roundHalfUp)])];
   }
 }
 
 /** What a `supersedes` of this record may name. */
 function kin(rec: DecisionRecord): readonly DecisionRecord["kind"][] {
   if (rec.kind === "correct" || rec.kind === "keep") return ["correct", "keep"];
-  if (rec.kind === "alt" || rec.kind === "table-headers") return [rec.kind];
+  if (rec.kind === "alt" || rec.kind === "table-headers" || rec.kind === "move-block") return [rec.kind];
   return [];
 }
 

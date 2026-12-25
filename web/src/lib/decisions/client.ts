@@ -49,6 +49,10 @@ const REASONS: Record<string, string> = {
   "figure-changed": "the figure changed",
   "table-changed": "the table changed",
   "header-boundary": "a merged cell crosses the line under its header rows",
+  "block-changed": "one of the two blocks changed",
+  "not-movable": "that block cannot move, or nothing can go there",
+  "other-parent": "the two blocks are not in the same section or box",
+  "page-break": "it would part a block from the page it goes on to or came from",
   "refused-error": "an error cannot be dismissed",
 };
 
@@ -63,6 +67,7 @@ export function describeDecision(d: DecisionView): string {
     case "dismiss": return d.findings.length === 1 ? "Dismissed a warning" : `Dismissed ${d.findings.length} warnings`;
     case "proposal": return `${d.verdict === "accept" ? "Accepted" : "Rejected"} a proposal`;
     case "font-map": return d.verdict === "accept" ? "Accepted a decoded font" : "Rejected a decoded font";
+    case "move-block": return `Moved a block ${d.side} another`;
     case "table-headers": return `Set a table’s headers: ${headersWords(d)}`;
   }
 }
@@ -91,6 +96,7 @@ export function decidedWords(d: DecisionView): string {
     case "dismiss": return "Decided: warning dismissed";
     case "proposal": return d.verdict === "accept" ? "Decided: proposal accepted" : "Decided: proposal rejected";
     case "font-map": return d.verdict === "accept" ? "Decided: decoded font accepted" : "Decided: decoded font rejected";
+    case "move-block": return `Decided: moved ${d.side} another block`;
     case "table-headers": return `Decided: ${headersWords(d)}`;
   }
 }

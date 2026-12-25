@@ -1,7 +1,7 @@
 import { isFiniteNumber, isRecord } from "../guards";
 import {
   KINDS, MAX_LINE, NO_HEADER, VERSION,
-  type Anchor, type Box, type Entry, type Header, type Parsed, type Range, type Snapshot, type StoreRecord, type TableGrid, type TableInfo,
+  type Anchor, type BlockRef, type Box, type Entry, type Header, type Parsed, type Range, type Snapshot, type StoreRecord, type TableGrid, type TableInfo,
 } from "./types";
 
 // The one place that reads a raw store line, as `parse_record` is in the converter
@@ -54,6 +54,11 @@ function anchor(d: Obj, text: boolean): Anchor {
   if (typeof other !== "string" || (other !== "" && !HEX16.test(other))) throw new Bad("anchor sha must be 16 hex digits or empty");
   const bbox: Box = [num(box[0]), num(box[1]), num(box[2]), num(box[3])];
   return { page, bbox, text_sha: text ? sha : other, crop_sha: text ? other : sha, hint: str(a, "hint") };
+}
+
+function block(d: Obj, key: string): BlockRef {
+  const b = obj(d, key);
+  return { anchor: anchor(b, !obj(b, "anchor").crop_sha), sha: hex(b, "sha", HEX16, 16) };
 }
 
 function range(d: Obj): Range {
@@ -143,6 +148,13 @@ function parseRecord(o: Obj): Parsed {
         if (header_rows > table.rows) throw new Bad("header_rows must not be more than the table's rows");
         if (typeof o.row_labels !== "boolean") throw new Bad("row_labels must be true or false");
         record = { ...base, kind: "table-headers", anchor: anchor(obj(o, "target"), true), table, header_rows, row_labels: o.row_labels, supersedes: supersedes(o) };
+        break;
+      }
+      case "move-block": {
+        const moved = block(o, "block"), beside = block(o, "beside"), side = o.side;
+        if (moved.anchor.page !== beside.anchor.page) throw new Bad("block and beside must be on one page");
+        if (side !== "before" && side !== "after") throw new Bad("side must be before or after");
+        record = { ...base, kind: "move-block", block: moved, beside, side, supersedes: supersedes(o) };
         break;
       }
     }

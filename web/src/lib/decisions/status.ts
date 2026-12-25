@@ -29,6 +29,7 @@ export type DecisionView = Common & (
   | { kind: "proposal"; proposal: string; verdict: "accept" | "reject" }
   | { kind: "font-map"; map: string; verdict: "accept" | "reject" }
   | { kind: "table-headers"; header_rows: number; row_labels: boolean; anchor: Anchor }
+  | { kind: "move-block"; side: "before" | "after"; anchor: Anchor }
 );
 
 const NOTHING = { store: null, bytes: 0 } as const;
@@ -94,6 +95,7 @@ export function decisionViews(snapshot: Snapshot, ledger: Ledger | null): { deci
       case "proposal": decisions.push({ ...common(null, null), kind: "proposal", proposal: rec.proposal, verdict: rec.verdict }); break;
       case "font-map": decisions.push({ ...common(null, null), kind: "font-map", map: rec.map, verdict: rec.verdict }); break;
       case "table-headers": decisions.push({ ...common(rec.anchor.page, rec.anchor.bbox), kind: "table-headers", header_rows: rec.header_rows, row_labels: rec.row_labels, anchor: rec.anchor }); break;
+      case "move-block": decisions.push({ ...common(rec.block.anchor.page, rec.block.anchor.bbox), kind: "move-block", side: rec.side, anchor: rec.block.anchor }); break;
     }
   }
   return { decisions, pending: waiting.filter((e) => e.parsed.type === "record").length };

@@ -16,6 +16,8 @@ export type Range = { was: string; before: string; after: string; rule: string }
 
 export type TableGrid = { rows: number; columns: number; sha: string };
 
+export type BlockRef = { anchor: Anchor; sha: string };
+
 export type TableInfo = { anchor: Anchor; grid: TableGrid; header_rows: number; row_labels: boolean; header_choices: number[] };
 
 type Base = { id: string; at: string; pdf: string };
@@ -30,12 +32,13 @@ type ProposalVerdict = Base & { kind: "proposal"; proposal: string; verdict: "ac
 /** A reviewer's answer to a font-map item: reject puts the text layer's reading back. */
 type FontMapVerdict = Base & { kind: "font-map"; map: string; verdict: "accept" | "reject" };
 export type TableHeaders = Base & { kind: "table-headers"; anchor: Anchor; table: TableGrid; header_rows: number; row_labels: boolean; supersedes: string | null };
+export type MoveBlock = Base & { kind: "move-block"; block: BlockRef; beside: BlockRef; side: "before" | "after"; supersedes: string | null };
 
-export type DecisionRecord = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict | TableHeaders;
+export type DecisionRecord = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict | TableHeaders | MoveBlock;
 export type StoreRecord = DecisionRecord | Undo | Reattach;
 type RecordKind = StoreRecord["kind"];
 
-export const KINDS: readonly RecordKind[] = ["correct", "keep", "alt", "dismiss", "undo", "reattach", "proposal", "font-map", "table-headers"];
+export const KINDS: readonly RecordKind[] = ["correct", "keep", "alt", "dismiss", "undo", "reattach", "proposal", "font-map", "table-headers", "move-block"];
 
 /** What one line after the header parses to. An unknown `v` or `kind` is unsupported (kept,
  *  listed, never applied); a known kind with a wrong field is invalid. */
@@ -123,5 +126,6 @@ export function toWire(r: StoreRecord): Record<string, unknown> {
     case "proposal": return { ...base, proposal: r.proposal, verdict: r.verdict, text: r.text };
     case "font-map": return { ...base, map: r.map, verdict: r.verdict };
     case "table-headers": return { ...base, target: { anchor: r.anchor }, table: r.table, header_rows: r.header_rows, row_labels: r.row_labels, ...sup(r) };
+    case "move-block": return { ...base, block: r.block, beside: r.beside, side: r.side, ...sup(r) };
   }
 }
