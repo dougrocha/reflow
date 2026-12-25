@@ -36,8 +36,8 @@ from reflow.analyze.decisions import (
     read,
 )
 from reflow.ingest.font_map import FACT_MAP, LAYER_TEXT
-from reflow.model import (AI_DRAFTED, HEADING_ROLES, BBox, Document, Fact, Mark, Node, Role, Source,
-                          Span, is_ai_draft, mark_order)
+from reflow.model import (AI_DRAFTED, BBox, Document, Fact, Mark, Node, Role, Source, Span,
+                          is_ai_draft, mark_order)
 from reflow.published import published, published_range
 from reflow.text_quality import squash
 
@@ -278,9 +278,8 @@ def _match_move(doc: Document, decision: MoveBlock) -> MoveTarget | Orphan:
             return Orphan(Reason.BLOCK_CHANGED if near else Reason.NO_NODE)
         ends += same
     (node, parent), (beside, beside_parent) = ends
-    under_heading = beside.role in HEADING_ROLES and decision.side is Side.AFTER
     if (node is beside or node.role not in block_order.MOVABLE
-            or beside.role not in block_order.MOVABLE and not under_heading):
+            or not block_order.takes(beside, decision.side is Side.AFTER)):
         return Orphan(Reason.NOT_MOVABLE)
     if parent is not beside_parent:
         return Orphan(Reason.OTHER_PARENT)
@@ -739,10 +738,11 @@ def _apply_headers(rec: TableHeaders, table: Node, ledger: _Ledger) -> None:
 def _relocate(doc: Document, rec: MoveBlock, to: MoveTarget) -> bool | None:
     """Whether the block had to move; None when it may not, because that would part two pages."""
     node, after = to.node, rec.side is Side.AFTER
-    passed, later = block_order.path(to.parent, node, to.beside, after)
+    start, end = (block_order.index(to.parent, n) for n in (node, to.beside))
+    passed, later = block_order.path(to.parent, start, end, after)
     if not passed:
         return False
-    if block_order.parts_pages(doc, node, passed, later):
+    if block_order.parts_pages(block_order.page_ends(doc), node, passed, later):
         return None
     block_order.move(to.parent, node, to.beside, after)
     return True

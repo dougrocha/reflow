@@ -74,7 +74,7 @@ export function postDecision(req: Request, slug: string): Promise<Response> {
     let published = null;
     if (needsPublished(request)) {
       const got = await readPublished(slug, { docsRoot: b.docsRoot, publications: () => b.store.publications() },
-        request.choice === "table-headers" ? { dataRoot: dataRoot(), page: request.page } : null);
+        "page" in request ? { dataRoot: dataRoot(), page: request.page } : null);
       if (!got.ok) return refusal(got);
       published = got.published;
     }

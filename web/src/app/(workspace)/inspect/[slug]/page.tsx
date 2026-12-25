@@ -123,6 +123,7 @@ async function Inspector({
         height={layout.height}
         image={pageImageSet(docBase(slug), pageImagePath(requested), images.widths, images.version)}
         nodes={layout.nodes}
+        orders={layout.orders}
         trace={pageData.trace}
         selectedId={itemId && layout.nodes.some((n) => n.id === itemId) ? itemId : null}
         review={review}

@@ -18,7 +18,7 @@ import { suggestionText, type OcrSuggestion, type ReviewItem } from "@/lib/revie
 
 export type Redecide = { label: string; href: string };
 
-export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, redecide, tables }: {
+export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, redecide, tables, blocks }: {
   slug: string;
   /** The manifest `v` of the build this page shows. */
   rev: string | null;
@@ -32,6 +32,7 @@ export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, red
   /** The other items on the orphan's page that a reviewer can decide instead. */
   redecide: Redecide[];
   tables: Redecide[];
+  blocks: Redecide[];
 }) {
   const d = useDecisions(slug);
   const { busy, outcome, run } = useAction(d.post);
@@ -69,7 +70,7 @@ export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, red
 
       {orphan ? (
         <Orphan orphan={orphan} busy={busy} onRemove={() => void run(bodies.undo(orphan))} previousText={orphanAlt(orphaned)}
-          {...(orphaned?.kind === "table-headers" ? { redecide: tables, what: "table" } : { redecide, what: "issue" })} />
+          {...(orphaned?.kind === "table-headers" ? { redecide: tables, what: "table" } : orphaned?.kind === "move-block" ? { redecide: blocks, what: "block" } : { redecide, what: "issue" })} />
       ) : null}
 
       {sugs.map((s) => (

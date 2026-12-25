@@ -158,16 +158,25 @@ export function openFindings(item: ReviewItem, waiting: DecisionView[]): ReviewF
 
 /** The id of the decision a node's `reviewed-*` fact records, or null. */
 export function decisionOfFact(fact: { code: string; data?: Record<string, unknown> }): string | null {
-  if (!["reviewed-correction", "reviewed-kept", "reviewed-alt", "reviewed-table-headers"].includes(fact.code)) return null;
+  if (!["reviewed-correction", "reviewed-kept", "reviewed-alt"].includes(fact.code)) return null;
   const id = fact.data?.decision;
   return typeof id === "string" && id !== "" ? id : null;
 }
 
-export function headersDecision(node: Pick<InspectNode, "facts" | "table">, decisions: DecisionView[]): Extract<DecisionView, { kind: "table-headers" }> | null {
-  const applied = node.facts.map(decisionOfFact).find((id) => id !== null);
-  const own = decisions.filter((d) => d.kind === "table-headers").filter((d) => d.id === applied || sameAnchor(d.anchor, node.table?.anchor));
+function standingOn<K extends DecisionView["kind"]>(
+  kind: K, code: string, facts: InspectNode["facts"], anchor: Anchor | undefined, decisions: DecisionView[],
+): Extract<DecisionView, { kind: K }> | null {
+  const applied = facts.find((f) => f.code === code)?.data?.decision;
+  const own = decisions.filter((d): d is Extract<DecisionView, { kind: K }> =>
+    d.kind === kind && (d.id === applied || ("anchor" in d && sameAnchor(d.anchor, anchor))));
   return own.findLast((d) => d.status !== "undone") ?? own.find((d) => d.id === applied) ?? null;
 }
+
+export const headersDecision = (node: Pick<InspectNode, "facts" | "table">, decisions: DecisionView[]) =>
+  standingOn("table-headers", "reviewed-table-headers", node.facts, node.table?.anchor, decisions);
+
+export const moveDecision = (node: Pick<InspectNode, "facts">, anchor: Anchor | undefined, decisions: DecisionView[]) =>
+  standingOn("move-block", "reviewed-order", node.facts, anchor, decisions);
 
 /** The id of the decision an orphaned-decision item (`decision:<id>`) is about. */
 export function orphanId(item: ReviewItem): string | null {
@@ -195,6 +204,8 @@ export const bodies = {
     ({ rev, item, choice: "dismiss", ...(findings.length === 1 ? { finding: findings[0] } : { findings }) }),
   tableHeaders: (rev: string, page: number, node: string, headers: { header_rows: number; row_labels: boolean }, supersedes?: string): Body =>
     ({ rev, page, node, choice: "table-headers", ...headers, ...(supersedes ? { supersedes } : {}) }),
+  moveBlock: (rev: string, page: number, node: string, side: "before" | "after", beside: string, supersedes?: string): Body =>
+    ({ rev, page, node, choice: "move-block", side, beside, ...(supersedes ? { supersedes } : {}) }),
   undo: (of: string): Body => ({ choice: "undo", of }),
   reattach: (rev: string, item: string): Body => ({ rev, item, choice: "reattach" }),
   changeKeep: (supersedes: string): Body => ({ choice: "keep", supersedes }),

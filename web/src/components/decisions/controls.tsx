@@ -125,7 +125,8 @@ export type Handle =
   | { id: string; kind: "correct" | "keep"; was: string }
   | { id: string; kind: "alt"; text: string; decorative: boolean }
   | { id: string; kind: "dismiss" }
-  | { id: string; kind: "table-headers" };
+  | { id: string; kind: "table-headers" }
+  | { id: string; kind: "move-block" };
 
 /** Change and Undo for a decision that is in the store (an applied one has no queue item). */
 export function ChangeControls({ handle, canChange, post, label }: {
@@ -140,7 +141,7 @@ export function ChangeControls({ handle, canChange, post, label }: {
   const close = () => { setChanging(false); queueMicrotask(() => trigger.current?.focus()); };
   return (
     <div className="flex flex-col gap-2">
-      {changing && handle.kind !== "dismiss" && handle.kind !== "table-headers" ? (
+      {changing && handle.kind !== "dismiss" && handle.kind !== "table-headers" && handle.kind !== "move-block" ? (
         handle.kind === "alt" ? (
           <AltForm initial={handle.text} decorativeInitial={handle.decorative} busy={busy} onCancel={close}
             onSave={(alt) => void done(bodies.changeAlt(handle.id, alt))} />

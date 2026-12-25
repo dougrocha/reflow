@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { blockName, type InspectNode } from "../inspect";
 import type { ReviewItem } from "../review";
 import {
   bodies, dismissible, hasError, headersDecision, isSettled, pendingFor, send, statusWords,
@@ -70,6 +71,20 @@ test("a table's decision is the one that stands: a new one before the applied on
   expect(headersDecision(node, [headers("built", "undone"), mine])?.id).toBe("new");
   expect(headersDecision(node, [headers("built", "undone")])?.id).toBe("built");
   expect(headersDecision({ ...node, facts: [] }, [headers("other", "pending")])).toBeNull();
+});
+
+test("a block is named by its role and first words, and a list by the words inside it", () => {
+  const node = (id: string, role: string, bbox: number[], text = "", attrs = {}): InspectNode =>
+    ({ id, role, bbox, text, attrs, source: "heuristic", confidence: 1, facts: [] });
+  const nodes = [
+    node("list", "list", [70, 100, 300, 140]), node("li", "li", [72, 100, 300, 112], "Bring a photo ID"),
+    node("empty", "group", [70, 150, 300, 160]), node("map", "figure", [70, 170, 300, 260], "", { alt: "A map" }),
+    node("p", "p", [70, 300, 300, 340], "The member may ask the plan for a new decision within thirty days."),
+  ];
+  expect(nodes.map((n) => blockName(nodes, n.id))).toEqual([
+    "List: Bring a photo ID", "List item: Bring a photo ID", "Group", "Figure: A map",
+    "Paragraph: The member may ask the plan for a new decision…"]);
+  expect(blockName(nodes, "gone")).toBeNull();
 });
 
 describe("send", () => {
