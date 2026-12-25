@@ -1,0 +1,20 @@
+{
+  "store": "00112233445566ff",
+  "bytes": 1198,
+  "lines": 3,
+  "counts": {
+    "records": 2,
+    "torn": 0,
+    "unreadable": 0,
+    "duplicate": 0
+  },
+  "active": [
+    "m2k9x4q4-00000004"
+  ],
+  "invalid": [
+    "m2k9x4q3-00000003"
+  ],
+  "unsupported": [],
+  "reattach": [],
+  "error": null
+}
