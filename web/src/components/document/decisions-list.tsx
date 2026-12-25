@@ -20,7 +20,7 @@ const handleOf = (d: DecisionView): Handle | null =>
   d.kind === "alt" ? { id: d.id, kind: "alt", text: d.text, decorative: d.decorative }
   : d.kind === "correct" ? { id: d.id, kind: "correct", was: d.was }
   : d.kind === "keep" ? { id: d.id, kind: "keep", was: d.was }
-  : d.kind === "dismiss" ? { id: d.id, kind: "dismiss" }
+  : d.kind === "dismiss" || d.kind === "table-headers" ? { id: d.id, kind: d.kind }
   : null;
 
 export function DecisionsSection({ slug, title }: { slug: string; title: string }) {
@@ -58,7 +58,7 @@ export function DecisionsSection({ slug, title }: { slug: string; title: string 
                   <p className="font-medium">{describeDecision(x)}</p>
                   <p className="type-small text-muted-foreground">
                     {statusWords(x)}
-                    {x.page ? <> · <Link href={inspectUrl({ slug, page: x.page })} className="underline underline-offset-2">Page {x.page} in the inspector</Link></> : null}
+                    {x.page ? <> · <Link href={inspectUrl({ slug, page: x.page, item: x.kind === "table-headers" ? x.anchor.hint : undefined })} className="underline underline-offset-2">Page {x.page} in the inspector</Link></> : null}
                   </p>
                   {handle && acts.undo ? (
                     <ChangeControls handle={handle} canChange={acts.change} post={d.post} label={describeDecision(x)} />

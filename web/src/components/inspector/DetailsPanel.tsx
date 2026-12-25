@@ -8,9 +8,10 @@ import { styleFor, type InspectFact, type InspectNode } from "@/lib/inspect";
 import { issueType, type ReviewItem } from "@/lib/review";
 import { isRecord } from "@/lib/guards";
 import { DecidedNode, DecisionPanel, type Redecide } from "./DecisionPanel";
+import { TableHeaders } from "./TableHeaders";
 
 /** What the decision controls need to know about the page. */
-export type Decide = { slug: string; rev: string | null; supersedes: string | null; redecide: Redecide[] };
+export type Decide = { slug: string; rev: string | null; supersedes: string | null; redecide: Redecide[]; tables: Redecide[] };
 
 // An attribute's label: "table_rows" → "Table rows".
 function label(key: string): string {
@@ -151,7 +152,7 @@ function Issue({ item, node, decide, severity, suggestions }: {
       {decide ? (
         <DecisionPanel slug={decide.slug} rev={decide.rev} item={item} nodeId={node?.id ?? null}
           labels={node ? Object.fromEntries(node.facts.map((f) => [f.code, f.label])) : { [item.warn ?? ""]: item.label ?? "" }}
-          supersedes={decide.supersedes} redecide={decide.redecide} />
+          supersedes={decide.supersedes} redecide={decide.redecide} tables={decide.tables} />
       ) : null}
     </section>
   );
@@ -169,7 +170,9 @@ function Block({ node, decide, withIssue }: { node: InspectNode; decide: Decide 
       {node.text ? <p className="whitespace-pre-wrap break-words leading-relaxed">{node.text}</p> : (
         <p className="type-small text-muted-foreground">No text.</p>
       )}
-      {decide ? <DecidedNode slug={decide.slug} facts={node.facts} /> : null}
+      {!decide ? null : node.role === "table"
+        ? <TableHeaders key={node.id} slug={decide.slug} rev={decide.rev} node={node} supersedes={decide.supersedes} />
+        : <DecidedNode slug={decide.slug} facts={node.facts} />}
     </section>
   );
 }
