@@ -70,6 +70,7 @@ LIST_MARKER = re.compile(rf"^([{re.escape(LIST_BULLETS)}]|[0-9]{{1,3}}[.)]|\([0-
                          r"|\(?[ivx]{1,4}[.)])\s+", re.I)
 # Two legal labels run together, the outer one opening the inner: "(a)(1) The Judicial", "(A)(i)"
 LEGAL_CHAIN = re.compile(r"^(\((?:[a-z]{1,4}|[A-Z]{1,4}|\d{1,2})\))(\((?:[a-z]{1,4}|[A-Z]{1,4}|\d{1,2})\))\s+")
+LIST_ACROSS_PAGES = "continues a list across the page break"
 # Repeated context at the top of a page ("CARDIOLOGY (continued)"): not a new section.
 CONTINUED = re.compile(r"\(\s*continued\s*\)\s*$", re.I)
 

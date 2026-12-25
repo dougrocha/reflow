@@ -10,7 +10,7 @@ from enum import StrEnum
 from typing import Any
 
 from reflow import geometry
-from reflow.analyze import review, row_headers
+from reflow.analyze import block_order, review, row_headers
 from reflow.analyze.anchors import (DOC_SCOPE, EXACT_EDGE_PT, MOVED_IOU, REBASED_IOU, UNDECIDED,
                                     Anchor, finding_id, rounded, text_sha)
 from reflow.analyze.decisions import (
@@ -21,8 +21,10 @@ from reflow.analyze.decisions import (
     FontMapVerdict,
     Kind,
     Keep,
+    MoveBlock,
     ProposalVerdict,
     Range,
+    Side,
     Snapshot,
     Stackable,
     TableHeaders,
@@ -34,8 +36,8 @@ from reflow.analyze.decisions import (
     read,
 )
 from reflow.ingest.font_map import FACT_MAP, LAYER_TEXT
-from reflow.model import (AI_DRAFTED, BBox, Document, Fact, Mark, Node, Role, Source, Span, is_ai_draft,
-                          mark_order)
+from reflow.model import (AI_DRAFTED, HEADING_ROLES, BBox, Document, Fact, Mark, Node, Role, Source,
+                          Span, is_ai_draft, mark_order)
 from reflow.published import published, published_range
 from reflow.text_quality import squash
 
@@ -53,6 +55,10 @@ class Reason(StrEnum):
     FIGURE_CHANGED = "figure-changed"
     TABLE_CHANGED = "table-changed"   # a table is there, with other cells than the one decided on
     HEADER_BOUNDARY = "header-boundary"   # a merged cell crosses the end of the header rows
+    BLOCK_CHANGED = "block-changed"   # a block is there, with other text or another picture
+    NOT_MOVABLE = "not-movable"       # a block of a kind that does not move, or no place beside it
+    OTHER_PARENT = "other-parent"     # the two blocks are not in the same section or box
+    PAGE_BREAK = "page-break"         # it would part a block from the page it goes on to or came from
     REFUSED_ERROR = "refused-error"
     NOT_FLAGGED = "not-flagged"   # the range is not exactly a span reflow flagged (a doubt mark)
 
@@ -85,6 +91,13 @@ class TableTarget:
 
 
 @dataclass(frozen=True)
+class MoveTarget:
+    node: Node
+    beside: Node
+    parent: Node
+
+
+@dataclass(frozen=True)
 class Satisfied:
     """The converter already reads the corrected word: nothing to change."""
     node: Node
@@ -95,8 +108,8 @@ class Orphan:
     reason: Reason
 
 
-Match = Target | FigureTarget | TableTarget | Satisfied | Orphan
-Placed = TextDecision | AltText | TableHeaders   # the decisions that name a place in the document
+Match = Target | FigureTarget | TableTarget | MoveTarget | Satisfied | Orphan
+Placed = TextDecision | AltText | TableHeaders | MoveBlock   # the decisions that name a place in the document
 
 
 def _edges_close(a: BBox, b: BBox) -> bool:
@@ -124,6 +137,8 @@ def match(doc: Document, decision: Placed) -> Match:
         return _match_figure(doc, decision.anchor)
     if isinstance(decision, TableHeaders):
         return _match_table(doc, decision)
+    if isinstance(decision, MoveBlock):
+        return _match_move(doc, decision)
     if isinstance(decision, Correct) and invalid_now(decision.now, decision.range.was):
         return Orphan(Reason.INVALID_NOW)
     nodes = _page_nodes(doc, decision.anchor.page)
@@ -247,6 +262,31 @@ def _match_table(doc: Document, decision: TableHeaders) -> TableTarget | Orphan:
     return Orphan(Reason.TABLE_CHANGED if near else Reason.NO_NODE)
 
 
+def _match_move(doc: Document, decision: MoveBlock) -> MoveTarget | Orphan:
+    blocks = [(n, parent) for parent in doc.root.walk() if parent.role in block_order.PARENTS
+              for n in parent.children if n.page == decision.anchor.page and n.role != Role.ARTIFACT]
+    ends = []
+    for end in (decision.block, decision.beside):
+        box = end.anchor.bbox
+        near = [(n, parent) for n, parent in blocks if n.bbox and (
+            _edges_close(n.bbox, box) or geometry.iou(n.bbox, box) >= MOVED_IOU)]
+        same = [(n, parent) for n, parent in near if block_order.block_sha(n) == end.sha
+                and (n.attrs.get("crop_sha") or "") == end.anchor.crop_sha]
+        if len(same) > 1:
+            return Orphan(Reason.AMBIGUOUS)
+        if not same:
+            return Orphan(Reason.BLOCK_CHANGED if near else Reason.NO_NODE)
+        ends += same
+    (node, parent), (beside, beside_parent) = ends
+    under_heading = beside.role in HEADING_ROLES and decision.side is Side.AFTER
+    if (node is beside or node.role not in block_order.MOVABLE
+            or beside.role not in block_order.MOVABLE and not under_heading):
+        return Orphan(Reason.NOT_MOVABLE)
+    if parent is not beside_parent:
+        return Orphan(Reason.OTHER_PARENT)
+    return MoveTarget(node, beside, parent)
+
+
 # -- applying ------------------------------------------------------------------------------------
 
 LEDGER_VERSION = 1
@@ -308,14 +348,15 @@ class _Ledger:
         anchor = getattr(rec, "anchor", None)
         rng = getattr(rec, "range", None)
         now = (rec.now if isinstance(rec, Correct) else rec.text if isinstance(rec, AltText)
-               else _headers_words(rec) if isinstance(rec, TableHeaders) else "")
+               else _headers_words(rec) if isinstance(rec, TableHeaders)
+               else rec.side.value if isinstance(rec, MoveBlock) else "")
         self.orphaned.append({
             "id": rec.id, "kind": rec.kind.value,
             "page": anchor.page if anchor else None,
             "bbox": list(anchor.bbox) if anchor else None,
             "reason": reason.value, "was": rng.was if rng else "", "now": now,
             "text_now": (_text_now(doc, anchor) if anchor and anchor.text_sha
-                         and not isinstance(rec, TableHeaders) else "")})
+                         and not isinstance(rec, (TableHeaders, MoveBlock)) else "")})
 
     def as_dict(self, doc: Document, snapshot: Snapshot, folded: Fold) -> dict[str, Any]:
         return {
@@ -352,6 +393,7 @@ def revert(doc: Document) -> None:
     `meta["decisions"]`. A model no decision touched is left as it is. `revert(apply(m)) == m`
     by `Document.to_json`."""
     for node in doc.root.walk():
+        block_order.restore(node)   # before the attributes, which hold the order
         prior = node.attrs.get(UNDECIDED)
         if prior is None:
             continue
@@ -377,7 +419,8 @@ def remember(node: Node) -> None:
     prior = {"text": node.text, "spans": [s.to_dict() for s in node.spans],
              "marks": [m.to_dict() for m in node.marks], "facts": [f.to_dict() for f in node.facts],
              "source": node.source.value, "confidence": node.confidence, "role": node.role.value,
-             "attrs": json.loads(json.dumps(node.attrs))}
+             "attrs": json.loads(json.dumps({k: v for k, v in node.attrs.items()
+                                             if k != block_order.UNDECIDED_ORDER}))}
     node.attrs[UNDECIDED] = prior
 
 
@@ -387,10 +430,10 @@ def _overlap(a: Target, b: Target) -> bool:
 
 def _conflicts(found: list[tuple[Placed, Match]]) -> set[str]:
     """The ids of the decisions that cannot both apply: two ranges that overlap in one node
-    (adjacent ranges are fine), two alt texts for one figure, or two header structures for one
-    table."""
+    (adjacent ranges are fine), two alt texts for one figure, two header structures for one
+    table, or two moves of one block."""
     out: set[str] = set()
-    targets = [(r, m) for r, m in found if isinstance(m, (Target, FigureTarget, TableTarget))]
+    targets = [(r, m) for r, m in found if isinstance(m, (Target, FigureTarget, TableTarget, MoveTarget))]
     for i, (ra, ma) in enumerate(targets):
         for rb, mb in targets[i + 1:]:
             if isinstance(ma, Target) and isinstance(mb, Target):
@@ -444,6 +487,8 @@ def apply(doc: Document, snapshot: Snapshot) -> dict[str, int]:
             _apply_alt(rec, got.node, ledger)
         elif isinstance(got, TableTarget) and isinstance(rec, TableHeaders):
             _apply_headers(rec, got.node, ledger)
+        elif isinstance(got, MoveTarget) and isinstance(rec, MoveBlock):
+            _apply_move(doc, rec, got, ledger)
         elif isinstance(got, Target) and isinstance(rec, (Correct, Keep)):
             edits.setdefault(id(got.node), (got.node, []))[1].append((rec, got))
     for node, node_edits in edits.values():
@@ -685,6 +730,26 @@ def _apply_headers(rec: TableHeaders, table: Node, ledger: _Ledger) -> None:
         "now": words, "tier": "grid", "title_unchanged": True})
 
 
+def _apply_move(doc: Document, rec: MoveBlock, to: MoveTarget, ledger: _Ledger) -> None:
+    node, after = to.node, rec.side is Side.AFTER
+    passed, later = block_order.path(to.parent, node, to.beside, after)
+    if not passed:
+        ledger.satisfied.append({"id": rec.id, "page": rec.anchor.page, "node": node.id, "now": ""})
+        return
+    if block_order.parts_pages(doc, node, passed, later):
+        ledger.orphan(doc, rec, Reason.PAGE_BREAK)
+        return
+    remember(node)
+    block_order.move(to.parent, node, to.beside, after)
+    node.fact("reviewed-order", Source.HUMAN,
+              f"A reviewer moved this block {rec.side.value} another on the page.",
+              decision=rec.id, side=rec.side.value, beside=to.beside.id)
+    ledger.applied.append({
+        "id": rec.id, "kind": rec.kind.value, "page": rec.anchor.page,
+        "bbox": list(rounded(node.bbox or rec.anchor.bbox)), "node": node.id, "was": "",
+        "now": rec.side.value, "tier": "block", "title_unchanged": True})
+
+
 def _warn(doc: Document, snapshot: Snapshot, ledger: _Ledger) -> None:
     """The root facts: a store that could not be read, decisions of another PDF, and one
     `decision-orphaned` per decision on a place in the document that no longer matches."""
@@ -704,7 +769,8 @@ def _warn(doc: Document, snapshot: Snapshot, ledger: _Ledger) -> None:
                   f"{n} decision{'s were' if n != 1 else ' was'} made on another PDF and "
                   f"{'were' if n != 1 else 'was'} not applied.", count=n)
     for o in ledger.orphaned:
-        if o["kind"] not in (Kind.CORRECT, Kind.KEEP, Kind.ALT, Kind.TABLE_HEADERS):
+        if o["kind"] not in (Kind.CORRECT, Kind.KEEP, Kind.ALT, Kind.TABLE_HEADERS,
+                             Kind.MOVE_BLOCK):
             continue
         root.fact(review.ORPHANED, Source.HUMAN, _orphan_text(o), decision=o["id"],
                   kind=o["kind"], page=o["page"], bbox=o["bbox"], reason=o["reason"],
@@ -725,6 +791,17 @@ def _orphan_text(o: dict[str, Any]) -> str:
             if o["reason"] == Reason.HEADER_BOUNDARY:
                 return (f"{said}, but a merged cell crosses the line under the header rows or "
                         "fills one of them. Choose a line that no merged cell crosses.")
+        case Kind.MOVE_BLOCK:
+            said = f"A reviewer moved a block{where} {o['now']} another"
+            if o["reason"] == Reason.BLOCK_CHANGED:
+                return f"{said}, and one of the two has changed since."
+            if o["reason"] == Reason.NOT_MOVABLE:
+                return f"{said}, but that block cannot move, or nothing can go there."
+            if o["reason"] == Reason.OTHER_PARENT:
+                return f"{said}, but the two are not in the same section or box."
+            if o["reason"] == Reason.PAGE_BREAK:
+                return (f"{said}, but a block that goes on to the next page must stay last, and one "
+                        "that came from the page before must stay first.")
         case _:
             said = f"A reviewer wrote alt text for a figure{where}"
     reads = f": OCR now reads ‘{o['text_now']}’" if o["text_now"] else ""
