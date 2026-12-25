@@ -19,6 +19,7 @@ import type { Zoom } from "./zoom";
 import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
 import { DEFAULT_LAYOUT, LAYOUT_KEY, migrateLayout, validLayout } from "./layout-state";
 import { DockLayout } from "./DockLayout";
+import { plural } from "@/lib/format";
 import { inspectUrl } from "@/lib/urls";
 import { useMediaQuery } from "@/lib/media";
 import { typingIn } from "@/reflow/react/shortcuts";
@@ -140,7 +141,10 @@ export function InspectorWorkspace(props: WorkspaceProps) {
     // An orphaned decision is replaced by deciding on one of the page's other issues.
     redecide: review.pageIssues.filter((i) => i.item.role !== "decision" && (i.item.suggestions?.length || i.item.role === "figure"))
       .map((i) => ({ label: i.label, href: i.href })),
-  }), [slug, rev, supersedes, review.pageIssues]);
+    tables: nodes.filter((n) => n.role === "table").map((n, i) => ({
+      label: `Table ${i + 1}${n.table ? `, ${plural(n.table.grid.rows, "row")}` : ""}`, href: inspectUrl({ slug, page, item: n.id }),
+    })),
+  }), [slug, rev, supersedes, review.pageIssues, nodes, page]);
   const issueSeverity = pageIssue ? (pageIssue.error ? "error" : "warning") : null;
   const suggestions = useMemo(() => pageIssue?.suggestions ?? [], [pageIssue]);
 

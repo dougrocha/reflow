@@ -1,6 +1,7 @@
 import { buildsEnabled } from "../builds/gate";
 import { fail, json, localOnly, notFound, perRequest, readJsonObject } from "../http";
 import { SLUG_RE } from "../../pipelines";
+import { dataRoot } from "../paths";
 import { getBuilds, type Builds } from "../builds/system";
 import { fold, pending } from "./fold";
 import { append, isRefused, readStore } from "./store";
@@ -72,7 +73,8 @@ export function postDecision(req: Request, slug: string): Promise<Response> {
     const request = parsed.request;
     let published = null;
     if (needsPublished(request)) {
-      const got = await readPublished(slug, { docsRoot: b.docsRoot, publications: () => b.store.publications() });
+      const got = await readPublished(slug, { docsRoot: b.docsRoot, publications: () => b.store.publications() },
+        request.choice === "table-headers" ? { dataRoot: dataRoot(), page: request.page } : null);
       if (!got.ok) return refusal(got);
       published = got.published;
     }

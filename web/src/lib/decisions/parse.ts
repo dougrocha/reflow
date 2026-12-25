@@ -1,7 +1,7 @@
 import { isFiniteNumber, isRecord } from "../guards";
 import {
   KINDS, MAX_LINE, NO_HEADER, VERSION,
-  type Anchor, type Box, type Entry, type Header, type Parsed, type Range, type Snapshot, type StoreRecord,
+  type Anchor, type Box, type Entry, type Header, type Parsed, type Range, type Snapshot, type StoreRecord, type TableGrid, type TableInfo,
 } from "./types";
 
 // The one place that reads a raw store line, as `parse_record` is in the converter
@@ -36,6 +36,12 @@ function num(v: unknown): number {
   if (!isFiniteNumber(v)) throw new Bad("not a finite number");
   return v;
 }
+function int(d: Obj, key: string, low: number): number {
+  const v = d[key];
+  if (typeof v !== "number" || !Number.isInteger(v) || v < low) throw new Bad(`${key} must be an integer from ${low}`);
+  return v;
+}
+const grid = (t: Obj): TableGrid => ({ rows: int(t, "rows", 1), columns: int(t, "columns", 1), sha: hex(t, "sha", HEX16, 16) });
 
 function anchor(d: Obj, text: boolean): Anchor {
   const a = obj(d, "anchor");
@@ -131,6 +137,14 @@ function parseRecord(o: Obj): Parsed {
         record = { ...base, kind: "font-map", map, verdict };
         break;
       }
+      case "table-headers": {
+        const table = grid(obj(o, "table"));
+        const header_rows = int(o, "header_rows", 0);
+        if (header_rows > table.rows) throw new Bad("header_rows must not be more than the table's rows");
+        if (typeof o.row_labels !== "boolean") throw new Bad("row_labels must be true or false");
+        record = { ...base, kind: "table-headers", anchor: anchor(obj(o, "target"), true), table, header_rows, row_labels: o.row_labels, supersedes: supersedes(o) };
+        break;
+      }
     }
     return { type: "record", record };
   } catch (e) {
@@ -184,6 +198,16 @@ export function readAnchor(container: unknown, text: boolean): Anchor | null {
   if (!isRecord(container)) return null;
   try {
     return anchor({ anchor: container }, text);
+  } catch (e) {
+    if (e instanceof Bad) return null;
+    throw e;
+  }
+}
+
+export function readTable(raw: unknown): Pick<TableInfo, "anchor" | "grid" | "header_choices"> | null {
+  if (!isRecord(raw) || !Array.isArray(raw.header_choices)) return null;
+  try {
+    return { anchor: anchor(raw, true), grid: grid(obj(raw, "grid")), header_choices: raw.header_choices.map(num) };
   } catch (e) {
     if (e instanceof Bad) return null;
     throw e;

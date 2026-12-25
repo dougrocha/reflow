@@ -1,6 +1,7 @@
 // Shared types and look of the inspector. A plain module: the server page computes these, and
 // the client workspace draws them.
 
+import type { TableInfo } from "@/lib/decisions/types";
 import type { ReviewItem } from "@/lib/review";
 
 // One thing the converter noted about a node (a Fact in the sidecar), with the review label of
@@ -18,6 +19,7 @@ export type InspectNode = {
   text: string;
   attrs: Record<string, unknown>;
   facts: InspectFact[];
+  table?: TableInfo;
 };
 
 // A section of the page (the sidecar's `sections`): the heading it opens and its box.

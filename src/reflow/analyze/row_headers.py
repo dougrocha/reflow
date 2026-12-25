@@ -190,6 +190,18 @@ def splits_header(table: Node, header_rows: int) -> bool:
         for r, tr in enumerate(rows[:header_rows]) for cell in tr.children)
 
 
+def header_choices(table: Node) -> list[int]:
+    return [n for n in range(len(_rows(table)) + 1) if not splits_header(table, n)]
+
+
+def has_row_labels(table: Node) -> bool:
+    owner, placed = _place(_rows(table))
+    width = max((c for _, c in owner), default=-1) + 1
+    return any(c == 0 and cell.attrs.get("scope") == "row"
+               and (width == 1 or int(cell.attrs.get("colspan", 1)) < width)
+               for _, c, cell in placed)
+
+
 def set_headers(table: Node, header_rows: int, row_labels: bool) -> None:
     """Make the first `header_rows` rows the column headers and, with `row_labels`, each filled
     cell that starts in the first column below them a row header; every other cell is data. A

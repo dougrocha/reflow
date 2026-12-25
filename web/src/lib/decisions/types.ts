@@ -14,6 +14,10 @@ export type Anchor = { page: number; bbox: Box; text_sha: string; crop_sha: stri
 /** OCR's reading and up to 20 characters of the node's text on each side. No offsets. */
 export type Range = { was: string; before: string; after: string; rule: string };
 
+export type TableGrid = { rows: number; columns: number; sha: string };
+
+export type TableInfo = { anchor: Anchor; grid: TableGrid; header_rows: number; row_labels: boolean; header_choices: number[] };
+
 type Base = { id: string; at: string; pdf: string };
 
 export type Correct = Base & { kind: "correct"; anchor: Anchor; range: Range; now: string; supersedes: string | null };
@@ -25,12 +29,13 @@ export type Reattach = Base & { kind: "reattach"; from: string; to: string };
 type ProposalVerdict = Base & { kind: "proposal"; proposal: string; verdict: "accept" | "reject"; text: string };
 /** A reviewer's answer to a font-map item: reject puts the text layer's reading back. */
 type FontMapVerdict = Base & { kind: "font-map"; map: string; verdict: "accept" | "reject" };
+export type TableHeaders = Base & { kind: "table-headers"; anchor: Anchor; table: TableGrid; header_rows: number; row_labels: boolean; supersedes: string | null };
 
-export type DecisionRecord = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict;
+export type DecisionRecord = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict | TableHeaders;
 export type StoreRecord = DecisionRecord | Undo | Reattach;
 type RecordKind = StoreRecord["kind"];
 
-export const KINDS: readonly RecordKind[] = ["correct", "keep", "alt", "dismiss", "undo", "reattach", "proposal", "font-map"];
+export const KINDS: readonly RecordKind[] = ["correct", "keep", "alt", "dismiss", "undo", "reattach", "proposal", "font-map", "table-headers"];
 
 /** What one line after the header parses to. An unknown `v` or `kind` is unsupported (kept,
  *  listed, never applied); a known kind with a wrong field is invalid. */
@@ -117,5 +122,6 @@ export function toWire(r: StoreRecord): Record<string, unknown> {
     case "reattach": return { ...base, from: r.from, to: r.to };
     case "proposal": return { ...base, proposal: r.proposal, verdict: r.verdict, text: r.text };
     case "font-map": return { ...base, map: r.map, verdict: r.verdict };
+    case "table-headers": return { ...base, target: { anchor: r.anchor }, table: r.table, header_rows: r.header_rows, row_labels: r.row_labels, ...sup(r) };
   }
 }
