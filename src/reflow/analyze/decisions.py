@@ -36,7 +36,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar
 
-from reflow.analyze.anchors import Anchor
+from reflow.analyze.anchors import Anchor, TableGrid
 from reflow.published import published
 
 VERSION = 1
@@ -64,6 +64,7 @@ class Kind(StrEnum):
     REATTACH = "reattach"
     PROPOSAL = "proposal"
     FONT_MAP = "font-map"
+    TABLE_HEADERS = "table-headers"
 
 
 class Verdict(StrEnum):
@@ -160,9 +161,22 @@ class FontMapVerdict(Base):
     verdict: Verdict
 
 
-Record = Correct | Keep | AltText | Dismiss | Undo | Reattach | ProposalVerdict | FontMapVerdict
+@dataclass(frozen=True, kw_only=True)
+class TableHeaders(Base):
+    """The whole header structure of one table, not a change to it: how many leading rows are
+    column headers, and whether the first column holds row labels."""
+    kind: ClassVar[Kind] = Kind.TABLE_HEADERS
+    anchor: Anchor
+    table: TableGrid
+    header_rows: int
+    row_labels: bool
+    supersedes: str | None = None
+
+
+Record = (Correct | Keep | AltText | Dismiss | Undo | Reattach | ProposalVerdict | FontMapVerdict
+          | TableHeaders)
 TextDecision = Correct | Keep
-Stackable = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict
+Stackable = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict | TableHeaders
 
 
 @dataclass(frozen=True)
@@ -212,6 +226,13 @@ def _number(v: object) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise _Bad("not a finite number")
     return float(v)
+
+
+def _int(d: Mapping[str, Any], key: str, low: int) -> int:
+    v = d.get(key)
+    if isinstance(v, bool) or not isinstance(v, int) or v < low:
+        raise _Bad(f"{key} must be an integer from {low}")
+    return v
 
 
 def _anchor(d: Mapping[str, Any], *, text: bool) -> Anchor:
@@ -312,6 +333,18 @@ def parse_record(obj: Mapping[str, Any]) -> Parsed:
                 if not isinstance(verdict, str) or verdict not in {x.value for x in Verdict}:
                     raise _Bad("verdict must be accept or reject")
                 return FontMapVerdict(**base, map=fm, verdict=Verdict(verdict))
+            case Kind.TABLE_HEADERS:
+                t, labels = _obj(obj, "table"), obj.get("row_labels")
+                grid = TableGrid(_int(t, "rows", 1), _int(t, "columns", 1),
+                                 _hex(t, "sha", _HEX16, 16))
+                header_rows = _int(obj, "header_rows", 0)
+                if header_rows > grid.rows:
+                    raise _Bad("header_rows must not be more than the table's rows")
+                if not isinstance(labels, bool):
+                    raise _Bad("row_labels must be true or false")
+                return TableHeaders(**base, anchor=_anchor(_obj(obj, "target"), text=True),
+                                    table=grid, header_rows=header_rows, row_labels=labels,
+                                    supersedes=_supersedes(obj))
     except _Bad as e:
         return Invalid(ident, str(e))
     raise AssertionError(kind)   # pragma: no cover
@@ -463,14 +496,18 @@ def _family(rec: Stackable) -> list[tuple]:
             return [("proposal", rec.pdf, rec.proposal)]
         case FontMapVerdict():
             return [("font-map", rec.pdf, rec.map)]
+        case TableHeaders():
+            # The place, not the grid: a later decision on a table that changed replaces the old one.
+            a = rec.anchor
+            return [("table-headers", rec.pdf, a.page, *map(_round_half_up, a.bbox))]
 
 
 def _kin(rec: Stackable) -> type | tuple[type, ...] | None:
     """What a `supersedes` of this record may name."""
     if isinstance(rec, (Correct, Keep)):
         return (Correct, Keep)
-    if isinstance(rec, AltText):
-        return AltText
+    if isinstance(rec, (AltText, TableHeaders)):
+        return type(rec)
     return None
 
 
@@ -508,7 +545,7 @@ def fold(snapshot: Snapshot) -> Fold:
         elif isinstance(rec, Undo):
             target = seen.get(rec.of)
             if not isinstance(target, (Correct, Keep, AltText, Dismiss, ProposalVerdict,
-                                       FontMapVerdict)):
+                                       FontMapVerdict, TableHeaders)):
                 invalid.append(Invalid(rec.id, "undo names no earlier decision"))
             elif target.id not in undone:
                 undone.add(target.id)

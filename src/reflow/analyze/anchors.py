@@ -15,7 +15,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 from reflow.model import Node, Role
 
@@ -30,6 +30,8 @@ BBOX_DECIMALS = 1       # an anchor's box is rounded to 0.1 pt
 SHA_CHARS = 16          # hex digits of every hash a record carries
 
 DOC_SCOPE: list[Any] = ["doc"]
+# node.attrs: the node as it was before a decision changed it (decisions_apply.remember)
+UNDECIDED: Final = "undecided"
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,18 @@ class Anchor:
     def to_dict(self) -> dict[str, Any]:
         return {"page": self.page, "bbox": list(self.bbox), "text_sha": self.text_sha,
                 "crop_sha": self.crop_sha, "hint": self.hint}
+
+
+@dataclass(frozen=True)
+class TableGrid:
+    """A table's identity, beside its anchor: a TABLE node has no text of its own, so the anchor's
+    text hash says nothing about it. Minted by row_headers.table_grid."""
+    rows: int
+    columns: int
+    sha: str        # 16 hex over every cell's text and spans, in order
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"rows": self.rows, "columns": self.columns, "sha": self.sha}
 
 
 def text_sha(text: str) -> str:

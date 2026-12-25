@@ -218,6 +218,7 @@ CODES: dict[str, CodeSpec] = {
     "reviewed-correction": CodeSpec("Word corrected by a reviewer", 0.0, None),
     "reviewed-kept": CodeSpec("OCR reading confirmed by a reviewer", 0.0, None),
     "reviewed-alt": CodeSpec("Alt text written by a reviewer", 0.0, None),
+    "reviewed-table-headers": CodeSpec("Table headers set by a reviewer", 0.0, None),
     "decision-orphaned": CodeSpec("A reviewer's decision no longer matches the page", 0.0,
                                   "warning", "doc"),
     "decisions-other-pdf": CodeSpec("Decisions were made on another PDF and were not applied",
@@ -353,7 +354,8 @@ def legacy_facts(node: Node) -> list[Fact]:
     if node.role == Role.TABLE:
         if attrs.get("method") == TableMethod.ALIGNED:
             add("aligned-table", why[0] if why else "")
-        if source == Source.HEURISTIC and attrs.get("header_rows"):
+        if (source == Source.HEURISTIC and attrs.get("header_rows")
+                and "reviewed-table-headers" not in have):   # a reviewer's are no guess
             add("header-guess", f"{attrs['header_rows']} header row(s) guessed")
     marked = {code_of(w) for w in why}   # the layout rules that wrote a code beside their words
     if "unheld-lines" in marked:
