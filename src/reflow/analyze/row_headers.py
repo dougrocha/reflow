@@ -8,12 +8,19 @@ screen reader announces both levels.
 
 Writes attrs only: cell.role = TH, cell.attrs["scope"] = "row"; cell.attrs["id"] on header
 cells of multi-row bands; cell.attrs["headers"] = [ids]. The renderer reads them.
+
+`table_grid` and `set_headers` are for a reviewer's decision (analyze.decisions_apply): the
+fingerprint that finds the table again, and the header structure the reviewer named.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+
+from reflow.analyze.anchors import SHA_CHARS, UNDECIDED, TableGrid, text_sha
 from reflow.analyze.table_evidence import is_number, tokens
-from reflow.model import Node, Role
+from reflow.model import HEADING_ROLES, Node, Role
 
 NUMERIC_SHARE = 0.6
 MIN_DATA_ROWS = 2
@@ -116,11 +123,13 @@ def mark_row_headers(table: Node) -> bool:
     return changed
 
 
-def link_header_bands(table: Node) -> bool:
+def link_header_bands(table: Node, header: set[int] | None = None) -> bool:
     """For a header band of two or more rows with spanning cells: give each header cell an
-    id "<table id>-h<r>-<c>" and each data cell `headers` naming the cells above it."""
+    id "<table id>-h<r>-<c>" and each data cell `headers` naming the cells above it. `header`
+    names the header rows when they are known; by default they are read from the cells."""
     rows = _rows(table)
-    header = _header_rows(table, rows)
+    if header is None:
+        header = _header_rows(table, rows)
     if len(header) < 2:
         return False
     owner, placed = _place(rows)
@@ -147,6 +156,63 @@ def link_header_bands(table: Node) -> bool:
         if headers:
             cell.attrs["headers"] = headers
     return changed
+
+
+def _words(cell: Node) -> str:
+    """The words the page prints in a cell, a section bar's heading included, as they were before
+    any decision: a fingerprint taken from a build with a corrected word is the same table's."""
+    texts = []
+    for node in (cell, *(c for c in cell.children if c.role in HEADING_ROLES)):
+        prior = node.attrs.get(UNDECIDED)
+        texts.append((prior["text"] if prior else node.text) or "")
+    return " ".join(texts).strip()
+
+
+def table_grid(table: Node) -> TableGrid:
+    """The table's fingerprint: its size, and a hash of every cell's text and spans in order. It
+    reads no role and no header attribute, because a header decision changes those."""
+    rows = _rows(table)
+    owner, placed = _place(rows)
+    cells = [[r, c, text_sha(_words(cell)), int(cell.attrs.get("colspan", 1)),
+              int(cell.attrs.get("rowspan", 1))] for r, c, cell in placed]
+    sha = hashlib.sha256(json.dumps(cells).encode("utf-8")).hexdigest()[:SHA_CHARS]
+    return TableGrid(len(rows), max((c for _, c in owner), default=-1) + 1, sha)
+
+
+def splits_header(table: Node, header_rows: int) -> bool:
+    """Whether the table cannot be published with a head of `header_rows` rows. A cell that
+    reaches down past the last of them is cut there by HTML, and the next row's cells move into
+    its column; a row in the head with no cell of its own ends the head early
+    (render.tables.header_rows)."""
+    rows = _rows(table)
+    return any(not tr.children for tr in rows[:header_rows]) or header_rows < len(rows) and any(
+        r + int(cell.attrs.get("rowspan", 1)) > header_rows
+        for r, tr in enumerate(rows[:header_rows]) for cell in tr.children)
+
+
+def set_headers(table: Node, header_rows: int, row_labels: bool) -> None:
+    """Make the first `header_rows` rows the column headers and, with `row_labels`, each filled
+    cell that starts in the first column below them a row header; every other cell is data. A
+    body row that is one cell across a table of two or more columns is a group label and keeps
+    its role, except that one right under the header rows is no unscoped TH: the renderer would
+    read it as one more header row (render.tables.header_rows)."""
+    rows = _rows(table)
+    owner, placed = _place(rows)
+    width = max((c for _, c in owner), default=-1) + 1
+    for r, c, cell in placed:
+        cell.attrs.pop("id", None)
+        cell.attrs.pop("headers", None)
+        if r >= header_rows and int(cell.attrs.get("colspan", 1)) == width > 1:
+            if r == header_rows and "scope" not in cell.attrs:
+                cell.role = Role.TD
+            continue
+        label = r >= header_rows and row_labels and c == 0 and bool(_words(cell))
+        cell.role = Role.TH if r < header_rows or label else Role.TD
+        cell.attrs.pop("scope", None)
+        if label:
+            cell.attrs["scope"] = "row"
+    table.attrs["header_rows"] = header_rows
+    link_header_bands(table, set(range(header_rows)))
 
 
 def apply(root: Node) -> dict[str, int]:
