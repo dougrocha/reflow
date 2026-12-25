@@ -219,6 +219,7 @@ CODES: dict[str, CodeSpec] = {
     "reviewed-kept": CodeSpec("OCR reading confirmed by a reviewer", 0.0, None),
     "reviewed-alt": CodeSpec("Alt text written by a reviewer", 0.0, None),
     "reviewed-table-headers": CodeSpec("Table headers set by a reviewer", 0.0, None),
+    "reviewed-order": CodeSpec("Block moved in the reading order by a reviewer", 0.0, None),
     "decision-orphaned": CodeSpec("A reviewer's decision no longer matches the page", 0.0,
                                   "warning", "doc"),
     "decisions-other-pdf": CodeSpec("Decisions were made on another PDF and were not applied",

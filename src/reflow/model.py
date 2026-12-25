@@ -414,6 +414,7 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "title": str,
     "title_evidence": dict[str, Any],
     "undecided": dict[str, Any],
+    "undecided_order": list[int],
     "undecided_title": str,
     "toc": str,
     "tooltip": str,

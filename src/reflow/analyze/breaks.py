@@ -29,6 +29,7 @@ from reflow.analyze.constants import (
     CALLOUT_LABEL,
     CONTINUED,
     INDEX_REFERENCE,
+    LIST_ACROSS_PAGES,
     LIST_MARKER,
     NUMBERED_TITLE,
     WORKSHEET_SUB_START,
@@ -297,7 +298,7 @@ def link_pages(contexts: list[PageContext]) -> None:
         if t.kind == "alpha" and t.text.strip("().").isupper() != h.text.strip("().").isupper():
             continue
         tail.item = head.item = True
-        tail.why = head.why = "continues a list across the page break"
+        tail.why = head.why = LIST_ACROSS_PAGES
 
 
 def _join_banner_stacks(blocks: list[Block]) -> list[Block]:
