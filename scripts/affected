@@ -84,7 +84,8 @@ CHECKS = {
                         "compare the accuracy it prints with main's"),
     "eval-structure": Check("structure-assist eval", "{py} scripts/eval_structure_assist.py", 3.5,
                             "compare the accuracy it prints with main's"),
-    "eval-scan": Check("scan-field eval", "{py} scripts/eval_scan_fields.py", 120,
+    "eval-scan": Check("scan-field eval", "{py} scripts/eval_scan_fields.py", 34,
+                       "on 4 worker processes (measured 2026-12-24, load 2 to 4); "
                        "compare the accuracy it prints with main's"),
     "robustness": Check("robustness suite", f"{PY} -m pages --robustness tests/robustness", 304,
                         "converts every damaged copy whole; writes scorecard.md and run.json"),

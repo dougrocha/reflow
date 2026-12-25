@@ -4,6 +4,7 @@ hand-built fields."""
 
 import importlib.util
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ def test_a_detection_over_a_label_is_a_hit_with_its_caption_checked():
 
 @pytest.mark.parametrize(("verdict", "code"), [("  total 0", 0), ("  total 1" + ev.FAIL, 1)])
 def test_a_certain_circle_in_prose_fails_the_run_after_the_whole_report(monkeypatch, capsys, verdict, code):
+    monkeypatch.setattr(ev, "make_pool", ThreadPoolExecutor)
     monkeypatch.setattr(ev, "evaluate", lambda *args, **kwargs: [])
     monkeypatch.setattr(ev, "report", lambda *args: "scores")
     monkeypatch.setattr(ev, "prose_circles", lambda work: ["prose check", verdict])
