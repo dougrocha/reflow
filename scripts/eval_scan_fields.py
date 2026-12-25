@@ -38,6 +38,7 @@ import math
 import sys
 import tempfile
 import time
+from concurrent.futures import Executor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -54,6 +55,7 @@ from reflow import providers  # noqa: E402
 from reflow.analyze import ask, label_assist, scan_rules  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
+from reflow.extract.parallel import make_pool  # noqa: E402
 from reflow.geometry import iou  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
 from reflow.names import ASSIST_CACHE, DOCUMENT_JSON  # noqa: E402
@@ -65,6 +67,7 @@ CSV_COLUMNS = ("form", "model", "kind", "page", "seconds", "answer")
 PAD = 3.0            # points a detected box is grown by before it must contain a label's centre
 KINDS = ("text", "checkbox")
 RECORD_MAX_CALLS = 200
+WORKERS = 4
 # Pages of the real scans kept out of tuning. The rules were tuned on the other pages,
 # so these are the check on whether a rule generalizes. Their misses and false fields are not
 # listed unless --show-holdout is given; only the counts are. Never give it while tuning the rules.
@@ -235,37 +238,41 @@ def cached_for(cache_path: Path, model: str) -> int:
                if isinstance(e, dict) and e.get("model") == model)
 
 
-def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = providers.ASSIST_MODELS[providers.DEFAULT_ASSIST_PROVIDER],
-             forms: set[str] | None = None, work: Path | None = None, rules_only: bool = False) -> list[FormResult]:
-    results: list[FormResult] = []
+def evaluate_form(form: str, entry: dict, labels: list[Label], pdf: Path, root: Path, stages: Path,
+                  cache_path: Path, model: str, replay: bool) -> FormResult:
+    root.mkdir()
+    # Both conversions read one OCR'd copy: the stage cache is this run's own, so it starts
+    # empty and an answer never comes from another run.
+    convert(pdf, root / "rules", page_images=False, jobs=1, scan_fields=True, stage_cache=stages)
+    rules = score(labels, found_fields(_read(root / "rules")))
+    assist, stats = None, {}
+    if replay:
+        out = root / "assist"
+        out.mkdir()
+        (out / ASSIST_CACHE).write_text(cache_path.read_text())
+        convert(pdf, out, page_images=False, jobs=1, assist_scan_fields=True, stage_cache=stages,
+                assist_provider=providers.DEFAULT_ASSIST_PROVIDER, assist_model=model, label_provider=Refuse())
+        doc = _read(out)
+        assist = score(labels, found_fields(doc))
+        stats = {k: doc.meta[k] for k in ("scan_fields", "label_assist") if k in doc.meta}
+    return FormResult(form, labels, rules, assist, stats, bool(entry.get("real")))
+
+
+def evaluate(pool: Executor, work: Path, labels_path: Path = LABELS, cache_path: Path = CACHE,
+             model: str = providers.ASSIST_MODELS[providers.DEFAULT_ASSIST_PROVIDER],
+             forms: set[str] | None = None, rules_only: bool = False) -> list[FormResult]:
     replay = not rules_only and cached_for(cache_path, model) > 0
-    with tempfile.TemporaryDirectory() as tmp:
-        for form, (entry, labels) in load_labels(labels_path).items():
-            if forms and form not in forms:
-                continue
-            pdf = checkout.sample(REPO, entry["pdf"])
-            if not pdf.exists():
-                print(f"skip {form}: {pdf} is missing", file=sys.stderr)
-                continue
-            root = (work or Path(tmp)) / form
-            root.mkdir(parents=True, exist_ok=True)
-            # Both conversions read one OCR'd copy: the stage cache is this run's own, so it starts
-            # empty and an answer never comes from another run.
-            stages = Path(tmp) / "stages"
-            convert(pdf, root / "rules", page_images=False, jobs=1, scan_fields=True, stage_cache=stages)
-            rules = score(labels, found_fields(_read(root / "rules")))
-            assist, stats = None, {}
-            if replay:
-                out = root / "assist"
-                out.mkdir()
-                (out / ASSIST_CACHE).write_text(cache_path.read_text())
-                convert(pdf, out, page_images=False, jobs=1, assist_scan_fields=True, stage_cache=stages,
-                        assist_provider=providers.DEFAULT_ASSIST_PROVIDER, assist_model=model, label_provider=Refuse())
-                doc = _read(out)
-                assist = score(labels, found_fields(doc))
-                stats = {k: doc.meta[k] for k in ("scan_fields", "label_assist") if k in doc.meta}
-            results.append(FormResult(form, labels, rules, assist, stats, bool(entry.get("real"))))
-    return results
+    running = []
+    for form, (entry, labels) in load_labels(labels_path).items():
+        if forms and form not in forms:
+            continue
+        pdf = checkout.sample(REPO, entry["pdf"])
+        if not pdf.exists():
+            print(f"skip {form}: {pdf} is missing", file=sys.stderr)
+            continue
+        running.append(pool.submit(evaluate_form, form, entry, labels, pdf, work / form, work / "stages",
+                                   cache_path, model, replay))
+    return [task.result() for task in running]
 
 
 class TimedProvider:
@@ -482,13 +489,15 @@ def main() -> None:
         started = time.time()
         stats = record(args.labels, args.cache, args.calls_csv, forms, args.provider, model, args.max_calls)
         print(f"recorded in {time.time() - started:.0f}s: " + json.dumps(stats))
-    print(report(evaluate(args.labels, args.cache, model, forms=forms, rules_only=args.rules_only), model,
-                 args.rules_only, args.show_holdout))
     negative: list[str] = []
-    if not forms:
-        with tempfile.TemporaryDirectory() as tmp:
-            negative = prose_circles(Path(tmp))
-        print("\n".join(negative))
+    with tempfile.TemporaryDirectory() as tmp, make_pool(WORKERS) as pool:
+        # Never a thread: prose_circles replaces scan_rules.detect for its whole process.
+        prose = None if forms else pool.submit(prose_circles, Path(tmp))
+        print(report(evaluate(pool, Path(tmp), args.labels, args.cache, model, forms, args.rules_only), model,
+                     args.rules_only, args.show_holdout))
+        if prose:
+            negative = prose.result()
+            print("\n".join(negative))
     text = latency_report(args.calls_csv)
     if text:
         print(text)
