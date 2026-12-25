@@ -135,3 +135,16 @@ def test_giant_single_cell_table_is_flagged_but_small_note_is_not(length, flagge
     items = queue(doc)
     assert [i["label"] for i in items] == (["Table that is one giant cell"] if flagged else [])
 
+
+def test_short_headings_side_by_side_are_flagged_when_columns_are_read_one_at_a_time():
+    ana = Node(Role.H2, text="Ana Flores∗", page=1, bbox=(133, 234, 204, 245))
+    lena = Node(Role.H2, text="Lena Moss∗", page=1, bbox=(144, 284, 197, 295))
+    noor = Node(Role.H2, text="Noor Haddad∗", page=1, bbox=(239, 234, 305, 245))
+    company = Node(Role.P, text="Example Labs", page=1, bbox=(133, 246, 204, 257))
+    siblings = [ana, company, lena, noor]
+
+    assert heading_warnings(siblings) == {id(ana): "heading-fragment", id(noor): "heading-fragment"}
+    noor.page = 2
+    assert heading_warnings(siblings) == {}
+    noor.page, noor.role = 1, Role.H3
+    assert heading_warnings(siblings) == {}

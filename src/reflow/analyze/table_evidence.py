@@ -16,6 +16,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import combinations
 
 from reflow.analyze.blocks import Break
 from reflow.model import HEADING_ROLES, Node, Role, code_of
@@ -196,7 +197,7 @@ def table_warning(table: Node) -> str | None:
 
 
 def heading_warnings(siblings: Sequence[Node]) -> dict[int, str]:
-    """Flag obvious labels and adjacent, geometrically close short headings in one pass."""
+    """Flag obvious labels, and short headings of one page that are close to each other on it."""
     headings = [n for n in siblings if n.role in HEADING_ROLES]
     warnings: dict[int, str] = {}
     for heading in headings:
@@ -205,13 +206,16 @@ def heading_warnings(siblings: Sequence[Node]) -> dict[int, str]:
         if ((normalized in {"tip", "caution"} and _callout_label(heading, siblings))
                 or re.fullmatch(r"\d+(?:\.\d+)*", normalized)):
             warnings[id(heading)] = "heading-fragment"
-    for left, right in zip(headings, headings[1:]):
-        left_words = (left.text or "").split()
-        right_words = (right.text or "").split()
-        if (left.page == right.page and left.role == right.role
-                and len(left_words) in (1, 2) and len(right_words) in (1, 2)
-                and _nearby_headings(left, right)):
-            warnings[id(left)] = warnings[id(right)] = "heading-fragment"
+    # Not only the next one in reading order: headings side by side in columns have the first
+    # column's text, and its other headings, between them.
+    short: dict[tuple[int | None, Role], list[Node]] = {}
+    for heading in headings:
+        if len((heading.text or "").split()) in (1, 2):
+            short.setdefault((heading.page, heading.role), []).append(heading)
+    for group in short.values():
+        for left, right in combinations(group, 2):
+            if _nearby_headings(left, right):
+                warnings[id(left)] = warnings[id(right)] = "heading-fragment"
     return warnings
 
 
