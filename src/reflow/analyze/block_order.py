@@ -7,17 +7,21 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator
-from itertools import pairwise
+from dataclasses import dataclass
+from itertools import pairwise, takewhile
 from typing import Final
 
-from reflow.analyze.anchors import SHA_CHARS, UNDECIDED, text_sha
+from reflow.analyze.anchors import SHA_CHARS, UNDECIDED, Anchor, anchor_of, text_sha
 from reflow.analyze.blocks import Marker, follows, marker_of, roman, sentence_runs_on
 from reflow.analyze.constants import LIST_ACROSS_PAGES, ROMAN_VALUES
-from reflow.model import Document, Node, Role
+from reflow.model import HEADING_ROLES, Document, Node, Role
 
 PARENTS = frozenset({Role.DOC, Role.SECTION, Role.BOX})
 MOVABLE = frozenset({Role.P, Role.LIST, Role.TABLE, Role.FIGURE, Role.BOX, Role.FORM, Role.GROUP})
 UNDECIDED_ORDER: Final = "undecided_order"     # parent.attrs: the first place of each child, in today's order
+
+type PageEnds = tuple[set[int], set[int]]
+type Place = tuple[int, bool]     # beside which block of a PageOrder, and whether after it
 
 
 def original_children(parent: Node) -> list[Node]:
@@ -41,17 +45,21 @@ def block_sha(block: Node) -> str:
     return hashlib.sha256(json.dumps(list(texts(block))).encode("utf-8")).hexdigest()[:SHA_CHARS]
 
 
-def _index(parent: Node, child: Node) -> int:
+def takes(beside: Node, after: bool) -> bool:
+    return beside.role in MOVABLE or after and beside.role in HEADING_ROLES
+
+
+def index(parent: Node, child: Node) -> int:
     return next(i for i, c in enumerate(parent.children) if c is child)
 
 
-def path(parent: Node, block: Node, beside: Node, after: bool) -> tuple[list[Node], bool]:
-    """The siblings a move takes `block` past (none when it is in place), and whether it goes later."""
-    start, end = _index(parent, block), _index(parent, beside)
+def path(parent: Node, start: int, end: int, after: bool) -> tuple[list[Node], bool]:
+    """The siblings a move takes the child at `start` past to go beside the one at `end` (none when
+    it is in place), and whether it goes later."""
     later = start < end
     passed = parent.children[min(start, end) + 1:max(start, end)]
     if after == later:
-        passed.append(beside)
+        passed.append(parent.children[end])
     return [n for n in passed if n.role != Role.ARTIFACT], later
 
 
@@ -96,7 +104,7 @@ def _runs_on(a: Node, b: Node) -> bool:
     return a.role == b.role == Role.LIST and _one_list(a, b)
 
 
-def _page_ends(doc: Document) -> tuple[set[int], set[int]]:
+def page_ends(doc: Document) -> PageEnds:
     """The blocks that run on to the next page, and those that came from the page before."""
     blocks = list(doc.flow())
     runs_on = {id(n) for n in blocks if len(n.attrs.get("pages", ())) > 1}
@@ -109,19 +117,63 @@ def _page_ends(doc: Document) -> tuple[set[int], set[int]]:
     return runs_on, came
 
 
-def parts_pages(doc: Document, block: Node, passed: list[Node], later: bool) -> bool:
+def parts_pages(ends: PageEnds, block: Node, passed: list[Node], later: bool) -> bool:
     """Whether a move puts a block between a page's edge and one that goes on across it."""
-    runs_on, came = _page_ends(doc)
+    runs_on, came = ends
     held, fixed = (came, runs_on) if later else (runs_on, came)
-    return id(block) in held or any(id(n) in fixed for p in passed for n in p.walk())
+    return id(block) in held or any(id(n) in fixed for p in passed
+                                   for n in (p.walk() if p.role == Role.SECTION else (p,)))
+
+
+@dataclass(frozen=True)
+class PageOrder:
+    page: int
+    blocks: list[tuple[Node, Anchor]]
+    places: list[Place]
+    refused: dict[int, set[Place]]
+
+
+def page_orders(doc: Document) -> Iterator[PageOrder]:
+    ends = page_ends(doc)
+    for parent in doc.root.walk():
+        if parent.role not in PARENTS:
+            continue
+        pages: dict[int, list[tuple[int, Anchor]]] = {}
+        for i, child in enumerate(parent.children):
+            anchor = anchor_of(child)
+            if anchor and (anchor.text_sha or anchor.crop_sha) and takes(child, True):
+                pages.setdefault(anchor.page, []).append((i, anchor))
+        for page, found in pages.items():
+            at = [i for i, _ in found]
+            blocks = [(parent.children[i], anchor) for i, anchor in found]
+            places = [(i, after) for i, (b, _) in enumerate(blocks) for after in (False, True) if takes(b, after)]
+            refused = {i: _refused(parent, at, i, places, ends)
+                       for i, (b, _) in enumerate(blocks) if b.role in MOVABLE}
+            if any(len(r) < len(places) for r in refused.values()):
+                yield PageOrder(page, blocks, places, refused)
+
+
+def _refused(parent: Node, at: list[int], start: int, places: list[Place], ends: PageEnds) -> set[Place]:
+    """The places that leave the block where it is, which are the nearest, and those that part two
+    pages, which are the farthest: a move that parts them still does when it goes on."""
+    block = parent.children[at[start]]
+
+    def moves(place: Place) -> tuple[list[Node], bool]:
+        return path(parent, at[start], at[place[0]], place[1])
+
+    out = {p for p in places if p[0] == start}
+    for way in ([p for p in reversed(places) if p[0] < start], [p for p in places if p[0] > start]):
+        out.update(takewhile(lambda p: not moves(p)[0], way))
+        out.update(takewhile(lambda p: parts_pages(ends, block, *moves(p)), reversed(way)))
+    return out
 
 
 def move(parent: Node, block: Node, beside: Node, after: bool) -> None:
     order = parent.attrs.setdefault(UNDECIDED_ORDER, list(range(len(parent.children))))
-    start = _index(parent, block)
+    start = index(parent, block)
     parent.children.pop(start)
     place = order.pop(start)
-    end = _index(parent, beside) + after
+    end = index(parent, beside) + after
     parent.children.insert(end, block)
     order.insert(end, place)
 

@@ -30,10 +30,11 @@ from reflow import pipeline
 from reflow.analyze import decisions_apply as da
 from reflow.analyze import review
 from reflow.analyze.anchors import anchor_of
-from reflow.analyze.block_order import block_sha, parts_pages
+from reflow.analyze.block_order import block_sha, page_ends, parts_pages
 from reflow.analyze.sections import nest_sections
 from reflow.convert import convert
 from reflow.model import Document, Fact, Node, Role, Source
+from reflow.render.sidecars import page_sidecar
 from reflow.rerender import rerender
 
 
@@ -434,7 +435,7 @@ def test_a_list_goes_on_when_its_next_marker_does(last, first, held):
     a, b = bullets("x", 700, 1), bullets("y", 60, 2)
     a.children[0].attrs["marker"], b.children[0].attrs["marker"] = last, first
     lead = block("a", 100)
-    assert parts_pages(build(lead, a, b), lead, [a], True) is held
+    assert parts_pages(page_ends(build(lead, a, b)), lead, [a], True) is held
 
 
 def test_a_list_that_goes_on_inside_the_last_item_is_held():
@@ -443,7 +444,7 @@ def test_a_list_that_goes_on_inside_the_last_item_is_held():
         node.children[0].attrs["marker"] = marker
     a.children[0].children.append(inner)
     lead = block("a", 100)
-    assert parts_pages(build(lead, a, b), lead, [a], True)
+    assert parts_pages(page_ends(build(lead, a, b)), lead, [a], True)
 
 
 @pytest.mark.parametrize("read, corrected, held", [("Th irty", "thirty", False), ("th irty", "Thirty", True)])
@@ -453,7 +454,7 @@ def test_a_corrected_word_does_not_change_what_runs_over_a_page(tmp_path, read, 
     doc = build(lead, last, first)
     da.apply(doc, store(tmp_path, *corrections(doc, corrected)))
     assert first.text.startswith(corrected)
-    assert parts_pages(doc, lead, [last], True) is held
+    assert parts_pages(page_ends(doc), lead, [last], True) is held
 
 
 def test_lists_of_two_groups_or_of_no_group_do_not_hold_a_page_edge(tmp_path):
@@ -471,6 +472,50 @@ def test_a_move_does_not_settle_the_pages_order_finding(tmp_path):
     da.apply(doc, store(tmp_path, move(a, "after", b)))
     assert order(doc.root) == "ba"
     assert [i["warn"] for i in review.items(doc)] == ["order-disagreement"]
+
+
+# -- what the inspector reads --------------------------------------------------------------------
+
+
+def published_places(doc: Document, page: int) -> set[tuple[str, str, str]]:
+    return {(block, side, beside) for order in page_sidecar(doc, page)["orders"]
+            for block, entry in order["blocks"].items() if "not" in entry
+            for side in ("before", "after") for beside in order[side] if beside not in entry["not"][side]}
+
+
+@pytest.mark.parametrize("last, first", [
+    (block("runs on", 700, pages=[1, 2]), block("x", 60, page=2)),
+    (block("x.", 700), block("Continued: Fees", 60, page=2, context=True, trail=["Fees"]))],
+    ids=["runs-on", "came"])
+def test_the_layout_file_offers_exactly_the_places_a_move_applies_to(tmp_path, last, first):
+    box = Node(Role.BOX, page=1, bbox=(60.0, 290.0, 400.0, 360.0), children=[block("c", 300), block("e", 340)])
+    doc = build(*nest_sections([
+        block("a", 60), block("b", 70), block("H", 80, Role.H2), block("Page 1", 90, Role.ARTIFACT),
+        block("d", 100), block("note", 200, Role.NOTE), box, last, block("foot", 720, Role.NOTE),
+        first, block("f", 100, page=2), block("g", 140, page=2)]))
+    offered = published_places(doc, 1) | published_places(doc, 2)
+    nodes = [n for n in doc.root.walk() if n.page and n.role != Role.ARTIFACT]
+    path = tmp_path / "s.jsonl"
+    applied = set()
+    for node, beside in permutations(nodes, 2):
+        for side in ("before", "after"):
+            path.unlink(missing_ok=True)
+            if node.page == beside.page:
+                da.apply(doc, store(tmp_path, move(node, side, beside)))
+                applied |= {(node.id, side, beside.id) for _ in ledger(doc)["applied"]}
+                da.revert(doc)
+    assert offered == applied != set()
+
+
+def test_the_layout_file_holds_what_a_move_copies_after_other_decisions(tmp_path):
+    word, b = suggested("Ge neral rules", "Ge neral", "General", box=at(100)), block("b", 140)
+    doc = build(word, b)
+    before = ref(word)["sha"]
+    da.apply(doc, store(tmp_path, *corrections(doc, "General"), move(word, "after", b)))
+    [order] = page_sidecar(doc, 1)["orders"]
+    assert order["before"] == order["after"] == [b.id, word.id]
+    assert order["blocks"][word.id] == {
+        "anchor": anchor_of(word).to_dict(), "sha": before, "not": {"before": [word.id], "after": [b.id, word.id]}}
 
 
 # -- a real conversion ---------------------------------------------------------------------------

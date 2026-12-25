@@ -1,4 +1,5 @@
 import { isFiniteNumber, isRecord } from "../guards";
+import type { PageOrder } from "./reading-order";
 import {
   KINDS, MAX_LINE, NO_HEADER, VERSION,
   type Anchor, type BlockRef, type Box, type Entry, type Header, type Parsed, type Range, type Snapshot, type StoreRecord, type TableGrid, type TableInfo,
@@ -220,6 +221,31 @@ export function readTable(raw: unknown): Pick<TableInfo, "anchor" | "grid" | "he
   if (!isRecord(raw) || !Array.isArray(raw.header_choices)) return null;
   try {
     return { anchor: anchor(raw, true), grid: grid(obj(raw, "grid")), header_choices: raw.header_choices.map(num) };
+  } catch (e) {
+    if (e instanceof Bad) return null;
+    throw e;
+  }
+}
+
+function places(d: Obj): Pick<PageOrder, "before" | "after"> {
+  const ids = (v: unknown): string[] => {
+    if (!Array.isArray(v) || !v.every((id) => typeof id === "string")) throw new Bad("a place must be a block id");
+    return v;
+  };
+  return { before: ids(d.before), after: ids(d.after) };
+}
+
+export function readOrders(raw: unknown): PageOrder[] | null {
+  if (!Array.isArray(raw)) return null;
+  try {
+    return raw.filter(isRecord).map((order) => {
+      const blocks = obj(order, "blocks");
+      return {
+        ...places(order),
+        blocks: Object.fromEntries(Object.entries(blocks).map(([id, b]) =>
+          [id, { ...block(blocks, id), ...(isRecord(b) && "not" in b ? { not: places(obj(b, "not")) } : {}) }])),
+      };
+    });
   } catch (e) {
     if (e instanceof Bad) return null;
     throw e;

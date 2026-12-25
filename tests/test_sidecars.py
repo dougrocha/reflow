@@ -22,7 +22,7 @@ def _doc() -> Document:
 
 def test_a_sidecar_holds_the_pages_nodes_with_inspector_attrs_and_facts():
     side = page_sidecar(_doc(), 1)
-    assert set(side) == {"n", "w", "h", "sections", "nodes", "labels", "review"}
+    assert set(side) == {"n", "w", "h", "sections", "nodes", "orders", "labels", "review"}
     assert (side["n"], side["w"], side["h"]) == (1, 612, 792)
     assert side["sections"] == []
     assert set(side["nodes"][0]) == {"id", "role", "bbox", "source", "confidence", "text",

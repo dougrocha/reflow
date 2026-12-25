@@ -2,7 +2,7 @@ import { isFiniteNumber, isRecord } from "../guards";
 import { assertSlug } from "../../pipelines";
 import type { Publications } from "../builds/record";
 import { readDecisions, readManifest, readReview, readSidecar } from "../published";
-import { HEX16, HEX64, readAnchor, readTable } from "./parse";
+import { HEX16, HEX64, readAnchor, readOrders, readTable } from "./parse";
 import type { Anchor, Ledger, LedgerApplied, LedgerOrphan } from "./types";
 
 // One coherent read of what a document published (public/docs/<slug>/), the only thing a decision
@@ -43,6 +43,7 @@ export type Published = {
   /** decisions.json; null when the build has none (built before decisions) or it is unusable. */
   ledger: Ledger | null;
   tables: { id: string; headers: ReturnType<typeof readTable> }[];
+  orders: ReturnType<typeof readOrders>;
 };
 
 type PublishedEnv = {
@@ -128,7 +129,7 @@ function parseLedger(raw: unknown): Ledger | null {
  * from two builds: a 409 that says to reload. The slug must already be a document's (the caller
  * checks it against the documents it knows); a name that is not a plain slug throws.
  *
- * `at` also reads the tables of one page. Its layout file is in the data root, which a build replaces
+ * `at` also reads the tables and the block orders of one page. Its layout file is in the data root, which a build replaces
  * before it starts publishing, so the generation cannot show that the two are one build: the data
  * root's own manifest, read after the layout file, must name the published `v`.
  */
@@ -158,6 +159,7 @@ export async function readPublished(
       items: review.flatMap((r) => item(r) ?? []),
       ledger: parseLedger(ledger),
       tables: nodes.flatMap((n) => (n.role === "table" && typeof n.id === "string" ? [{ id: n.id, headers: readTable(n.table) }] : [])),
+      orders: isRecord(layout) ? readOrders(layout.orders) : [],
     },
   };
 }
