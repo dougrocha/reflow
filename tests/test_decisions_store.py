@@ -109,8 +109,9 @@ def test_two_processes_appending_fifty_records_each_give_a_hundred_parseable_lin
 
 
 def test_reattachments_do_not_chain():
-    fold_ = d.Fold(active=(), reattach=(d.Reattach(id="m-00000001", at="t", pdf=PDF, from_=PDF, to=OTHER),
-                                        d.Reattach(id="m-00000002", at="t", pdf=PDF, from_=OTHER, to="c3" * 32)),
+    fold_ = d.Fold(active=(), replay=(),
+                   reattach=(d.Reattach(id="m-00000001", at="t", pdf=PDF, from_=PDF, to=OTHER),
+                             d.Reattach(id="m-00000002", at="t", pdf=PDF, from_=OTHER, to="c3" * 32)),
                    records=2, torn=0, unreadable=0, duplicate=0, invalid=(), unsupported=(),
                    error=None, store=None)
     assert d.eligible_pdfs(fold_, OTHER) == {OTHER, PDF}

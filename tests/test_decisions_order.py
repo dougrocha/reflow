@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from itertools import permutations
+from random import Random
 
 import decisions_kit as kit
 import pytest
@@ -173,6 +174,104 @@ def test_every_kind_of_decision_and_a_move_apply_and_revert_in_any_order(tmp_pat
         saved = Document.from_json(doc.to_json())
         da.revert(saved)
         assert saved.to_json() == start
+
+
+# -- a move that a later one replaced ------------------------------------------------------------
+
+
+def changed(nodes: list[Node], **first) -> list[dict]:
+    """b after d, a after b, then b before c in place of the first."""
+    a, b, c, e = nodes
+    one = move(b, "after", e, **first)
+    return [one, move(a, "after", b), move(b, "before", c, supersedes=one["id"])]
+
+
+def test_a_changed_move_starts_from_the_order_the_reviewer_saw(tmp_path):
+    doc = build(*(nodes := paragraphs()))
+    start = doc.to_json()
+    records = changed(nodes)
+    da.apply(doc, store(tmp_path, *records[:2]))
+    assert order(doc.root) == "cdba"
+    for i in range(2):
+        da.apply(doc, store(tmp_path, *records, name=f"{i}.jsonl"))
+        assert order(doc.root) == "bcda" and reasons(doc) == []
+        assert [e["id"] for e in ledger(doc)["applied"]] == [records[1]["id"], records[2]["id"]]
+        doc = Document.from_json(doc.to_json())
+    da.revert(doc)
+    assert doc.to_json() == start
+
+
+@pytest.mark.parametrize("undone, expected", [([2], "cdba"), ([0], "abcd"), ([0, 2], "bacd"), ([1], "abcd")])
+def test_an_undone_move_is_left_out_of_the_order_the_others_start_from(tmp_path, undone, expected):
+    doc = build(*(nodes := paragraphs()))
+    records = changed(nodes)
+    da.apply(doc, store(tmp_path, *records, *(rec("undo", of=records[i]["id"]) for i in undone)))
+    assert order(doc.root) == expected and reasons(doc) == []
+
+
+def test_a_move_to_where_the_replaced_one_put_the_block_is_applied(tmp_path):
+    a, b, c = nodes = paragraphs("abc")
+    doc = build(*nodes)
+    first = move(a, "after", c)
+    again = move(a, "after", c, supersedes=first["id"])
+    da.apply(doc, store(tmp_path, first, again))
+    assert order(doc.root) == "bca" and ledger(doc)["satisfied"] == []
+    assert [e["id"] for e in ledger(doc)["applied"]] == [again["id"]]
+    assert [f.data["decision"] for f in a.facts if f.code == "reviewed-order"] == [again["id"]]
+
+
+def test_a_replaced_move_that_no_longer_matches_or_is_of_another_pdf_is_left_out(tmp_path):
+    for name, first in (("pdf", {"pdf": OTHER}), ("text", {})):
+        doc = build(*(nodes := paragraphs()))
+        records = changed(nodes, **first)
+        if name == "text":
+            records[0]["block"]["sha"] = "0" * 16
+        da.apply(doc, store(tmp_path, *records, name=f"{name}.jsonl"))
+        assert order(doc.root) == "abcd" and reasons(doc) == []
+
+
+def test_a_replaced_move_over_a_page_break_is_left_out(tmp_path):
+    a, b, c = paragraphs("abc")
+    last = block("runs on", 300, pages=[1, 2])
+    doc = build(a, b, c, last, block("x", 60, page=2))
+    first = move(a, "after", last)
+    da.apply(doc, store(tmp_path, first, move(c, "before", a), move(a, "after", b, supersedes=first["id"])))
+    assert doc.root.children[:4] == [c, b, a, last] and reasons(doc) == []
+
+
+def test_a_figure_and_a_table_in_one_box_both_move(tmp_path):
+    table = plans()
+    figure = Node(Role.FIGURE, page=1, bbox=table.bbox, attrs={"crop_sha": "a" * 16})
+    a, b = block("a", 600), block("b", 640)
+    doc = build(figure, table, a, b)
+    da.apply(doc, store(tmp_path, move(figure, "after", a), move(table, "after", b)))
+    assert doc.root.children == [a, figure, b, table]
+    assert [e["node"] for e in ledger(doc)["applied"]] == [figure.id, table.id]
+
+
+def test_every_build_is_the_last_one_with_the_new_moves_made_in_it(tmp_path):
+    random = Random(54)
+    for run in range(60):
+        nodes, inner = paragraphs("abcde"), [block(name, 500.0 + 40 * i) for i, name in enumerate("vwxyz")]
+        box = Node(Role.BOX, page=1, bbox=(60.0, 490.0, 400.0, 700.0), children=inner)
+        doc = build(*nodes, box)
+        start, records, standing = doc.to_json(), [], {}
+        for session in range(5):
+            seen = {id(parent): list(parent.children) for parent in (doc.root, box)}
+            for _ in range(random.randint(1, 3)):
+                parent = random.choice((doc.root, box))
+                node, beside = random.sample(parent.children, 2)
+                side = random.choice(("before", "after"))
+                old = standing.get(id(node))
+                records.append(move(node, side, beside, **({"supersedes": old} if old else {})))
+                standing[id(node)] = records[-1]["id"]
+                siblings = seen[id(parent)]
+                siblings.remove(node)
+                siblings.insert(siblings.index(beside) + (side == "after"), node)
+            da.apply(doc, store(tmp_path, *records, name=f"{run}-{session}.jsonl"))
+            assert [doc.root.children, box.children] == list(seen.values()) and reasons(doc) == []
+        da.revert(doc)
+        assert doc.to_json() == start
 
 
 # -- orphaned ------------------------------------------------------------------------------------

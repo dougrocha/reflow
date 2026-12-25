@@ -502,6 +502,8 @@ def pending(snapshot: Snapshot, *, store: str | None, bytes_: int) -> tuple[Entr
 class Fold:
     """The active decisions in store order and the counts the ledger publishes."""
     active: tuple[Stackable, ...]
+    # The active ones and the moves they replaced: the moves after those were made on their order.
+    replay: tuple[Stackable, ...]
     reattach: tuple[Reattach, ...]
     records: int                     # record lines read (duplicates, invalid, unsupported too)
     torn: int
@@ -541,7 +543,7 @@ def _family(rec: Stackable) -> list[tuple]:
             return [("table-headers", rec.pdf, a.page, *map(_round_half_up, a.bbox))]
         case MoveBlock():
             a = rec.anchor
-            return [("move-block", rec.pdf, a.page, *map(_round_half_up, a.bbox))]
+            return [("move-block", rec.pdf, a.page, *map(_round_half_up, a.bbox), rec.block.sha)]
 
 
 def _kin(rec: Stackable) -> type | tuple[type, ...] | None:
@@ -608,13 +610,13 @@ def fold(snapshot: Snapshot) -> Fold:
             for key in own:
                 stacks.setdefault(key, []).append(rec)
 
-    def top(key: tuple, rec: Stackable) -> bool:
-        return stacks[key][-1] is rec
+    def is_active(rec: Stackable) -> bool:
+        return (any if isinstance(rec, Dismiss) else all)(stacks[k][-1] is rec for k in keys[rec.id])
 
-    active = tuple(
-        rec for rec in order if rec.id not in undone
-        and (any if isinstance(rec, Dismiss) else all)(top(k, rec) for k in keys[rec.id]))
-    return Fold(active, tuple(reattach), len(snapshot.entries), snapshot.torn,
+    standing = [rec for rec in order if rec.id not in undone]
+    active = tuple(rec for rec in standing if is_active(rec))
+    replay = tuple(rec for rec in standing if isinstance(rec, MoveBlock) or is_active(rec))
+    return Fold(active, replay, tuple(reattach), len(snapshot.entries), snapshot.torn,
                 len(snapshot.unreadable), duplicate, tuple(invalid), tuple(unsupported),
                 snapshot.error, snapshot.store)
 

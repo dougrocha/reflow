@@ -460,9 +460,11 @@ def apply(doc: Document, snapshot: Snapshot) -> dict[str, int]:
     dismissals: list[Dismiss] = []
     font_maps: list[FontMapVerdict] = []
 
-    for rec in folded.active:
+    active = {rec.id for rec in folded.active}
+    for rec in folded.replay:
         if rec.pdf not in eligible:
-            ledger.orphan(doc, rec, Reason.OTHER_PDF)
+            if rec.id in active:
+                ledger.orphan(doc, rec, Reason.OTHER_PDF)
         elif isinstance(rec, Dismiss):
             dismissals.append(rec)
         elif isinstance(rec, ProposalVerdict):
@@ -473,10 +475,14 @@ def apply(doc: Document, snapshot: Snapshot) -> dict[str, int]:
         else:
             found.append((rec, match(doc, rec)))
 
-    clash = _conflicts(found)
+    clash = _conflicts([(rec, got) for rec, got in found if rec.id in active])
+    replayed: set[int] = set()
     edits: dict[int, tuple[Node, list[tuple[TextDecision, Target]]]] = {}
     for rec, got in found:
-        if isinstance(got, Orphan):
+        if rec.id not in active:
+            if isinstance(got, MoveTarget) and isinstance(rec, MoveBlock) and _relocate(doc, rec, got):
+                replayed.add(id(got.node))
+        elif isinstance(got, Orphan):
             ledger.orphan(doc, rec, got.reason)
         elif rec.id in clash:
             ledger.orphan(doc, rec, Reason.CONFLICT)
@@ -488,7 +494,7 @@ def apply(doc: Document, snapshot: Snapshot) -> dict[str, int]:
         elif isinstance(got, TableTarget) and isinstance(rec, TableHeaders):
             _apply_headers(rec, got.node, ledger)
         elif isinstance(got, MoveTarget) and isinstance(rec, MoveBlock):
-            _apply_move(doc, rec, got, ledger)
+            _apply_move(doc, rec, got, ledger, id(got.node) in replayed)
         elif isinstance(got, Target) and isinstance(rec, (Correct, Keep)):
             edits.setdefault(id(got.node), (got.node, []))[1].append((rec, got))
     for node, node_edits in edits.values():
@@ -730,17 +736,27 @@ def _apply_headers(rec: TableHeaders, table: Node, ledger: _Ledger) -> None:
         "now": words, "tier": "grid", "title_unchanged": True})
 
 
-def _apply_move(doc: Document, rec: MoveBlock, to: MoveTarget, ledger: _Ledger) -> None:
+def _relocate(doc: Document, rec: MoveBlock, to: MoveTarget) -> bool | None:
+    """Whether the block had to move; None when it may not, because that would part two pages."""
     node, after = to.node, rec.side is Side.AFTER
     passed, later = block_order.path(to.parent, node, to.beside, after)
     if not passed:
-        ledger.satisfied.append({"id": rec.id, "page": rec.anchor.page, "node": node.id, "now": ""})
-        return
+        return False
     if block_order.parts_pages(doc, node, passed, later):
+        return None
+    block_order.move(to.parent, node, to.beside, after)
+    return True
+
+
+def _apply_move(doc: Document, rec: MoveBlock, to: MoveTarget, ledger: _Ledger, replayed: bool) -> None:
+    node, moved = to.node, _relocate(doc, rec, to)
+    if moved is None:
         ledger.orphan(doc, rec, Reason.PAGE_BREAK)
         return
+    if not moved and not replayed:
+        ledger.satisfied.append({"id": rec.id, "page": rec.anchor.page, "node": node.id, "now": ""})
+        return
     remember(node)
-    block_order.move(to.parent, node, to.beside, after)
     node.fact("reviewed-order", Source.HUMAN,
               f"A reviewer moved this block {rec.side.value} another on the page.",
               decision=rec.id, side=rec.side.value, beside=to.beside.id)
