@@ -1,6 +1,7 @@
 import { fetchJson, type Answer } from "../fetch-json";
 import { plural } from "../format";
 import type { ReviewFinding, ReviewItem, OcrSuggestion } from "../review";
+import type { InspectNode } from "../inspect";
 import type { DecisionView } from "./status";
 import type { Anchor } from "./types";
 
@@ -46,8 +47,13 @@ const REASONS: Record<string, string> = {
   "not-ocr": "the text is not from OCR any more",
   "invalid-now": "the new reading cannot be used",
   "figure-changed": "the figure changed",
+  "table-changed": "the table changed",
+  "header-boundary": "a merged cell crosses the line under its header rows",
   "refused-error": "an error cannot be dismissed",
 };
+
+export const headersWords = (d: { header_rows: number; row_labels: boolean }): string =>
+  `${d.header_rows === 0 ? "no header rows" : plural(d.header_rows, "header row")}, ${d.row_labels ? "row labels" : "no row labels"}`;
 
 export function describeDecision(d: DecisionView): string {
   switch (d.kind) {
@@ -57,6 +63,7 @@ export function describeDecision(d: DecisionView): string {
     case "dismiss": return d.findings.length === 1 ? "Dismissed a warning" : `Dismissed ${d.findings.length} warnings`;
     case "proposal": return `${d.verdict === "accept" ? "Accepted" : "Rejected"} a proposal`;
     case "font-map": return d.verdict === "accept" ? "Accepted a decoded font" : "Rejected a decoded font";
+    case "table-headers": return `Set a table’s headers: ${headersWords(d)}`;
   }
 }
 
@@ -84,6 +91,7 @@ export function decidedWords(d: DecisionView): string {
     case "dismiss": return "Decided: warning dismissed";
     case "proposal": return d.verdict === "accept" ? "Decided: proposal accepted" : "Decided: proposal rejected";
     case "font-map": return d.verdict === "accept" ? "Decided: decoded font accepted" : "Decided: decoded font rejected";
+    case "table-headers": return `Decided: ${headersWords(d)}`;
   }
 }
 
@@ -144,9 +152,15 @@ export function openFindings(item: ReviewItem, waiting: DecisionView[]): ReviewF
 
 /** The id of the decision a node's `reviewed-*` fact records, or null. */
 export function decisionOfFact(fact: { code: string; data?: Record<string, unknown> }): string | null {
-  if (!["reviewed-correction", "reviewed-kept", "reviewed-alt"].includes(fact.code)) return null;
+  if (!["reviewed-correction", "reviewed-kept", "reviewed-alt", "reviewed-table-headers"].includes(fact.code)) return null;
   const id = fact.data?.decision;
   return typeof id === "string" && id !== "" ? id : null;
+}
+
+export function headersDecision(node: Pick<InspectNode, "facts" | "table">, decisions: DecisionView[]): Extract<DecisionView, { kind: "table-headers" }> | null {
+  const applied = node.facts.map(decisionOfFact).find((id) => id !== null);
+  const own = decisions.filter((d) => d.kind === "table-headers").filter((d) => d.id === applied || sameAnchor(d.anchor, node.table?.anchor));
+  return own.findLast((d) => d.status !== "undone") ?? own.find((d) => d.id === applied) ?? null;
 }
 
 /** The id of the decision an orphaned-decision item (`decision:<id>`) is about. */
@@ -173,6 +187,8 @@ export const bodies = {
     ({ rev, item, choice: "alt", alt, ...(supersedes ? { supersedes } : {}), ...(node ? { node } : {}) }),
   dismiss: (rev: string, item: string, findings: string[]): Body =>
     ({ rev, item, choice: "dismiss", ...(findings.length === 1 ? { finding: findings[0] } : { findings }) }),
+  tableHeaders: (rev: string, page: number, node: string, headers: { header_rows: number; row_labels: boolean }, supersedes?: string): Body =>
+    ({ rev, page, node, choice: "table-headers", ...headers, ...(supersedes ? { supersedes } : {}) }),
   undo: (of: string): Body => ({ choice: "undo", of }),
   reattach: (rev: string, item: string): Body => ({ rev, item, choice: "reattach" }),
   changeKeep: (supersedes: string): Body => ({ choice: "keep", supersedes }),

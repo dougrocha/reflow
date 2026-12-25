@@ -1,0 +1,27 @@
+{
+  "store": "00112233445566ff",
+  "bytes": 3328,
+  "lines": 10,
+  "counts": {
+    "records": 9,
+    "torn": 0,
+    "unreadable": 0,
+    "duplicate": 0
+  },
+  "active": [
+    "m2k9x4q1-00000008",
+    "m2k9x4q1-00000009"
+  ],
+  "invalid": [
+    "m2k9x4q1-00000001",
+    "m2k9x4q1-00000002",
+    "m2k9x4q1-00000003",
+    "m2k9x4q1-00000004",
+    "m2k9x4q1-00000005",
+    "m2k9x4q1-00000006",
+    "m2k9x4q1-00000007"
+  ],
+  "unsupported": [],
+  "reattach": [],
+  "error": null
+}

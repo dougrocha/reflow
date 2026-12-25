@@ -31,6 +31,7 @@ from reflow.analyze.anchors import anchor_of
 from reflow.analyze.row_headers import link_header_bands, table_grid
 from reflow.convert import convert
 from reflow.model import Document, Fact, Node, Role, Source
+from reflow.render.sidecars import page_sidecar
 from reflow.rerender import rerender
 
 BOX = (72.0, 200.0, 432.0, 300.0)
@@ -287,6 +288,34 @@ def test_two_identical_tables_apart_on_a_page_each_take_their_own_decision(tmp_p
     da.apply(doc, store(tmp_path, headers(a, 2, False), headers(b, 0, True)))
     assert reasons(doc) == []
     assert shape(a)[1] == [TH, TH] and shape(b)[2] == [ROW, TD, TD]
+
+
+# -- what the inspector reads --------------------------------------------------------------------
+
+
+def published_table(doc: Document) -> dict:
+    [found] = [n["table"] for n in page_sidecar(doc, 1)["nodes"] if n["role"] == "table"]
+    return found
+
+
+def test_the_layout_file_holds_what_a_decision_copies_and_the_rows_it_may_choose():
+    node = plans()
+    assert published_table(build(node)) == {
+        "anchor": anchor_of(node).to_dict(), "grid": table_grid(node).to_dict(),
+        "header_rows": 1, "row_labels": False, "header_choices": [0, 2, 3, 4]}
+
+
+def test_the_layout_file_shows_the_headers_a_decision_set(tmp_path):
+    """A group label across the table is no row label, whatever its scope says."""
+    node = table([cell(Role.TH, "Item"), cell(Role.TH, "Cost")], [cell(Role.TD, "Pen"), cell(Role.TD, "1")],
+                 [cell(Role.TH, "Books", colspan=2, scope="row")], [cell(Role.TD, "Atlas"), cell(Role.TD, "3")])
+    doc = build(node)
+    before = published_table(doc)
+    assert before["header_choices"] == [0, 1, 2, 3, 4] and not before["row_labels"]
+    for rows in (0, 1, 2):
+        for labels in (True, False):
+            da.apply(doc, store(tmp_path, headers(node, rows, labels), name=f"{rows}{labels}.jsonl"))
+            assert published_table(doc) == {**before, "header_rows": rows, "row_labels": labels}
 
 
 # -- a real conversion ---------------------------------------------------------------------------

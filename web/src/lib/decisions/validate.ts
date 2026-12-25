@@ -4,7 +4,7 @@ import { fold } from "./fold";
 import {
   conflict, NEEDS_REBUILD, OLDER_BUILD, type Conflict, type Published, type PublishedItem,
 } from "./snapshot";
-import type { AltText, Correct, Dismiss, Keep, Reattach, Snapshot, StoreRecord, Undo } from "./types";
+import type { Correct, DecisionRecord, Dismiss, Reattach, Snapshot, StoreRecord, Undo } from "./types";
 
 
 // A request body, parsed once into a typed value (`parseRequest`), and the record built from it
@@ -29,6 +29,7 @@ export type Request =
   | { choice: "other"; target: TextTarget; now: string }
   | { choice: "alt"; target: AltTarget; alt: { text: string; decorative: boolean } }
   | { choice: "dismiss"; rev: string; item: string; findings: string[] }
+  | { choice: "table-headers"; rev: string; page: number; node: string; header_rows: number; row_labels: boolean; supersedes: string | null }
   | { choice: "undo"; of: string }
   | { choice: "reattach"; rev: string; item: string };
 
@@ -72,6 +73,19 @@ export function parseRequest(body: Obj): { ok: true; request: Request } | Confli
         return bad("finding must be a fingerprint.");
       }
       return { ok: true, request: { choice, rev, item, findings: list as string[] } };
+    }
+    case "table-headers": {
+      const extra = only(body, "choice", "rev", "page", "node", "header_rows", "row_labels", "supersedes");
+      if (extra) return extra;
+      const rev = text(body, "rev"), node = text(body, "node"), supersedes = optional("supersedes");
+      if (isConflict(rev)) return rev;
+      if (isConflict(node)) return node;
+      if (isConflict(supersedes)) return supersedes;
+      const { page, header_rows, row_labels } = body;
+      if (typeof page !== "number" || !Number.isInteger(page) || page < 1) return bad("page must be a page number.");
+      if (typeof header_rows !== "number") return bad("header_rows must be a number.");
+      if (typeof row_labels !== "boolean") return bad("row_labels must be true or false.");
+      return { ok: true, request: { choice, rev, page, node, header_rows, row_labels, supersedes } };
     }
     case "accept":
     case "keep":
@@ -122,7 +136,7 @@ export function parseRequest(body: Obj): { ok: true; request: Request } | Confli
 /** Whether the choice reads the published snapshot (every one but an undo and a change of an earlier decision). */
 export function needsPublished(r: Request): boolean {
   if (r.choice === "undo") return false;
-  if (r.choice === "dismiss" || r.choice === "reattach") return true;
+  if (r.choice === "dismiss" || r.choice === "reattach" || r.choice === "table-headers") return true;
   return r.target.type !== "applied";
 }
 
@@ -182,22 +196,27 @@ const NO_LONGER = "That decision is no longer there.";
 
 /** An earlier decision of this store that a new one may replace: unknown is 404, not active or of
  *  another kind is 409. */
-function earlier(ctx: BuildContext, id: string, kinds: readonly StoreRecord["kind"][]): Correct | Keep | AltText | Conflict {
+function earlier<K extends DecisionRecord["kind"]>(ctx: BuildContext, id: string, kinds: readonly K[]): Extract<DecisionRecord, { kind: K }> | Conflict {
   const first = ctx.store.entries.find((e) => e.parsed.type === "record" && e.parsed.record.id === id);
   if (!first) return conflict(404, "No such decision.");
   const active = fold(ctx.store).active.find((r) => r.id === id);
-  if (!active || !kinds.includes(active.kind)) return conflict(409, NO_LONGER);
-  return active as Correct | Keep | AltText;
+  if (!active || !(kinds as readonly string[]).includes(active.kind)) return conflict(409, NO_LONGER);
+  return active as Extract<DecisionRecord, { kind: K }>;
+}
+
+function seen(ctx: BuildContext, rev: string): Published | Conflict {
+  const published = ctx.published;
+  if (!published) return conflict(409, STALE, true);
+  if (!published.ledger) return conflict(409, NEEDS_REBUILD);
+  return rev === published.rev ? published : conflict(409, OLDER_BUILD, true);
 }
 
 /** The item the reviewer acted on. Document items share the document's id, so `fits` (the
  *  suggestion, finding or warning the request names) picks the one they saw. */
 function found(ctx: BuildContext, rev: string, itemId: string,
                fits: (item: PublishedItem) => boolean = () => true): { published: Published; item: PublishedItem } | Conflict {
-  const published = ctx.published;
-  if (!published) return conflict(409, STALE, true);
-  if (!published.ledger) return conflict(409, NEEDS_REBUILD);
-  if (rev !== published.rev) return conflict(409, OLDER_BUILD, true);
+  const published = seen(ctx, rev);
+  if (isConflict(published)) return published;
   const item = published.items.find((i) => i.id === itemId && fits(i));
   return item ? { published, item } : conflict(409, STALE, true);
 }
@@ -208,7 +227,6 @@ function textRecord(ctx: BuildContext, r: Extract<Request, { choice: "accept" | 
   if (t.type === "applied") {
     const old = earlier(ctx, t.supersedes, ["correct", "keep"]);
     if (isConflict(old)) return old;
-    if (old.kind === "alt") return conflict(409, NO_LONGER);
     base = { pdf: old.pdf, anchor: old.anchor, range: old.range, supersedes: old.id };
   } else {
     const f = found(ctx, t.rev, t.item, (i) => i.suggestions.some((x) => x.id === t.suggestion));
@@ -246,7 +264,6 @@ function altRecord(ctx: BuildContext, r: Extract<Request, { choice: "alt" }>): B
   if (t.type === "applied") {
     const old = earlier(ctx, t.supersedes, ["alt"]);
     if (isConflict(old)) return old;
-    if (old.kind !== "alt") return conflict(409, NO_LONGER);
     return one({ kind: "alt", id: ctx.id(), at: ctx.at, pdf: old.pdf, anchor: old.anchor, ...r.alt, supersedes: old.id });
   }
   const f = found(ctx, t.rev, t.item);
@@ -259,6 +276,24 @@ function altRecord(ctx: BuildContext, r: Extract<Request, { choice: "alt" }>): B
     if (isConflict(old)) return old;
   }
   return one({ kind: "alt", id: ctx.id(), at: ctx.at, pdf: f.published.ledger!.source.sha256, anchor: f.item.anchor, ...r.alt, supersedes: t.supersedes });
+}
+
+function tableRecord(ctx: BuildContext, r: Extract<Request, { choice: "table-headers" }>): Built {
+  const published = seen(ctx, r.rev);
+  if (isConflict(published)) return published;
+  const table = published.tables.find((t) => t.id === r.node);
+  if (!table) return conflict(409, STALE, true);
+  if (!table.headers) return conflict(409, NEEDS_REBUILD);
+  const { anchor, grid, header_choices } = table.headers;
+  if (!header_choices.includes(r.header_rows)) return bad(`This table’s header cannot be ${r.header_rows} rows.`);
+  if (r.supersedes !== null) {
+    const old = earlier(ctx, r.supersedes, ["table-headers"]);
+    if (isConflict(old)) return old;
+  }
+  return one({
+    kind: "table-headers", id: ctx.id(), at: ctx.at, pdf: published.ledger!.source.sha256, anchor, table: grid,
+    header_rows: r.header_rows, row_labels: r.row_labels, supersedes: r.supersedes,
+  });
 }
 
 function dismissRecord(ctx: BuildContext, r: Extract<Request, { choice: "dismiss" }>): Built {
@@ -274,13 +309,13 @@ function dismissRecord(ctx: BuildContext, r: Extract<Request, { choice: "dismiss
   return one(rec);
 }
 
-const UNDOABLE: readonly StoreRecord["kind"][] = ["correct", "keep", "alt", "dismiss"];
+const UNDOABLE: readonly StoreRecord["kind"][] = ["correct", "keep", "alt", "dismiss", "table-headers"];
 
 function undoRecord(ctx: BuildContext, r: Extract<Request, { choice: "undo" }>): Built {
   const first = ctx.store.entries.find((e) => e.parsed.type === "record" && e.parsed.record.id === r.of);
   if (!first || first.parsed.type !== "record") return conflict(404, "No such decision.");
   const target = first.parsed.record;
-  if (!UNDOABLE.includes(target.kind)) return conflict(409, "Only a correction, a kept reading, an alt text or a dismissal can be undone.");
+  if (!UNDOABLE.includes(target.kind)) return conflict(409, "Only a correction, a kept reading, an alt text, a table’s headers or a dismissal can be undone.");
   if (fold(ctx.store).undone.includes(target.id)) return conflict(409, "That decision is already undone.");
   const rec: Undo = { kind: "undo", id: ctx.id(), at: ctx.at, pdf: target.pdf, of: target.id };
   return one(rec);
@@ -309,6 +344,7 @@ export function buildRecords(r: Request, ctx: BuildContext): Built {
     case "keep":
     case "other": return textRecord(ctx, r);
     case "alt": return altRecord(ctx, r);
+    case "table-headers": return tableRecord(ctx, r);
     case "dismiss": return dismissRecord(ctx, r);
     case "undo": return undoRecord(ctx, r);
     case "reattach": return reattachRecords(ctx, r);

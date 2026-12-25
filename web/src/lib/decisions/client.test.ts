@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewItem } from "../review";
 import {
-  bodies, dismissible, hasError, isSettled, pendingFor, send, statusWords,
+  bodies, dismissible, hasError, headersDecision, isSettled, pendingFor, send, statusWords,
 } from "./client";
 import type { DecisionView } from "./status";
 
@@ -54,6 +54,22 @@ test("a decision's status says whether it waits for the next build, and why it w
   const orphaned = statusWords(correct({ status: "orphaned", reason: "range-missing" }));
   expect(orphaned).toContain("Not applied");
   expect(orphaned).not.toContain("range-missing");
+  expect(statusWords(correct({ status: "orphaned", reason: "table-changed" }))).toEndWith("because the table changed");
+  expect(statusWords(correct({ status: "orphaned", reason: "header-boundary" }))).toEndWith("because a merged cell crosses the line under its header rows");
+});
+
+test("a table's decision is the one that stands: a new one before the applied one, an undone one only when it is alone", () => {
+  const headers = (id: string, status: string, hint = "t-1") =>
+    ({ ...common, id, status, kind: "table-headers", header_rows: 2, row_labels: true, anchor: { ...anchor, hint } }) as DecisionView;
+  const node = {
+    facts: [{ code: "reviewed-table-headers", label: "", source: "human", data: { decision: "built" } }],
+    table: { anchor, grid: { rows: 4, columns: 3, sha: "0123456789abcdef" }, header_rows: 1, row_labels: false, header_choices: [0, 1] },
+  };
+  const mine = { ...headers("new", "pending"), anchor } as DecisionView;
+  expect(headersDecision(node, [headers("built", "applied"), headers("other", "pending")])?.id).toBe("built");
+  expect(headersDecision(node, [headers("built", "undone"), mine])?.id).toBe("new");
+  expect(headersDecision(node, [headers("built", "undone")])?.id).toBe("built");
+  expect(headersDecision({ ...node, facts: [] }, [headers("other", "pending")])).toBeNull();
 });
 
 describe("send", () => {

@@ -12,7 +12,9 @@ Sidecar shape (one file per page; keys short, like the manifest):
      "nodes": [{"id", "role", "bbox", "source", "confidence", "text"(≤200 chars),
                 "attrs": {only the keys the inspector shows: why, method, rows, columns,
                           header_rows, needs, warn, alt, label, marker, level},
-                "facts": [...]}],                       # every node with a bbox on the page
+                "facts": [...],
+                "table": {"anchor", "grid", "header_rows", "row_labels",
+                          "header_choices"}}],          # every node with a bbox on the page
      "sections": [{"id": <section heading id>, "level": 2, "bbox": [...]}],
      "labels": {fact code: review label, for the codes this page's facts use},
      "review": [item ids on the page]}
@@ -29,11 +31,14 @@ import json
 from pathlib import Path
 from typing import Any
 
+from reflow.analyze import row_headers
+from reflow.analyze.anchors import anchor_of
 from reflow.analyze.confidence import CODES
 from reflow.analyze.sections import heading_of, section_region
-from reflow.model import Document, Role
+from reflow.model import Document, Node, Role
 from reflow.names import LAYOUT_DIR
 from reflow.published import published_json
+from reflow.render.tables import header_rows
 
 TEXT_LIMIT = 200
 INSPECTOR_ATTRS = ("why", "method", "rows", "columns", "header_rows", "needs", "warn",
@@ -57,6 +62,19 @@ def _by_page(doc: Document) -> tuple[dict[int, list], dict[int, list]]:
     return nodes, sections
 
 
+def _table(node: Node) -> dict[str, Any]:
+    anchor = anchor_of(node)
+    assert anchor is not None   # _by_page keeps only nodes with a page and a box
+    return {
+        "anchor": anchor.to_dict(),
+        "grid": row_headers.table_grid(node).to_dict(),
+        # as rendered: attrs["header_rows"] is the engine's count, which the cells may not follow
+        "header_rows": len(header_rows([tr for tr in node.children if tr.role == Role.TR])),
+        "row_labels": row_headers.has_row_labels(node),
+        "header_choices": row_headers.header_choices(node),
+    }
+
+
 def page_sidecar(doc: Document, page: int,
                  grouped: tuple[dict[int, list], dict[int, list]] | None = None) -> dict[str, Any]:
     """The sidecar for one page (see the module docstring). `grouped` is `_by_page(doc)`, to
@@ -77,6 +95,7 @@ def page_sidecar(doc: Document, page: int,
             "text": node.text[:TEXT_LIMIT] if node.text is not None else None,
             "attrs": {k: v for k, v in node.attrs.items() if k in INSPECTOR_ATTRS},
             "facts": [f.to_dict() for f in node.facts],
+            **({"table": _table(node)} if node.role == Role.TABLE else {}),
         })
         if any(f.code in CODES and CODES[f.code].severity for f in node.facts):
             review.append(node.id)
