@@ -11,8 +11,8 @@ by the conversion cache:
 
 B must publish what A publishes (OCR_NOISE aside, on an OCR'd document), and byte for byte what
 P published, since a hit restores the bytes P cached. Editing a stage's module (`edited_tree`)
-must make that stage miss, the stages it reads from hit, and the output still match an uncached
-run of the same code.
+must make that stage miss, the stages it reads from hit, and the output still match A: the edit
+is only a comment.
 
 Hits and misses are read off the root's layout (<stage kind>/<source>/<entry>, as
 cachedir.evict(root, 3) walks it), never off a key. Before a run every entry is marked and backdated
