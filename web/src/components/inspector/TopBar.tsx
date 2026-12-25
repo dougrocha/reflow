@@ -21,11 +21,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Kbd } from "@/components/ui/kbd";
 import { Label } from "@/components/ui/label";
 import { pageText as formatPage, parsePage } from "@/lib/pages";
-import { styleFor, type ReviewBar } from "@/lib/inspect";
+import { sentence, styleFor, type ReviewBar } from "@/lib/inspect";
 import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
 import { inspectUrl } from "@/lib/urls";
 import { plural } from "@/lib/format";
-import { sentence } from "./DetailsPanel";
 import { stepPercent, ZOOM_MAX, ZOOM_MIN, ZOOM_STEPS, zoomText, type Zoom } from "./zoom";
 
 type Pages = { page: number; count: number; label: string | null }[];

@@ -1,6 +1,7 @@
 import { fetchJson, type Answer } from "../fetch-json";
 import { plural } from "../format";
 import type { ReviewFinding, ReviewItem, OcrSuggestion } from "../review";
+import type { InspectNode } from "../inspect";
 import type { DecisionView } from "./status";
 import type { Anchor } from "./types";
 
@@ -46,8 +47,17 @@ const REASONS: Record<string, string> = {
   "not-ocr": "the text is not from OCR any more",
   "invalid-now": "the new reading cannot be used",
   "figure-changed": "the figure changed",
+  "table-changed": "the table changed",
+  "header-boundary": "a merged cell crosses the line under its header rows",
+  "block-changed": "one of the two blocks changed",
+  "not-movable": "that block cannot move, or nothing can go there",
+  "other-parent": "the two blocks are not in the same section or box",
+  "page-break": "it would part a block from the page it goes on to or came from",
   "refused-error": "an error cannot be dismissed",
 };
+
+export const headersWords = (d: { header_rows: number; row_labels: boolean }): string =>
+  `${d.header_rows === 0 ? "no header rows" : plural(d.header_rows, "header row")}, ${d.row_labels ? "row labels" : "no row labels"}`;
 
 export function describeDecision(d: DecisionView): string {
   switch (d.kind) {
@@ -57,6 +67,8 @@ export function describeDecision(d: DecisionView): string {
     case "dismiss": return d.findings.length === 1 ? "Dismissed a warning" : `Dismissed ${d.findings.length} warnings`;
     case "proposal": return `${d.verdict === "accept" ? "Accepted" : "Rejected"} a proposal`;
     case "font-map": return d.verdict === "accept" ? "Accepted a decoded font" : "Rejected a decoded font";
+    case "move-block": return `Moved a block ${d.side} another`;
+    case "table-headers": return `Set a table’s headers: ${headersWords(d)}`;
   }
 }
 
@@ -84,6 +96,8 @@ export function decidedWords(d: DecisionView): string {
     case "dismiss": return "Decided: warning dismissed";
     case "proposal": return d.verdict === "accept" ? "Decided: proposal accepted" : "Decided: proposal rejected";
     case "font-map": return d.verdict === "accept" ? "Decided: decoded font accepted" : "Decided: decoded font rejected";
+    case "move-block": return `Decided: moved ${d.side} another block`;
+    case "table-headers": return `Decided: ${headersWords(d)}`;
   }
 }
 
@@ -149,6 +163,21 @@ export function decisionOfFact(fact: { code: string; data?: Record<string, unkno
   return typeof id === "string" && id !== "" ? id : null;
 }
 
+function standingOn<K extends DecisionView["kind"]>(
+  kind: K, code: string, facts: InspectNode["facts"], anchor: Anchor | undefined, decisions: DecisionView[],
+): Extract<DecisionView, { kind: K }> | null {
+  const applied = facts.find((f) => f.code === code)?.data?.decision;
+  const own = decisions.filter((d): d is Extract<DecisionView, { kind: K }> =>
+    d.kind === kind && (d.id === applied || ("anchor" in d && sameAnchor(d.anchor, anchor))));
+  return own.findLast((d) => d.status !== "undone") ?? own.find((d) => d.id === applied) ?? null;
+}
+
+export const headersDecision = (node: Pick<InspectNode, "facts" | "table">, decisions: DecisionView[]) =>
+  standingOn("table-headers", "reviewed-table-headers", node.facts, node.table?.anchor, decisions);
+
+export const moveDecision = (node: Pick<InspectNode, "facts">, anchor: Anchor | undefined, decisions: DecisionView[]) =>
+  standingOn("move-block", "reviewed-order", node.facts, anchor, decisions);
+
 /** The id of the decision an orphaned-decision item (`decision:<id>`) is about. */
 export function orphanId(item: ReviewItem): string | null {
   return item.role === "decision" && item.id.startsWith("decision:") && item.id.length > 9 ? item.id.slice(9) : null;
@@ -173,6 +202,10 @@ export const bodies = {
     ({ rev, item, choice: "alt", alt, ...(supersedes ? { supersedes } : {}), ...(node ? { node } : {}) }),
   dismiss: (rev: string, item: string, findings: string[]): Body =>
     ({ rev, item, choice: "dismiss", ...(findings.length === 1 ? { finding: findings[0] } : { findings }) }),
+  tableHeaders: (rev: string, page: number, node: string, headers: { header_rows: number; row_labels: boolean }, supersedes?: string): Body =>
+    ({ rev, page, node, choice: "table-headers", ...headers, ...(supersedes ? { supersedes } : {}) }),
+  moveBlock: (rev: string, page: number, node: string, side: "before" | "after", beside: string, supersedes?: string): Body =>
+    ({ rev, page, node, choice: "move-block", side, beside, ...(supersedes ? { supersedes } : {}) }),
   undo: (of: string): Body => ({ choice: "undo", of }),
   reattach: (rev: string, item: string): Body => ({ rev, item, choice: "reattach" }),
   changeKeep: (supersedes: string): Body => ({ choice: "keep", supersedes }),

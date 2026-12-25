@@ -32,8 +32,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from reflow import geometry
-from reflow.analyze.blocks import ends_hyphenated, join_lines
-from reflow.analyze.constants import SPLIT_SOFT, TERMINAL
+from reflow.analyze.blocks import join_lines, sentence_runs_on
+from reflow.analyze.constants import SPLIT_SOFT
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.layout import analyze
 from reflow.analyze.outline import relevel_numbered
@@ -294,15 +294,6 @@ def merge(heuristic: list[Node], docling: list[Node], hard: set[int],
     return out
 
 
-def _open_sentence(text: str) -> bool:
-    """Whether a paragraph stops mid-sentence: a line-end hyphen, or no terminal punctuation
-    (constants.TERMINAL) at its end. A modal verb with no full stop ("…can register to use")
-    needs no test of its own: the join also requires the next paragraph to go on in lower
-    case, and that already tells the sentence goes on."""
-    t = text.rstrip()
-    return ends_hyphenated(t) or not t.endswith(TERMINAL)
-
-
 def _joined(a: Node, b: Node, pages: list[int]) -> Node:
     """`a` and `b` as one paragraph: a's id, page and bbox; the text joined by join_lines,
     which applies the hyphen rule (and join_wrapped for the spacing)."""
@@ -333,8 +324,7 @@ def join_across_pages(nodes: list[Node], hard: set[int] | None = None) -> list[N
             pages = a.attrs.get("pages", [a.page])
             if (b.page == pages[-1] + 1
                     and (hard is None or {pages[-1], b.page} & hard)
-                    and _open_sentence(a.text)
-                    and (ends_hyphenated(a.text) or b.text.lstrip()[:1].islower())):
+                    and sentence_runs_on(a.text, b.text)):
                 out[-1] = _joined(a, b, [*pages, b.page])
                 continue
         out.append(b)

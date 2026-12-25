@@ -36,7 +36,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar
 
-from reflow.analyze.anchors import Anchor
+from reflow.analyze.anchors import Anchor, TableGrid
 from reflow.published import published
 
 VERSION = 1
@@ -64,11 +64,18 @@ class Kind(StrEnum):
     REATTACH = "reattach"
     PROPOSAL = "proposal"
     FONT_MAP = "font-map"
+    TABLE_HEADERS = "table-headers"
+    MOVE_BLOCK = "move-block"
 
 
 class Verdict(StrEnum):
     ACCEPT = "accept"
     REJECT = "reject"
+
+
+class Side(StrEnum):
+    BEFORE = "before"
+    AFTER = "after"
 
 
 
@@ -160,9 +167,42 @@ class FontMapVerdict(Base):
     verdict: Verdict
 
 
-Record = Correct | Keep | AltText | Dismiss | Undo | Reattach | ProposalVerdict | FontMapVerdict
+@dataclass(frozen=True, kw_only=True)
+class TableHeaders(Base):
+    """The whole header structure of one table, not a change to it: how many leading rows are
+    column headers, and whether the first column holds row labels."""
+    kind: ClassVar[Kind] = Kind.TABLE_HEADERS
+    anchor: Anchor
+    table: TableGrid
+    header_rows: int
+    row_labels: bool
+    supersedes: str | None = None
+
+
+@dataclass(frozen=True)
+class BlockRef:
+    anchor: Anchor
+    sha: str        # block_order.block_sha
+
+
+@dataclass(frozen=True, kw_only=True)
+class MoveBlock(Base):
+    kind: ClassVar[Kind] = Kind.MOVE_BLOCK
+    block: BlockRef
+    beside: BlockRef
+    side: Side
+    supersedes: str | None = None
+
+    @property
+    def anchor(self) -> Anchor:
+        return self.block.anchor
+
+
+Record = (Correct | Keep | AltText | Dismiss | Undo | Reattach | ProposalVerdict | FontMapVerdict
+          | TableHeaders | MoveBlock)
 TextDecision = Correct | Keep
-Stackable = Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict
+Stackable = (Correct | Keep | AltText | Dismiss | ProposalVerdict | FontMapVerdict | TableHeaders
+             | MoveBlock)
 
 
 @dataclass(frozen=True)
@@ -220,6 +260,13 @@ def _number(v: object) -> float:
     return n
 
 
+def _int(d: Mapping[str, Any], key: str, low: int) -> int:
+    v = d.get(key)
+    if isinstance(v, bool) or not isinstance(v, int) or v < low:
+        raise _Bad(f"{key} must be an integer from {low}")
+    return v
+
+
 def _anchor(d: Mapping[str, Any], *, text: bool) -> Anchor:
     a = _obj(d, "anchor")
     page = a.get("page")
@@ -241,6 +288,11 @@ def _range(d: Mapping[str, Any]) -> Range:
     r = _obj(d, "range")
     return Range(_str(r, "was", empty=False), _str(r, "before"), _str(r, "after"),
                  _str(r, "rule"))
+
+
+def _block(d: Mapping[str, Any], key: str) -> BlockRef:
+    b = _obj(d, key)
+    return BlockRef(_anchor(b, text=not _obj(b, "anchor").get("crop_sha")), _hex(b, "sha", _HEX16, 16))
 
 
 def _supersedes(d: Mapping[str, Any]) -> str | None:
@@ -318,6 +370,26 @@ def parse_record(obj: Mapping[str, Any]) -> Parsed:
                 if not isinstance(verdict, str) or verdict not in {x.value for x in Verdict}:
                     raise _Bad("verdict must be accept or reject")
                 return FontMapVerdict(**base, map=fm, verdict=Verdict(verdict))
+            case Kind.TABLE_HEADERS:
+                t, labels = _obj(obj, "table"), obj.get("row_labels")
+                grid = TableGrid(_int(t, "rows", 1), _int(t, "columns", 1),
+                                 _hex(t, "sha", _HEX16, 16))
+                header_rows = _int(obj, "header_rows", 0)
+                if header_rows > grid.rows:
+                    raise _Bad("header_rows must not be more than the table's rows")
+                if not isinstance(labels, bool):
+                    raise _Bad("row_labels must be true or false")
+                return TableHeaders(**base, anchor=_anchor(_obj(obj, "target"), text=True),
+                                    table=grid, header_rows=header_rows, row_labels=labels,
+                                    supersedes=_supersedes(obj))
+            case Kind.MOVE_BLOCK:
+                block, beside, side = _block(obj, "block"), _block(obj, "beside"), obj.get("side")
+                if block.anchor.page != beside.anchor.page:
+                    raise _Bad("block and beside must be on one page")
+                if not isinstance(side, str) or side not in {x.value for x in Side}:
+                    raise _Bad("side must be before or after")
+                return MoveBlock(**base, block=block, beside=beside, side=Side(side),
+                                 supersedes=_supersedes(obj))
     except _Bad as e:
         return Invalid(ident, str(e))
     raise AssertionError(kind)   # pragma: no cover
@@ -436,6 +508,8 @@ def pending(snapshot: Snapshot, *, store: str | None, bytes_: int) -> tuple[Entr
 class Fold:
     """The active decisions in store order and the counts the ledger publishes."""
     active: tuple[Stackable, ...]
+    # The active ones and the moves they replaced: the moves after those were made on their order.
+    replay: tuple[Stackable, ...]
     reattach: tuple[Reattach, ...]
     records: int                     # record lines read (duplicates, invalid, unsupported too)
     torn: int
@@ -469,14 +543,21 @@ def _family(rec: Stackable) -> list[tuple]:
             return [("proposal", rec.pdf, rec.proposal)]
         case FontMapVerdict():
             return [("font-map", rec.pdf, rec.map)]
+        case TableHeaders():
+            # The place, not the grid: a later decision on a table that changed replaces the old one.
+            a = rec.anchor
+            return [("table-headers", rec.pdf, a.page, *map(_round_half_up, a.bbox))]
+        case MoveBlock():
+            a = rec.anchor
+            return [("move-block", rec.pdf, a.page, *map(_round_half_up, a.bbox), rec.block.sha)]
 
 
 def _kin(rec: Stackable) -> type | tuple[type, ...] | None:
     """What a `supersedes` of this record may name."""
     if isinstance(rec, (Correct, Keep)):
         return (Correct, Keep)
-    if isinstance(rec, AltText):
-        return AltText
+    if isinstance(rec, (AltText, TableHeaders, MoveBlock)):
+        return type(rec)
     return None
 
 
@@ -514,7 +595,7 @@ def fold(snapshot: Snapshot) -> Fold:
         elif isinstance(rec, Undo):
             target = seen.get(rec.of)
             if not isinstance(target, (Correct, Keep, AltText, Dismiss, ProposalVerdict,
-                                       FontMapVerdict)):
+                                       FontMapVerdict, TableHeaders, MoveBlock)):
                 invalid.append(Invalid(rec.id, "undo names no earlier decision"))
             elif target.id not in undone:
                 undone.add(target.id)
@@ -535,13 +616,13 @@ def fold(snapshot: Snapshot) -> Fold:
             for key in own:
                 stacks.setdefault(key, []).append(rec)
 
-    def top(key: tuple, rec: Stackable) -> bool:
-        return stacks[key][-1] is rec
+    def is_active(rec: Stackable) -> bool:
+        return (any if isinstance(rec, Dismiss) else all)(stacks[k][-1] is rec for k in keys[rec.id])
 
-    active = tuple(
-        rec for rec in order if rec.id not in undone
-        and (any if isinstance(rec, Dismiss) else all)(top(k, rec) for k in keys[rec.id]))
-    return Fold(active, tuple(reattach), len(snapshot.entries), snapshot.torn,
+    standing = [rec for rec in order if rec.id not in undone]
+    active = tuple(rec for rec in standing if is_active(rec))
+    replay = tuple(rec for rec in standing if isinstance(rec, MoveBlock) or is_active(rec))
+    return Fold(active, replay, tuple(reattach), len(snapshot.entries), snapshot.torn,
                 len(snapshot.unreadable), duplicate, tuple(invalid), tuple(unsupported),
                 snapshot.error, snapshot.store)
 

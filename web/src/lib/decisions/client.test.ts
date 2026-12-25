@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { blockName, type InspectNode } from "../inspect";
 import type { ReviewItem } from "../review";
 import {
-  bodies, dismissible, hasError, isSettled, pendingFor, send, statusWords,
+  bodies, dismissible, hasError, headersDecision, isSettled, pendingFor, send, statusWords,
 } from "./client";
 import type { DecisionView } from "./status";
 
@@ -54,6 +55,36 @@ test("a decision's status says whether it waits for the next build, and why it w
   const orphaned = statusWords(correct({ status: "orphaned", reason: "range-missing" }));
   expect(orphaned).toContain("Not applied");
   expect(orphaned).not.toContain("range-missing");
+  expect(statusWords(correct({ status: "orphaned", reason: "table-changed" }))).toEndWith("because the table changed");
+  expect(statusWords(correct({ status: "orphaned", reason: "header-boundary" }))).toEndWith("because a merged cell crosses the line under its header rows");
+});
+
+test("a table's decision is the one that stands: a new one before the applied one, an undone one only when it is alone", () => {
+  const headers = (id: string, status: string, hint = "t-1") =>
+    ({ ...common, id, status, kind: "table-headers", header_rows: 2, row_labels: true, anchor: { ...anchor, hint } }) as DecisionView;
+  const node = {
+    facts: [{ code: "reviewed-table-headers", label: "", source: "human", data: { decision: "built" } }],
+    table: { anchor, grid: { rows: 4, columns: 3, sha: "0123456789abcdef" }, header_rows: 1, row_labels: false, header_choices: [0, 1] },
+  };
+  const mine = { ...headers("new", "pending"), anchor } as DecisionView;
+  expect(headersDecision(node, [headers("built", "applied"), headers("other", "pending")])?.id).toBe("built");
+  expect(headersDecision(node, [headers("built", "undone"), mine])?.id).toBe("new");
+  expect(headersDecision(node, [headers("built", "undone")])?.id).toBe("built");
+  expect(headersDecision({ ...node, facts: [] }, [headers("other", "pending")])).toBeNull();
+});
+
+test("a block is named by its role and first words, and a list by the words inside it", () => {
+  const node = (id: string, role: string, bbox: number[], text = "", attrs = {}): InspectNode =>
+    ({ id, role, bbox, text, attrs, source: "heuristic", confidence: 1, facts: [] });
+  const nodes = [
+    node("list", "list", [70, 100, 300, 140]), node("li", "li", [72, 100, 300, 112], "Bring a photo ID"),
+    node("empty", "group", [70, 150, 300, 160]), node("map", "figure", [70, 170, 300, 260], "", { alt: "A map" }),
+    node("p", "p", [70, 300, 300, 340], "The member may ask the plan for a new decision within thirty days."),
+  ];
+  expect(nodes.map((n) => blockName(nodes, n.id))).toEqual([
+    "List: Bring a photo ID", "List item: Bring a photo ID", "Group", "Figure: A map",
+    "Paragraph: The member may ask the plan for a new decision…"]);
+  expect(blockName(nodes, "gone")).toBeNull();
 });
 
 describe("send", () => {

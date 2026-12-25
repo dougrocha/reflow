@@ -1,7 +1,8 @@
 import { isFiniteNumber, isRecord } from "../guards";
+import type { PageOrder } from "./reading-order";
 import {
   KINDS, MAX_LINE, NO_HEADER, VERSION,
-  type Anchor, type Box, type Entry, type Header, type Parsed, type Range, type Snapshot, type StoreRecord,
+  type Anchor, type BlockRef, type Box, type Entry, type Header, type Parsed, type Range, type Snapshot, type StoreRecord, type TableGrid, type TableInfo,
 } from "./types";
 
 // The one place that reads a raw store line, as `parse_record` is in the converter
@@ -36,6 +37,12 @@ function num(v: unknown): number {
   if (!isFiniteNumber(v)) throw new Bad("not a finite number");
   return v;
 }
+function int(d: Obj, key: string, low: number): number {
+  const v = d[key];
+  if (typeof v !== "number" || !Number.isInteger(v) || v < low) throw new Bad(`${key} must be an integer from ${low}`);
+  return v;
+}
+const grid = (t: Obj): TableGrid => ({ rows: int(t, "rows", 1), columns: int(t, "columns", 1), sha: hex(t, "sha", HEX16, 16) });
 
 function anchor(d: Obj, text: boolean): Anchor {
   const a = obj(d, "anchor");
@@ -48,6 +55,11 @@ function anchor(d: Obj, text: boolean): Anchor {
   if (typeof other !== "string" || (other !== "" && !HEX16.test(other))) throw new Bad("anchor sha must be 16 hex digits or empty");
   const bbox: Box = [num(box[0]), num(box[1]), num(box[2]), num(box[3])];
   return { page, bbox, text_sha: text ? sha : other, crop_sha: text ? other : sha, hint: str(a, "hint") };
+}
+
+function block(d: Obj, key: string): BlockRef {
+  const b = obj(d, key);
+  return { anchor: anchor(b, !obj(b, "anchor").crop_sha), sha: hex(b, "sha", HEX16, 16) };
 }
 
 function range(d: Obj): Range {
@@ -131,6 +143,21 @@ function parseRecord(o: Obj): Parsed {
         record = { ...base, kind: "font-map", map, verdict };
         break;
       }
+      case "table-headers": {
+        const table = grid(obj(o, "table"));
+        const header_rows = int(o, "header_rows", 0);
+        if (header_rows > table.rows) throw new Bad("header_rows must not be more than the table's rows");
+        if (typeof o.row_labels !== "boolean") throw new Bad("row_labels must be true or false");
+        record = { ...base, kind: "table-headers", anchor: anchor(obj(o, "target"), true), table, header_rows, row_labels: o.row_labels, supersedes: supersedes(o) };
+        break;
+      }
+      case "move-block": {
+        const moved = block(o, "block"), beside = block(o, "beside"), side = o.side;
+        if (moved.anchor.page !== beside.anchor.page) throw new Bad("block and beside must be on one page");
+        if (side !== "before" && side !== "after") throw new Bad("side must be before or after");
+        record = { ...base, kind: "move-block", block: moved, beside, side, supersedes: supersedes(o) };
+        break;
+      }
     }
     return { type: "record", record };
   } catch (e) {
@@ -184,6 +211,41 @@ export function readAnchor(container: unknown, text: boolean): Anchor | null {
   if (!isRecord(container)) return null;
   try {
     return anchor({ anchor: container }, text);
+  } catch (e) {
+    if (e instanceof Bad) return null;
+    throw e;
+  }
+}
+
+export function readTable(raw: unknown): Pick<TableInfo, "anchor" | "grid" | "header_choices"> | null {
+  if (!isRecord(raw) || !Array.isArray(raw.header_choices)) return null;
+  try {
+    return { anchor: anchor(raw, true), grid: grid(obj(raw, "grid")), header_choices: raw.header_choices.map(num) };
+  } catch (e) {
+    if (e instanceof Bad) return null;
+    throw e;
+  }
+}
+
+function places(d: Obj): Pick<PageOrder, "before" | "after"> {
+  const ids = (v: unknown): string[] => {
+    if (!Array.isArray(v) || !v.every((id) => typeof id === "string")) throw new Bad("a place must be a block id");
+    return v;
+  };
+  return { before: ids(d.before), after: ids(d.after) };
+}
+
+export function readOrders(raw: unknown): PageOrder[] | null {
+  if (!Array.isArray(raw)) return null;
+  try {
+    return raw.filter(isRecord).map((order) => {
+      const blocks = obj(order, "blocks");
+      return {
+        ...places(order),
+        blocks: Object.fromEntries(Object.entries(blocks).map(([id, b]) =>
+          [id, { ...block(blocks, id), ...(isRecord(b) && "not" in b ? { not: places(obj(b, "not")) } : {}) }])),
+      };
+    });
   } catch (e) {
     if (e instanceof Bad) return null;
     throw e;

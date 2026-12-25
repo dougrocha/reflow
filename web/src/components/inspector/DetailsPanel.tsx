@@ -4,13 +4,16 @@ import { useId, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { SeverityBadge } from "@/components/app/severity-badge";
 import { kindOf } from "@/components/document/issue-words";
-import { styleFor, type InspectFact, type InspectNode } from "@/lib/inspect";
+import { sentence, styleFor, type InspectFact, type InspectNode } from "@/lib/inspect";
 import { issueType, type ReviewItem } from "@/lib/review";
 import { isRecord } from "@/lib/guards";
+import type { PageOrder } from "@/lib/decisions/reading-order";
 import { DecidedNode, DecisionPanel, type Redecide } from "./DecisionPanel";
+import { ReadingOrder } from "./ReadingOrder";
+import { TableHeaders } from "./TableHeaders";
 
 /** What the decision controls need to know about the page. */
-export type Decide = { slug: string; rev: string | null; supersedes: string | null; redecide: Redecide[] };
+export type Decide = { slug: string; rev: string | null; supersedes: string | null; redecide: Redecide[]; tables: Redecide[]; blocks: Redecide[]; nodes: InspectNode[]; orders: PageOrder[] | null };
 
 // An attribute's label: "table_rows" → "Table rows".
 function label(key: string): string {
@@ -151,7 +154,7 @@ function Issue({ item, node, decide, severity, suggestions }: {
       {decide ? (
         <DecisionPanel slug={decide.slug} rev={decide.rev} item={item} nodeId={node?.id ?? null}
           labels={node ? Object.fromEntries(node.facts.map((f) => [f.code, f.label])) : { [item.warn ?? ""]: item.label ?? "" }}
-          supersedes={decide.supersedes} redecide={decide.redecide} />
+          supersedes={decide.supersedes} redecide={decide.redecide} tables={decide.tables} blocks={decide.blocks} />
       ) : null}
     </section>
   );
@@ -169,7 +172,10 @@ function Block({ node, decide, withIssue }: { node: InspectNode; decide: Decide 
       {node.text ? <p className="whitespace-pre-wrap break-words leading-relaxed">{node.text}</p> : (
         <p className="type-small text-muted-foreground">No text.</p>
       )}
-      {decide ? <DecidedNode slug={decide.slug} facts={node.facts} /> : null}
+      {!decide ? null : node.role === "table"
+        ? <TableHeaders key={node.id} slug={decide.slug} rev={decide.rev} node={node} supersedes={decide.supersedes} />
+        : <DecidedNode slug={decide.slug} facts={node.facts} />}
+      {decide ? <ReadingOrder key={`order-${node.id}`} {...decide} node={node} /> : null}
     </section>
   );
 }
@@ -219,9 +225,4 @@ function FactLine({ fact }: { fact: InspectFact }) {
       {fact.detail ? <span className="block whitespace-pre-wrap break-words text-muted-foreground">{fact.detail}</span> : null}
     </li>
   );
-}
-
-/** A role the style table does not name ("field") reads as a word, not as code. */
-export function sentence(label: string): string {
-  return label.charAt(0).toUpperCase() + label.slice(1);
 }

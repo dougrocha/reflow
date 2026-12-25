@@ -120,6 +120,19 @@ def follows(prev: Marker, cur: Marker) -> bool:
     return cur.value == prev.value + 1
 
 
+def _open_sentence(text: str) -> bool:
+    """Whether a paragraph stops mid-sentence: a line-end hyphen, or no terminal punctuation
+    (constants.TERMINAL) at its end. A modal verb with no full stop ("…can register to use")
+    needs no test of its own: the join also requires the next paragraph to go on in lower
+    case, and that already tells the sentence goes on."""
+    t = text.rstrip()
+    return ends_hyphenated(t) or not t.endswith(TERMINAL)
+
+
+def sentence_runs_on(text: str, following: str) -> bool:
+    return _open_sentence(text) and (ends_hyphenated(text) or following.lstrip()[:1].islower())
+
+
 class Break(StrEnum):
     """Why a block starts, for the reasons other stages test. Any other reason is free text."""
     BOLD_CHANGES = "bold changes"

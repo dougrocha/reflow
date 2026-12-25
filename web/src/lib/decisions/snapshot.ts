@@ -1,8 +1,8 @@
 import { isFiniteNumber, isRecord } from "../guards";
 import { assertSlug } from "../../pipelines";
 import type { Publications } from "../builds/record";
-import { readDecisions, readManifest, readReview } from "../published";
-import { HEX16, HEX64, readAnchor } from "./parse";
+import { readDecisions, readManifest, readReview, readSidecar } from "../published";
+import { HEX16, HEX64, readAnchor, readOrders, readTable } from "./parse";
 import type { Anchor, Ledger, LedgerApplied, LedgerOrphan } from "./types";
 
 // One coherent read of what a document published (public/docs/<slug>/), the only thing a decision
@@ -42,6 +42,8 @@ export type Published = {
   items: PublishedItem[];
   /** decisions.json; null when the build has none (built before decisions) or it is unusable. */
   ledger: Ledger | null;
+  tables: { id: string; headers: ReturnType<typeof readTable> }[];
+  orders: ReturnType<typeof readOrders>;
 };
 
 type PublishedEnv = {
@@ -126,13 +128,21 @@ function parseLedger(raw: unknown): Ledger | null {
  * If the generation changed between the two, or `publishing` is set in either, the files may be
  * from two builds: a 409 that says to reload. The slug must already be a document's (the caller
  * checks it against the documents it knows); a name that is not a plain slug throws.
+ *
+ * `at` also reads the tables and the block orders of one page. Its layout file is in the data root, which a build replaces
+ * before it starts publishing, so the generation cannot show that the two are one build: the data
+ * root's own manifest, read after the layout file, must name the published `v`.
  */
-export async function readPublished(slug: string, env: PublishedEnv): Promise<{ ok: true; published: Published } | Conflict> {
+export async function readPublished(
+  slug: string, env: PublishedEnv, at: { dataRoot: string; page: number } | null = null,
+): Promise<{ ok: true; published: Published } | Conflict> {
   assertSlug(slug);
   const before = (await env.publications())[slug];
   const [manifest, review, ledger] = await Promise.all([
     readManifest(env.docsRoot, slug), readReview(env.docsRoot, slug), readDecisions(env.docsRoot, slug),
   ]);
+  const layout = at && await readSidecar(at.dataRoot, slug, at.page);
+  const converted = at && await readManifest(at.dataRoot, slug);
   const after = (await env.publications())[slug];
   if (before?.publishing || after?.publishing || (before?.generation ?? 0) !== (after?.generation ?? 0)) {
     return conflict(409, BEING_PUBLISHED, true);
@@ -140,12 +150,16 @@ export async function readPublished(slug: string, env: PublishedEnv): Promise<{ 
   const v = isRecord(manifest) ? manifest.v : undefined;
   const rev = typeof v === "string" && v !== "" ? v : typeof v === "number" ? String(v) : null;
   if (rev === null || !Array.isArray(review)) return conflict(409, BEING_PUBLISHED, true);
+  if (at && (!isRecord(converted) || String(converted.v) !== rev)) return conflict(409, BEING_PUBLISHED, true);
+  const nodes = isRecord(layout) && Array.isArray(layout.nodes) ? layout.nodes.filter(isRecord) : [];
   return {
     ok: true,
     published: {
       slug, rev, generation: after?.generation ?? 0,
       items: review.flatMap((r) => item(r) ?? []),
       ledger: parseLedger(ledger),
+      tables: nodes.flatMap((n) => (n.role === "table" && typeof n.id === "string" ? [{ id: n.id, headers: readTable(n.table) }] : [])),
+      orders: isRecord(layout) ? readOrders(layout.orders) : [],
     },
   };
 }

@@ -11,8 +11,8 @@ by the conversion cache:
 
 B must publish what A publishes (OCR_NOISE aside, on an OCR'd document), and byte for byte what
 P published, since a hit restores the bytes P cached. Editing a stage's module (`edited_tree`)
-must make that stage miss, the stages it reads from hit, and the output still match an uncached
-run of the same code.
+must make that stage miss, the stages it reads from hit, and the output still match A: the edit
+is only a comment.
 
 Hits and misses are read off the root's layout (<stage kind>/<source>/<entry>, as
 cachedir.evict(root, 3) walks it), never off a key. Before a run every entry is marked and backdated
@@ -349,14 +349,17 @@ def _digest(path: Path) -> str:
 # --------------------------------------------------------------------------- running conversions
 
 def edited_tree(stage: Stage, dest: Path) -> Path:
-    """A copy of src/ (without __pycache__) whose `stage` entry module ends with one more
-    comment: behaviour is the same, and the bytes the stage's key hashes are not."""
+    """A copy of src/ whose `stage` entry module ends with one more comment: behaviour is the
+    same, and the bytes the stage's key hashes are not."""
     return _edited(EDITED_MODULE[stage].relative_to(SRC), f"\n# stage-equivalence: edits {stage.value}\n", dest)
 
 
 def _edited(rel: Path, text: str, dest: Path) -> Path:
     tree = dest / "src"
-    shutil.copytree(SRC / "reflow", tree / "reflow", ignore=shutil.ignore_patterns("__pycache__"))
+    # With the compiled files, so a child does not compile the package again: copytree keeps the
+    # modification times they are checked by, and the edited file's size no longer matches its own.
+    # Another process may be writing one: its temporary file (*.pyc.<number>) can go at any time.
+    shutil.copytree(SRC / "reflow", tree / "reflow", ignore=shutil.ignore_patterns("*.pyc.*"))
     (tree / rel).write_bytes((tree / rel).read_bytes() + text.encode())
     return tree
 
@@ -531,14 +534,16 @@ class Subject:
 
     def check_invalidation(self, stage: Stage) -> Verdict:
         """Edit `stage`'s module: it must miss, the stages it reads from must hit, and the
-        output must equal an uncached conversion by the edited code. The stages after it are
-        not constrained: their keys hold its artifact, which may be the same bytes again."""
+        output must equal the uncached conversion. The edit is a comment, so the unedited code's
+        one is the reference for every stage: an edited tree that published something else would
+        fail here. The stages after it are not constrained: their keys hold its artifact, which
+        may be the same bytes again."""
         what = f"{self.pdf.name}: {EDITED_MODULE[stage].relative_to(SRC)} edited"
+        self._shared()
         if stage not in self.primed.stages:
             return Verdict(what, (Problem(Code.NOT_EXERCISED, stage.value),), ())
         run = self._fresh(f"edit-{stage.value}")
         tree = edited_tree(stage, run)
-        convert_in_child(self.pdf, run / "uncached", tree=tree, stage_root=None)
         root = self._root_copy(run)
         if stage is not Stage.MODEL:   # else the saved model, which no edit upstream touches here
             shutil.rmtree(root / Stage.MODEL.value, ignore_errors=True)
@@ -549,8 +554,8 @@ class Subject:
         except ConversionFailed as e:
             return Verdict(what, (Problem(Code.CONVERSION_FAILED, str(e)),), ())
         events = StageEvents.between(before, snapshot(root))
-        comparison = compare_outputs(run / "uncached", run / "out", noise_of(run / "uncached"),
-                                     ("uncached (edited)", "cached (edited)"), CACHED_ONLY)
+        comparison = compare_outputs(self.uncached, run / "out", noise_of(self.uncached),
+                                     ("uncached", "cached (edited)"), CACHED_ONLY)
         problems = []
         if stage not in events.miss:
             problems.append(Problem(Code.NO_MISS, f"{stage.value} was served from the cache"))

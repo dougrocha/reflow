@@ -18,7 +18,7 @@ import { suggestionText, type OcrSuggestion, type ReviewItem } from "@/lib/revie
 
 export type Redecide = { label: string; href: string };
 
-export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, redecide }: {
+export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, redecide, tables, blocks }: {
   slug: string;
   /** The manifest `v` of the build this page shows. */
   rev: string | null;
@@ -31,6 +31,8 @@ export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, red
   supersedes: string | null;
   /** The other items on the orphan's page that a reviewer can decide instead. */
   redecide: Redecide[];
+  tables: Redecide[];
+  blocks: Redecide[];
 }) {
   const d = useDecisions(slug);
   const { busy, outcome, run } = useAction(d.post);
@@ -38,6 +40,7 @@ export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, red
 
   const waiting = pendingFor(item, d.decisions);
   const orphan = orphanId(item);
+  const orphaned = d.decisions.find((x) => x.id === orphan);
   const sugs = (item.suggestions ?? []).filter((s) => s.id && s.anchor);
   const figure = item.role === "figure" && !!item.anchor;
   const open = openFindings(item, waiting);
@@ -66,8 +69,8 @@ export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, red
       ) : null}
 
       {orphan ? (
-        <Orphan orphan={orphan} busy={busy} redecide={redecide} onRemove={() => void run(bodies.undo(orphan))}
-          previousText={orphanAlt(d.decisions.find((x) => x.id === orphan))} />
+        <Orphan orphan={orphan} busy={busy} onRemove={() => void run(bodies.undo(orphan))} previousText={orphanAlt(orphaned)}
+          {...(orphaned?.kind === "table-headers" ? { redecide: tables, what: "table" } : orphaned?.kind === "move-block" ? { redecide: blocks, what: "block" } : { redecide, what: "issue" })} />
       ) : null}
 
       {sugs.map((s) => (
@@ -127,8 +130,8 @@ function Suggestion({ rev, item, s, busy, run, supersedes, settled }: {
 
 const orphanAlt = (x: DecisionView | undefined): string | null => (x?.kind === "alt" && !x.decorative ? x.text : null);
 
-function Orphan({ orphan, busy, redecide, onRemove, previousText }: {
-  orphan: string; busy: boolean; redecide: Redecide[]; onRemove: () => void; previousText: string | null;
+function Orphan({ orphan, busy, redecide, what, onRemove, previousText }: {
+  orphan: string; busy: boolean; redecide: Redecide[]; what: string; onRemove: () => void; previousText: string | null;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -141,14 +144,14 @@ function Orphan({ orphan, busy, redecide, onRemove, previousText }: {
       {open ? (
         redecide.length ? (
           <div>
-            <p>Decide again on one of this page’s issues. It replaces this decision.</p>
+            <p>Decide again on one of this page’s {what}s. It replaces this decision.</p>
             <ul className="mt-1 list-disc pl-5">
               {redecide.map((r) => (
                 <li key={r.href}><Link href={`${r.href}&supersedes=${encodeURIComponent(orphan)}`} className={buttonVariants({ variant: "link", size: "sm" })}>{r.label}</Link></li>
               ))}
             </ul>
           </div>
-        ) : <p>This page has no issue to decide on. Use Remove to take the decision out.</p>
+        ) : <p>This page has no {what} to decide on. Use Remove to take the decision out.</p>
       ) : null}
     </div>
   );
