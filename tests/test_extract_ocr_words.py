@@ -62,15 +62,14 @@ def _pair(pdf, words=WORDS):
     return [(l, by_text[l.text]) for l in page.lines]
 
 
-def _graded(tmp_path, *, rotate=0, crop=None, shift=0.0, dropped=(), extra=None):
+def _graded(tmp_path, *, rotate=0, crop=None, shift=0.0, dropped=(), extra=()):
     pdf = invisible_pdf(tmp_path / "w.pdf", [WORDS], rotate=rotate, crop=crop)
     lines = _pair(pdf)
     size = (crop[2] - crop[0], crop[3] - crop[1]) if crop else (W, H)
     if rotate in (90, 270):
         size = size[::-1]
     grade = grade_for(1, lines, dropped, shift, size)
-    if extra:
-        grade = PageGrade(1, "redo", grade.image_px, grade.words + (extra,))
+    grade = PageGrade(1, "redo", grade.image_px, grade.words + tuple(extra))
     write_sidecar(pdf, [grade])
     return next(extract_pages(pdf, 1, 1))
 
@@ -91,6 +90,44 @@ def test_turned_and_cropped_pages_bind_in_the_displayed_frame(tmp_path, rotate, 
     page = _graded(tmp_path, rotate=rotate, crop=crop)
     assert page.words.status == "graded"
     assert all([w.text for w in l.grades] == [l.text] for l in page.lines)
+
+
+def specks(count):
+    return [Word((400 + 40 * n, 2000, 402 + 40 * n, 2002), "|", 66, Grade.DOUBT, None, 0.04,
+                 layer_text="|") for n in range(count)]
+
+
+def test_specks_read_as_marks_do_not_discard_the_words_grades(tmp_path):
+    page = _graded(tmp_path, extra=specks(6))
+    assert page.words.status == "partial" and len(page.words.unmatched) == 6
+    assert [[w.grade for w in line.grades] for line in page.lines] == [
+        [Grade.READ], [Grade.DOUBT], [Grade.READ]]
+
+
+def test_marks_that_match_still_count_for_the_page(tmp_path):
+    marks = [(72, 200 + 20 * n, 12, "=", Grade.DOUBT) for n in range(20)]
+    pdf = invisible_pdf(tmp_path / "w.pdf", [WORDS + marks])
+    lines = next(extract_pages(pdf, 1, 1)).lines
+    words = {w[3]: w for w in WORDS + marks}
+    grade = grade_for(1, [(line, words[line.text]) for line in lines])
+    lost = Word((1200, 2500, 1300, 2540), "Absent", 90, Grade.READ, None, 1.0, layer_text="Absent")
+    write_sidecar(pdf, [PageGrade(1, "redo", grade.image_px, grade.words + (lost,))])
+    page = next(extract_pages(pdf, 1, 1))
+    assert page.words.status == "partial" and page.words.unmatched
+    assert [line.grades[0].grade for line in page.lines if line.text == "report"] == [Grade.DOUBT]
+
+
+def test_a_shifted_sidecar_is_misaligned_with_or_without_specks(tmp_path):
+    for extra in ((), specks(6)):
+        page = _graded(tmp_path, shift=60, extra=extra)
+        assert page.words.status == "misaligned"
+        assert all(line.grades is None for line in page.lines)
+
+
+def test_a_page_of_marks_alone_is_judged_by_its_marks(tmp_path):
+    pdf = invisible_pdf(tmp_path / "w.pdf", [[(72, 100, 12, "|", Grade.DOUBT)]])
+    write_sidecar(pdf, [PageGrade(1, "redo", (round(W * PX), round(H * PX)), tuple(specks(3)))])
+    assert next(extract_pages(pdf, 1, 1)).words.status == "misaligned"
 
 
 def test_no_sidecar_or_one_for_another_pdf_grades_nothing(tmp_path):
