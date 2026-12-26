@@ -8,7 +8,8 @@ is shifted, turned or bound to another page fails here, on evidence, rather than
 
   graded      every kept word matched; each OCR line carries its words (`Line.grades`)
   partial     some did not: the lines they overlap stay ungraded (`grades` None)
-  misaligned  under MIN_MATCHED of them did: every line of the page stays ungraded
+  misaligned  under MIN_MATCHED of those with a letter or digit did (of all, when none has one):
+              every line of the page stays ungraded
 
 Either of the last two is an `ocr-grades-unmatched` warning with the boxes of the unmatched
 words, and an ungraded line falls back to the lexical OCR gate (text_quality).
@@ -32,7 +33,10 @@ if TYPE_CHECKING:
     from reflow.extract.lines import Line
 
 MATCH_IOU = 0.5      # a kept word and its text-layer word overlap at least this much across
-MIN_MATCHED = 0.9    # a page whose kept words match less than this share is misaligned
+# A page whose kept words match less than this share is misaligned. Marks count only where no word
+# has a letter or digit: OCR reads specks of ink as "|" and "_", and the layer's box of a speck is
+# its line's font box, often clear of the speck, so enough of them would discard good grades.
+MIN_MATCHED = 0.9
 REMNANT = 0.5        # a line that lost this share of its words keeps only a remnant
 
 PageStatus = Literal["graded", "partial", "misaligned"]
@@ -130,16 +134,18 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
         layer.setdefault(compact_nfkc(text), []).append(box)
     matched: set[int] = set()
     unmatched: list[BBox] = []
-    kept = 0
+    kept: list[int] = []
     for i, (w, box) in enumerate(placed):
         if not w.layer_text:
             continue
-        kept += 1
+        kept.append(i)
         if any(same_place(box, other) for other in layer.get(compact_nfkc(w.layer_text or w.text), ())):
             matched.add(i)
         else:
             unmatched.append(box)
-    status: PageStatus = ("misaligned" if (kept and len(matched) < MIN_MATCHED * kept)
+    judged = [i for i in kept if any(ch.isalnum() for ch in grade.words[i].layer_text)] or kept
+    status: PageStatus = ("misaligned"
+                          if sum(i in matched for i in judged) < MIN_MATCHED * len(judged)
                           or unreadable_layer(grade, page) is None
                           else "partial" if unmatched else "graded")
     # A line whose words with a letter or digit were at least REMNANT dropped: what it kept is
