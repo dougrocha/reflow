@@ -8,8 +8,8 @@ is shifted, turned or bound to another page fails here, on evidence, rather than
 
   graded      every kept word matched; each OCR line carries its words (`Line.grades`)
   partial     some did not: the lines they overlap stay ungraded (`grades` None)
-  misaligned  under MIN_MATCHED of those with a letter or digit did (of all, when none has one):
-              every line of the page stays ungraded
+  misaligned  under MIN_MATCHED of them did, and of those with a letter or digit: every line of
+              the page stays ungraded
 
 Either of the last two is an `ocr-grades-unmatched` warning with the boxes of the unmatched
 words, and an ungraded line falls back to the lexical OCR gate (text_quality).
@@ -33,9 +33,9 @@ if TYPE_CHECKING:
     from reflow.extract.lines import Line
 
 MATCH_IOU = 0.5      # a kept word and its text-layer word overlap at least this much across
-# A page whose kept words match less than this share is misaligned. Marks count only where no word
-# has a letter or digit: OCR reads specks of ink as "|" and "_", and the layer's box of a speck is
-# its line's font box, often clear of the speck, so enough of them would discard good grades.
+# A page is misaligned when less than this share of its kept words match, and of its kept words
+# with a letter or digit: OCR reads specks of ink as "|" and "_", whose layer boxes (their line's
+# font box) often lie clear of the specks, so enough of them would discard good grades.
 MIN_MATCHED = 0.9
 REMNANT = 0.5        # a line that lost this share of its words keeps only a remnant
 
@@ -87,7 +87,7 @@ def same_place(word: BBox, layer: BBox) -> bool:
     short word's box is shorter than its layer box, or sits above or below its middle, and a
     full IoU or a half overlap would refuse it. A shifted or turned sidecar still fails the
     horizontal test, or the vertical one once it is off by a box's height, and the page is
-    misaligned when under MIN_MATCHED of its words match."""
+    misaligned (MIN_MATCHED)."""
     inter = min(word[2], layer[2]) - max(word[0], layer[0])
     union = max(word[2], layer[2]) - min(word[0], layer[0])
     across = min(word[3], layer[3]) - max(word[1], layer[1])
@@ -143,9 +143,10 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
             matched.add(i)
         else:
             unmatched.append(box)
-    judged = [i for i in kept if any(ch.isalnum() for ch in grade.words[i].layer_text)] or kept
+    lettered = [i for i in kept if any(ch.isalnum() for ch in grade.words[i].layer_text)]
     status: PageStatus = ("misaligned"
-                          if sum(i in matched for i in judged) < MIN_MATCHED * len(judged)
+                          if all(sum(i in matched for i in some) < MIN_MATCHED * len(some)
+                                 for some in (kept, lettered or kept))
                           or unreadable_layer(grade, page) is None
                           else "partial" if unmatched else "graded")
     # A line whose words with a letter or digit were at least REMNANT dropped: what it kept is

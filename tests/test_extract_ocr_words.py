@@ -105,6 +105,19 @@ def test_specks_read_as_marks_do_not_discard_the_words_grades(tmp_path):
         [Grade.READ], [Grade.DOUBT], [Grade.READ]]
 
 
+def test_marks_that_match_still_count_for_the_page(tmp_path):
+    marks = [(72, 200 + 20 * n, 12, "=", Grade.DOUBT) for n in range(20)]
+    pdf = invisible_pdf(tmp_path / "w.pdf", [WORDS + marks])
+    lines = next(extract_pages(pdf, 1, 1)).lines
+    words = {w[3]: w for w in WORDS + marks}
+    grade = grade_for(1, [(line, words[line.text]) for line in lines])
+    lost = Word((1200, 2500, 1300, 2540), "Absent", 90, Grade.READ, None, 1.0, layer_text="Absent")
+    write_sidecar(pdf, [PageGrade(1, "redo", grade.image_px, grade.words + (lost,))])
+    page = next(extract_pages(pdf, 1, 1))
+    assert page.words.status == "partial" and page.words.unmatched
+    assert [l.grades[0].grade for l in page.lines if l.text == "report"] == [Grade.DOUBT]
+
+
 def test_a_shifted_sidecar_is_misaligned_with_or_without_specks(tmp_path):
     for extra in ((), specks(6)):
         page = _graded(tmp_path, shift=60, extra=extra)
