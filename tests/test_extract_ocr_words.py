@@ -93,7 +93,6 @@ def test_turned_and_cropped_pages_bind_in_the_displayed_frame(tmp_path, rotate, 
 
 
 def specks(count):
-    """Specks of ink OCR read as "|": the layer holds no such word where they stand."""
     return [Word((400 + 40 * n, 2000, 402 + 40 * n, 2002), "|", 66, Grade.DOUBT, None, 0.04,
                  layer_text="|") for n in range(count)]
 
@@ -101,7 +100,7 @@ def specks(count):
 def test_specks_read_as_marks_do_not_discard_the_words_grades(tmp_path):
     page = _graded(tmp_path, extra=specks(6))
     assert page.words.status == "partial" and len(page.words.unmatched) == 6
-    assert [[w.grade for w in l.grades] for l in page.lines] == [
+    assert [[w.grade for w in line.grades] for line in page.lines] == [
         [Grade.READ], [Grade.DOUBT], [Grade.READ]]
 
 
@@ -115,14 +114,14 @@ def test_marks_that_match_still_count_for_the_page(tmp_path):
     write_sidecar(pdf, [PageGrade(1, "redo", grade.image_px, grade.words + (lost,))])
     page = next(extract_pages(pdf, 1, 1))
     assert page.words.status == "partial" and page.words.unmatched
-    assert [l.grades[0].grade for l in page.lines if l.text == "report"] == [Grade.DOUBT]
+    assert [line.grades[0].grade for line in page.lines if line.text == "report"] == [Grade.DOUBT]
 
 
 def test_a_shifted_sidecar_is_misaligned_with_or_without_specks(tmp_path):
     for extra in ((), specks(6)):
         page = _graded(tmp_path, shift=60, extra=extra)
         assert page.words.status == "misaligned"
-        assert all(l.grades is None for l in page.lines)
+        assert all(line.grades is None for line in page.lines)
 
 
 def test_a_page_of_marks_alone_is_judged_by_its_marks(tmp_path):
